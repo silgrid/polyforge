@@ -184,6 +184,57 @@ setTimeout(() => {
   assert.ok(maxLight >= 2, `light checks should run concurrently: ${maxLight}`);
 });
 
+test('verify reruns a failed first segment before starting the next segment', T, async t => {
+  const { w } = await setupDevelop(t);
+  const eventsFile = join(w.root, 'seg-events.jsonl');
+  const attemptFile = join(w.root, 'pre-attempt.txt');
+  const artifactFile = join(w.root, 'built.txt');
+  const preScript = `
+const fs = require('fs');
+const n = (fs.existsSync(${JSON.stringify(attemptFile)}) ? Number(fs.readFileSync(${JSON.stringify(attemptFile)}, 'utf8')) : 0) + 1;
+fs.writeFileSync(${JSON.stringify(attemptFile)}, String(n));
+fs.appendFileSync(${JSON.stringify(eventsFile)}, JSON.stringify({ name: 'pre', attempt: n, kind: 'start' }) + '\\n');
+setTimeout(() => {
+  if (n >= 2) fs.writeFileSync(${JSON.stringify(artifactFile)}, 'ready');
+  fs.appendFileSync(${JSON.stringify(eventsFile)}, JSON.stringify({ name: 'pre', attempt: n, kind: 'end' }) + '\\n');
+  process.exit(n >= 2 ? 0 : 1);
+}, 40);
+`;
+  const consumerScript = `
+const fs = require('fs');
+fs.appendFileSync(${JSON.stringify(eventsFile)}, JSON.stringify({ name: 'consumer', kind: 'start', ready: fs.existsSync(${JSON.stringify(artifactFile)}) }) + '\\n');
+process.exit(fs.existsSync(${JSON.stringify(artifactFile)}) ? 0 : 1);
+`;
+  save(w.remote, 'pre.cjs', preScript);
+  save(w.remote, 'consumer.cjs', consumerScript);
+  save(w.remote, '.polyforge/verify-scope.conf', [
+    'stack=none',
+    'check=pre|fast|node pre.cjs',
+    'check=consumer|fast|node consumer.cjs',
+    'heavy=pre',
+  ].join('\n') + '\n');
+  commit(w.remote);
+
+  await w.start();
+  save(w.repo, 'src/a.txt', 'v1\n');
+  commit(w.repo);
+  await w.tools.call(w.owner, '/run/sync', { wi: w.wi });
+
+  const done = await runVerify(w);
+  assert.equal(done.cause, undefined);
+  assert.equal(done.result?.status, 'done');
+  assert.equal(done.result?.fields.flaky, '1');
+  const events = readFileSync(eventsFile, 'utf8').trim().split('\n').map(l => JSON.parse(l) as { name: string; attempt?: number; kind: string; ready?: boolean });
+  assert.deepEqual(events.map(e => `${e.name}:${e.attempt ?? ''}:${e.kind}`), [
+    'pre:1:start',
+    'pre:1:end',
+    'pre:2:start',
+    'pre:2:end',
+    'consumer::start',
+  ]);
+  assert.equal(events.at(-1)?.ready, true);
+});
+
 test('verify reruns a flaky check once, treats second flake on same ticket as red, and ignores station_restart rounds', T, async t => {
   const { w } = await setupDevelop(t);
   const counterFile = join(w.root, 'count.txt');
@@ -327,7 +378,8 @@ process.exit(0);
   const moved = await runVerify(w);
   assert.equal(moved.cause, undefined);
   assert.equal(moved.result?.status, 'fail');
-  assert.match(readFileSync(join(w.dir, 'artifacts/verify/report.md'), 'utf8'), /提交已变/);
+  assert.match(moved.result?.text ?? '', /版本已变动/);
+  assert.match(readFileSync(join(w.dir, 'artifacts/verify/report.md'), 'utf8'), /版本已变动/);
 
   const { w: wStale } = await setupDevelop(t);
   const commitAfterPass = `
@@ -346,11 +398,12 @@ execFileSync('git', ['commit', '-qm', 'commit after check starts']);
   await wStale.tools.call(wStale.owner, '/run/sync', { wi: wStale.wi });
 
   const stale = await runVerify(wStale);
+  assert.equal(stale.cause, undefined);
   assert.equal(stale.result?.status, 'fail');
-  assert.match(stale.result?.text ?? '', /过期|提交/);
+  assert.match(stale.result?.text ?? '', /版本已变动/);
 });
 
-test('settlement records fail when checkOwe throws after a supplement removes its working directory', T, async t => {
+test('settlement records fail with script_error when checkOwe throws after a supplement removes its working directory', T, async t => {
   const { w } = await setupDevelop(t);
   save(w.remote, '.polyforge/verify-scope.conf', 'stack=none\ncheck=ok|fast|exit 0\n');
   commit(w.remote);
@@ -370,6 +423,7 @@ test('settlement records fail when checkOwe throws after a supplement removes it
 
   const settled = await runVerify(w);
   assert.equal(settled.kind, 'tool.done');
+  assert.equal(settled.cause, 'script_error');
   assert.equal(settled.result?.status, 'fail');
   assert.match(settled.result?.text ?? '', /Invalid supplement cwd/);
   assert.equal(w.guard.get(w.wi).tool, undefined);

@@ -344,10 +344,10 @@ up to 4 in parallel while keeping same-group checks serial. Incomplete scope
 can require full verification. A matching label on a different command does
 not discharge the plan.
 
-When a command fails, the `verify` script reruns it alone once and checks
-both evidence versions so only a same-head pass counts as flaky; a second
-flake of the same check on the same ticket is a real red (rounds interrupted
-by a host restart do not count). Only when `verify` finishes with red checks
+When a command fails, the `verify` script reruns it alone once before the next
+segment starts and checks both evidence versions so only a same-head pass
+counts as flaky; a second flake of the same check on the same ticket is a real
+red (rounds interrupted by a host restart do not count). Only when `verify` finishes with red checks
 does the butler dispatch the `diagnose` session step to attribute the failure
 (rework to `build`, reproduce a pre-existing failure on an isolated baseline
 worktree, or ask the owner). Only the owner can accept a red result: keep the

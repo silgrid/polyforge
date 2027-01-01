@@ -368,8 +368,8 @@ export function scripts(
     const { launch, result } = files(run);
     if (!existsSync(result)) return;
     const parsed = read(run, result);
-    const { cause, mark: endMark } = parsed;
-    let { status, text, fields } = parsed;
+    let { cause, status, text, fields } = parsed;
+    const { mark: endMark } = parsed;
     if (cause === 'station_restart') return;
     const { id, log, started, mark: startMark, script }: Launched = JSON.parse(readFileSync(launch, 'utf8'));
     const at: VersionMark = endMark ?? startMark ?? {};
@@ -382,6 +382,7 @@ export function scripts(
           text = `脚本说做完了，但欠的输出不全：${missing.join('；')}`;
         }
       } catch (error) {
+        cause = 'script_error';
         status = 'fail';
         text = `欠项核对出错：${error instanceof PfError ? error.detail : errorText(error)}`;
       }

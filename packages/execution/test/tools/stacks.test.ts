@@ -72,10 +72,13 @@ test("the lock file picks the package manager's commands", async t => {
     for (const [file, body] of [['package.json', manifest], ['tsconfig.json', '{}'], ['e2e/a.mjs', '// carries: src/*'], ...locks.map(lock => [lock, ''])]) save(w.remote, file, body);
     commit(w.remote);
     const { lane } = await w.start();
-    const planned = async (tier: 'light' | 'full') => (await plan(lane.repos, w.dir, { tier })).commands.filter(c => c.name !== 'audit').map(c => c.argv[2]);
-    assert.deepEqual(await planned('full'), expected);
+    const planned = async (tier: 'light' | 'full') => (await plan(lane.repos, w.dir, { tier })).commands.filter(c => c.name !== 'audit');
+    const full = await planned('full');
+    assert.deepEqual(full.map(c => c.argv[2]), expected);
+    assert.equal(full[0].phase, 'setup');
+    assert.deepEqual(full.slice(1, 4).map(c => c.phase), ['fast', 'fast', 'fast']);
     save(w.repo, 'src/a.ts', ''); commit(w.repo);
-    assert.deepEqual(await planned('light'), [...expected.slice(0, 4), 'node e2e/a.mjs']);
+    assert.deepEqual((await planned('light')).map(c => c.argv[2]), [...expected.slice(0, 4), 'node e2e/a.mjs']);
   });
 });
 

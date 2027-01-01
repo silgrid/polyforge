@@ -99,7 +99,7 @@ build → review → sync → verify → publish → merge → 启动智能体�
 - 开：sync 之后，`pf agent start --role step <票> verify`（不带模型）。
 - `tool.done` 醒来后看交接状态与 `cause`：
   - `done`：`pf run check <票> verify` 确认报告和当前 head 的 `plan-light` 齐全 → publish。
-  - `fail` 且**无 `cause`**（脚本跑完、有红灯，交接带失败名单与证据号）：若报告指出检查期间提交已变动 → 回 sync；否则直接派 `diagnose`（`--next diagnose`），不重跑。
+  - `fail` 且**无 `cause`**（脚本跑完有红灯，或结算发现证据过期）：先看交接正文，写着「版本已变动」→ 回 sync；否则直接派 `diagnose`（`--next diagnose`），不重跑。
   - `fail` 且**有 `cause`**（`script_error`、超时、检查跑不起来等脚本自身出错）：重派一次 `verify`；第二次仍出错，停票问用户。
   - `station_restart` 中断（无交接）：重派 `verify`。
 

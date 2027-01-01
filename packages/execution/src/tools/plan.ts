@@ -15,7 +15,7 @@ import type { ToolInputs, ToolOptions } from './index.ts';
 type Options = ToolInputs['/step/plan'];
 export type PlanCommand = {
   name: string; repo: string; cwd: string; argv: string[]; heavy: boolean; exclusive?: true; timeout?: string;
-  phase: 'fast' | 'full' | 'scoped' | 'supplement'; group?: string; requiresEnv?: string[]; requiresCmd?: string[];
+  phase: 'setup' | 'fast' | 'full' | 'scoped' | 'supplement'; group?: string; requiresEnv?: string[]; requiresCmd?: string[];
 };
 const declaration = '.polyforge/verify-scope.conf';
 function analyzer(root: string) {
@@ -66,7 +66,7 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
   const commands: PlanCommand[] = [];
   const hostCommands = new Set<PlanCommand>();
   const deferred: Deferred[] = [];
-  const counts = { fast: 0, full: 0, scoped: 0, supplement: 0 };
+  const counts = { setup: 0, fast: 0, full: 0, scoped: 0, supplement: 0 };
   function add(phase: PlanCommand['phase'], script: string, id?: string, onHost = false) {
     const name = id || `${phase}-${++counts[phase]}`;
     if (commands.some(c => c.name === name)) throw new Error(`Duplicate check: ${name}`);
@@ -129,7 +129,7 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
   else if (stack === 'python') add('fast', 'python -m compileall -q -x "/\\.?venv/" .');
   else if (stack === 'rust') add('fast', 'cargo build --all-targets');
   else if (stack === 'npm') {
-    if (!existsSync(join(root, 'node_modules'))) add('fast', install);
+    if (!existsSync(join(root, 'node_modules'))) add('setup', install);
     if (scripts.lint) add('fast', `${pm} run lint`);
     if (files.includes('tsconfig.json')) add('fast', `${tsc} --noEmit`);
     if (scripts.test) add('fast', `${pm} test`);

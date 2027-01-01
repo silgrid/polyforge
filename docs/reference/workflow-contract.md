@@ -244,7 +244,8 @@ capability checks declared by selected `release_check` entries to decide
 whether those checks belong in `commands` or `deferred`. The planner reads each repository's
 `.polyforge/verify-scope.conf` and applies a nested project's own file
 relative to that project's root. Without a declaration it uses stack
-defaults. The default `light` tier selects checks for changed paths;
+defaults, emitting default dependency installation in its own `setup` phase
+ahead of `fast` checks. The default `light` tier selects checks for changed paths;
 `fast` returns the quick checks and `full` requests the integration bar.
 Read the diagnostics: if the planner cannot resolve the diff base, a
 light plan falls back to the full checks instead of narrowing the tests.

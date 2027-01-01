@@ -532,6 +532,7 @@ test('settle turns a throwing checkOwe into a failed tool.done both normally and
   const handoff = rows(on, 'handoffs.jsonl').at(-1);
   assert.equal(handoff.status, 'fail');
   assert.match(handoff.body, /欠项核对出错.*plan directory removed/);
+  assert.equal(rows(on, 'ledger.jsonl').at(-1).change.cause, 'script_error');
   await e.guard.close();
   await e.die();
 
@@ -543,6 +544,7 @@ test('settle turns a throwing checkOwe into a failed tool.done both normally and
   e = engine(on, { checkOwe });
   await e.guard.recover();
   assert.equal(e.guard.get(id).tool, undefined);
+  assert.equal(rows(on, 'ledger.jsonl').at(-1).change.cause, 'script_error');
   assert.match(rows(on, 'handoffs.jsonl').at(-1).body, /欠项核对出错.*plan directory removed/);
   await e.die();
 });
