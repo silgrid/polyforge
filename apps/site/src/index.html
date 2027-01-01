@@ -65,7 +65,7 @@
               <li class="done"><span class="st"></span>review<em>Claude Code</em><span class="tag">通过</span></li>
               <li class="done"><span class="st"></span>sync<em>主机</em><span class="tag">完成</span></li>
               <li class="run"><span class="st"></span>verify<em>脚本</em><span class="tag">运行中</span></li>
-              <li><span class="st"></span>diagnose<em>Pi</em></li>
+              <li><span class="st"></span>diagnose<em>失败时 · Pi</em></li>
               <li><span class="st"></span>publish<em></em></li>
               <li><span class="st"></span>merge<em></em></li>
             </ol>
@@ -132,7 +132,7 @@
     <p class="section-lead">智能体完成每一步，需要人判断时，工作流会停下来问你。</p>
     <figure class="workflow">
 {{workflowSvg}}
-      <figcaption class="sr-only">工作流示意：工单依次经过构建、审查、同步、验证、诊断、发布 PR、合并七步。人在构建前确认方案、在构建遇到问题时答复、在诊断遇到无法归因的失败时裁定；构建、审查、诊断由 Pi 或 Claude Code 等智能体执行，同步、验证脚本、发布 PR、合并由主机完成；每一步都读写团队记忆。</figcaption>
+      <figcaption class="sr-only">工作流示意：工单依次经过构建、审查、同步、验证、发布 PR、合并六步；验证由脚本执行，仅在失败时进入诊断由智能体归因。人在构建前确认方案、在构建遇到问题时答复、在诊断遇到无法归因的失败时裁定；构建、审查、诊断由 Pi 或 Claude Code 等智能体执行，同步、验证脚本、发布 PR、合并由主机完成；每一步都读写团队记忆。</figcaption>
     </figure>
     <ul class="how-points">
       <li><strong>同一套流程</strong>步骤和验收门槛人人一致</li>
@@ -161,7 +161,7 @@
         </div>
         <div class="b-sum"><span><b>3</b>排队中</span><span><b>2</b>运行中</span><span><b>1</b>等你答复</span><span><b>24</b>已完成</span></div>
         <ul class="b-list">
-          <li><span class="pill run">运行中</span><span class="b-main"><b>web#42</b>登录页在 Safari 上会跳转两次</span><span class="b-who">verify · Pi</span></li>
+          <li><span class="pill run">运行中</span><span class="b-main"><b>web#42</b>登录页在 Safari 上会跳转两次</span><span class="b-who">verify · 脚本</span></li>
           <li><span class="pill ask">等你答复</span><span class="b-main"><b>api#17</b>订单导出按月分片</span><span class="b-who">build 停下 · 等你决定</span></li>
           <li><span class="pill run">运行中</span><span class="b-main"><b>docs#8</b>更新新手入门</span><span class="b-who">review · Claude Code</span></li>
           <li><span class="pill queue">排队中</span><span class="b-main"><b>web#45</b>设置页加深色模式开关</span><span class="b-who">develop · 待认领</span></li>

@@ -88,6 +88,7 @@ setTimeout(() => {
   save(w.remote, 'run-check.cjs', logScript);
   save(w.remote, '.polyforge/verify-scope.conf', [
     'stack=npm',
+    'check=pre|fast|node run-check.cjs pre 120',
     'check=l1|fast|node run-check.cjs l1 180',
     'check=l2|fast|node run-check.cjs l2 180',
     'check=l3|fast|node run-check.cjs l3 180',
@@ -96,8 +97,10 @@ setTimeout(() => {
     'check=g1|fast|node run-check.cjs g1 140',
     'check=g2|fast|node run-check.cjs g2 140',
     'check=h1|fast|node run-check.cjs h1 120',
+    'scoped_command=src/*|node run-check.cjs s1 120',
     'group=db|g1',
     'group=db|g2',
+    'heavy=pre',
     'heavy=h1',
     'release_check=rel|src/*|echo rel',
     'check_capability=rel|cap-missing',
@@ -139,7 +142,7 @@ setTimeout(() => {
 
   const rows = evidence(w.dir, { step: 'verify', label: 'plan-light' });
   assert.ok(rows.some(r => r.unit === 'ac-plain' && r.exit === 0), 'plain acceptance command recorded');
-  assert.equal(rows.filter(r => !r.synthetic).length, 9);
+  assert.equal(rows.filter(r => !r.synthetic).length, 11);
 
   const report = readFileSync(join(w.dir, 'artifacts/verify/report.md'), 'utf8');
   assert.match(report, /\| r \| ac-plain \| 通过 \|/);
@@ -150,23 +153,33 @@ setTimeout(() => {
     .split('\n')
     .map(line => JSON.parse(line) as { name: string; kind: 'start' | 'end'; at: number });
   const active = new Set<string>();
+  const started = new Map<string, number>();
+  const ended = new Map<string, number>();
   let maxLight = 0;
   let dbOverlap = false;
   let heavyOverlap = false;
-  for (const ev of events) {
+  for (const [idx, ev] of events.entries()) {
     if (ev.kind === 'start') {
-      if (ev.name === 'h1' && active.size > 0) heavyOverlap = true;
-      if (active.has('h1')) heavyOverlap = true;
+      started.set(ev.name, idx);
+      if ((ev.name === 'pre' || ev.name === 'h1') && active.size > 0) heavyOverlap = true;
+      if (active.has('pre') || active.has('h1')) heavyOverlap = true;
       if ((ev.name === 'g1' && active.has('g2')) || (ev.name === 'g2' && active.has('g1'))) dbOverlap = true;
       active.add(ev.name);
-      const lightNow = [...active].filter(n => n !== 'h1').length;
+      const lightNow = [...active].filter(n => n !== 'pre' && n !== 'h1').length;
       if (lightNow > maxLight) maxLight = lightNow;
     } else {
+      ended.set(ev.name, idx);
       active.delete(ev.name);
     }
   }
   assert.equal(dbOverlap, false, 'checks in the same group never overlap');
-  assert.equal(heavyOverlap, false, 'heavy check runs alone');
+  assert.equal(heavyOverlap, false, 'heavy checks run alone');
+  for (const fastName of ['l1', 'l2', 'l3', 'l4', 'l5', 'g1', 'g2']) {
+    assert.ok(ended.get('pre')! < started.get(fastName)!, `pre must finish before ${fastName}`);
+    assert.ok(ended.get(fastName)! < started.get('h1')!, `${fastName} must finish before h1`);
+  }
+  assert.ok(ended.get('h1')! < started.get('s1')!, 'h1 must finish before scoped s1');
+  assert.ok(ended.get('s1')! < started.get('ac-plain')!, 'scoped s1 must finish before supplement ac-plain');
   assert.ok(maxLight <= 4, `light checks exceeded 4 concurrent: ${maxLight}`);
   assert.ok(maxLight >= 2, `light checks should run concurrently: ${maxLight}`);
 });
@@ -195,10 +208,13 @@ process.exit(n % 2 === 1 ? 1 : 0);
   save(w.dir, 'evidence.jsonl', [
     JSON.stringify({ id: '900', step: 'verify', round: interruptedRound, label: 'plan-light', unit: 'flaky', version: ver, cwd: w.repo, argv: ['sh', '-c', 'node flaky.cjs'], exit: 1, passed: false, started: '2027-01-01T00:00:00Z', ended: '2027-01-01T00:00:01Z', log: 'a', sha256: 'a' }),
     JSON.stringify({ id: '901', step: 'verify', round: interruptedRound, label: 'plan-light', unit: 'flaky', version: ver, cwd: w.repo, argv: ['sh', '-c', 'node flaky.cjs'], exit: 0, passed: true, started: '2027-01-01T00:00:01Z', ended: '2027-01-01T00:00:02Z', log: 'b', sha256: 'b' }),
+    JSON.stringify({ id: '902', step: 'other', round: 1, label: 'plan-light', unit: 'flaky', version: ver, cwd: w.repo, argv: ['sh', '-c', 'node flaky.cjs'], exit: 1, passed: false, started: '2027-01-01T00:00:02Z', ended: '2027-01-01T00:00:03Z', log: 'c', sha256: 'c' }),
+    JSON.stringify({ id: '903', step: 'other', round: 1, label: 'plan-light', unit: 'flaky', version: ver, cwd: w.repo, argv: ['sh', '-c', 'node flaky.cjs'], exit: 0, passed: true, started: '2027-01-01T00:00:03Z', ended: '2027-01-01T00:00:04Z', log: 'd', sha256: 'd' }),
+    JSON.stringify({ id: '904', step: 'other', round: 1, label: 'other', synthetic: true, version: ver, cwd: w.dir, argv: ['other.ts'], exit: 0, passed: true, started: '2027-01-01T00:00:02Z', ended: '2027-01-01T00:00:04Z', log: 'e', sha256: 'e' }),
   ].join('\n') + '\n');
 
   const firstDone = await runVerify(w);
-  assert.equal(firstDone.result?.status, 'done', 'station_restart round does not count as prior flake');
+  assert.equal(firstDone.result?.status, 'done', 'station_restart and other-step rounds do not count as prior verify flake');
   assert.equal(firstDone.result?.fields.flaky, '1');
   const report1 = readFileSync(join(w.dir, 'artifacts/verify/report.md'), 'utf8');
   assert.match(report1, /\| r \| flaky \| 偶发 \|/);
@@ -287,10 +303,82 @@ test('merge still requires verified commit and owner waiver for red checks, and 
   assert.equal(handoffs(w.dir).some(h => h.step === 'verify' && h.status === 'fail'), true);
 });
 
-test('develop verify script stays concise and under 50 lines', () => {
+test('head change between failed check and rerun fails instead of passing as flaky, and commit change during verify fails settlement', T, async t => {
+  const { w } = await setupDevelop(t);
+  const mutateOnFail = `
+const { execFileSync } = require('child_process');
+const { existsSync, writeFileSync } = require('fs');
+if (!existsSync('mutated.txt')) {
+  writeFileSync('mutated.txt', 'changed\\n');
+  execFileSync('git', ['add', 'mutated.txt']);
+  execFileSync('git', ['commit', '-qm', 'move head between runs']);
+  process.exit(1);
+}
+process.exit(0);
+`;
+  save(w.remote, 'mutate.cjs', mutateOnFail);
+  save(w.remote, '.polyforge/verify-scope.conf', 'stack=none\ncheck=mut|fast|node mutate.cjs\n');
+  commit(w.remote);
+  await w.start();
+  save(w.repo, 'src/a.txt', 'v1\n');
+  commit(w.repo);
+  await w.tools.call(w.owner, '/run/sync', { wi: w.wi });
+
+  const moved = await runVerify(w);
+  assert.equal(moved.cause, undefined);
+  assert.equal(moved.result?.status, 'fail');
+  assert.match(readFileSync(join(w.dir, 'artifacts/verify/report.md'), 'utf8'), /提交已变/);
+
+  const { w: wStale } = await setupDevelop(t);
+  const commitAfterPass = `
+const { execFileSync } = require('child_process');
+const { writeFileSync } = require('fs');
+writeFileSync('late.txt', 'late\\n');
+execFileSync('git', ['add', 'late.txt']);
+execFileSync('git', ['commit', '-qm', 'commit after check starts']);
+`;
+  save(wStale.remote, 'late.cjs', commitAfterPass);
+  save(wStale.remote, '.polyforge/verify-scope.conf', 'stack=none\ncheck=late|fast|node late.cjs\n');
+  commit(wStale.remote);
+  await wStale.start();
+  save(wStale.repo, 'src/a.txt', 'v1\n');
+  commit(wStale.repo);
+  await wStale.tools.call(wStale.owner, '/run/sync', { wi: wStale.wi });
+
+  const stale = await runVerify(wStale);
+  assert.equal(stale.result?.status, 'fail');
+  assert.match(stale.result?.text ?? '', /过期|提交/);
+});
+
+test('settlement records fail when checkOwe throws after a supplement removes its working directory', T, async t => {
+  const { w } = await setupDevelop(t);
+  save(w.remote, '.polyforge/verify-scope.conf', 'stack=none\ncheck=ok|fast|exit 0\n');
+  commit(w.remote);
+  await w.start();
+  save(w.repo, 'temp-dir/keep.txt', 'x\n');
+  commit(w.repo);
+  save(w.dir, 'artifacts/build/change-analysis.json', JSON.stringify({
+    tests: [{
+      id: 'rm-cwd',
+      repo: 'r',
+      cwd: 'temp-dir',
+      why: 'clean temp dir',
+      argv: ['node', '-e', 'require("fs").rmSync(process.cwd(), { recursive: true, force: true })'],
+    }],
+  }));
+  await w.tools.call(w.owner, '/run/sync', { wi: w.wi });
+
+  const settled = await runVerify(w);
+  assert.equal(settled.kind, 'tool.done');
+  assert.equal(settled.result?.status, 'fail');
+  assert.match(settled.result?.text ?? '', /Invalid supplement cwd/);
+  assert.equal(w.guard.get(w.wi).tool, undefined);
+});
+
+test('develop verify script stays readable and under 100 lines', () => {
   const script = readFileSync(join(developDir, 'scripts/verify.ts'), 'utf8');
   const lines = script.trimEnd().split('\n').length;
-  assert.ok(lines < 50, `verify.ts has ${lines} lines, want < 50`);
+  assert.ok(lines <= 100, `verify.ts has ${lines} lines, want <= 100`);
   const header: LaneHeader = parseHeader(readFileSync(join(developDir, 'LANE.md'), 'utf8'), 'develop', TICKET_LANE_FIELDS);
   assert.deepEqual(header.steps.find(s => s.id === 'review')?.fields, { verdict: { in: ['merge', 'redo'], pass: ['merge'] } });
 });

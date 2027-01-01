@@ -1,4 +1,4 @@
-      <svg class="wf wf-wide" viewBox="0 0 1168 350" aria-hidden="true" focusable="false">
+      <svg class="wf wf-wide" viewBox="0 0 1040 390" aria-hidden="true" focusable="false">
       <defs><marker id="wf-ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="wf-arh" d="M1 1 9 5 1 9z"/></marker></defs>
       <text class="wf-row" x="20" y="58">团队</text>
       <text class="wf-row" x="20" y="262">智能体</text>
@@ -34,34 +34,35 @@
       <text class="wf-node-s" x="516" y="187" text-anchor="middle">sync</text>
       <path class="wf-line" d="M566 170H592" marker-end="url(#wf-ar)"/>
       <rect class="wf-node wf-node-on" x="594" y="140" width="100" height="60" rx="12"/>
-      <text class="wf-node-t" x="644" y="167" text-anchor="middle">验证</text>
+      <text class="wf-node-t" x="644" y="167" text-anchor="middle">验证脚本</text>
       <text class="wf-node-s" x="644" y="187" text-anchor="middle">verify</text>
       <path class="wf-line" d="M694 170H720" marker-end="url(#wf-ar)"/>
+      <path class="wf-dash" d="M644 200V232" marker-end="url(#wf-ar)"/>
+      <text class="wf-node-s" x="652" y="220">失败时</text>
+      <rect class="wf-node" x="594" y="236" width="100" height="56" rx="12"/>
+      <text class="wf-node-t" x="644" y="261" text-anchor="middle">诊断</text>
+      <text class="wf-node-s" x="644" y="280" text-anchor="middle">diagnose</text>
+      <path class="wf-dash" d="M694 264H726"/>
+      <rect class="wf-agent" x="728" y="249" width="32.4" height="30" rx="15"/>
+      <text class="wf-agent-t" x="744.2" y="269" text-anchor="middle">Pi</text>
+      <rect class="wf-human" x="592" y="36" width="104" height="34" rx="17"/>
+      <circle class="wf-human-i" cx="610" cy="53" r="5"/>
+      <text class="wf-human-t" x="652" y="58" text-anchor="middle">裁定异常</text>
+      <path class="wf-dash wf-dash-h" d="M644 70V138"/>
       <rect class="wf-node" x="722" y="140" width="100" height="60" rx="12"/>
-      <text class="wf-node-t" x="772" y="167" text-anchor="middle">诊断</text>
-      <text class="wf-node-s" x="772" y="187" text-anchor="middle">diagnose</text>
+      <text class="wf-node-t" x="772" y="167" text-anchor="middle">发布 PR</text>
+      <text class="wf-node-s" x="772" y="187" text-anchor="middle">publish</text>
       <path class="wf-line" d="M822 170H848" marker-end="url(#wf-ar)"/>
-      <path class="wf-dash" d="M772 200V236"/>
-      <rect class="wf-agent" x="755.8" y="238" width="32.4" height="30" rx="15"/>
-      <text class="wf-agent-t" x="772" y="258" text-anchor="middle">Pi</text>
-      <rect class="wf-human" x="720" y="36" width="104" height="34" rx="17"/>
-      <circle class="wf-human-i" cx="738" cy="53" r="5"/>
-      <text class="wf-human-t" x="780" y="58" text-anchor="middle">裁定异常</text>
-      <path class="wf-dash wf-dash-h" d="M772 70V138"/>
       <rect class="wf-node" x="850" y="140" width="100" height="60" rx="12"/>
-      <text class="wf-node-t" x="900" y="167" text-anchor="middle">发布 PR</text>
-      <text class="wf-node-s" x="900" y="187" text-anchor="middle">publish</text>
-      <path class="wf-line" d="M950 170H976" marker-end="url(#wf-ar)"/>
-      <rect class="wf-node" x="978" y="140" width="100" height="60" rx="12"/>
-      <text class="wf-node-t" x="1028" y="167" text-anchor="middle">合并</text>
-      <text class="wf-node-s" x="1028" y="187" text-anchor="middle">merge</text>
-      <path class="wf-line" d="M1078 170H1110" marker-end="url(#wf-ar)"/>
-      <circle class="wf-end" cx="1130" cy="170" r="18"/><path class="wf-end-i" d="M1122 170l5.5 5.5 10-11"/>
-      <text class="wf-node-s" x="1130" y="210" text-anchor="middle">已合并</text>
-      <rect class="wf-mem" x="20" y="298" width="1128" height="40" rx="12"/>
-      <text class="wf-mem-t" x="584.0" y="323" text-anchor="middle"><tspan class="wf-mem-k">团队记忆</tspan>　每一步都读取项目记忆，并把新的经验和裁定写回去，下一张工单直接用上</text>
+      <text class="wf-node-t" x="900" y="167" text-anchor="middle">合并</text>
+      <text class="wf-node-s" x="900" y="187" text-anchor="middle">merge</text>
+      <path class="wf-line" d="M950 170H982" marker-end="url(#wf-ar)"/>
+      <circle class="wf-end" cx="1002" cy="170" r="18"/><path class="wf-end-i" d="M994 170l5.5 5.5 10-11"/>
+      <text class="wf-node-s" x="1002" y="210" text-anchor="middle">已合并</text>
+      <rect class="wf-mem" x="20" y="328" width="1000" height="40" rx="12"/>
+      <text class="wf-mem-t" x="520.0" y="353" text-anchor="middle"><tspan class="wf-mem-k">团队记忆</tspan>　每一步都读取项目记忆，并把新的经验和裁定写回去，下一张工单直接用上</text>
       </svg>
-      <svg class="wf wf-tall" viewBox="0 0 360 968" aria-hidden="true" focusable="false">
+      <svg class="wf wf-tall" viewBox="0 0 360 906" aria-hidden="true" focusable="false">
       <defs><marker id="wf-ar2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="wf-arh" d="M1 1 9 5 1 9z"/></marker></defs>
       <rect class="wf-card" x="20" y="8" width="320" height="64" rx="12"/>
       <text class="wf-card-k" x="36" y="34">工单 web#42</text>
@@ -94,29 +95,30 @@
       <text class="wf-node-s" x="180" y="413" text-anchor="middle">sync</text>
       <path class="wf-line" d="M180 426V468" marker-end="url(#wf-ar2)"/>
       <rect class="wf-node wf-node-on" x="118" y="470" width="124" height="58" rx="12"/>
-      <text class="wf-node-t" x="180" y="496" text-anchor="middle">验证</text>
+      <text class="wf-node-t" x="180" y="496" text-anchor="middle">验证脚本</text>
       <text class="wf-node-s" x="180" y="515" text-anchor="middle">verify</text>
-      <path class="wf-line" d="M180 528V570" marker-end="url(#wf-ar2)"/>
-      <rect class="wf-node" x="118" y="572" width="124" height="58" rx="12"/>
-      <text class="wf-node-t" x="180" y="598" text-anchor="middle">诊断</text>
-      <text class="wf-node-s" x="180" y="617" text-anchor="middle">diagnose</text>
-      <path class="wf-line" d="M180 630V672" marker-end="url(#wf-ar2)"/>
-      <path class="wf-dash" d="M242 601H286.0"/>
-      <rect class="wf-agent" x="286.0" y="587" width="40.0" height="28" rx="14"/>
-      <text class="wf-agent-t wf-sm" x="306" y="606" text-anchor="middle">Pi</text>
-      <rect class="wf-human" x="8" y="587" width="92" height="28" rx="14"/>
-      <text class="wf-human-t wf-sm" x="54" y="606" text-anchor="middle">裁定异常</text>
-      <path class="wf-dash wf-dash-h" d="M100 601H118"/>
-      <rect class="wf-node" x="118" y="674" width="124" height="58" rx="12"/>
-      <text class="wf-node-t" x="180" y="700" text-anchor="middle">发布 PR</text>
-      <text class="wf-node-s" x="180" y="719" text-anchor="middle">publish</text>
-      <path class="wf-line" d="M180 732V774" marker-end="url(#wf-ar2)"/>
-      <rect class="wf-node" x="118" y="776" width="124" height="58" rx="12"/>
-      <text class="wf-node-t" x="180" y="802" text-anchor="middle">合并</text>
-      <text class="wf-node-s" x="180" y="821" text-anchor="middle">merge</text>
-      <path class="wf-line" d="M180 834V876" marker-end="url(#wf-ar2)"/>
-      <circle class="wf-end" cx="180" cy="896" r="18"/><path class="wf-end-i" d="M172 896l5.5 5.5 10-11"/>
-      <text class="wf-node-s" x="214" y="901">已合并</text>
-      <rect class="wf-mem" x="20" y="928" width="320" height="34" rx="10"/>
-      <text class="wf-mem-t wf-sm" x="180" y="950" text-anchor="middle"><tspan class="wf-mem-k">团队记忆</tspan>　每一步读取并写回经验与裁定</text>
+      <path class="wf-line" d="M180 528V610" marker-end="url(#wf-ar2)"/>
+      <path class="wf-dash" d="M242 499H306V514" marker-end="url(#wf-ar2)"/>
+      <text class="wf-node-s" x="274" y="492" text-anchor="middle">失败时</text>
+      <rect class="wf-node" x="258" y="516" width="94" height="52" rx="12"/>
+      <text class="wf-node-t" x="305" y="540" text-anchor="middle">诊断</text>
+      <text class="wf-node-s" x="305" y="558" text-anchor="middle">diagnose</text>
+      <path class="wf-dash" d="M305 568V580"/>
+      <rect class="wf-agent" x="285.0" y="580" width="40.0" height="24" rx="12"/>
+      <text class="wf-agent-t wf-sm" x="305" y="596" text-anchor="middle">Pi</text>
+      <rect class="wf-human" x="8" y="485" width="92" height="28" rx="14"/>
+      <text class="wf-human-t wf-sm" x="54" y="504" text-anchor="middle">裁定异常</text>
+      <path class="wf-dash wf-dash-h" d="M100 499H118"/>
+      <rect class="wf-node" x="118" y="612" width="124" height="58" rx="12"/>
+      <text class="wf-node-t" x="180" y="638" text-anchor="middle">发布 PR</text>
+      <text class="wf-node-s" x="180" y="657" text-anchor="middle">publish</text>
+      <path class="wf-line" d="M180 670V712" marker-end="url(#wf-ar2)"/>
+      <rect class="wf-node" x="118" y="714" width="124" height="58" rx="12"/>
+      <text class="wf-node-t" x="180" y="740" text-anchor="middle">合并</text>
+      <text class="wf-node-s" x="180" y="759" text-anchor="middle">merge</text>
+      <path class="wf-line" d="M180 772V814" marker-end="url(#wf-ar2)"/>
+      <circle class="wf-end" cx="180" cy="834" r="18"/><path class="wf-end-i" d="M172 834l5.5 5.5 10-11"/>
+      <text class="wf-node-s" x="214" y="839">已合并</text>
+      <rect class="wf-mem" x="20" y="866" width="320" height="34" rx="10"/>
+      <text class="wf-mem-t wf-sm" x="180" y="888" text-anchor="middle"><tspan class="wf-mem-k">团队记忆</tspan>　每一步读取并写回经验与裁定</text>
       </svg>

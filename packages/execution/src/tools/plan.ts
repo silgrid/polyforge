@@ -226,7 +226,7 @@ function supplement(repos: Repo[], dir: string, only?: string): PlanCommand[] {
     }
     if (hasFile) {
       const filePath = resolve(repo.dir, test.file);
-      if (relative(repo.dir, filePath).startsWith('..') || !existsSync(filePath)) {
+      if (relative(repo.dir, filePath).startsWith('..') || !existsSync(filePath) || !statSync(filePath).isFile()) {
         throw new Error(`Missing test file ${test.file}`);
       }
       if (hasMarker && !text(repo.dir, test.file).includes(test.marker)) {

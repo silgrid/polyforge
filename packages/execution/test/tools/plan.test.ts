@@ -77,6 +77,9 @@ test('change analysis only adds existing tests up to the cap, and allows ordinar
   assert.deepEqual((await plan(lane.repos, w.dir, {})).commands.at(-1)?.argv, plain.argv);
   analysis([{ repo: 'r', file: 'one', argv: ['echo', 'file-only'], why: 'file exists' }]);
   assert.deepEqual((await plan(lane.repos, w.dir, {})).commands.at(-1)?.argv, ['echo', 'file-only']);
+  save(w.repo, 'subdir/item.txt', 'x\n');
+  analysis([{ repo: 'r', file: 'subdir', argv: ['echo', 'dir-not-file'], why: 'directory should fail' }]);
+  await assert.rejects(() => plan(lane.repos, w.dir, {}), /Missing test file/);
   analysis([{ repo: 'r', marker: 'first', argv: ['echo', 'marker-only'], why: 'bad' }]);
   await assert.rejects(() => plan(lane.repos, w.dir, {}), /Invalid supplement/);
   analysis([plain, plain]);
