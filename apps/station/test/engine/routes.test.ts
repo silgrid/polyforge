@@ -382,7 +382,7 @@ test('a submitted ticket is claimed and opened by the host: one card through the
   await opened('wi_ticket');
   const openedCard = await card('wi_ticket');
   assert.match(openedCard.workflowVersion, /^sha256:[0-9a-f]{12}$/);
-  assert.deepEqual(openedCard, { ...base, workflow: 'develop', workflowVersion: openedCard.workflowVersion, stepCount: 6,
+  assert.deepEqual(openedCard, { ...base, workflow: 'develop', workflowVersion: openedCard.workflowVersion, stepCount: 7,
     status: 'butler_starting', group: 'running' });
   assert.deepEqual([new Set(hub.claims).size, c.starts.list(), c.claims.pending()], [1, [], []]);
 });
