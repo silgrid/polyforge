@@ -214,9 +214,9 @@ test('phone 390px wide supports tryout on both agent and skill editors', async (
   await capture(page, 'phone-390-skill-tryout-stale', ['light']);
 });
 
-test('failed tryout close keeps pane open with error, 404 close succeeds, and 404 drops queued messages', async ({ page }) => {
+test('failed tryout close keeps pane open with error for retry and closing clears queued messages', async ({ page }) => {
   await openAgents(page);
-  let deleteAttempt = 0;
+  let deleteStatus = 409;
   let promptStatus = 503;
   let trySessionId = '';
   page.on('response', async response => {
@@ -228,16 +228,24 @@ test('failed tryout close keeps pane open with error, 404 close succeeds, and 40
     if (json?.sessionId) trySessionId = json.sessionId;
   });
   await page.route('**/api/sessions/*/delete', async route => {
-    deleteAttempt++;
-    const body = deleteAttempt === 1 ? { error: '会话正在停止，请重试。' } : { ok: false, outcome: 'refused', error: 'Session not found.' };
-    if (deleteAttempt <= 2) return route.fulfill({ status: deleteAttempt === 1 ? 409 : 404, contentType: 'application/json', body: JSON.stringify(body) });
+    if (deleteStatus) {
+      const status = deleteStatus;
+      deleteStatus = status === 409 ? 404 : 0;
+      return route.fulfill({
+        status,
+        contentType: 'application/json',
+        body: JSON.stringify(status === 409 ? { error: '会话正在停止，请重试。' } : { ok: false, outcome: 'refused', error: 'Session not found.' }),
+      });
+    }
     return route.fallback();
   });
   await page.route('**/api/agent/*', async route => {
     const path = new URL(route.request().url()).pathname;
-    if (path === `/api/agent/${trySessionId}` && route.request().method() === 'POST' && route.request().postDataJSON()?.type === 'prompt') {
-      const body = promptStatus === 404 ? { ok: false, outcome: 'refused', error: 'Session not found.' } : { error: 'busy' };
-      return route.fulfill({ status: promptStatus, contentType: 'application/json', body: JSON.stringify(body) });
+    if (path !== '/api/agent/new' && route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as Record<string, unknown> | null;
+      if (body?.type === 'prompt' && trySessionId && path === `/api/agent/${trySessionId}`) {
+        return route.fulfill({ status: promptStatus, contentType: 'application/json', body: JSON.stringify(promptStatus === 404 ? { ok: false, outcome: 'refused', error: 'Session not found.' } : { error: 'busy' }) });
+      }
     }
     return route.fallback();
   });

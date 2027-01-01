@@ -12,7 +12,7 @@ import { fixtureKey, nativeHost, repo } from './fixtures/native-host.ts';
 import { owner } from '../src/services.ts';
 
 test('station hides tryout sessions from pf agent list, AIHub reporting, blocks pf agent start and rejects mail replies to tryout', { timeout: 30_000 }, async t => {
-  const { root, services, pf, session, makeAgent, latest } = await agentWorld(t, { projects: ['default/polyforge'] });
+  const { root, services, pf, session, makeAgent, latest, restart } = await agentWorld(t, { projects: ['default/polyforge'] });
   const peerId = await session();
   const id = await makeAgent({ name: '草稿测试员', prompt: '旧版提示词。' });
   await services.sessions.agents.change(owner, { action: 'draft', id });
@@ -56,9 +56,11 @@ test('station hides tryout sessions from pf agent list, AIHub reporting, blocks 
 
   const editId = (await services.sessions.ensure(owner, { type: 'ensure_session', draft: id })).sessionId;
   services.sessions.hostFor(services.sessions.store.sessions.get(editId)!);
-  services.mailbox.accept({ id: 'go-on:upgrade-edit', from: 'user:owner@localhost', to: `session:${editId}`,
-    text: '主机刚重启过，后台任务已停。', at: new Date().toISOString(), source: 'system' });
-  await eventually(() => assert.ok(latest(editId).prompts.some(text => text.includes('主机刚重启过'))));
+  void services.sessions.turn(owner, { id: editId, text: '帮我改草稿' }).catch(() => {});
+  await eventually(() => assert.equal(latest(editId)?.prompts.length, 1));
+  services.leaveGoOn();
+  await restart({ stop: true });
+  await eventually(() => assert.match(latest(editId).prompts.at(-1)!, /主机刚重启过/));
 });
 
 test('workspace deregistration ignores tryout session count and deletes tryout sessions without touching workspace files', { timeout: 30_000 }, async t => {
