@@ -5,7 +5,7 @@ import { Button, ConfirmActionDialog, ErrorDetail, LibraryList, LibraryTags, Saf
 import type { DraftEditorHost } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
-import { agentHasTimers, agentTypeTags, useAgents } from '../agents.ts';
+import { agentHasListeners, agentHasTimers, agentTypeTags, useAgents } from '../agents.ts';
 import type { AgentsClient, AgentsIcon } from '../agents.ts';
 import { agentTexts } from '../drafts.ts';
 import { onDutyRow } from '../LiaisonRestart.tsx';
@@ -31,7 +31,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   onAsked: () => void;
   onOpenHubs: () => void;
 }) {
-  const { agents, drafts, handover, timers, error, change, reload, refresh, latestDraft } = useAgents(client);
+  const { agents, drafts, handover, timers, listeners, error, change, reload, refresh, latestDraft } = useAgents(client);
   const shares = useShares('agent');
   const page = useRef<HTMLElement>(null);
   const [tab, switchTab] = useShareTab(shares);
@@ -87,7 +87,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
       builtin: row.builtin,
       origin: row.origin,
       author,
-      typeTags: agentTypeTags(row, agentHasTimers(timers, row.id)),
+      typeTags: agentTypeTags(row, agentHasTimers(timers, row.id), agentHasListeners(listeners, row.id)),
       modified: Boolean((row.builtin || row.origin) && row.version),
       officialNews: Boolean(row.news),
       shareKind: 'agent',
@@ -106,10 +106,11 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   }
 
   const deletingTimers = Boolean(deleting.subject && timers?.[deleting.subject.id]?.timers.length);
+  const deletingListeners = Boolean(deleting.subject && listeners?.[deleting.subject.id]?.listeners.length);
   const deletingShared = Boolean(deleting.subject && hasOnlineShare('agent', deleting.subject.id, deleting.subject.shared, shares.rows, shares.error));
   const deletePoints = [
     '已经打开的会话不受影响。',
-    `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、没保存的修改' : ''}${deletingTimers ? '、定时器' : ''}和编辑它的聊天一起删掉。`,
+    `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、没保存的修改' : ''}${deletingTimers ? '、定时器' : ''}${deletingListeners ? '、监听' : ''}和编辑它的聊天一起删掉。`,
     ...(deletingShared ? ['AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。'] : []),
   ];
   const draftRows = unsaved.length > 0
@@ -183,7 +184,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
           folded={installedFolded} onToggleFold={() => setInstalledFolded(!installedFolded)}
           renderRow={renderRow} emptyCustom="暂无自定义智能体，点右上角「新建智能体」创建。" emptySearch="没有匹配的智能体。" />
         {agent && <AgentDetail key={agent.id} picked={selected} {...settings} {...lock(agent.id)} hostHandover={handover}
-          agent={agent} timers={timers?.[agent.id]} icon={Icon} shares={shares}
+          agent={agent} timers={timers?.[agent.id]} listeners={listeners?.[agent.id]} icon={Icon} shares={shares}
           change={input => changeDetail(agent.id, input)} onRefresh={refresh} onReload={reload}
           sessions={sessions} onStart={onStart} onTalk={onTalk}
           editing={opening.busy} onEdit={() => editDetail(agent.id)}

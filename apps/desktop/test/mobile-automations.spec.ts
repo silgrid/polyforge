@@ -87,4 +87,14 @@ test('phone switches between list and detail and handles the enable confirmation
   await detail(page).getByRole('button', { name: '返回列表', exact: true }).click();
   await expect(list(page)).toBeVisible();
   await expect(detail(page)).toBeHidden();
+
+  await list(page).getByRole('button', { name: /^检查待审 PR/ }).click();
+  const eventsCard = detail(page).getByRole('region', { name: '事件', exact: true });
+  await expect(eventsCard).toContainText('已消费');
+  await expect(eventsCard).toContainText('未消费');
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const editor = main(page).getByRole('region', { name: '自动化编辑页' });
+  await expect(editor).toBeVisible();
+  const editorOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(editorOverflow).toBeLessThanOrEqual(1);
 });

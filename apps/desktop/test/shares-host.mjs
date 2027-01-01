@@ -91,6 +91,9 @@ export function createSharesHost(options = {}, ports) {
       if (!origin) return [{ error: '这一项不是从 AIHub 安装的。', ok: false, outcome: 'refused' }, 409];
       const row = findRow(input.kind, origin.hub, origin.user, origin.item);
       if (!row) return [{ error: '这一项在 AIHub 上已经不在了，请刷新后重试。', ok: false, outcome: 'refused' }, 404];
+      if (input.kind === 'automation' && input.hash && input.hash !== row.hash) {
+        return [{ error: '这个自动化任务在 AIHub 上又有新改动，请重新查看脚本后再确认。', reason: 'changed', ok: false, outcome: 'refused' }, 409];
+      }
       const nextOrigin = { hub: row.hub, user: row.user_id, item: row.item, by: row.user_name, version: row.version, at: row.shared_at, hash: row.hash };
       port.adopt(input.id, structuredClone(row.content), nextOrigin);
       return [{ ok: true, row: strip(row) }];

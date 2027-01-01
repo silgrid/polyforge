@@ -331,7 +331,9 @@ export class PageClient {
 
   skillDraftSession(skill: string): Promise<Session> { return this.editingSession({ skill }); }
 
-  private async editingSession(subject: { draft: string } | { skill: string }): Promise<Session> {
+  automationDraftSession(automation: string): Promise<Session> { return this.editingSession({ automation }); }
+
+  private async editingSession(subject: { draft: string } | { skill: string } | { automation: string }): Promise<Session> {
     try {
       const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', ...subject } }) as { sessionId: string; harness: Harness; cwd: string };
       return { id: response.sessionId, harness: response.harness, cwd: response.cwd, title: '', archived: false, workspace: null, general: false };

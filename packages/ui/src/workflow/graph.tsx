@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { LaneStep, LaneTrialRow } from '@polyforge/contract';
-import { runText } from './model.ts';
+import { budgetText, runText } from './model.ts';
 import './graph.css';
 export type LaneGraphProps = { steps: LaneStep[]; trial?: LaneTrialRow; backLabel?: string };
 type CaptionLine = { text: string; title?: string };
@@ -11,7 +11,8 @@ function reached(step: LaneStep, trial: LaneTrialRow): Reached {
   return times ? { state: 'reached', text: times > 1 ? `走了 ${times} 次` : '走到了' } : { state: 'unreached', text: '' };
 }
 function captionLines(step: LaneStep, mark?: Reached): CaptionLine[] {
-  return [{ text: `${runText(step)}${step.budget ? ` · ${step.budget}` : ''}` }, ...(mark ? [{ text: mark.text }] : [])];
+  const budget = budgetText(step.budget);
+  return [{ text: `${runText(step)}${budget ? ` · ${budget}` : ''}` }, ...(mark ? [{ text: mark.text }] : [])];
 }
 export function LaneGraph({ steps, trial, backLabel = '返工' }: LaneGraphProps) {
   const arrow = useId();

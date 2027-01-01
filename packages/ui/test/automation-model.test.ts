@@ -1,7 +1,9 @@
-// carries: packages/ui/src/automation/model.ts, packages/ui/src/automation/api.ts
+// carries: packages/ui/src/automation/model.ts, packages/ui/src/automation/api.ts, packages/ui/src/workitem/labels.tsx, packages/ui/src/workflow/model.ts
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import type { Automation, AutomationsReply } from '@polyforge/contract';
+import { buildSync } from 'esbuild';
+import type { Automation, AutomationsReply, ShareRow } from '@polyforge/contract';
 import { HostError, partitionLibrary } from '@polyforge/ui/kit/browser';
 import { createAutomationStore } from '../src/automation/api.ts';
 import {
@@ -13,6 +15,18 @@ import {
   scheduleDetailText,
   scheduleSummary,
 } from '../src/automation/model.ts';
+import * as workflowModel from '../src/workflow/model.ts';
+
+function loadTsx<T>(relPath: string): T {
+  const code = buildSync({
+    entryPoints: [new URL(relPath, import.meta.url).pathname],
+    bundle: true, jsx: 'automatic', external: ['react'], format: 'cjs', write: false, loader: { '.css': 'empty' },
+  }).outputFiles[0].text;
+  const mod = { exports: {} };
+  const req = createRequire(import.meta.url);
+  new Function('module', 'require', code)(mod, req);
+  return mod.exports as T;
+}
 
 function sample(overrides: Partial<Automation> = {}): Automation {
   return {
@@ -159,4 +173,34 @@ test('createAutomationStore tracks writingIds while a write is in flight and bum
   assert.equal(store.snapshot().writingIds.has('pr-watch'), false);
   assert.equal(store.snapshot().writeRevs['pr-watch'], 1);
   assert.equal(store.snapshot().reply?.automations[0]?.enabled, false);
+});
+
+test('automationTags reflects AIHub published and update badges from share rows', () => {
+  const origin = { hub: 'team', user: 'u1', by: '周遥', item: 'pr-watch', version: 'v1', hash: 'h1', at: '2026-12-30 10:00' };
+  const rows: ShareRow[] = [
+    {
+      hub: 'team', kind: 'automation', user_id: 'u1', user_name: '周遥', item: 'pr-watch',
+      name: 'PR 巡检', note: '', version: 'v2', hash: 'h2', shared_at: '2027-01-01T08:00:00Z',
+      mine: false, removable: false,
+    },
+  ];
+  const installed = sample({ id: 'pr-watch', origin, enabled: false });
+  const tags = automationTags(installed, { shareRows: rows, author: '周遥' });
+  assert.deepEqual(tags.map(tag => tag.label), ['AIHub · 周遥', '重复', '有更新', '已停用']);
+});
+
+test('workflow status labels translate waiting and stopped and budgetText formats short durations in Chinese', () => {
+  const { statusLabel } = loadTsx<typeof import('../src/workitem/labels.tsx')>('../src/workitem/labels.tsx');
+  const budgetText = (workflowModel as { budgetText?: (budget: string | undefined) => string }).budgetText;
+  assert.equal(statusLabel('waiting'), '等你答复');
+  assert.equal(statusLabel('stopped'), '已暂停');
+  assert.equal(typeof budgetText, 'function');
+  assert.equal(budgetText!('30m'), '30 分钟');
+  assert.equal(budgetText!('15m'), '15 分钟');
+  assert.equal(budgetText!('1h'), '1 小时');
+  assert.equal(budgetText!('1h30m'), '1 小时 30 分');
+  assert.equal(budgetText!('45s'), '45 秒');
+  assert.equal(budgetText!('500ms'), '500 毫秒');
+  assert.equal(budgetText!(undefined), '');
+  assert.equal(budgetText!('custom'), 'custom');
 });

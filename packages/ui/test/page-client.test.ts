@@ -73,7 +73,12 @@ test('the editing session of an agent draft or a skill is asked for by its id, a
   assert.deepEqual(await client.agentDraftSession('d1'),
     { id: 's1', harness: 'codex', cwd, title: '', archived: false, workspace: null, general: false });
   await client.skillDraftSession('ticket-talk');
-  assert.deepEqual(bodies, [['/api/agent/new', { type: 'ensure_session', draft: 'd1' }], ['/api/agent/new', { type: 'ensure_session', skill: 'ticket-talk' }]]);
+  await client.automationDraftSession('pr-watch');
+  assert.deepEqual(bodies, [
+    ['/api/agent/new', { type: 'ensure_session', draft: 'd1' }],
+    ['/api/agent/new', { type: 'ensure_session', skill: 'ticket-talk' }],
+    ['/api/agent/new', { type: 'ensure_session', automation: 'pr-watch' }],
+  ]);
   const refusing = new PageClient(async () => { throw new HttpError('主机请求失败（HTTP 409）：没有可用的 Harness', 409, { error: '没有可用的 Harness' }); });
   await assert.rejects(refusing.agentDraftSession('d1'), { message: '没有可用的 Harness' });
 });

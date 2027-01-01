@@ -504,7 +504,19 @@ export function App({ transport }: { transport: BrowserTransport }) {
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
               {dataBlocked}</EmptyState>}
         </div>}
-        <AutomationCenterPage state={state} />
+        <AutomationCenterPage
+          state={state}
+          renderSession={(session, { onBusy, onChanged, onBeforeSend, reopen }) => connection && (
+            <EditingSessionSlot
+              title="自动化编辑会话"
+              {...editingProps(connection, session, reopen)}
+              onBusy={onBusy}
+              onToolEnd={onChanged}
+              onRefresh={onChanged}
+              onBeforeSend={onBeforeSend}
+            />
+          )}
+        />
         {aihubOpen && <div className="shell-center-page">
           <DashboardView
             key={connection?.key}

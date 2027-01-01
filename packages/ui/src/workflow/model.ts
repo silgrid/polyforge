@@ -4,6 +4,24 @@ import {
 } from '@polyforge/contract';
 import { oweKey, parseAgent, splitHead } from '@polyforge/workflow/model';
 import { HttpError } from '../kit/requests/index.ts';
+export function budgetText(budget: string | undefined): string {
+  const value = budget?.trim();
+  if (!value) return '';
+  const parts: string[] = [];
+  let at = 0;
+  for (const match of value.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h)/g)) {
+    if (match.index !== at) return value;
+    const amount = match[1]!;
+    const unit = match[2]!;
+    parts.push(unit === 'h' ? `${amount} 小时` : unit === 'm' ? `${amount} 分钟` : unit === 's' ? `${amount} 秒` : `${amount} 毫秒`);
+    at = match.index + match[0].length;
+  }
+  if (!at || at !== value.length) return value;
+  if (parts.length > 1 && parts.at(-1)?.endsWith(' 分钟')) {
+    parts[parts.length - 1] = parts.at(-1)!.replace(/ 分钟$/, ' 分');
+  }
+  return parts.join(' ');
+}
 export function versionText(value: string | undefined) {
   if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
 }
@@ -115,7 +133,7 @@ function lineDiff(label: string, before: string, after: string) {
 }
 const stepInfo = (step: LaneStep, backLabel: string) => {
   const parts = [`执行 ${runText(step)}`];
-  if (step.budget) parts.push(`时限 ${step.budget}`);
+  if (step.budget) parts.push(`时限 ${budgetText(step.budget)}`);
   if (step.back?.length) parts.push(`${backLabel} ${step.back.join('、')}`);
   if (step.brief) parts.push(`说明路径 ${step.brief}`);
   const extra: Record<string, unknown> = { ...step };
@@ -151,7 +169,9 @@ export function diffContent(
     const left: Record<string, unknown> = { ...prev };
     const right: Record<string, unknown> = { ...step };
     if (prev.run !== step.run) parts.push(`执行 ${runText(prev)} → ${runText(step)}`);
-    if ((prev.budget ?? '') !== (step.budget ?? '')) parts.push(`时限 ${prev.budget || '主机默认'} → ${step.budget || '主机默认'}`);
+    if ((prev.budget ?? '') !== (step.budget ?? '')) {
+      parts.push(`时限 ${budgetText(prev.budget) || '主机默认'} → ${budgetText(step.budget) || '主机默认'}`);
+    }
     if ((prev.back ?? []).join(',') !== (step.back ?? []).join(',')) {
       parts.push(`${backLabel} ${prev.back?.join('、') || '无'} → ${step.back?.join('、') || '无'}`);
     }

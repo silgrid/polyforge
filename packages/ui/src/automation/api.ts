@@ -3,12 +3,34 @@ import { errorText } from '@polyforge/contract';
 import type {
   AutomationChange,
   AutomationDetailReply,
+  AutomationDraft,
+  AutomationEvent,
   AutomationRunOutputReply,
   AutomationsReply,
+  AutomationVersions,
 } from '@polyforge/contract';
-import { connectionLost, hostJson, usePoll, usePolledRead, useReadAgain } from '@polyforge/ui/kit/browser';
+import {
+  connectionLost,
+  createHeldTexts,
+  hostJson,
+  usePoll,
+  usePolledRead,
+  useReadAgain,
+} from '@polyforge/ui/kit/browser';
 
 const endpoint = '/api/automations';
+
+export type AutomationDraftField = 'name' | 'slug' | 'note' | 'script';
+
+export type AutomationChangeResult = AutomationsReply & {
+  version?: string;
+  newVersion?: string;
+};
+
+export const automationTexts = createHeldTexts<AutomationDraft, AutomationDraftField>(
+  (draft, field) => draft[field] ?? '',
+  (draft, field) => Boolean(draft.problem) && field !== 'script',
+);
 
 export function readAutomations(signal?: AbortSignal): Promise<AutomationsReply> {
   return hostJson(endpoint, { signal }) as Promise<AutomationsReply>;
@@ -22,11 +44,25 @@ export function readAutomationDetail(id: string, signal?: AbortSignal): Promise<
   return hostJson(`${endpoint}/${encodeURIComponent(id)}`, { signal }) as Promise<AutomationDetailReply>;
 }
 
+export function readAutomationVersions(id: string, signal?: AbortSignal): Promise<AutomationVersions> {
+  return hostJson(`${endpoint}/${encodeURIComponent(id)}/versions`, { signal }) as Promise<AutomationVersions>;
+}
+
 export function readAutomationRunOutput(id: string, runId: string, signal?: AbortSignal): Promise<AutomationRunOutputReply> {
   return hostJson(
     `${endpoint}/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}`,
     { signal },
   ) as Promise<AutomationRunOutputReply>;
+}
+
+export function retryEventDelivery(
+  eventId: string,
+  listenerId: string,
+): Promise<{ ok: true; event?: AutomationEvent }> {
+  return hostJson(
+    `/api/events/${encodeURIComponent(eventId)}/deliveries/${encodeURIComponent(listenerId)}/retry`,
+    { method: 'POST', body: {} },
+  ) as Promise<{ ok: true; event?: AutomationEvent }>;
 }
 
 type StoreState = {
@@ -46,6 +82,7 @@ export function createAutomationStore(
 
   function publish(next: StoreState) {
     state = next;
+    if (state.reply) automationTexts.dropReplaced(state.reply.drafts);
     for (const listener of listeners) listener();
   }
 
@@ -55,6 +92,10 @@ export function createAutomationStore(
     if (active) next.add(id);
     else next.delete(id);
     return next;
+  }
+
+  function versionOf(reply: AutomationsReply | undefined, id?: string): string | undefined {
+    return id ? reply?.automations.find(row => row.id === id)?.version : undefined;
   }
 
   return {
@@ -75,18 +116,21 @@ export function createAutomationStore(
         publish({ ...state, error: errorText(caught) });
       }
     },
-    async change(input: AutomationChange): Promise<AutomationsReply> {
+    async change(input: AutomationChange): Promise<AutomationChangeResult> {
       const id = 'id' in input ? input.id : undefined;
       turn += 1;
       if (id) publish({ ...state, writingIds: withWriting(id, true) });
       try {
         const reply = await write(input);
         turn += 1;
+        const targetId = reply.saved ?? id;
+        const before = versionOf(state.reply, targetId);
+        const version = versionOf(reply, targetId);
         const writeRevs = id
           ? { ...state.writeRevs, [id]: (state.writeRevs[id] ?? 0) + 1 }
           : state.writeRevs;
         publish({ reply, error: undefined, writingIds: withWriting(id, false), writeRevs });
-        return reply;
+        return { ...reply, ...(version && { version }), ...(version && version !== before && { newVersion: version }) };
       } catch (caught) {
         if (id) publish({ ...state, writingIds: withWriting(id, false) });
         throw caught;
@@ -102,42 +146,54 @@ export function useAutomations(enabled = true) {
   const reload = useCallback(() => setRevision(count => count + 1), []);
   const lost = useReadAgain(reload);
 
+  const automations = state.reply?.automations ?? [];
+  const drafts = state.reply?.drafts ?? [];
+  const trialRunning = automations.some(row => row.trial?.status === 'running')
+    || drafts.some(row => row.trial?.status === 'running');
+
   usePoll(
     async signal => {
       if (!enabled) return;
       await store.read(lost, signal);
     },
-    enabled ? 15_000 : undefined,
-    [enabled, revision],
+    enabled ? (trialRunning ? 2_000 : 15_000) : undefined,
+    [enabled, revision, trialRunning],
     enabled,
   );
 
   const change = useCallback((input: AutomationChange) => store.change(input), [store]);
+  const latestDraft = useCallback(
+    (id: string) => store.snapshot().reply?.drafts.find(row => row.id === id),
+    [store],
+  );
 
   return {
-    automations: state.reply?.automations ?? [],
-    drafts: state.reply?.drafts ?? [],
+    automations,
+    drafts,
     loaded: state.reply !== undefined,
     error: state.error,
     writingIds: state.writingIds,
     writeRevs: state.writeRevs,
     change,
     reload,
+    latestDraft,
   };
 }
 
-export function useAutomationDetail(id: string | undefined, refreshToken: number, fastPoll: boolean) {
+export function useAutomationDetail(id: string | undefined, refreshKey: string, fastPoll: boolean) {
+  const [rev, setRev] = useState({ key: refreshKey, num: 0 });
+  if (rev.key !== refreshKey) setRev({ key: refreshKey, num: rev.num + 1 });
   const read = useCallback(
     async (targetId: string, signal: AbortSignal) => ({
       detail: await readAutomationDetail(targetId, signal),
-      token: refreshToken,
+      token: refreshKey,
     }),
-    [refreshToken],
+    [refreshKey],
   );
-  const polled = usePolledRead(id, read, fastPoll ? 5_000 : 15_000, refreshToken);
+  const polled = usePolledRead(id, read, fastPoll ? 2_000 : 15_000, rev.num);
   return {
     detail: polled.value?.detail,
-    synced: polled.value?.token === refreshToken,
+    synced: polled.value?.token === refreshKey,
     error: polled.error ? errorText(polled.error) : undefined,
     loading: polled.reading,
     reload: polled.refresh,

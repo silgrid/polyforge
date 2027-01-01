@@ -86,3 +86,38 @@
 .automation-dialog-script { display: grid; gap: 8px; min-width: 0; }
 .automation-dialog-script .automation-code-box { max-height: 200px; border: var(--hair) solid var(--line); border-radius: var(--r8);
   background: var(--sub); }
+
+.automation-editor-block { display: grid; gap: 8px; min-width: 0; }
+.automation-schedule-detail { display: grid; gap: 8px; min-width: 0; }
+.automation-date-input { width: auto; min-width: 148px; }
+.automation-timeout-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.automation-timeout-row .automation-timeout-input { flex: none; width: 96px; }
+.automation-topic-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.automation-topic-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 4px 2px 6px;
+  border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--sub); }
+.automation-topic-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.automation-topic-add .pf-inline-input { flex: 1 1 180px; width: auto; min-width: 0; }
+.automation-script-editor { display: grid; gap: 6px; min-width: 0; }
+.automation-script-input { font-family: var(--mono); font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.55; tab-size: 2; }
+
+.automation-trial-actions { margin-inline-start: auto; display: flex; gap: 6px; }
+.automation-trial-body { display: grid; gap: 10px; padding: 12px 14px; min-width: 0; }
+.automation-trial-reason { margin: 0; color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.automation-trial-section { display: grid; gap: 6px; min-width: 0; }
+.automation-trial-section h3 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-semibold); }
+.automation-trial-events { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.automation-trial-event { display: grid; gap: 4px; padding: 8px 10px; border: var(--hair) solid var(--line);
+  border-radius: var(--r8); background: var(--sub); min-width: 0; }
+
+.automation-delivery-list { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; min-width: 0; }
+.automation-delivery-wrap { display: grid; gap: 4px; min-width: 0; }
+.automation-delivery-row { display: grid; gap: 4px; padding: 7px 10px; border: var(--hair) solid var(--line);
+  border-radius: var(--r8); background: var(--sub); min-width: 0; }
+.automation-delivery-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0;
+  font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.automation-delivery-agent { font-weight: var(--pf-ui-medium); }
+.automation-delivery-meta { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.automation-delivery-ops { margin-inline-start: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.automation-delivery-error { margin: 0; color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.45; overflow-wrap: anywhere; }

@@ -3,6 +3,7 @@ import { nextTimerAt, zonedTime } from '@polyforge/session/host';
 const now = () => Date.now();
 const min = 60_000;
 const oncePattern = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/;
+const slugPattern = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 
 function nextRunAt(schedule, after) {
   if (schedule.kind === 'continuous') return undefined;
@@ -82,6 +83,50 @@ const bridgeScript = [
   'process.exit(1);',
 ].join('\n');
 
+function pickText(row) {
+  return {
+    name: row.name,
+    note: row.note ?? '',
+    script: row.script,
+    schedule: structuredClone(row.schedule),
+    topics: [...(row.topics ?? [])],
+    ...(row.timeoutMinutes !== undefined && { timeoutMinutes: row.timeoutMinutes }),
+  };
+}
+
+function sameText(a, b) {
+  return JSON.stringify(pickText(a)) === JSON.stringify(pickText(b));
+}
+
+function linesBetween(before, after) {
+  const left = before.split('\n');
+  const right = after.split('\n');
+  const out = [];
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    if (left[i] === right[i]) {
+      if (left[i] !== undefined) out.push({ text: left[i] });
+    } else {
+      if (left[i] !== undefined) out.push({ change: 'remove', text: left[i] });
+      if (right[i] !== undefined) out.push({ change: 'add', text: right[i] });
+    }
+  }
+  return out;
+}
+
+function diffText(before, after) {
+  const pairs = [
+    ['name', before.name, after.name],
+    ['note', before.note ?? '', after.note ?? ''],
+    ['schedule', JSON.stringify(before.schedule), JSON.stringify(after.schedule)],
+    ['topics', (before.topics ?? []).join('\n'), (after.topics ?? []).join('\n')],
+    ['timeoutMinutes', String(before.timeoutMinutes ?? ''), String(after.timeoutMinutes ?? '')],
+    ['script', before.script, after.script],
+  ];
+  return pairs
+    .filter(([, oldVal, newVal]) => oldVal !== newVal)
+    .map(([part, oldVal, newVal]) => ({ part, lines: linesBetween(oldVal, newVal) }));
+}
+
 function defaultSeed() {
   const base = now();
   return [
@@ -140,7 +185,16 @@ function defaultSeed() {
           source: 'automation',
           automationId: 'ci-failure-watch',
           runId: 'run-ci-1',
-          deliveries: [],
+          deliveries: [
+            {
+              listenerId: 'lst-ci-coder',
+              agentId: 'coder',
+              status: 'pending',
+              attempts: 4,
+              lastError: '账号额度已用完，请稍后重试',
+              notifiedFailed: true,
+            },
+          ],
         },
       ],
       pendingEvents: [],
@@ -188,7 +242,16 @@ function defaultSeed() {
           startedAt: base - 60 * min,
           endedAt: base - 60 * min + 1_800,
           durationMs: 1_800,
-          events: [],
+          outputTail: 'scanning review-requested PRs...\nfound 1 PR (already seen)',
+          events: [
+            {
+              topic: 'github.review',
+              id: 'https://github.com/silgrid/polyforge/pull/412',
+              title: 'PR #412 修登录页重试逻辑',
+              seen: true,
+              at: base - 60 * min,
+            },
+          ],
         },
       },
       runs: [
@@ -232,7 +295,25 @@ function defaultSeed() {
           source: 'automation',
           automationId: 'pr-review-watch',
           runId: 'run-pr-3',
-          deliveries: [],
+          deliveries: [
+            {
+              listenerId: 'lst-pr-review',
+              agentId: 'review',
+              status: 'consumed',
+              sessionId: 'seed-pi',
+              deliveredAt: base - 2 * min + 500,
+              consumedAt: base - 2 * min + 2_000,
+              attempts: 1,
+            },
+            {
+              listenerId: 'lst-pr-coder',
+              agentId: 'coder',
+              status: 'pending',
+              attempts: 2,
+              lastError: '尚未登录 Claude Code',
+              nextRetryAt: base + 5 * min,
+            },
+          ],
         },
         {
           eventId: 'evt-pr-1',
@@ -313,6 +394,7 @@ function defaultSeed() {
           startedAt: base - 5 * min,
           endedAt: base - 5 * min + 2_000,
           durationMs: 2_000,
+          outputTail: '扫描昨日新增问题...\n发出 2 条事件',
           events: [
             { topic: 'triage.daily', id: 'issue-101', title: '登录页二维码超时', seen: false, at: base - 5 * min },
             { topic: 'triage.daily', id: 'issue-102', title: '导出表格偶发 502', seen: false, at: base - 5 * min },
@@ -367,9 +449,42 @@ function defaultSeed() {
   ];
 }
 
-export function createAutomationsFixture(options) {
+export function createAutomationsFixture(options, onDropSession) {
   const source = options === undefined ? defaultSeed() : structuredClone(options.rows ?? []);
-  const entries = new Map(source.map(entry => [entry.automation.id, entry]));
+  const entries = new Map();
+  const drafts = new Map();
+  const seenKeys = new Set();
+  let draftSeq = 0;
+  let trialSeq = 0;
+  let versionSeq = 0;
+
+  for (const raw of source) {
+    const entry = structuredClone(raw);
+    const ver = entry.automation.version;
+    entry.history = {
+      ...(entry.automation.origin && { official: { at: entry.automation.origin.at, text: pickText(entry.automation) } }),
+      versions: ver ? [{ version: ver, at: ver, text: pickText(entry.automation), shared: entry.automation.shared ?? [] }] : [],
+    };
+    entries.set(entry.automation.id, entry);
+    for (const ev of entry.events ?? []) seenKeys.add(`${ev.topic}\0${ev.id}`);
+  }
+  for (const draft of structuredClone(options?.drafts ?? [])) drafts.set(draft.id, draft);
+
+  function syncShared(entry) {
+    const marks = entry.history.versions.flatMap(v => v.shared ?? []);
+    if (marks.length) entry.automation.shared = marks;
+    else delete entry.automation.shared;
+  }
+
+  function isVersionShared(entry, version) {
+    if (!version) return false;
+    return Boolean(entry.history.versions.find(v => v.version === version)?.shared?.length);
+  }
+
+  function nextVersionLabel() {
+    versionSeq += 1;
+    return `2027-01-01 10:${String(versionSeq).padStart(2, '0')}`;
+  }
 
   function project(entry) {
     const runs = entry.runs.map(({ fullOutput: _full, truncated: _trunc, ...run }) => run);
@@ -380,19 +495,67 @@ export function createAutomationsFixture(options) {
     };
   }
 
-  function listReply() {
-    return [{ automations: [...entries.values()].map(project), drafts: [] }];
+  function projectDraft(draft) {
+    const entry = entries.get(draft.id);
+    if (!entry) return structuredClone(draft);
+    const base = draft.base;
+    const untouched = Boolean(draft.untouched) || (draft.schedule && sameText(draft, entry.automation));
+    const moved = Boolean(!untouched && base && !sameText(base, entry.automation));
+    const canOverwrite = Boolean(
+      !moved && entry.automation.version && !isVersionShared(entry, entry.automation.version),
+    );
+    const { base: _b, ...rest } = draft;
+    return {
+      ...structuredClone(rest),
+      ...(untouched ? { untouched: true } : {
+        ...(moved && { moved: true }),
+        save: { next: nextVersionLabel(), ...(canOverwrite && { overwrite: entry.automation.version }) },
+      }),
+    };
+  }
+
+  function listReply(extra = {}) {
+    return [{
+      automations: [...entries.values()].map(project),
+      drafts: [...drafts.values()].map(projectDraft),
+      ...extra,
+    }];
+  }
+
+  function pendingOf(trial) {
+    if (!trial || trial.status === 'running') return [];
+    return trial.events
+      .filter(ev => !seenKeys.has(`${ev.topic}\0${ev.id}`))
+      .map(ev => ({ ...ev, seen: false }));
   }
 
   function detailReply(id) {
     const entry = entries.get(id);
-    if (!entry) return [{ error: '没有这个自动化任务。' }, 404];
-    const projected = project(entry);
+    const draft = drafts.get(id);
+    if (!entry && !draft) return [{ error: '没有这个自动化任务。' }, 404];
+    const projected = entry ? project(entry) : undefined;
     return [{
-      automation: projected,
-      runs: projected.runs ?? [],
-      events: entry.events,
-      pendingEvents: entry.pendingEvents,
+      ...(projected && { automation: projected }),
+      ...(draft && { draft: projectDraft(draft) }),
+      runs: projected?.runs ?? [],
+      events: entry?.events ?? [],
+      pendingEvents: entry ? entry.pendingEvents : pendingOf(draft?.trial),
+    }];
+  }
+
+  function versionsReply(id) {
+    const entry = entries.get(id);
+    if (!entry) return [{ error: '没有这个自动化任务。' }, 404];
+    const current = pickText(entry.automation);
+    return [{
+      ...(entry.history.official && { official: entry.history.official }),
+      versions: entry.history.versions.map(v => ({
+        version: v.version,
+        at: v.at,
+        text: v.text,
+        changes: entry.history.official ? diffText(entry.history.official.text, v.text) : diffText(v.text, current),
+        ...(v.shared?.length && { shared: v.shared }),
+      })),
     }];
   }
 
@@ -404,22 +567,72 @@ export function createAutomationsFixture(options) {
     return [{ run, output: fullOutput ?? run.outputTail ?? '', ...(truncated && { truncated: true }) }];
   }
 
+  function makeTrial(target, existingEntry) {
+    const at = now();
+    const runId = `trial-${++trialSeq}`;
+    const topic = target.topics?.[0] ?? 'default';
+    const baseEvents = options?.trialEvents?.[target.id ?? existingEntry?.automation.id] ?? [
+      ...(existingEntry?.events?.[0] ? [{
+        topic: existingEntry.events[0].topic,
+        id: existingEntry.events[0].id,
+        title: existingEntry.events[0].title,
+        seen: true,
+        at,
+      }] : []),
+      {
+        topic,
+        id: `trial-item-${trialSeq}`,
+        title: `试跑发现新条目 #${trialSeq}`,
+        data: { source: 'trial', seq: trialSeq },
+        seen: seenKeys.has(`${topic}\0trial-item-${trialSeq}`),
+        at,
+      },
+    ];
+    return {
+      runId,
+      status: 'ok',
+      startedAt: at,
+      endedAt: at + 1_200,
+      durationMs: 1_200,
+      outputTail: `试跑完成：检查脚本 ${target.name || target.id}，发出 ${baseEvents.length} 条事件`,
+      events: baseEvents.map(ev => ({ ...ev, seen: seenKeys.has(`${ev.topic}\0${ev.id}`) })),
+    };
+  }
+
+  function applyPending(entry, pending, existing, runId) {
+    if (pending.length === 0) return;
+    if (existing === 'skip') {
+      for (const item of pending) seenKeys.add(`${item.topic}\0${item.id}`);
+      return;
+    }
+    for (const item of pending) {
+      seenKeys.add(`${item.topic}\0${item.id}`);
+      entry.events.unshift({
+        eventId: `evt-${item.id}-${now()}`,
+        topic: item.topic,
+        id: item.id,
+        title: item.title,
+        ...(item.data !== undefined && { data: item.data }),
+        at: now(),
+        source: 'automation',
+        automationId: entry.automation.id,
+        ...(runId && { runId }),
+        ...(entry.hasListeners ? {} : { noListener: true }),
+        deliveries: [],
+      });
+    }
+  }
+
   function updateRun(id, runId, patch) {
     const entry = entries.get(id);
     const run = entry?.runs.find(item => item.id === runId);
     if (!entry || !run) return false;
-    if (patch.appendOutput) {
-      run.fullOutput = `${run.fullOutput ?? ''}${patch.appendOutput}`;
-    }
-    if (patch.fullOutput !== undefined) {
-      run.fullOutput = patch.fullOutput;
-    }
+    if (patch.appendOutput) run.fullOutput = `${run.fullOutput ?? ''}${patch.appendOutput}`;
+    if (patch.fullOutput !== undefined) run.fullOutput = patch.fullOutput;
     if (patch.status !== undefined) {
       const continuousOk = entry.automation.schedule.kind === 'continuous' && patch.status === 'ok';
       run.status = continuousOk ? 'failed' : patch.status;
-      if (continuousOk && patch.reason === undefined) {
-        run.reason = '持续运行脚本意外退出';
-      }
+      if (continuousOk && patch.reason === undefined) run.reason = '持续运行脚本意外退出';
       if (run.status !== 'running') {
         const at = now();
         run.endedAt = at;
@@ -428,16 +641,172 @@ export function createAutomationsFixture(options) {
         entry.automation.running = entry.runs.some(item => item.status === 'running');
       }
     }
-    if (patch.reason !== undefined) {
-      run.reason = patch.reason;
-    }
+    if (patch.reason !== undefined) run.reason = patch.reason;
     return true;
+  }
+
+  function retryDelivery(eventId, listenerId) {
+    for (const entry of entries.values()) {
+      const event = entry.events.find(row => row.eventId === eventId);
+      if (!event) continue;
+      const delivery = event.deliveries.find(row => row.listenerId === listenerId);
+      if (!delivery) return [{ error: '找不到这条投递。', ok: false, outcome: 'refused' }, 404];
+      if (delivery.status !== 'pending' || !delivery.notifiedFailed) {
+        return [{ error: '正在处理，不用再送。', ok: false, outcome: 'refused' }, 409];
+      }
+      delete delivery.notifiedFailed;
+      delete delivery.lastError;
+      delivery.attempts += 1;
+      delivery.nextRetryAt = now() + min;
+      return [{ ok: true, event }];
+    }
+    return [{ error: '找不到这条投递。', ok: false, outcome: 'refused' }, 404];
   }
 
   function change(input) {
     const { action, id, existing } = input ?? {};
+    if (action === 'draft' && id === undefined) {
+      const existingFresh = [...drafts.values()].find(d => d.fresh && d.untouched);
+      if (existingFresh) return listReply({ saved: existingFresh.id });
+      const draftId = `auto-draft-${++draftSeq}`;
+      drafts.set(draftId, {
+        id: draftId, name: '', note: '', slug: '', topics: [], script: '', fresh: true, untouched: true,
+      });
+      return listReply({ saved: draftId });
+    }
+    if (action === 'draft') {
+      const entry = entries.get(id);
+      if (!entry) return [{ error: '没有这个自动化任务。' }, 404];
+      if (!drafts.has(id)) {
+        drafts.set(id, {
+          id,
+          ...pickText(entry.automation),
+          base: pickText(entry.automation),
+          untouched: true,
+        });
+      }
+      return listReply({ saved: id });
+    }
+    if (action === 'draft-change') {
+      const draft = drafts.get(id);
+      if (!draft) return [{ error: '这份草稿已经不在了。' }, 404];
+      const contentChanged = input.script !== undefined || input.schedule !== undefined || input.topics !== undefined;
+      for (const field of ['name', 'note', 'script', 'schedule', 'topics', 'slug']) {
+        if (input[field] !== undefined) draft[field] = structuredClone(input[field]);
+      }
+      if (input.timeoutMinutes === null) delete draft.timeoutMinutes;
+      else if (input.timeoutMinutes !== undefined) draft.timeoutMinutes = input.timeoutMinutes;
+      delete draft.untouched;
+      if (contentChanged) delete draft.trial;
+      return listReply();
+    }
+    if (action === 'draft-drop') {
+      if (!drafts.has(id)) return [{ error: '这份草稿已经不在了。' }, 404];
+      drafts.delete(id);
+      onDropSession?.(id);
+      return listReply();
+    }
+    if (action === 'trial') {
+      const draft = drafts.get(id);
+      const entry = entries.get(id);
+      if (!draft && !entry) return [{ error: '没有这个自动化任务。' }, 404];
+      const target = draft ?? entry.automation;
+      if (!String(target.script ?? '').trim()) return [{ error: '脚本不能为空。' }, 400];
+      const trial = makeTrial(target, entry);
+      if (draft) draft.trial = trial;
+      else {
+        entry.automation.trial = trial;
+        entry.pendingEvents = pendingOf(trial);
+      }
+      return listReply({ runId: trial.runId });
+    }
+    if (action === 'trial-stop') {
+      const draft = drafts.get(id);
+      const entry = entries.get(id);
+      const trial = draft?.trial ?? entry?.automation.trial;
+      if (trial && trial.status === 'running') {
+        trial.status = 'stopped';
+        trial.reason = '已停止';
+        trial.endedAt = now();
+        trial.durationMs = Math.max(0, trial.endedAt - trial.startedAt);
+      }
+      return listReply();
+    }
+    if (action === 'draft-save') {
+      const draft = drafts.get(id);
+      if (!draft) return [{ error: '这份草稿已经不在了。' }, 404];
+      const existingEntry = entries.get(id);
+      if (!existingEntry) {
+        const slug = String(draft.slug ?? '').trim();
+        if (!slugPattern.test(slug)) return [{ error: '调用名格式不对。' }, 400];
+        if (entries.has(slug)) return [{ error: `调用名「${slug}」已被占用，请换一个。`, reason: 'taken' }, 409];
+        if (!String(draft.name ?? '').trim() || !draft.schedule || !String(draft.script ?? '').trim()) {
+          return [{ error: '请填写完整的名称、计划和脚本。' }, 400];
+        }
+        const ver = nextVersionLabel();
+        const text = pickText(draft);
+        const created = {
+          automation: {
+            id: slug,
+            ...text,
+            version: ver,
+            enabled: false,
+            running: false,
+            ...(draft.trial && { trial: draft.trial }),
+          },
+          runs: [],
+          events: [],
+          pendingEvents: pendingOf(draft.trial),
+          history: { versions: [{ version: ver, at: ver, text, shared: [] }] },
+        };
+        entries.set(slug, created);
+        drafts.delete(id);
+        onDropSession?.(id);
+        return listReply({ saved: slug });
+      }
+      const pending = existingEntry.automation.enabled ? pendingOf(draft.trial) : [];
+      if (pending.length > 0 && existing === undefined) {
+        return [{
+          error: `现在就有 ${pending.length} 条事件，要处理吗？`,
+          reason: 'existing-events',
+          count: pending.length,
+          events: pending,
+        }, 409];
+      }
+      const text = pickText(draft);
+      if (input.overwrite === true && existingEntry.automation.version) {
+        const row = existingEntry.history.versions.find(v => v.version === existingEntry.automation.version);
+        if (row) row.text = text;
+      } else {
+        const ver = nextVersionLabel();
+        existingEntry.history.versions.push({ version: ver, at: ver, text, shared: [] });
+        existingEntry.automation.version = ver;
+      }
+      Object.assign(existingEntry.automation, text);
+      if (draft.trial) existingEntry.automation.trial = draft.trial;
+      if (pending.length > 0) applyPending(existingEntry, pending, existing, draft.trial?.runId);
+      existingEntry.pendingEvents = pendingOf(existingEntry.automation.trial);
+      drafts.delete(id);
+      onDropSession?.(id);
+      return listReply({ saved: id });
+    }
+
     const entry = typeof id === 'string' ? entries.get(id) : undefined;
     if (!entry) return [{ error: '没有这个自动化任务。' }, 404];
+    if (action === 'use') {
+      const target = input.version === undefined
+        ? entry.history.official?.text
+        : entry.history.versions.find(v => v.version === input.version)?.text;
+      if (!target) return [{ error: '没有这个版本。' }, 404];
+      Object.assign(entry.automation, pickText(target));
+      if (input.version === undefined) delete entry.automation.version;
+      else entry.automation.version = input.version;
+      return listReply();
+    }
+    if (action === 'keep') {
+      delete entry.automation.news;
+      return listReply();
+    }
     if (action === 'enable') {
       if (entry.automation.enabled) return listReply();
       if (entry.pendingEvents.length > 0 && existing === undefined) {
@@ -449,24 +818,7 @@ export function createAutomationsFixture(options) {
         }, 409];
       }
       if (entry.pendingEvents.length > 0) {
-        if (existing === 'send') {
-          const runId = entry.automation.trial?.runId;
-          for (const item of entry.pendingEvents) {
-            entry.events.unshift({
-              eventId: `evt-${item.id}-${now()}`,
-              topic: item.topic,
-              id: item.id,
-              title: item.title,
-              ...(item.data !== undefined && { data: item.data }),
-              at: now(),
-              source: 'automation',
-              automationId: id,
-              ...(runId && { runId }),
-              ...(entry.hasListeners ? {} : { noListener: true }),
-              deliveries: [],
-            });
-          }
-        }
+        applyPending(entry, entry.pendingEvents, existing, entry.automation.trial?.runId);
         entry.pendingEvents = [];
       }
       const at = now();
@@ -475,12 +827,7 @@ export function createAutomationsFixture(options) {
       if (entry.automation.schedule.kind === 'continuous') {
         entry.automation.running = true;
         delete entry.automation.nextAt;
-        entry.runs.unshift({
-          id: `run-live-${at}`,
-          startedAt: at,
-          status: 'running',
-          fullOutput: 'started\n',
-        });
+        entry.runs.unshift({ id: `run-live-${at}`, startedAt: at, status: 'running', fullOutput: 'started\n' });
       } else {
         entry.automation.running = false;
         const nextAt = nextRunAt(entry.automation.schedule, at);
@@ -506,16 +853,81 @@ export function createAutomationsFixture(options) {
     }
     if (action === 'delete') {
       entries.delete(id);
+      drafts.delete(id);
+      onDropSession?.(id);
       return listReply();
     }
     return [{ error: '自动化请求无效。' }, 400];
   }
 
+  const sharePort = {
+    take(id, version) {
+      const entry = entries.get(id);
+      const found = entry?.history.versions.find(v => v.version === version);
+      if (!entry || !found) return { error: { error: '没有这个版本。' }, status: 404 };
+      return {
+        item: id,
+        name: found.text.name,
+        note: found.text.note,
+        version,
+        content: pickText(found.text),
+      };
+    },
+    mark(id, version, mark) {
+      const entry = entries.get(id);
+      const found = entry?.history.versions.find(v => v.version === version);
+      if (!entry || !found) return;
+      found.shared = [...(found.shared ?? []).filter(m => !(m.hub === mark.hub && m.hash === mark.hash)), mark];
+      syncShared(entry);
+    },
+    install({ content, origin }, as) {
+      const slug = (as ?? origin.item).trim();
+      if (!slugPattern.test(slug)) return { error: { error: '调用名格式不对。' }, status: 400 };
+      if (entries.has(slug)) return { error: { error: `调用名「${slug}」已被占用，请换一个。`, reason: 'taken' }, status: 409 };
+      const text = pickText(content);
+      entries.set(slug, {
+        automation: { id: slug, ...text, enabled: false, running: false, origin },
+        runs: [],
+        events: [],
+        pendingEvents: [],
+        history: { official: { at: origin.at, text }, versions: [] },
+      });
+      return { id: slug };
+    },
+    compare(id, incoming) {
+      const entry = entries.get(id);
+      return {
+        news: diffText(entry.history.official.text, incoming),
+        mine: diffText(incoming, pickText(entry.automation)),
+      };
+    },
+    adopt(id, incoming, origin) {
+      const entry = entries.get(id);
+      const text = pickText(incoming);
+      entry.history.official = { at: origin.at, text };
+      Object.assign(entry.automation, text);
+      entry.automation.origin = origin;
+      delete entry.automation.version;
+      delete entry.automation.news;
+    },
+    keep(id, hash) {
+      const entry = entries.get(id);
+      if (entry?.automation.origin) entry.automation.origin = { ...entry.automation.origin, seen: hash };
+    },
+    origin: id => entries.get(id)?.automation.origin,
+  };
+
   return {
     updateRun,
+    editing: id => drafts.has(id),
+    sharePort,
     route(method, pathname, searchParams, input) {
       if (pathname === '/api/automations') {
         return method === 'GET' ? listReply() : change(input);
+      }
+      const versionsMatch = /^\/api\/automations\/([^/]+)\/versions$/.exec(pathname);
+      if (versionsMatch && method === 'GET') {
+        return versionsReply(decodeURIComponent(versionsMatch[1]));
       }
       const runMatch = /^\/api\/automations\/([^/]+)\/runs\/([^/]+)$/.exec(pathname);
       if (runMatch && method === 'GET') {
@@ -525,11 +937,17 @@ export function createAutomationsFixture(options) {
       if (detailMatch && method === 'GET') {
         return detailReply(decodeURIComponent(detailMatch[1]));
       }
+      const retryMatch = /^\/api\/events\/([^/]+)\/deliveries\/([^/]+)\/retry$/.exec(pathname);
+      if (retryMatch && method === 'POST') {
+        return retryDelivery(decodeURIComponent(retryMatch[1]), decodeURIComponent(retryMatch[2]));
+      }
       if (pathname === '/api/automation-events' && method === 'GET') {
         const topic = searchParams.get('topic');
         const automationId = searchParams.get('automationId');
         const all = [...entries.values()].flatMap(entry => entry.events);
-        const filtered = all.filter(item => (!topic || item.topic === topic) && (!automationId || item.automationId === automationId));
+        const filtered = all.filter(ev =>
+          (!topic || ev.topic === topic) && (!automationId || ev.automationId === automationId),
+        );
         return [{ events: filtered }];
       }
       return undefined;
