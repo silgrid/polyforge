@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
-import { LANE_AGENT_FILE, LANE_TRIAL_FILE, errorText, type LaneClient, type LaneCopyView, type LaneFiles, type LaneHeader, type LaneRead, type LaneTrial, type ShareOrigin } from '@polyforge/contract';
+import { LANE_AGENT_FILE, LANE_TRIAL_FILE, TICKET_LANE_FIELDS, errorText, type LaneClient, type LaneCopyView, type LaneFiles, type LaneHeader, type LaneRead, type LaneTrial, type ShareOrigin } from '@polyforge/contract';
 import { formatLane, parseCopyHeader, parseHeader, splitLane } from '@polyforge/workflow/model';
 import { Button, Dialog, ErrorDetail, Field, SafeSessionMarkdown, SaveMenu, type SaveChoice } from '../kit/components/index.ts';
 import { shareOverwriteNote } from '../kit/browser/index.ts';
@@ -13,7 +13,7 @@ import { TrialResult, useTrial } from './trial.tsx';
 const SAVE_DELAY_MS = 500;
 
 function headerOf(md: string): LaneHeader | null {
-  try { return parseCopyHeader(md); } catch { return null; }
+  try { return parseCopyHeader(md, undefined, TICKET_LANE_FIELDS); } catch { return null; }
 }
 function replaceBody(md: string, body: string) {
   const old = splitLane(md).body;
@@ -196,7 +196,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, origin, onDirty, onRu
   async function prepareDiff() {
     const local = filesRef.current;
     let header: LaneHeader;
-    try { header = parseHeader(local['LANE.md'] ?? ''); } catch (caught) { throw new Error(`无法保存：${errorText(caught)}`); }
+    try { header = parseHeader(local['LANE.md'] ?? '', undefined, TICKET_LANE_FIELDS); } catch (caught) { throw new Error(`无法保存：${errorText(caught)}`); }
     let before: ContentDiff | undefined;
     const formal = copyRef.current?.lastSavedName;
     const read = formal ? await client.read(formal).catch(caught => { if (laneBroken(caught)) return undefined; throw caught; }) : undefined;

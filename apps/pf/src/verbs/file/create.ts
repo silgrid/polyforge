@@ -1,3 +1,4 @@
+import { TICKET_LANE_FIELDS } from '@polyforge/contract';
 import type { Plan } from '@polyforge/settings';
 import { laneOf } from '@polyforge/workflow/host';
 import type { CreateWorkItemRequest } from '@polyforge/hub';
@@ -227,7 +228,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   if (attrs.items.length > 0) req.attrs = attrsFromFlags(attrs.items);
 
   if (req.bundle_name && !butler) {
-    const advisory = carrierAdvisory(req.bundle_name, await laneOf(cli, req.bundle_name));
+    const advisory = carrierAdvisory(req.bundle_name, await laneOf(cli, req.bundle_name, undefined, TICKET_LANE_FIELDS));
     if (advisory !== '') cli.stderr.write(advisory);
   }
   const ctx = await cli.opContext();

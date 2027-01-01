@@ -12,7 +12,19 @@ export const LANE_TOOLS = ['sync', 'publish', 'merge'] as const;
 export type LaneTool = (typeof LANE_TOOLS)[number];
 export const LANE_VERDICTS = ['merge', 'fixup', 'redo'] as const;
 
-export type LaneStep = {
+export type LaneActionMeta = {
+  label: string;
+  briefNote?: string;
+  humanOption?: string;
+};
+
+export const TICKET_ACTIONS: Readonly<Record<string, LaneActionMeta>> = {
+  sync: { label: '同步', briefNote: '冲突时开会话' },
+  publish: { label: '发布' },
+  merge: { label: '合入', humanOption: '人工合并' },
+};
+
+export type CoreLaneStep = {
   id: string;
   run: 'session' | `tool:${LaneTool | 'script'}` | `scripts/${string}`;
   brief?: string;
@@ -21,27 +33,66 @@ export type LaneStep = {
   interrupt?: 'never';
   owes?: LaneOwe[];
   access?: { files?: string; network?: string; deny?: string[] };
+};
+
+export type TicketLaneStepFields = {
   metric?: LaneMetric;
   hub?: { verbs: string[]; attrs?: string[] };
 };
+
+export type LaneStep = CoreLaneStep & TicketLaneStepFields;
 
 export const stepUsesSession = ({ run, brief }: { run: string; brief?: string }) => run === 'session' || (run === 'tool:sync' && !!brief);
 
 export const scriptOf = ({ run, script }: { run: string; script?: string }) => run === 'tool:script' ? script : run.startsWith('scripts/') ? run : undefined;
 
-export type LaneHeader = {
+export type CoreLaneHeader = {
   format: typeof LANE_FORMAT;
   lane: string;
   summary: string;
   max_rework?: number;
-  acceptance?: 'none' | 'required';
   exclusive?: boolean;
-  branch?: string;
-  fits?: { conf_paths: string };
   params?: Record<string, string>;
   done?: LaneOwe[];
   steps: LaneStep[];
 };
+
+export type TicketLaneHeaderFields = {
+  acceptance?: 'none' | 'required';
+  branch?: string;
+  fits?: { conf_paths: string };
+};
+
+export type LaneHeader = CoreLaneHeader & TicketLaneHeaderFields;
+
+export type LaneHeaderField = (value: unknown) => string | undefined;
+export type LaneStepField = {
+  check: (value: unknown) => boolean;
+  forbidOnScript?: true;
+};
+export type LaneFields = {
+  header?: Readonly<Record<string, LaneHeaderField>>;
+  step?: Readonly<Record<string, LaneStepField>>;
+};
+
+const nonEmptyText = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+const textList = (value: unknown) => Array.isArray(value) && value.every(nonEmptyText);
+const plainObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+
+export const TICKET_LANE_FIELDS = {
+  header: {
+    acceptance: value => value === 'required' || value === 'none' ? undefined : 'acceptance',
+    branch: value => nonEmptyText(value) ? undefined : 'branch',
+    fits: value => plainObject(value) && nonEmptyText(value.conf_paths) ? undefined : 'fits.conf_paths',
+  } satisfies Record<keyof TicketLaneHeaderFields, LaneHeaderField>,
+  step: {
+    metric: { check: value => value === 'review' || value === 'fixup' || value === 'verification' },
+    hub: {
+      forbidOnScript: true,
+      check: value => plainObject(value) && textList(value.verbs) && (!('attrs' in value) || textList(value.attrs)),
+    },
+  } satisfies Record<keyof TicketLaneStepFields, LaneStepField>,
+} as const satisfies LaneFields;
 
 export const LANE_AGENT_FILE = 'AGENT.md';
 export const laneAgentAccess = ['allow-all', 'look'] as const;

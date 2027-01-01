@@ -9,6 +9,12 @@ test('the engine speaks of no ticket and names none of the tools tickets bring',
   const files = globSync('**/*.ts', { cwd: root });
   assert.ok(files.includes('engine/run.ts') && files.includes('model/run.ts'));
   const found = files.flatMap(file => readFileSync(join(root, file), 'utf8').split('\n').flatMap((line, i) =>
-    /票|管家附言|work item|tool:(sync|publish|merge)|(['"`])(sync|publish|merge)\2|\b(Repo|Snapshot|repos|reposOf|childrenBranch|slug)\b|Unknown repository|\bfrozenLane\(|landing\.(lost|granted)|base-moved|ownerPausedWhy|不改被审的代码|检出目录|guard\.landing|(['"`])conflict\4/.test(line) ? [`${file}:${i + 1}: ${line.trim()}`] : []));
+    /票|管家附言|work item|tool:(sync|publish|merge)|(['"`])(sync|publish|merge)\2|\b(Repo|Snapshot|repos|reposOf|childrenBranch|slug)\b|Unknown repository|\bfrozenLane\(|landing\.(lost|granted)|base-moved|ownerPausedWhy|不改被审的代码|检出目录|guard\.landing|(['"`])conflict\4|\bfits\b|conf_paths|requiresAcceptance|返工|butlerHandbook|(['"`])ticket\5/.test(line) ? [`${file}:${i + 1}: ${line.trim()}`] : []));
+  assert.deepEqual(found, []);
+});
+
+test('header parsing knows no ticket fields', () => {
+  const found = readFileSync(join(root, 'model/header.ts'), 'utf8').split('\n').flatMap((line, i) =>
+    /\b(acceptance|branch|fits|metric|hub)\b/.test(line) ? [`model/header.ts:${i + 1}: ${line.trim()}`] : []);
   assert.deepEqual(found, []);
 });

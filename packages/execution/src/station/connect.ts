@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { candidatePicks, harnessFacts, type Catalog, type HarnessUse, type LaneHeader } from '@polyforge/contract';
+import { candidatePicks, harnessFacts, TICKET_LANE_FIELDS, type Catalog, type HarnessUse, type LaneHeader } from '@polyforge/contract';
 import type { api } from '@polyforge/contract/host';
 import { topics, type Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
@@ -15,7 +15,7 @@ import { ExecRunner, TaskStore, stepAgentDir, syncStepAgentDir, type Harness, ty
 import { customWorkflowsDir, workflow } from '@polyforge/workflow/host';
 import { contentFactsOf, SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
-import { CellTaskFace, Guard, capsuleDir, namedCandidate, newTaskManager, placeCapsule, productionSteps, pullRequests,
+import { butlerHandbookParts, CellTaskFace, Guard, capsuleDir, namedCandidate, newTaskManager, placeCapsule, productionSteps, pullRequests,
   returnedToDraft, runTools, ticketOpen, type ReviewPorts, type Slots, type Snapshot } from '../index.ts';
 import { laneRegistry } from '../lane-registry.ts';
 import { userRemote } from '../tools/remote.ts';
@@ -112,7 +112,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     return projectSettings(cfg.configPath, hub, project, workflows);
   };
   const { lanes, handbook, stepHeader } = workflow({ factory: cfg.workflowsDir, custom: customWorkflowsDir(cfg.hostDataDir),
-    registry: laneRegistry(client), sessions: laneSessionPort(sessions) });
+    registry: laneRegistry(client), sessions: laneSessionPort(sessions), fields: TICKET_LANE_FIELDS, handbookParts: butlerHandbookParts });
   const manual = new SessionClaims({ dataDir: cfg.dataDir, hub: client, machineID: () => machine, log });
   const controller = new AbortController();
   const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;

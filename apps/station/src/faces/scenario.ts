@@ -1,4 +1,4 @@
-import { laneOps, op, ownerInbox, pageAutomations, pageLocal, socket, type Operation, type Principal } from '@polyforge/contract';
+import { laneOps, op, ownerInbox, pageAutomations, pageLocal, socket, TICKET_LANE_FIELDS, type Operation, type Principal } from '@polyforge/contract';
 import type { Automations, EventStore } from '@polyforge/automation/host';
 import { LaneError, workflow, type LaneRoots } from '@polyforge/workflow/host';
 import { json, readJson, requestAborted } from '../http.ts';
@@ -132,7 +132,7 @@ export function scenario<Input extends object = Data>({ mailbox, tools, toolOps 
     });
   }
   if (selected) {
-    const { lanes } = workflow(selected);
+    const { lanes } = workflow({ ...selected, fields: TICKET_LANE_FIELDS });
     function name(value: unknown) {
       if (typeof value !== 'string' || !value) throw new PfError('HTTP-400', 'Expected lane name.');
       return value;
