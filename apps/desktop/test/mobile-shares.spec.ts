@@ -149,7 +149,7 @@ test('phone: publish, install, rename on conflict, and withdraw across agents, s
   await expectFitsScreen(page);
   await dialog(page).getByRole('button', { name: '公开', exact: true }).tap();
   await expect(page.locator('[data-version="20261230.1"]')).toContainText('已公开');
-  await page.locator('[data-version="20261230.1"]').getByRole('button', { name: '撤下', exact: true }).tap();
+  await page.locator('[data-version="20261230.1"]').getByRole('button', { name: '取消公开', exact: true }).tap();
   await expect(dialog(page)).toBeVisible();
   await expectFitsScreen(page);
   await dialog(page).getByRole('button', { name: '取消公开', exact: true }).tap();
@@ -162,7 +162,7 @@ test('phone: publish, install, rename on conflict, and withdraw across agents, s
   await expectHeadAligned(page);
   await expectFitsScreen(page);
   await page.getByRole('button', { name: '安装', exact: true }).tap();
-  await expect(dialog(page)).toContainText('里面的脚本会以你的身份在这台主机上运行');
+  await expect(dialog(page)).toContainText('里面的脚本会以你的身份在此主机上运行');
   await expectFitsScreen(page);
   await dialog(page).getByRole('button', { name: '安装', exact: true }).tap();
   await expect(page.getByRole('button', { name: '去此主机查看', exact: true })).toBeVisible();
