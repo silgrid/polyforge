@@ -491,6 +491,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       onFilter(statusLabels);
       onType('');
       if (range.option && range.option.key !== JSON.stringify([item.profile, item.project])) range.selectOption('');
+      setLinked({ row: item });
       setSelected(rowKey(item));
       retry();
     }} />}
