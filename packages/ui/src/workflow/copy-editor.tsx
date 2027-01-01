@@ -7,10 +7,7 @@ import { shareOverwriteNote } from '../kit/browser/index.ts';
 import { failedText } from '../kit/host-login.ts';
 import { HttpError } from '../kit/requests/index.ts';
 import { LaneGraph } from './graph.tsx';
-import {
-  briefFiles, diffContent, isTicketLane, laneBodyText, laneVersionName, pendingSave, runningConflict,
-  type ContentDiff,
-} from './model.ts';
+import { briefFiles, diffContent, isTicketLane, laneBodyText, laneVersionName, pendingSave, runningConflict, type ContentDiff } from './model.ts';
 import { TrialResult, useTrial } from './trial.tsx';
 
 const SAVE_DELAY_MS = 500;
@@ -199,11 +196,8 @@ export function WorkflowCopyEditor({ client, copyId, busy, origin, onDirty, onRu
   async function prepareDiff() {
     const local = filesRef.current;
     let header: LaneHeader;
-    try {
-      header = parseHeader(local['LANE.md'] ?? '', undefined, TICKET_LANE_FIELDS);
-    } catch (caught) {
-      throw new Error(`无法保存：${errorText(caught)}`);
-    }
+    try { header = parseHeader(local['LANE.md'] ?? '', undefined, TICKET_LANE_FIELDS); }
+    catch (caught) { throw new Error(`无法保存：${errorText(caught)}`); }
     let before: ContentDiff | undefined;
     const formal = copyRef.current?.lastSavedName;
     const read = formal ? await client.read(formal).catch(caught => { if (laneBroken(caught)) return undefined; throw caught; }) : undefined;
@@ -392,10 +386,8 @@ export function WorkflowCopyEditor({ client, copyId, busy, origin, onDirty, onRu
 
   const invalidHeader = copy.header === null && !headerDraft.current;
   const laneMd = files['LANE.md'] ?? '';
-  const liveHeader = headerOf(laneMd);
-  const header = liveHeader ?? headerDraft.current ?? copy.header;
+  const header = headerOf(laneMd) ?? headerDraft.current ?? copy.header;
   const ticket = header ? isTicketLane(header) : false;
-  const backLabel = ticket ? '返工' : '退回';
   const steps = header?.steps ?? [], noSteps = !invalidHeader && !steps.length;
   const paths = Object.keys(files).filter(path => path !== LANE_AGENT_FILE).sort((a, b) => a === 'LANE.md' ? -1 : b === 'LANE.md' ? 1 : a.localeCompare(b));
   const markdown = active.endsWith('.md');
@@ -457,7 +449,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, origin, onDirty, onRu
         <h2>步骤图</h2>
         {noSteps
           ? <p className="wf-empty">还没有步骤，在左边告诉 AI 你想要什么流程</p>
-          : <LaneGraph steps={steps} trial={trial.row} backLabel={backLabel} />}
+          : <LaneGraph steps={steps} trial={trial.row} backLabel={ticket ? '返工' : '退回'} />}
       </section>
     </>}
 

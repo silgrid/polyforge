@@ -36,10 +36,7 @@ export type LaneSessionPort = {
 
 export type LaneRoots = { factory: string; custom: string };
 export type WorkflowOptions = LaneRoots & {
-  registry?: LaneRegistry;
-  sessions?: LaneSessionPort;
-  fields?: LaneFields;
-  handbookParts?: readonly string[];
+  registry?: LaneRegistry; sessions?: LaneSessionPort; fields?: LaneFields; handbookParts?: readonly string[];
 };
 export type WorkflowSharePayload = {
   item: string;
@@ -158,10 +155,7 @@ async function reconcileManifestLocked(
 }
 
 async function reconcileLocked(
-  factory: string,
-  custom: string,
-  sessions?: LaneSessionPort,
-  fields?: LaneFields,
+  factory: string, custom: string, sessions?: LaneSessionPort, fields?: LaneFields,
 ): Promise<LaneManifest | null> {
   await recoverCustomDirs(custom, fields);
   return reconcileManifestLocked(factory, custom, await readLaneManifest(custom), sessions);
