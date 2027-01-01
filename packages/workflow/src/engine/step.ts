@@ -53,6 +53,7 @@ export type RunParts = {
   rowVersion?(row: Stamp): string | undefined;
   show?(run: Run): Promise<Record<string, unknown>>;
   checkFields?(step: LaneStep | undefined, header: Record<string, string>): void;
+  fieldPass?(name: string, value: string, step: LaneStep | undefined): string | undefined;
   checkOwe?(input: CheckRow): Promise<CheckOutcome | undefined>;
   judge?(facts: Facts, key: string, taken: readonly LaneStep[]): Promise<Item | undefined> | Item | undefined;
   stale?(facts: Facts, last: Evidence): string;

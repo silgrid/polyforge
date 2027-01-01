@@ -48,7 +48,7 @@ confirms. The review checks the lane's `fits`.
 | `metric` | no | Summary column the step's rounds fill: `review`, `fixup` or `verification`. A `review` step's handoff `verdict` must be `merge`, `fixup` or `redo`; other steps' `verdict` is unrestricted. |
 | `back` | no | List of existing step IDs. Draw return arrows and advise the butler; **not** a guard constraint. |
 | `owes` | no | List of required files, evidence labels or handoff fields; see [Checking a result](#checking-a-result). |
-| `fields` | no | Rules per handoff header field, e.g. `{verdict: {in: [merge, redo], pass: [merge]}}`: `in` lists accepted values at handoff, `pass` lists values that satisfy `--done` and pre-merge checks (`pf run check` checks presence only). |
+| `fields` | no | Rules per handoff header field, e.g. `{verdict: {in: [merge, redo], pass: [merge]}}`: `in` lists accepted values at handoff, `pass` lists values that satisfy `--done` and pre-merge checks (`pf run check` checks presence only). A step with `metric: review` keeps `verdict` restricted to `merge`, `fixup` and `redo`. |
 | `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. For Claude Code and Codex `network: off` turns their web tools off; a command still reaches the network. |
 | `hub` | no | `verbs` lists the permitted `pf step hub` operations; `attrs` lists writable attribute names. No grants by default. A batch needs `batch` and the individual operations. |
 
@@ -542,7 +542,7 @@ A lane's `done` adds its own entries. An entry belongs to the steps whose
 | Entry | Satisfied when |
 | --- | --- |
 | `file` | The file exists in the capsule. |
-| `handoff` | The owing step's latest handoff is `done`, has the field, and matches `fields.<name>.pass` when declared. For a ticket step with `metric: review` and no `fields.verdict.pass`, `redo` does not count. The heads may have moved since, because sync can add a merge commit after review. |
+| `handoff` | The owing step's latest handoff is `done`, has the field, and matches `fields.<name>.pass` when declared. For a ticket step owing `verdict` without `fields.verdict.pass`, `redo` does not count. The heads may have moved since, because sync can add a merge commit after review. |
 | `evidence`, `plan-fast` / `plan-light` / `plan-full` | Every command of the current plan ran on the current heads and its last run passed. Commands match by cwd and argv; `--unit` is ignored. Commands outside the plan and checks in `deferred` do not count. An empty plan from a configured repository passes and the result says so; a repository with `no analyzer` and no commands fails with `这个仓库没有检查配置` until configured or waived with `--per-owner`. |
 | `evidence`, any other label | In the owing step's last round, on the current heads, the last run of every check passed and there is at least one. Rows with the same `--unit` are one check, even when the command changed; rows without `--unit` match by cwd and argv. |
 

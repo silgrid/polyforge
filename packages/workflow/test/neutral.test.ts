@@ -11,10 +11,10 @@ const banned = [
   /\b(?:Repo|Snapshot|repos|reposOf|childrenBranch|slug)\b/,
   /Unknown repository|\bfrozenLane\(/,
   /landing\.(?:lost|granted)|base-moved|ownerPausedWhy|不改被审的代码|检出目录|guard\.landing/,
-  /LANE_VERDICTS|\b(?:verdict|Heads|Planned)\b|planEvidence|评审结论是|最后一次跑在|全套门禁|正在跑的测试/,
+  /\b(?:Heads|Planned)\b|planEvidence|评审结论是|最后一次跑在|全套门禁|正在跑的测试/,
 ];
 const engineBanned = [
-  /\bmetric\b|parts\.heads/,
+  /LANE_VERDICTS|\b(?:metric|verdict)\b|parts\.heads/,
 ];
 
 test('the engine speaks of no ticket and names none of the tools tickets bring', () => {

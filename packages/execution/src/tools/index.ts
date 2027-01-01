@@ -15,7 +15,7 @@ import { plan } from './plan.ts';
 export { plan, type PlanCommand } from './plan.ts';
 export { git as readGit } from '../taskrepo/index.ts';
 import { ticketCheckOwe } from './check.ts';
-import { repoLabel, staleHeads, ticketCheckFields, ticketJudge, ticketOwes } from './done.ts';
+import { repoLabel, staleHeads, ticketCheckFields, ticketFieldPass, ticketJudge, ticketOwes } from './done.ts';
 export { namedCandidate, programOf, sessionStepParts, stepCandidate, type Claim, type ProgramHost, type ProjectSettings } from './start.ts';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
@@ -73,7 +73,7 @@ function ticketParts(options: ToolOptions): RunParts {
   return {
     ...stepParts(options), dir: wi => capsuleDir(options.root, wi), words: ticketWords,
     stamp: stampOf, rowVersion, show: async run => ({ heads: await heads(run) }),
-    checkFields: ticketCheckFields, checkOwe: ticketCheckOwe, judge: ticketJudge,
+    checkFields: ticketCheckFields, fieldPass: ticketFieldPass, checkOwe: ticketCheckOwe, judge: ticketJudge,
     stale: staleHeads, owed: ticketOwes(options), where: repoLabel,
     present: run => ({ ...run, lane: { ...run.lane, repos: presentRepos(run.lane) } }),
     label: run => {

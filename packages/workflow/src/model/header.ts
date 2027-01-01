@@ -1,4 +1,4 @@
-import { LANE_FORMAT, LANE_TOOLS, scriptOf, type LaneHeader, type LaneOwe, type LaneStep } from '@polyforge/contract';
+import { LANE_FORMAT, LANE_TOOLS, LANE_VERDICTS, scriptOf, type LaneHeader, type LaneOwe, type LaneStep } from '@polyforge/contract';
 import { parse, stringify } from 'yaml';
 export type { LaneHeader, LaneFiles, LaneStep, LanePin } from '@polyforge/contract';
 
@@ -111,6 +111,11 @@ function readHeader(md: string, name: string | undefined, copy: boolean): LaneHe
     if ('owes' in s) check(Array.isArray(s.owes) && s.owes.every(owe), `${s.id}.owes`);
     if ('fields' in s) {
       check(record(s.fields) && Object.entries(s.fields).every(([k, v]) => /^[\w-]+$/.test(k) && fieldRule(v)), `${s.id}.fields`);
+      if (s.metric === 'review' && s.fields.verdict) {
+        const allowed = LANE_VERDICTS as readonly string[];
+        const { in: choices = [], pass = [] } = s.fields.verdict;
+        check([...choices, ...pass].every(v => allowed.includes(v)), `${s.id}.fields.verdict`);
+      }
     }
     if ('hub' in s) check(strings(s.hub?.verbs) && (!('attrs' in s.hub!) || strings(s.hub.attrs)), `${s.id}.hub`);
     if ('access' in s) check(record(s.access) && (!('files' in s.access) || text(s.access.files))

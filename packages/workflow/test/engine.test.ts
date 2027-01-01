@@ -10,7 +10,7 @@ import { until } from './stand-ins.ts';
 const header = { lane: 'note', max_rework: 1,
   done: [{ file: 'artifacts/note.md' }, { handoff: 'verdict' }, { evidence: 'words' }],
   steps: [{ id: 'write', run: 'session', brief: 'write.md', owes: [{ file: 'artifacts/note.md' }, { evidence: 'words' }] },
-    { id: 'check', run: 'session', brief: 'check.md', owes: [{ handoff: 'verdict' }], fields: { verdict: { in: ['merge', 'redo'], pass: ['merge'] } } }] };
+    { id: 'check', run: 'session', brief: 'check.md', owes: [{ handoff: 'verdict' }] }] };
 const lane: LaneSnapshot = { project, repos: [], header };
 
 const verdict = (word: string) => `---\nverdict: ${word}\n---\nRead it.`;
@@ -37,7 +37,7 @@ test('a run goes from its first step to done with neither ticket nor AIHub, over
   assert.equal(on.calls.filter(call => call.startsWith('start ')).length, 2);
   await e.handoff('check', 'done', verdict('redo'));
   await e.turn('step.handed_off', async () => {
-    await assert.rejects(e.decide('done', 'try'), /缺 3 项/);
+    await assert.rejects(e.decide('done', 'try'), /缺 2 项/);
     await e.decide('rework', 'again', { target: 'write' });
     await e.dispatch('write', { resume: true });
   });

@@ -16,7 +16,19 @@ import { stampOf } from '../tools/snapshot.ts';
 const wi = 'trial', session = 'trial', repo = 'code';
 const identity = ['-c', 'user.name=trial', '-c', 'user.email=trial@localhost', '-c', 'commit.gpgsign=false'];
 const conf = 'check=quick|fast|true\ncheck=all|full|true\n';
-const failing = ({ status, red, handoff }: TrialSays) => status === 'fail' || !!red?.length || (!!handoff?.verdict && handoff.verdict !== 'merge');
+function defaultField(step: LaneStep, name: string): string {
+  const rule = step.fields?.[name];
+  return rule?.pass?.[0] ?? rule?.in?.[0] ?? (name === 'verdict' ? 'merge' : 'trial');
+}
+
+function failing(step: LaneStep, { status, red, handoff }: TrialSays): boolean {
+  if (status === 'fail' || !!red?.length) return true;
+  for (const [name, value] of Object.entries(handoff ?? {})) {
+    const pass = step.fields?.[name]?.pass;
+    if (pass ? !pass.includes(value) : name === 'verdict' && value !== 'merge') return true;
+  }
+  return false;
+}
 
 function put(root: string, path: string, text: string) {
   const file = join(root, path);
@@ -79,7 +91,7 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
         });
       }
     }
-    const fields = { ...Object.fromEntries(names('handoff').map(name => [name, name === 'verdict' ? 'merge' : 'trial'])), ...says.handoff };
+    const fields = { ...Object.fromEntries(names('handoff').map(name => [name, defaultField(step, name)])), ...says.handoff };
     const input = { status: says.status ?? 'done' as const, body: 'trial' };
     let read: Record<string, string>;
     try {
@@ -134,7 +146,7 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
     if (end === 'done') await passes(() => checkDone(options, { wi, why: 'trial' }));
     else if (row.path === 'normal' || row.path === 'rework') stop('extra', `这条路要走到完成，不能停在 ${end}`);
     if (row.path === 'rework' && !guard.get(wi).rework) stop('extra', '这条路没有返工：要有一步往回走到会话步骤');
-    if (row.path === 'failed' && !items.some(({ says }) => failing(says))) {
+    if (row.path === 'failed' && !items.some(({ step: id, says }) => failing(header.steps.find(s => s.id === id)!, says))) {
       stop('extra', '这条路没有一步失败：至少一步写 status: fail、red，或 verdict 不是 merge');
     }
   }

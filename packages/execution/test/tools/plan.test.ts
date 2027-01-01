@@ -403,4 +403,40 @@ test('a configured repository whose doc-only change needs no checks stays config
   const out = await plan(run.lane.repos, w.dir, { tier: 'light' });
   assert.deepEqual(out.commands, []);
   assert.deepEqual(out.unconfigured, []);
+  assert.deepEqual(await w.tools.call(w.owner, '/run/check', { wi: w.wi, step: 'work' }), [
+    { owe: 'evidence:plan-light', status: 'ok' },
+  ]);
+});
+
+test('a stack=none repository declaring full_command is configured on fast tier, and supplement tests satisfy unconfigured repos', async t => {
+  const fastLane: import('@polyforge/contract').LaneHeader = {
+    format: 1, summary: 'Plan', lane: 'small',
+    steps: [{ id: 'work', run: 'session', brief: 'step.md', owes: ['evidence:plan-fast'] }],
+  };
+  const w = world(t, fastLane);
+  save(w.remote, '.polyforge/verify-scope.conf', 'stack=none\nfull_command=echo all\n');
+  commit(w.remote);
+  const run = await w.start();
+  save(w.repo, 'src/a.txt', 'change\n');
+  commit(w.repo);
+  const fast = await plan(run.lane.repos, w.dir, { tier: 'fast' });
+  assert.deepEqual(fast.commands, []);
+  assert.deepEqual(fast.unconfigured, []);
+  assert.deepEqual(await w.tools.call(w.owner, '/run/check', { wi: w.wi, step: 'work' }), [
+    { owe: 'evidence:plan-fast', status: 'ok' },
+  ]);
+
+  const s = world(t, header);
+  save(s.remote, 'go.mod', 'module example.invalid/r\n');
+  save(s.remote, 'package.json', '{}');
+  commit(s.remote);
+  const runS = await s.start();
+  save(s.repo, 'src/a.ts', 'export const a = 1;\n');
+  commit(s.repo);
+  save(s.dir, 'artifacts/build/change-analysis.json', JSON.stringify({
+    tests: [{ repo: 'r', file: 'src/a.ts', argv: ['echo', 'one'], marker: 'export const a', why: 'changed' }],
+  }));
+  const withSupplement = await plan(runS.lane.repos, s.dir, { tier: 'light' });
+  assert.equal(withSupplement.commands.length, 1);
+  assert.deepEqual(withSupplement.unconfigured, []);
 });

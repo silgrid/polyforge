@@ -139,3 +139,16 @@ test('an unknown step or a handoff the engine refuses fails its own path at that
   assert.match(renamed.extra.join(), /试跑数据里的 reviews 在工作流里没有了/);
   assert.match((await failure(good, 'normal', '[{review: {handoff: {verdict: maybe}}}]')).extra.join(), /review 的交接不合格式.*verdict: maybe/);
 });
+
+test('a trial defaults owed fields from pass then in, and counts a non-passing declared field as a failed path', async () => {
+  const check = step('check', { back: ['build'], owes: [{ handoff: 'ok' }], fields: { ok: { in: ['yes', 'no'], pass: ['yes'] } } });
+  const custom = lane([build, check, sync, verify, merge], { done: [{ handoff: 'ok' }, { evidence: 'plan-light' }] });
+  const { ok, paths } = await run(custom, {
+    normal: '[{build: {code: true}}, check, sync, verify, merge]',
+    rework: '[{build: {code: true}}, {check: {handoff: {ok: no}}}, {build: {code: true}}, check, sync, verify, merge]',
+    failed: '[{build: {code: true}}, {check: {handoff: {ok: no}}}, fail]',
+    empty: '[build, check, sync, verify, merge]',
+  });
+  assert.equal(ok, true, JSON.stringify(paths));
+  assert.deepEqual(paths.map(p => [p.path, p.status]), [['normal', 'pass'], ['rework', 'pass'], ['failed', 'pass'], ['empty', 'pass']]);
+});
