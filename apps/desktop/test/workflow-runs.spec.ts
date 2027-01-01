@@ -60,6 +60,8 @@ test('没关联 AIHub 也看得到在跑的，不拿去关联的提示挡住它'
   await openPane(page, withRuns(world(), { wi: 'run_7', title: '周报' }));
   await expect(cardOf(page, 'note · run_7')).toBeVisible();
   await expect(pane(page).getByText('尚未关联 AIHub · 项目')).toHaveCount(0);
+  await page.getByRole('button', { name: /^票队列/ }).click();
+  await expect(pane(page).getByText('尚未关联 AIHub · 项目')).toBeVisible();
 });
 
 test('打开会话是同一段对话，左侧栏没有它，从会话回得到这次运行', async ({ page }) => {
@@ -123,7 +125,7 @@ test('开一次：右侧打开它，先写正在启动，起来后进它的会�
   await dialog(page).getByRole('button', { name: '开始' }).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(conversation(page).getByRole('heading', { name: '写第 52 周的周报' })).toBeVisible();
-  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动「note」的启动智能体…' })).toBeVisible();
+  await expect(conversation(page).getByRole('status').filter({ hasText: '「note」的启动智能体正在启动…' })).toBeVisible();
   const [{ start }] = await writes(page) as [{ start: { name: string; cwd: string } }];
   expect(start).toEqual({ name: 'note', cwd: '/fixture/docs', text: '写第 52 周的周报', params: { audience: '全组' } });
   await change(page, { wi: 'run_21', ticket: { state: 'running', sessionId: 'agent-new' } });

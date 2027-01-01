@@ -1,4 +1,4 @@
-// carries: packages/settings/src/session-defaults.ts, apps/station/src/settings/settings-service.ts, packages/settings/src/model-connections.ts, apps/station/src/faces/settings.ts, packages/session/src/store.ts, packages/session/src/host.ts, packages/session/src/fork.ts, packages/session/src/adapters/session-rules.ts
+// carries: packages/settings/src/session-defaults.ts, apps/station/src/settings/settings-service.ts, packages/settings/src/model-connections.ts, apps/station/src/faces/settings.ts, packages/session/src/store.ts, packages/session/src/host*.ts, packages/session/src/fork.ts, packages/session/src/adapters/session-rules.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';

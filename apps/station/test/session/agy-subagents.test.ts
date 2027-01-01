@@ -1,4 +1,4 @@
-// carries: packages/session/src/agy-background.ts packages/session/src/adapters/agy-subagents.ts packages/session/src/adapters/acp.ts packages/session/src/host.ts packages/session/src/service/pages.ts apps/station/src/faces/sessions.ts
+// carries: packages/session/src/agy-background.ts packages/session/src/adapters/agy-subagents.ts packages/session/src/adapters/acp.ts packages/session/src/host*.ts packages/session/src/service/pages.ts apps/station/src/faces/sessions.ts
 import assert from 'node:assert/strict';
 import { chmodSync, copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

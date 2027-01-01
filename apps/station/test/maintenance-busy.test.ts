@@ -1,4 +1,4 @@
-// carries: apps/station/src/station.ts apps/station/src/maintenance.ts packages/session/src/host.ts packages/host/src/debug-snapshot.ts packages/contract/src/debug.ts
+// carries: apps/station/src/station.ts apps/station/src/maintenance.ts packages/session/src/host*.ts packages/host/src/debug-snapshot.ts packages/contract/src/debug.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';

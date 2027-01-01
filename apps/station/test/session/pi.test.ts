@@ -1,4 +1,4 @@
-// carries: apps/station/src/faces/sessions.ts apps/station/src/faces/settings.ts packages/session/src/adapters/pi.ts packages/session/src/host.ts packages/session/src/pi-background.ts
+// carries: apps/station/src/faces/sessions.ts apps/station/src/faces/settings.ts packages/session/src/adapters/pi.ts packages/session/src/host*.ts packages/session/src/pi-background.ts
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';

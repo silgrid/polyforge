@@ -349,6 +349,27 @@ test('with several AIHubs to choose from the dialog still says who sees it, and 
   await expect(agentMain(page).getByText('还没有公开的智能体')).toHaveCount(0);
 });
 
+test('filtering by AIHub words its empty list by that AIHub alone', async ({ page }) => {
+  await openAgents(page, {
+    shares: {
+      hubs: [{ hub: 'team' }, { hub: 'lab' }, { hub: 'offline-hub', error: '连接超时' }],
+      rows: [sharedAgentRow],
+    },
+  });
+  await tab(page, 'AIHub 公开').click();
+  const list = agentMain(page).getByRole('navigation', { name: 'AIHub 公开的智能体' });
+  const filter = list.getByRole('combobox', { name: '按 AIHub 筛选' });
+  await expect(list.getByRole('button', { name: /^接口巡检/ })).toBeVisible();
+
+  await filter.selectOption('lab');
+  await expect(list).toContainText('这个 AIHub 还没有公开的智能体。');
+
+  await filter.selectOption('offline-hub');
+  await expect(list.getByRole('button', { name: /^接口巡检/ })).toHaveCount(0);
+  await expect(list.locator('.agents-empty')).toHaveCount(0);
+  await expect(agentMain(page)).toContainText('读不到 AIHub offline-hub：连接超时');
+});
+
 test('hub states: built-in only, old hub excluded from publish, and full list read failure', async ({ page }) => {
   await openAgents(page, { shares: { hubs: [], rows: [] } });
   await agentRow(page, '整理发布说明').click();

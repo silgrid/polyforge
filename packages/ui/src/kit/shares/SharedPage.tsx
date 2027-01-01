@@ -57,11 +57,9 @@ export function SharedPage<K extends ShareKind>({
   const { hubs, rows, loading, error, reload, act } = shares;
   const activeFilter = hubs.length > 1 && hubs.some(h => h.hub === hubFilter) ? hubFilter : 'all';
   const words = query.trim().toLowerCase();
-  const filtered = rows.filter(row => {
-    if (activeFilter !== 'all' && row.hub !== activeFilter) return false;
-    if (!words) return true;
-    return `${row.name}\n${row.note}\n${row.user_name}\n${row.item}`.toLowerCase().includes(words);
-  });
+  const inHub = rows.filter(row => activeFilter === 'all' || row.hub === activeFilter);
+  const filtered = inHub.filter(row =>
+    `${row.name}\n${row.note}\n${row.user_name}\n${row.item}`.toLowerCase().includes(words));
   const shown = filtered.find(row => shareRowKey(row) === selectedKey) ?? (phone ? undefined : filtered[0]);
   const shownKey = shown ? shareRowKey(shown) : undefined;
 
@@ -125,6 +123,7 @@ export function SharedPage<K extends ShareKind>({
   }
 
   const hubIssues = hubs.filter(hub => hub.old || hub.error);
+  const allRead = !hubIssues.some(hub => activeFilter === 'all' || hub.hub === activeFilter);
   const installedShown = shown ? installedAs(kind, shown, localItems) : undefined;
   const localTarget = installedShown ?? (shown ? publishedLocal(shown) : undefined);
   const renamedText = installedShown && (kind === 'skill' ? installedShown.id !== shown!.item : installedShown.name !== shown!.name)
@@ -173,8 +172,8 @@ export function SharedPage<K extends ShareKind>({
               <small>{row.note}<span className="share-list-meta">{meta}</span></small>
             </button>;
           })}
-        </section> : (rows.length > 0 || hubIssues.length === 0) && <p className="agents-empty">
-          {rows.length ? `没有匹配的公开${label}。` : `这个 AIHub 还没有公开的${label}。`}
+        </section> : (inHub.length > 0 || allRead) && <p className="agents-empty">
+          {inHub.length ? `没有匹配的公开${label}。` : `这个 AIHub 还没有公开的${label}。`}
         </p>}
       </nav>
       {shown && <section className="agents-detail pf-inline-scope" aria-label="AIHub 内容预览">

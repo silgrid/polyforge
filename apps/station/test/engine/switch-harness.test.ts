@@ -1,4 +1,4 @@
-// carries: packages/session/src/service/handover.ts packages/session/src/service/pages.ts packages/session/src/store.ts packages/session/src/host.ts apps/station/src/faces/sessions.ts
+// carries: packages/session/src/service/handover.ts packages/session/src/service/pages.ts packages/session/src/store.ts packages/session/src/host*.ts apps/station/src/faces/sessions.ts
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { handoverPrompt } from '@polyforge/contract';

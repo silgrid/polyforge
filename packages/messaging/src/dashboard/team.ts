@@ -18,11 +18,10 @@ function emptyReply(issue: DashboardReadIssue): TeamReply {
 
 function issueFromFailure(error: unknown): DashboardReadIssue {
   const code = error instanceof PfRefusal ? error.code : undefined;
-  return hubReadIssue({
-    code,
+  return hubReadIssue(code, () => ({
     unavailable: '无法读取此 AIHub 的全队协作数据。',
     detail: errorText(error),
-  });
+  }));
 }
 
 export function projectTeamLinks(raw: api.DashboardLinks): TeamReply {

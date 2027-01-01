@@ -1,5 +1,5 @@
 // carries: packages/session/src/adapters/pi.ts, packages/session/src/adapters/acp.ts, packages/session/src/adapters/claude.ts, packages/session/src/adapters/codex.ts, packages/session/src/adapters/types.ts
-// carries: packages/session/src/store.ts, packages/session/src/host.ts, packages/session/src/adapters/fixtures/*, packages/contract/src/wire/client/wire.ts
+// carries: packages/session/src/store.ts, packages/session/src/host*.ts, packages/session/src/adapters/fixtures/*, packages/contract/src/wire/client/wire.ts
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

@@ -1,4 +1,4 @@
-// carries: packages/session/src/host.ts packages/session/src/live-reply.ts packages/session/src/adapters/claude.ts packages/session/src/adapters/pi.ts packages/contract/src/wire/client/wire.ts
+// carries: packages/session/src/host*.ts packages/session/src/live-reply.ts packages/session/src/adapters/claude.ts packages/session/src/adapters/pi.ts packages/contract/src/wire/client/wire.ts
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

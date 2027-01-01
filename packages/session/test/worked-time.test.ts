@@ -1,4 +1,4 @@
-// carries: packages/session/src/host.ts packages/session/src/work-clock.ts packages/session/src/store.ts
+// carries: packages/session/src/host*.ts packages/session/src/work-clock.ts packages/session/src/store.ts
 import assert from 'node:assert/strict';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

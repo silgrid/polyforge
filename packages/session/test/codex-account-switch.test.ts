@@ -1,4 +1,4 @@
-// carries: packages/session/src/host.ts packages/session/src/codex-account.ts packages/session/src/codex-rpc.ts packages/session/src/adapters/codex.ts packages/session/src/harness/account/codex.ts packages/session/src/harness/quota/codex.ts packages/session/src/task/dispatch.ts
+// carries: packages/session/src/host*.ts packages/session/src/codex-account.ts packages/session/src/codex-rpc.ts packages/session/src/adapters/codex.ts packages/session/src/harness/account/codex.ts packages/session/src/harness/quota/codex.ts packages/session/src/task/dispatch.ts
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

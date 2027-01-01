@@ -1,4 +1,4 @@
-// carries: packages/session/src/service/turns.ts packages/session/src/host.ts packages/session/src/service/watch.ts packages/session/src/adapters/claude.ts
+// carries: packages/session/src/service/turns.ts packages/session/src/host*.ts packages/session/src/service/watch.ts packages/session/src/adapters/claude.ts
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
