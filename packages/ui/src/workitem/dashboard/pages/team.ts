@@ -147,7 +147,7 @@ function resolveProblems(
     ticketSlice?.refresh();
   };
 
-  if (teamIssue?.reason === 'old' || ticketIssue?.reason === 'old' || hub?.problem === '还没升级') {
+  if (teamIssue?.reason === 'old' || ticketIssue?.reason === 'old' || hub?.problemKind === 'old') {
     return { pageProblem: { profile: hubProfile, name: hubName, kind: 'old', reason: '还没升级' } };
   }
   if ((teamSlice.error && !teamSlice.value) || teamIssue) {

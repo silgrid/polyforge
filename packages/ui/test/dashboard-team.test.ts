@@ -287,3 +287,16 @@ test('Team page uses large AgentFace for teammates and DeadTile with setup actio
   assert.match(noHubHtml, /连上团队的 AIHub 才有这一页/);
   assert.match(noHubHtml, />去设置<\/button>/);
 });
+
+test('marks an old hub from problemKind instead of matching problem text', () => {
+  const summary = buildTeamSummary({
+    filter: filterOf({ hub: 'out' }),
+    now: NOW,
+    hubs: [{ profile: 'out', name: '外包', builtin: false, projects: [], problem: '旧版接口', problemKind: 'old' }],
+    reads: {
+      team: { reading: false, refresh: () => {} },
+      tickets: [],
+    },
+  });
+  assert.equal(summary.pageProblem?.kind, 'old');
+});

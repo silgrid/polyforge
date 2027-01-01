@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { object as record, piEfforts } from '@polyforge/contract';
 import { claudeSignInEnv } from '@polyforge/contract/host';
-import { PfError, readCapped } from '@polyforge/kernel';
+import { failure, PfError, readCapped } from '@polyforge/kernel';
 import { savedDefaultModel } from './session-defaults.ts';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
 
@@ -37,10 +37,11 @@ type Marker = { name: string; address: string };
 export type NativeFile = { path: string; target: string; version: string; value: Data };
 type SavedConnection = { harness: ModelConnectionHarness; protocol: ModelConnectionProtocol; id: string; marker: Marker; ready: boolean;
   hasApiKey: boolean; key?: string; models: ModelConnection['models']; disabled: Data[]; file: NativeFile };
+export type ModelReference = { kind: 'chain' | 'workflow'; label: string };
 type Config = {
   minimumHarnessVersions: Readonly<Record<ModelConnectionHarness, string>>;
   state: string; cwd: string; localFixtureOrigin?: string; ready: (harness: ModelConnectionHarness) => Promise<boolean>;
-  modelReferences: (provider: string, modelIds: readonly string[]) => Promise<ReadonlyMap<string, readonly string[]> | undefined>;
+  modelReferences: (provider: string, modelIds: readonly string[]) => Promise<ReadonlyMap<string, readonly ModelReference[]> | undefined>;
 };
 
 const completions = 'openai-completions';
@@ -553,7 +554,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
       catch {}
     }
     if (saved ? saved.provider === provider && saved.id === modelId : native.defaultProvider === provider && native.defaultModel === modelId) {
-      throw conflict(`${subject}是新会话默认值，请先在「默认值」中改用其他模型。`);
+      throw failure(409, `${subject}是新会话默认值，请先在「默认值」中改用其他模型。`, { referenceKinds: ['defaults'] });
     }
   }
 
@@ -564,12 +565,14 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
     return references;
   }
 
-  function refuseReferencedModel(found: ReadonlyMap<string, readonly string[]>, modelId: string, subject = '此模型') {
+  function refuseReferencedModel(found: ReadonlyMap<string, readonly ModelReference[]>, modelId: string, subject = '此模型') {
     const references = found.get(modelId);
     if (!references) throw unreadableReferences();
     if (references.length) {
-      const shown = references.slice(0, 5).join('、') + (references.length > 5 ? ` 等 ${references.length} 处` : '');
-      throw conflict(`${subject}仍被引用：${shown}。请先改用其他模型。`);
+      const labels = references.map(item => item.label);
+      const shown = labels.slice(0, 5).join('、') + (labels.length > 5 ? ` 等 ${labels.length} 处` : '');
+      const referenceKinds = [...new Set(references.map(item => item.kind))];
+      throw failure(409, `${subject}仍被引用：${shown}。请先改用其他模型。`, { referenceKinds });
     }
   }
 
@@ -723,7 +726,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
         }
       } else if (action === 'set-models') {
         const enabledRemovals = removals.filter(removed => models.some(model => model.id === removed));
-        let references: ReadonlyMap<string, readonly string[]> | undefined;
+        let references: ReadonlyMap<string, readonly ModelReference[]> | undefined;
         for (const removed of removals) {
           const enabled = models.find(model => model.id === removed);
           if (!enabled) {

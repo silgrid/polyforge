@@ -151,6 +151,7 @@ test('board.ts shares failReasonOrder, runStatusText, uniqueAgents, hub problem 
   const hubs: HubOption[] = [
     { profile: 'team', name: '团队', builtin: false, projects: ['商城前端'] },
     { profile: 'out', name: '外包', builtin: false, projects: ['会员小程序'] },
+    { profile: 'stale', name: '旧版', builtin: false, projects: [], problem: '旧版接口', problemKind: 'old' },
     { profile: 'bad', name: '失效', builtin: false, projects: [], problem: '配置无效' },
   ];
   const slices: HubTicketsSlice[] = [
@@ -180,6 +181,7 @@ test('board.ts shares failReasonOrder, runStatusText, uniqueAgents, hub problem 
   const problems = collectHubProblems(hubs, slices);
   assert.deepEqual(problems.map(p => [p.profile, p.kind, p.reason]), [
     ['out', 'old', '还没升级'],
+    ['stale', 'old', '还没升级'],
     ['bad', 'down', '配置无效'],
   ]);
 

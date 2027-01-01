@@ -70,11 +70,11 @@ function hubProblem(
   baseProblem: string | undefined,
   sliceError: boolean,
   issueReason: string | undefined,
-): string | undefined {
-  if (baseProblem) return baseProblem;
-  if (sliceError) return '没读到';
-  if (issueReason === 'old') return '还没升级';
-  if (issueReason) return '没读到';
+): { problem: string; problemKind: 'down' | 'old' } | undefined {
+  if (baseProblem) return { problem: baseProblem, problemKind: 'down' };
+  if (sliceError) return { problem: '没读到', problemKind: 'down' };
+  if (issueReason === 'old') return { problem: '还没升级', problemKind: 'old' };
+  if (issueReason) return { problem: '没读到', problemKind: 'down' };
   return undefined;
 }
 
@@ -214,11 +214,11 @@ export function DashboardView({
       ...(knownProjects[hub.profile] ?? []),
       ...(slice?.value?.projects ?? []),
     ]);
-    const problem = hubProblem(hub.problem, Boolean(slice?.error), slice?.value?.issue?.reason);
+    const issue = hubProblem(hub.problem, Boolean(slice?.error), slice?.value?.issue?.reason);
     return {
       ...hub,
       projects: [...merged],
-      ...(problem ? { problem } : {}),
+      ...(issue ?? {}),
     };
   }), [baseHubs, knownProjects, reads.tickets]);
 

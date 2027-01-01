@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
 import { useNow } from '../../kit/session-time.ts';
+import { HostError } from '../../kit/host-login.ts';
 import { Button, ErrorDetail } from '../../kit/ui/index.ts';
 import { installationLabels } from '../../models/useHarnessSetup.ts';
 import { internalProvider } from '../../models/model-label.ts';
@@ -85,13 +86,13 @@ export function installationState(setup: SettingsModelProps['harnessSetup'], har
     startedAt: row?.state === 'installing' ? row.startedAt : undefined };
 }
 
-/** Must match the host's sentences (packages/settings/src/model-connections.ts, settings-service.ts modelReferences). */
-function referenceJumps(message: string) {
-  return { defaults: message.includes('「默认值」'), chain: /仍被引用：.*主机默认回退链/.test(message) };
+function referenceJumps(failure: unknown) {
+  const kinds = failure instanceof HostError && Array.isArray(failure.body.referenceKinds) ? failure.body.referenceKinds : [];
+  return { defaults: kinds.includes('defaults'), chain: kinds.includes('chain') };
 }
 
-function ReferenceLinks({ message, onDefaults, onChain }: { message?: string; onDefaults: () => void; onChain: () => void }) {
-  const jumps = message ? referenceJumps(message) : undefined;
+function ReferenceLinks({ failure, onDefaults, onChain }: { failure?: unknown; onDefaults: () => void; onChain: () => void }) {
+  const jumps = failure ? referenceJumps(failure) : undefined;
   if (!jumps?.defaults && !jumps?.chain) return null;
   return <p className="pf-settings-jumps">
     {jumps.defaults && <button type="button" className="pf-settings-jump" onClick={onDefaults}>去默认值 ›</button>}
@@ -257,7 +258,7 @@ export function SettingsModels({ props, active, harness: initial, place, account
     section?.scrollIntoView({ block: 'start' });
     section?.querySelector<HTMLElement>('select, button')?.focus({ preventScroll: true });
   }
-  const links = (message?: string) => <ReferenceLinks message={message} onDefaults={goToDefaults} onChain={() => onOpenDefaultChain?.()} />;
+  const links = (failure?: unknown) => <ReferenceLinks failure={failure} onDefaults={goToDefaults} onChain={() => onOpenDefaultChain?.()} />;
 
   function saved<T>(write: ((input: T) => void | Promise<void>) | undefined) {
     return write && (async (input: T) => {
@@ -642,9 +643,9 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, f
   disabled: boolean;
   setEnabled?: (enabled: boolean) => Promise<void>;
   saveMetadata?: (metadata: SettingsModelMetadata) => Promise<void>;
-  links?: (message?: string) => ReactNode;
+  links?: (failure?: unknown) => ReactNode;
 }) {
-  const [refusal, setRefusal] = useState<string>();
+  const [refusal, setRefusal] = useState<unknown>();
   const runtime = harnessLabel(harness);
   const thinking = thinkingLabel(model, harness);
   const showsEfforts = harnessFacts[harness].efforts.length > 0 && (harness === 'pi' || model.efforts !== undefined);
@@ -653,7 +654,7 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, f
   const toggle = setEnabled && (async (next: boolean) => {
     setRefusal(undefined);
     try { await setEnabled(next); } catch (failure) {
-      setRefusal(errorText(failure));
+      setRefusal(failure);
       throw failure;
     }
   });
@@ -676,7 +677,7 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, f
       {saveMetadata && model.configured ? <ModelValues model={model} configured={model.configured} disabled={disabled} onSave={saveMetadata} />
         : <SettingBlock>{facts}</SettingBlock>}
     </FoldRow>
-    {refusal && links?.(refusal)}
+    {Boolean(refusal) && links?.(refusal)}
   </>;
   return <div className="pf-settings-model-row" data-enabled={model.enabled !== false}>
     <details>
@@ -693,7 +694,7 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, f
       </div>
     </details>
     {toggle && <div className="pf-settings-model-toggle">{enable}</div>}
-    {refusal && links?.(refusal)}
+    {Boolean(refusal) && links?.(refusal)}
   </div>;
 }
 

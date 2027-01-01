@@ -227,7 +227,7 @@ export function collectHubProblems(
   for (const hub of hubs) {
     const slice = byProfile.get(hub.profile);
     const issueReason = slice?.value?.issue?.reason;
-    if (issueReason === 'old' || hub.problem === '还没升级') {
+    if (issueReason === 'old' || hub.problemKind === 'old') {
       problems.push({ profile: hub.profile, name: hub.name, kind: 'old', reason: '还没升级', refresh: slice?.refresh });
     } else if (slice?.error || issueReason) {
       problems.push({ profile: hub.profile, name: hub.name, kind: 'down', reason: '没读到', refresh: slice?.refresh });
@@ -314,6 +314,7 @@ export type HubOption = {
   projects: readonly string[];
   boundProjects?: readonly string[];
   problem?: string;
+  problemKind?: 'down' | 'old';
 };
 
 export function followProjectFilter(
