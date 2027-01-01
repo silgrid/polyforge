@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/session-panes.css, packages/ui/src/session/tab-drag.ts
+// carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/CollapsedPane.tsx, packages/ui/src/session/session-panes.css, packages/ui/src/session/tab-drag.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { plainSession } from './new-session.ts';
@@ -589,4 +589,183 @@ test('Shift and an arrow move the focused tab, into the next pane at the end, an
   await tab(left, 'Pi 历史').press('Shift+ArrowLeft');
   await expect(tabNames(left)).toHaveText(['Pi 历史', 'Claude 历史']);
   await expect(said).toHaveText('“Pi 历史”已移到第 1 个，共 2 个');
+});
+
+const collapseButton = (pane: Locator) => pane.getByRole('button', { name: '收起窗格', exact: true });
+const collapsedStrips = (page: Page) => page.locator('.pane-collapsed');
+const expandButton = (strip: Locator) => strip.getByRole('button', { name: '展开窗格', exact: true });
+
+test('split panes collapse to strips with exact width restore, keyboard focus, persistence and edge rules', async ({ page, request }, testInfo) => {
+  await page.setViewportSize({ width: 2200, height: 980 });
+  expect((await request.post('/__fixture/reset', { data: {
+    jobMode: 'ack', clientState: { paneMinWidth: '600', conversationPanel: 'closed' }, sessions: tabSessions(['会话甲']),
+  } })).ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+
+  await expect(page.getByRole('button', { name: '收起窗格', exact: true })).toHaveCount(0);
+  await open(page, 'Pi 历史');
+  await split(panes(page).first(), '上下分屏');
+  await expect(page.getByRole('button', { name: '收起窗格', exact: true })).toHaveCount(0);
+  await panes(page).nth(1).getByRole('button', { name: '关闭窗格', exact: true }).click();
+  await expect(panes(page)).toHaveCount(1);
+
+  await split(panes(page).first(), '左右分屏');
+  await open(page, 'Claude 历史');
+  await split(panes(page).nth(1), '左右分屏');
+  await open(page, '会话甲');
+  await expect(panes(page)).toHaveCount(3);
+  await page.screenshot({ path: testInfo.outputPath('collapse-three-panes-light.png') });
+
+  const [left, middle, right] = [0, 1, 2].map(index => panes(page).nth(index));
+  for (const pane of [left, middle]) {
+    const btn = (await collapseButton(pane).boundingBox())!;
+    const tabsBox = (await pane.locator('.pane-tabs').boundingBox())!;
+    expect(btn.x).toBeLessThan(tabsBox.x);
+  }
+  const rightBtn = (await collapseButton(right).boundingBox())!;
+  const rightClose = (await right.getByRole('button', { name: '关闭窗格', exact: true }).boundingBox())!;
+  expect(rightBtn.x).toBeGreaterThan(rightClose.x);
+
+  const firstDivider = page.getByRole('separator', { name: '调整窗格大小' }).first();
+  await firstDivider.press('ArrowRight');
+  await firstDivider.press('ArrowRight');
+  const widthsBefore = await panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
+  expect(widthsBefore[0]).toBeGreaterThan(widthsBefore[2] + 40);
+
+  await collapseButton(middle).click();
+  await expect(panes(page)).toHaveCount(2);
+  await expect(collapsedStrips(page)).toHaveCount(1);
+  const strip = collapsedStrips(page).first();
+  await expect(strip).toContainText('Claude 历史');
+  expect(Math.round((await strip.boundingBox())!.width)).toBe(36);
+  const widthsCollapsed = await panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
+  expect(widthsCollapsed[0]).toBeGreaterThan(widthsBefore[0] + 100);
+  expect(widthsCollapsed[1]).toBeGreaterThan(widthsBefore[2] + 100);
+  expect(widthsCollapsed[0]).toBeGreaterThan(widthsCollapsed[1] + 40);
+  await page.screenshot({ path: testInfo.outputPath('collapse-middle-light.png') });
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: testInfo.outputPath('collapse-middle-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  const stripBox = (await strip.boundingBox())!;
+  await page.mouse.click(stripBox.x + stripBox.width / 2, stripBox.y + stripBox.height - 40);
+  await expect(panes(page)).toHaveCount(3);
+  await expect(collapsedStrips(page)).toHaveCount(0);
+  const widthsRestored = await panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
+  expect(widthsRestored).toEqual(widthsBefore);
+
+  await collapseButton(middle).focus();
+  await page.keyboard.press('Enter');
+  await expect(collapsedStrips(page)).toHaveCount(1);
+  await expect(expandButton(collapsedStrips(page).first())).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(collapsedStrips(page)).toHaveCount(0);
+  await expect(collapseButton(middle)).toBeFocused();
+
+  await collapseButton(left).click();
+  await collapseButton(panes(page).first()).click();
+  await expect(collapsedStrips(page)).toHaveCount(2);
+  await expect(panes(page)).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '收起窗格', exact: true })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('collapse-two-light.png') });
+
+  await open(page, 'Claude 历史');
+  await expect(collapsedStrips(page)).toHaveCount(1);
+  await expect(panes(page)).toHaveCount(2);
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: '收起窗格', exact: true })).toHaveCount(0);
+  await expect(collapsedStrips(page).filter({ visible: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 2200, height: 980 });
+  await expect(collapsedStrips(page)).toHaveCount(1);
+
+  await page.waitForTimeout(400);
+  await page.reload();
+  await expect(collapsedStrips(page)).toHaveCount(1);
+  await expect(panes(page)).toHaveCount(2);
+
+  await expandButton(collapsedStrips(page).first()).click();
+  await expect(panes(page)).toHaveCount(3);
+  await panes(page).nth(2).getByRole('button', { name: '关闭窗格', exact: true }).click();
+  await expect(panes(page)).toHaveCount(2);
+  const newRight = panes(page).nth(1);
+  const newRightBtn = (await collapseButton(newRight).boundingBox())!;
+  const newRightClose = (await newRight.getByRole('button', { name: '关闭窗格', exact: true }).boundingBox())!;
+  expect(newRightBtn.x).toBeGreaterThan(newRightClose.x);
+
+  await collapseButton(panes(page).nth(0)).click();
+  await expect(collapsedStrips(page)).toHaveCount(1);
+  await panes(page).first().getByRole('button', { name: '关闭窗格', exact: true }).click();
+  await expect(collapsedStrips(page)).toHaveCount(0);
+  await expect(panes(page)).toHaveCount(1);
+});
+
+test('a collapsed running pane shows live status, keeps its draft on expand, and accepts dropped tabs', async ({ page, request }) => {
+  const slow = { timeout: 20_000 };
+  await page.setViewportSize({ width: 2400, height: 980 });
+  expect((await request.post('/__fixture/reset', { data: {
+    jobMode: 'ack', clientState: { paneMinWidth: '600', rightSidebarWidth: 389 }, sessions: tabSessions(['会话甲']),
+  } })).ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+
+  await open(page, 'Pi 历史');
+  await split(panes(page).first(), '左右分屏');
+  await open(page, 'Claude 历史');
+  await split(panes(page).nth(1), '左右分屏');
+  await open(page, '会话甲');
+  const [left, middle] = [panes(page).nth(0), panes(page).nth(1)];
+
+  await message(middle).fill('流式测试消息');
+  await middle.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(middle.locator('[data-streaming]')).toContainText('流式', slow);
+  await message(middle).fill('收起前的未发草稿');
+
+  await collapseButton(middle).click();
+  const strip = collapsedStrips(page).first();
+  await expect(strip).toBeVisible();
+  await expect(strip.locator('[data-activity="running"]')).toBeVisible(slow);
+  expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude',
+    event: { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '收起后继续输出' } } } })).ok()).toBe(true);
+
+  await expandButton(strip).click();
+  await expect(panes(page)).toHaveCount(3);
+  const expanded = panes(page).nth(1);
+  await expect(expanded).toHaveAttribute('data-session', 'seed-claude');
+  await expect(message(expanded)).toHaveValue('收起前的未发草稿');
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
+  await expect(expanded.getByText('流式回答完成', { exact: true })).toHaveCount(1, slow);
+
+  await collapseButton(expanded).click();
+  const collapsedMid = collapsedStrips(page).first();
+  const stripBox = (await collapsedMid.boundingBox())!;
+  const release = await dragTab(page, tab(left, 'Pi 历史'), { x: stripBox.x + stripBox.width / 2, y: stripBox.y + 120 });
+  await expect(collapsedMid).toHaveAttribute('data-drop', 'true');
+  await release();
+  await expect(collapsedStrips(page)).toHaveCount(0);
+  await expect(tabNames(panes(page).nth(1))).toHaveText(['Claude 历史', 'Pi 历史']);
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+});
+
+test('a saved pane layout without collapse flags restores open', async ({ page, request }) => {
+  const legacyLayout = {
+    tree: {
+      kind: 'split', id: 2, axis: 'columns', ratio: 50, even: true,
+      first: { kind: 'pane', id: 0, tabs: ['seed-pi'], active: 'seed-pi' },
+      second: { kind: 'pane', id: 1, tabs: ['seed-claude'], active: 'seed-claude' },
+    },
+    selected: 1, nextId: 3,
+  };
+  expect((await request.post('/__fixture/reset', { data: {
+    jobMode: 'ack', clientState: { paneMinWidth: '600', conversationPanel: 'closed', paneLayout: legacyLayout },
+  } })).ok()).toBe(true);
+  await page.reload();
+  await expect(panes(page)).toHaveCount(2);
+  await expect(collapsedStrips(page)).toHaveCount(0);
 });
