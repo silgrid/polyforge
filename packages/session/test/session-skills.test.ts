@@ -551,6 +551,26 @@ test('custom skills report existing entries and dangling links, never replace a 
   await assert.rejects(lstat(agy), { code: 'ENOENT' });
 });
 
+test('all four authoring skills check pf help here first, and step checklists name pf help here', async () => {
+  const read = (rel: string) => readFile(fileURLToPath(new URL(`../../../${rel}`, import.meta.url)), 'utf8');
+  for (const rel of [
+    'skills/agent-authoring/SKILL.md',
+    'skills/skill-authoring/SKILL.md',
+    'skills/lane-authoring/SKILL.md',
+    'skills/automation-authoring/SKILL.md',
+  ]) {
+    const text = await read(rel);
+    const first = /^## .*\n([\s\S]*?)^## /m.exec(text)?.[1] ?? '';
+    assert.match(first, /`pf help here`/, rel);
+    assert.match(first, /有现成的就用，没有才新建/, rel);
+    assert.match(first, /写完告诉用户用到了哪些已有的东西/, rel);
+  }
+  for (const rel of ['workflows/_shared/step-header.md', 'workflows/_shared/run-step.md']) {
+    const text = await read(rel);
+    assert.match(text, /`pf help here`/, rel);
+  }
+});
+
 test('linkSessionSkills removes old bundle links of retired skills, clears them before custom linking, and keeps operator entries', async t => {
   const { root, home, release } = await setup(t);
   const oldRelease = await release('11111111-1111-4111-8111-111111111111');

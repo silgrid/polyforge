@@ -18,3 +18,4 @@ export {
   type AutomationsOptions,
 } from './src/service.ts';
 export type { AutomationRuntime } from './src/runner.ts';
+export { hereAutomations, hereTopicEvents } from './src/here.ts';

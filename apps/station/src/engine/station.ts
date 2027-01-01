@@ -121,6 +121,7 @@ class Station implements EngineHost {
       runs: () => this.#runs?.guard.list() ?? [],
       taskSlots: this.#taskSlots,
       harnesses: this.#harnesses,
+      services: this.#services,
     };
   }
 
