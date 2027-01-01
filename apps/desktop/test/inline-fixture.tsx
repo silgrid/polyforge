@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GroupField, GroupSecret, GroupSelect, InlineAdd, InlineChecks, InlineField, InlineGroup, InlineRange, InlineRefusal, InlineSecret,
-  InlineSelect, InlineSwitch } from '@polyforge/ui/kit/components';
+  InlineSelect, InlineSwitch, SettingRow } from '@polyforge/ui/kit/components';
 import { useDocumentTheme } from '@polyforge/ui/kit/components';
 import '../src/renderer/style.css';
 import '../src/renderer/settings-view.css';
@@ -34,6 +34,10 @@ function Fixture() {
   const [scale, setScale] = useState(14);
   const [levels, setLevels] = useState<readonly string[]>(['low']);
   const [items, setItems] = useState<string[]>(['alpha']);
+  const [limit, setLimit] = useState('4');
+  const [taskLimit, setTaskLimit] = useState('2');
+  const [stepTimeout, setStepTimeout] = useState('15m');
+  const [idleTimeout, setIdleTimeout] = useState('10m');
   const [host, setHost] = useState({ name: '实验室', origin: 'https://lab.example.com', autoOpen: true });
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="pf-settings" aria-label="原地编辑" onCancel={event => { event.preventDefault(); events.push('dialog cancel'); }}>
@@ -79,6 +83,24 @@ function Fixture() {
         </InlineGroup>
         <InlineSwitch label="启动时打开" checked={host.autoOpen}
           onChange={async autoOpen => { await write(`host autoOpen=${autoOpen}`); setHost(saved => ({ ...saved, autoOpen })); }} />
+      </section>
+      <section className="pf-set-card" aria-label="上限">
+        <SettingRow label="并发上限">
+          <InlineField label="并发上限" layout="bare" inputMode="numeric" value={limit}
+            onSave={async next => { await write(`limit=${next}`); setLimit(next); }} />
+        </SettingRow>
+        <SettingRow label="任务上限">
+          <InlineField label="任务上限" layout="bare" inputMode="numeric" value={taskLimit}
+            onSave={async next => { await write(`taskLimit=${next}`); setTaskLimit(next); }} />
+        </SettingRow>
+        <SettingRow label="单步超时" help="每一步最长运行时间。">
+          <InlineField label="单步超时" layout="bare" mono value={stepTimeout}
+            onSave={async next => { await write(`stepTimeout=${next}`); setStepTimeout(next); }} />
+        </SettingRow>
+        <SettingRow label="停滞超时" help="长时间无输出时中断。">
+          <InlineField label="停滞超时" layout="bare" mono value={idleTimeout}
+            onSave={async next => { await write(`idleTimeout=${next}`); setIdleTimeout(next); }} />
+        </SettingRow>
       </section>
       <button type="button">外部按钮</button>
     </div>
