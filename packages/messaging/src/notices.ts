@@ -48,7 +48,7 @@ export function createNotices({ mailbox, session }: NoticePorts) {
         ...(automation && { place: { automation } }),
       };
     }
-    const about = { 'ready-wait': '没跑起来', 'answer-lost': '你的答复没送到' }[kind];
+    const about = { 'ready-wait': '启动失败', 'answer-lost': '你的答复没送到' }[kind];
     return !about ? { title: '系统通知', reason }
       : { title: `${slug ?? wi} ${about}`, reason,
         ...(wi && hub && project ? { place: { profile: hub, project, wi, ...(slug && { slug }) } } : { why: '这条旧通知没有记下是哪个 AIHub，打不开这张工单。' }) };

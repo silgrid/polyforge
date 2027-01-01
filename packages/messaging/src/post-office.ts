@@ -57,7 +57,7 @@ const notConnected = (profile: string) => new PfError('CORE-409', `AIHub「${pro
 function refusalOf(error: unknown, { to, replyTo }: Outgoing): PfError {
   const refused = asPfError(error) ?? new PfError('', errorText(error));
   const words = refused.code === 'CORE-404' && !replyTo ? `没有找到收信人 ${to}。`
-    : refused.extra && (JSON.parse(refused.extra.text) as { reason?: string }).reason === 'TICKET_NOT_RUNNING' ? `工单没在跑，${to} 收不了信。`
+    : refused.extra && (JSON.parse(refused.extra.text) as { reason?: string }).reason === 'TICKET_NOT_RUNNING' ? `工单没有在运行，${to} 收不了信。`
     : refused.detail;
   return new PfError(refused.code, words, refused.extra, { cause: error });
 }

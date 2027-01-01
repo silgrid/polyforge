@@ -137,7 +137,7 @@ the same way and its unanswered questions are marked read.
 **Mail to `butler`.** With a running ticket named it goes to that ticket's butler, and waits
 while that one is not up yet, or while the ticket waits for the owner or is paused; a replaced butler session's mail follows the ticket. Whatever
 else a session sends there (no ticket named, or one not running), and a butler's letter to
-itself, goes to the owner's local messages; a person's is not sent (「这张工单没在跑，请用「开聊」」).
+itself, goes to the owner's local messages; a person's is not sent (「这张工单没有在运行，请用「开聊」」).
 A letter to an ended butler's fixed address is answered 「工单已结束」. A butler reads and
 acknowledges only its own ticket's mail.
 

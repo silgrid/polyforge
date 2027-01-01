@@ -117,7 +117,7 @@ test('a message sent while a background command runs stays on the old account an
   await h.say(id, 'after');
   assert.deepEqual(calls(h.runs()).map(([signIn, ...sent]) => [signIn, sent.filter(text => !text.startsWith('Background'))]),
     [['A', ['start', 'background 1500', 'meanwhile']], ['B', ['resume main', 'after']]]);
-  assert.deepEqual(notes(h.page(id)), ['后台任务还在跑，这条先用原来的账号', '已改用「B」']);
+  assert.deepEqual(notes(h.page(id)), ['后台任务还在运行，这条先用原来的账号', '已改用「B」']);
 });
 
 test('an account that cannot go on: the switch is said, then Codex\'s own words; the message is not sent again, and the former account goes on', T, async t => {

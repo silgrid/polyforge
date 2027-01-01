@@ -27,7 +27,7 @@ export function ticketAnswers({ c, station, root, guard, claims, manual, tools, 
   async function answerParked(run: Run, text: string, by: string | undefined) {
     const { wi, lane: { project } } = run;
     const { status, slug } = await client.getWorkItem(wi);
-    if (status !== 'ready') throw new PfError('DAEMON-409', '这张工单已不在等开跑，可能被别的主机领走了，这句没有发出');
+    if (status !== 'ready') throw new PfError('DAEMON-409', '这张工单已不在等待执行，可能被别的主机领走了，这句没有发出');
     const ack = await mailbox.answer({ hub, project }, run, text, by, true);
     starts.submit(wi, { project, slug: slug ?? wi, at: ack.at });
     await setAside(wi);
@@ -62,7 +62,7 @@ export function ticketAnswers({ c, station, root, guard, claims, manual, tools, 
   }
   const answerWaiting = (wi: string, text: string) => inTurn(wi, async () => {
     const run = guard.list().find(row => row.wi === wi);
-    if (!run && starts.list().some(row => row.wi === wi)) throw new PfError('DAEMON-409', '这张工单正在重新开跑，这句没有发出');
+    if (!run && starts.list().some(row => row.wi === wi)) throw new PfError('DAEMON-409', '这张工单正在重新启动，这句没有发出');
     if (!run) return;
     if (!text.trim()) throw new PfError('CORE-400', 'Invalid message text.');
     if (run.awaiting !== 'owner') throw new PfError('DAEMON-409', '这张工单没在等你，没有发出');
@@ -105,7 +105,7 @@ export function ticketAnswers({ c, station, root, guard, claims, manual, tools, 
     stoodAt,
     elsewhere(wi) {
       const run = find(wi);
-      if (run ? returnedToDraft(run) : starts.list().some(row => row.wi === wi)) return run ? '这张工单退回重新规划了，这句没有发出' : '这张工单正在重新开跑，这句没有发出';
+      if (run ? returnedToDraft(run) : starts.list().some(row => row.wi === wi)) return run ? '这张工单退回重新规划了，这句没有发出' : '这张工单正在重新启动，这句没有发出';
     } });
   return { inTurn, speak, setAside, keptAnswers, parkOf, answering, answer, answerWaiting, answerTicket, resumePaused, ownerAnswerRecorded };
 }

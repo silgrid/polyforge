@@ -176,7 +176,7 @@ test('an edge that fails for another reason than the line itself is not blamed o
 
 test('an approval AIHub refuses names who may give it: the reporter may not', async () => {
   const { submit } = world({ source: 'ai' }, { move: new PfError(ERROR_CODES.ErrAuthForbidden, 'an approval requires admin or project maintainer') });
-  assert.equal(await onPage(submit({ approve: true })), '这张工单是 AI 建的，只有项目维护者或管理员能同意开跑，请他们来点');
+  assert.equal(await onPage(submit({ approve: true })), '这张工单是 AI 建的，只有项目维护者或管理员能同意执行，请他们来点');
 });
 
 test("a claim's refusal keeps the page's words through the restated error; an unknown one has none", async () => {

@@ -70,7 +70,7 @@ test('a ticket that could not start tells who submitted it, once a submission', 
   await submit(w, opener, wi);
   const { id, text } = await told(w, opener);
   assert.match(id, /^start:wi_t1:/);
-  assert.match(text, /note#1（wi_t1）没能开跑：/);
+  assert.match(text, /note#1（wi_t1）启动失败：/);
   w.refuse.claim = undefined;
   await submit(w, opener, wi);
   await w.turn(wi, 'run.opened', async () => {});

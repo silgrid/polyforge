@@ -54,7 +54,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       remind: (item, reason) => {
         const at = new Date().toISOString();
         void station.mailbox.ingest({ id: `ready-wait:${hub}:${item.id}:${at}`, from: 'user:owner@localhost', to: 'user:owner@localhost',
-          text: `${item.slug || item.id} 就绪超过 30 分钟还没开跑：${reason}`, at, read: false, status: 'delivered', source: 'system',
+          text: `${item.slug || item.id} 就绪超过 30 分钟还没开始执行：${reason}`, at, read: false, status: 'delivered', source: 'system',
           notice: true, hub, project, ref: { wi: item.id }, ...(item.slug && { slug: item.slug }), reason }).catch(onError);
       },
       reminded: wi => reminders().some(m => m.project === project && m.ref?.wi === wi),

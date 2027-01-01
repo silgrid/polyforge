@@ -118,7 +118,7 @@ test('a message sent while background work runs stays on the old account and say
   await h.until('the end of the background work', () => !h.service.hosts.get(id)!.backgroundRunning);
   await h.say(id, 'after');
   assert.deepEqual(h.prompts(), [['background', asDefault], ['meanwhile', asDefault], ['after', asB]]);
-  assert.deepEqual(h.page(id).filter(([role]) => role !== 'assistant'), [['user', 'background'], ['account', '后台任务还在跑，这条先用原来的账号'],
+  assert.deepEqual(h.page(id).filter(([role]) => role !== 'assistant'), [['user', 'background'], ['account', '后台任务还在运行，这条先用原来的账号'],
     ['user', 'meanwhile'], ['account', '已改用「B」'], ['user', 'after']]);
   assert.deepEqual(h.errors(), []);
 });

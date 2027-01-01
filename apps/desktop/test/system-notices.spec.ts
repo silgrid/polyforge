@@ -9,7 +9,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 const heading = (page: Page) => page.locator('.work-detail h2').first();
 const badge = (page: Page) => bell(page).locator('.shell-tool-attention-count');
 const old = waiting({ id: 'answer-lost:team:wi_o1:1', at: '2026-12-20T10:00:00Z', read: true, title: 'legacy#1 你的答复没送到',
-  reason: '这张票已不在等开跑，你的答复：「用方案二」。', place: { profile: 'team', project: 'legacy', wi: 'wi_o1', slug: 'legacy#1' } });
+  reason: '这张票已不在等待执行，你的答复：「用方案二」。', place: { profile: 'team', project: 'legacy', wi: 'wi_o1', slug: 'legacy#1' } });
 
 test('the bell counts what is not read, its list says each reason whole, and only a click on one reads it', async ({ page }) => {
   const host = await routeNotices(page, [waiting(), unsent('site', 'msg_1'), unreceived('site'), old]);
@@ -23,8 +23,8 @@ test('the bell counts what is not read, its list says each reason whole, and onl
 
   await bell(page).click();
   const rows = popover(page).getByRole('listitem');
-  await expect(rows.locator('strong')).toHaveText(['shop#12 没跑起来', '「登录页改版」信没送到', '别处的来信没送进「旧部署」', 'legacy#1 你的答复没送到']);
-  await expect(rows.first()).toContainText('就绪超过 30 分钟还没开跑：两个开工名额都占着，等 shop#7、shop#11 跑完。');
+  await expect(rows.locator('strong')).toHaveText(['shop#12 启动失败', '「登录页改版」信没送到', '别处的来信没送进「旧部署」', 'legacy#1 你的答复没送到']);
+  await expect(rows.first()).toContainText('就绪超过 30 分钟还没开始执行：两个开工名额都占着，等 shop#7、shop#11 跑完。');
   expect(await rows.locator('strong, span').evaluateAll(parts => parts.filter(part => !part.matches('.shell-visually-hidden') && part.scrollWidth > part.clientWidth + 1).length)).toBe(0);
   await expect(rows.getByText('没读', { exact: true })).toHaveCount(3);
   const [box, at] = [(await popover(page).boundingBox())!, (await bell(page).boundingBox())!];
@@ -33,7 +33,7 @@ test('the bell counts what is not read, its list says each reason whole, and onl
   expect(box.y).toBeGreaterThan(at.y + at.height);
   expect(host.marked).toEqual([]);
 
-  await row(page, 'shop#12 没跑起来').click();
+  await row(page, 'shop#12 启动失败').click();
   await expect(heading(page)).toHaveText('#12 试一种新的推荐排序');
   await expect(popover(page)).toHaveCount(0);
   expect(host.marked).toEqual(['ready-wait:lab:wi_l12:1']);
@@ -70,7 +70,7 @@ test('a binding this page has not read yet: the ticket opens on the AIHub the no
   await expect(page.locator('.work-row')).toHaveCount(1);
   bound = true;
   await bell(page).click();
-  await row(page, 'shop#12 没跑起来').click();
+  await row(page, 'shop#12 启动失败').click();
   await expect(heading(page)).toHaveText('#12 试一种新的推荐排序');
   await expect(page.getByRole('main', { name: '工作', exact: true }).getByRole('group', { name: '数据范围' })).toContainText('实验');
   expect(reads).toEqual(['lab wi_12']);
@@ -81,7 +81,7 @@ test('from a workspace without a project the ticket of another opens there, read
   const reads = await openTwins(page, { spaces: [{ path: '/fixture/elsewhere', name: '空的', bindings: [] }, ...workspaces] });
   await showSession(page, /^空的/, '随便问问');
   await bell(page).click();
-  await row(page, 'shop#12 没跑起来').click();
+  await row(page, 'shop#12 启动失败').click();
   await expect(heading(page)).toHaveText('#12 试一种新的推荐排序');
   await expect(popover(page)).toHaveCount(0);
   await expect(page.locator('.work-detail')).toContainText('试一种新的推荐排序');
@@ -90,7 +90,7 @@ test('from a workspace without a project the ticket of another opens there, read
 });
 
 test('closed while its ticket was being read, a notice opens nothing, and the one pressed next opens its own', async ({ page }) => {
-  await routeNotices(page, [waiting(), waiting({ id: 'blog', title: 'blog#3 没跑起来', place: { profile: 'lab', project: 'blog', wi: 'wi_l3', slug: 'blog#3' } })]);
+  await routeNotices(page, [waiting(), waiting({ id: 'blog', title: 'blog#3 启动失败', place: { profile: 'lab', project: 'blog', wi: 'wi_l3', slug: 'blog#3' } })]);
   await openTwins(page);
   const slow = Promise.withResolvers<void>();
   let asked = 0;
@@ -101,11 +101,11 @@ test('closed while its ticket was being read, a notice opens nothing, and the on
     return route.fulfill({ json: { ...index, workspaces: index.workspaces.filter(({ path }: { path: string }) => path !== '/fixture/site') } });
   });
   await bell(page).click();
-  await row(page, 'shop#12 没跑起来').click();
+  await row(page, 'shop#12 启动失败').click();
   await expect.poll(() => asked).toBe(1);
   await page.keyboard.press('Escape');
   await bell(page).click();
-  await row(page, 'blog#3 没跑起来').click();
+  await row(page, 'blog#3 启动失败').click();
   await expect(heading(page)).toHaveText('#3 文章页显示阅读时长');
   slow.resolve();
   await page.waitForTimeout(500);
@@ -113,7 +113,7 @@ test('closed while its ticket was being read, a notice opens nothing, and the on
 });
 
 test('a number pressed before a notice, and read after it, does not take the place of the notice\'s ticket', async ({ page }) => {
-  await routeNotices(page, [waiting({ id: 'blog', title: 'blog#3 没跑起来', place: { profile: 'lab', project: 'blog', wi: 'wi_l3', slug: 'blog#3' } })]);
+  await routeNotices(page, [waiting({ id: 'blog', title: 'blog#3 启动失败', place: { profile: 'lab', project: 'blog', wi: 'wi_l3', slug: 'blog#3' } })]);
   await openTwins(page);
   const slow = Promise.withResolvers<void>();
   let asked = 0;
@@ -122,7 +122,7 @@ test('a number pressed before a notice, and read after it, does not take the pla
   await page.locator('.conversation-pane:visible').getByRole('button', { name: 'shop#12', exact: true }).click();
   await expect.poll(() => asked).toBe(1);
   await bell(page).click();
-  await row(page, 'blog#3 没跑起来').click();
+  await row(page, 'blog#3 启动失败').click();
   await expect(heading(page)).toHaveText('#3 文章页显示阅读时长');
   slow.resolve();
   await page.waitForTimeout(500);
@@ -133,13 +133,13 @@ test('the notice of the ticket already open shows what the ticket says now, and 
   await routeNotices(page, [waiting()]);
   await openTwins(page);
   await bell(page).click();
-  await row(page, 'shop#12 没跑起来').click();
+  await row(page, 'shop#12 启动失败').click();
   await expect(heading(page)).toHaveText('#12 试一种新的推荐排序');
   await page.locator('.work-detail').getByRole('textbox', { name: '写一条评论' }).fill('写到一半');
   await page.route(/\/api\/polyforge\/work-items\/wi_l12\?/, route => route.fulfill({ json: { item: { id: 'wi_l12', slug: 'shop#12', project: 'shop', profile: 'lab',
     goal: '试一种新的推荐排序', status: 'ready', displayStatus: 'ready', updatedAt: ago(0), content: '正文改过了。' } } }));
   await bell(page).click();
-  await row(page, 'shop#12 没跑起来').click();
+  await row(page, 'shop#12 启动失败').click();
   await expect(popover(page)).toHaveCount(0);
   await expect(page.locator('.work-detail')).toContainText('正文改过了。');
   await expect(page.locator('.work-detail').getByRole('textbox', { name: '写一条评论' })).toHaveValue('写到一半');
@@ -150,8 +150,8 @@ test('a notice the host did not mark read stays unread, and a failed read shows 
   await openTwins(page);
   await bell(page).click();
   host.fails = '主机正在重启';
-  await row(page, 'shop#12 没跑起来').click();
-  await expect(popover(page).getByRole('heading', { name: 'shop#12 没跑起来' })).toBeVisible();
+  await row(page, 'shop#12 启动失败').click();
+  await expect(popover(page).getByRole('heading', { name: 'shop#12 启动失败' })).toBeVisible();
   await expect(bell(page)).toHaveAccessibleName('系统通知，1 条没读');
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await backToList(page).click();
@@ -166,24 +166,24 @@ test('a notice the host did not mark read stays unread, and a failed read shows 
 
 test('a ticket this host cannot open says why in the popover, and 回到列表 goes back', async ({ page }) => {
   const unnamed = '这条旧通知没有记下是哪个 AIHub，打不开这张票。';
-  const elsewhere = waiting({ id: 'elsewhere', title: 'web#3 没跑起来', place: undefined, why: unnamed });
-  const gone = waiting({ id: 'gone', title: 'shop#99 没跑起来', place: { profile: 'lab', project: 'shop', wi: 'wi_l99', slug: 'shop#99' } });
+  const elsewhere = waiting({ id: 'elsewhere', title: 'web#3 启动失败', place: undefined, why: unnamed });
+  const gone = waiting({ id: 'gone', title: 'shop#99 启动失败', place: { profile: 'lab', project: 'shop', wi: 'wi_l99', slug: 'shop#99' } });
   const host = await routeNotices(page, [old, elsewhere, gone]);
   await openTwins(page);
   await bell(page).click();
   await row(page, 'legacy#1 你的答复没送到').click();
   await expect(popover(page).getByRole('heading', { name: 'legacy#1 你的答复没送到' })).toBeVisible();
-  await expect(popover(page)).toContainText('这张票已不在等开跑，你的答复：「用方案二」。');
+  await expect(popover(page)).toContainText('这张票已不在等待执行，你的答复：「用方案二」。');
   await expect(popover(page)).toContainText('工单 legacy#1 在已停用的工作空间「旧后台」里。先到「设置 › 工作空间」启用它，再打开。');
   await expect(page.getByRole('main', { name: '工作', exact: true })).toHaveCount(0);
   await backToList(page).click();
   await expect(popover(page).getByRole('listitem')).toHaveCount(3);
-  await row(page, 'shop#99 没跑起来').click();
+  await row(page, 'shop#99 启动失败').click();
   await expect(popover(page)).toContainText('已添加的工作空间中没有工单 shop#99。');
   await backToList(page).click();
-  await row(page, 'web#3 没跑起来').click();
-  await expect(popover(page).getByRole('heading', { name: 'web#3 没跑起来' })).toBeVisible();
-  await expect(popover(page)).toContainText('就绪超过 30 分钟还没开跑');
+  await row(page, 'web#3 启动失败').click();
+  await expect(popover(page).getByRole('heading', { name: 'web#3 启动失败' })).toBeVisible();
+  await expect(popover(page)).toContainText('就绪超过 30 分钟还没开始执行');
   await expect(popover(page)).toContainText(unnamed);
   expect(host.marked).toEqual(['gone', 'elsewhere']);
 });
@@ -239,7 +239,7 @@ test('without a notice it says so; a failed read says why, and 重试 reads agai
 
 test('more than 99 count as 99+; 15 seconds later the ones the host took back are gone', async ({ page }) => {
   await page.clock.install();
-  const host = await routeNotices(page, Array.from({ length: 100 }, (_, n) => waiting({ id: `n${n}`, title: `shop#${n} 没跑起来` })));
+  const host = await routeNotices(page, Array.from({ length: 100 }, (_, n) => waiting({ id: `n${n}`, title: `shop#${n} 启动失败` })));
   await openTwins(page);
   await expect(badge(page)).toHaveText('99+');
   await bell(page).click();

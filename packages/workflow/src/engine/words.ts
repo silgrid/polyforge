@@ -14,7 +14,7 @@ export const runWords: Words = {
   paused: '用户暂停',
   beforeTurn: '还没轮到你时：可以读、检查、回信、写自己的 `artifacts/` 记录；不改别人的产物。',
   stale: '这是旧版本的结果',
-  waitBusy: '还在等正在跑的任务收尾',
+  waitBusy: '还在等运行中的任务收尾',
   waitExclusive: '还在等独占任务结束',
   notReply: id => `不能放行：${id} 不是用户对这次运行的正式答复`,
 };

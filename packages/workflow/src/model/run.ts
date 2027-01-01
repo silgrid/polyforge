@@ -84,7 +84,7 @@ export const holdsHost = (run: Run, actions?: Readonly<Record<string, LaneAction
 
 export const busy = ({ tool, step }: Run, actions?: Readonly<Record<string, LaneActionMeta>>) => {
   if (!tool || !isBackgroundAction(tool, actions)) return new Error('Run is busy');
-  return new Error(`${actions?.[tool]?.label ?? '脚本'} ${step} 还在跑`);
+  return new Error(`${actions?.[tool]?.label ?? '脚本'} ${step} 还在运行`);
 };
 
 export const scriptEnd = (change: LedgerEntry['change'] | undefined) =>

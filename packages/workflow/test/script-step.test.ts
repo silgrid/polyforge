@@ -61,7 +61,7 @@ test('a script gets its inputs, and its result is handed off, kept as evidence a
   await e.handoff('write', 'done', 'Notes are in.');
   await e.turn('step.handed_off', async () => {
     assert.deepEqual(await e.dispatch('collect', { context: 'briefly' }), { step: 'collect', round: 2 });
-    await assert.rejects(e.dispatch('collect', { harness: 'pi', model: 'x/y' }), /脚本 collect 还在跑/);
+    await assert.rejects(e.dispatch('collect', { harness: 'pi', model: 'x/y' }), /脚本 collect 还在运行/);
     await rest(e);
   });
   const told = await e.turn('tool.done', async () => {});
@@ -318,7 +318,7 @@ test('while a script runs a letter wakes a step, a failure to wake is told, and 
   await e.dispatch('collect');
   await pids(on);
   assert.deepEqual(await e.life.wake({ wi: id, step: 'check', from: 'write' }), { state: 'started', session: 's1', step: 'check' });
-  await assert.rejects(e.dispatch('check', { harness: 'pi', model: 'x/y' }), /脚本 collect 还在跑/);
+  await assert.rejects(e.dispatch('check', { harness: 'pi', model: 'x/y' }), /脚本 collect 还在运行/);
   assert.equal(e.guard.members(id).woken.check!.live, true);
   assert.ok(!on.calls.includes('stop s1'));
   await e.guard.apply(id, { kind: 'run.settings', settings: { broken: true } } as never);

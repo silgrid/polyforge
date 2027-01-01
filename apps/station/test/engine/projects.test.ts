@@ -211,7 +211,7 @@ test('a reminder names the ticket and the reason apart, is not sent again after 
   const [notice, ...more] = await reminders(first);
   assert.equal(more.length, 0);
   assert.deepEqual([notice!.ref, notice!.slug, notice!.reason, notice!.read], [{ wi: 'wi_7' }, 'demo#7', 'held', false]);
-  assert.equal(notice!.text, `demo#7 就绪超过 30 分钟还没开跑：${notice!.reason}`);
+  assert.equal(notice!.text, `demo#7 就绪超过 30 分钟还没开始执行：${notice!.reason}`);
   const second = await setup(t, [], false, {}, { ...options, ownerBox: first.ownerBox });
   t.mock.timers.tick(31 * 60_000);
   await second.program.driver.refresh();

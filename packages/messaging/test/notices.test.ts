@@ -31,8 +31,8 @@ test('a ticket\'s notice names its own AIHub: two of them may hold a project and
   }
   await put({ id: 'answer-lost:red:wi_2:x', hub: 'red', project: 'demo', ref: { wi: 'wi_2' }, reason: '你的答复没有送到：「用方案二」', at: ago(3) });
   assert.deepEqual(notices.list(true).map(({ title, reason, place }) => [title, reason, place]), [
-    ['demo#7 没跑起来', '两个名额都占着', { profile: 'red', project: 'demo', wi: 'wi_1', slug: 'demo#7' }],
-    ['demo#7 没跑起来', '两个名额都占着', { profile: 'blue', project: 'demo', wi: 'wi_1', slug: 'demo#7' }],
+    ['demo#7 启动失败', '两个名额都占着', { profile: 'red', project: 'demo', wi: 'wi_1', slug: 'demo#7' }],
+    ['demo#7 启动失败', '两个名额都占着', { profile: 'blue', project: 'demo', wi: 'wi_1', slug: 'demo#7' }],
     ['wi_2 你的答复没送到', '你的答复没有送到：「用方案二」', { profile: 'red', project: 'demo', wi: 'wi_2' }],
   ]);
 });
@@ -92,7 +92,7 @@ test('what no kind is known for is listed with its words, and a ticket without i
   assert.deepEqual(notices.list(true).map(({ title, reason, place, why }) => [title, reason, place, why]),
     [
       ['系统通知', '磁盘快满了', undefined, undefined],
-      ['wi_1 没跑起来', '没有名额', undefined, '这条旧通知没有记下是哪个 AIHub，打不开这张工单。'],
+      ['wi_1 启动失败', '没有名额', undefined, '这条旧通知没有记下是哪个 AIHub，打不开这张工单。'],
       ['「代审」事件没送到', 'topic github.review（PR 1）：请先登录', undefined, undefined],
     ]);
 });

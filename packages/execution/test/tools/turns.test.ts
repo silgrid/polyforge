@@ -125,7 +125,7 @@ test('a wait past its limit answers what it waits for, holds nothing and leaves 
   gate.release('session/1');
   const running = await begin({ wait: 50 });
   assert.equal(running.waiting, undefined);
-  assert.equal((await begin({ exclusive: true, wait: 50 })).waiting, '还在等正在跑的测试收尾');
+  assert.equal((await begin({ exclusive: true, wait: 50 })).waiting, '还在等运行中的测试收尾');
   await until([1, 0, 0]);
   await guard.slots.acquire('heavy', 'other');
   assert.equal((await begin({ heavy: true, wait: 50 })).waiting, '还在等重任务名额');

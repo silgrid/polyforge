@@ -23,7 +23,7 @@ export type GuardOptions = EngineOptions & {
 };
 
 const apart = (run: Run, other: Run) => other.lane.project === run.lane.project &&
-  (run.lane.header.exclusive || other.lane.header.exclusive) ? '同项目有一张独占的工单在跑，等它跑完再答一次' : undefined;
+  (run.lane.header.exclusive || other.lane.header.exclusive) ? '同项目有一张独占的工单正在运行，等它结束再答一次' : undefined;
 
 export class Guard extends Engine {
   readonly landing: Landing;

@@ -760,7 +760,7 @@ test("a finished ticket's butler takes no letter, here or elsewhere; a running o
   hub.tickets.set('wi_2', { project: 'demo' });
   await turn();
   await assert.rejects(one.office.send(agent(A), { to: 'butler:wi_1@aihub', text: '还在吗' }), refused('CORE-409', /工单已结束/));
-  await assert.rejects(one.office.send(agent(A), { to: 'butler:wi_2@aihub', text: '还在吗' }), refused('CORE-409', /工单没在跑/));
+  await assert.rejects(one.office.send(agent(A), { to: 'butler:wi_2@aihub', text: '还在吗' }), refused('CORE-409', /工单没有在运行/));
   one.tickets.delete('wi_1');
   hub.tickets.set('wi_1', { project: 'demo', machine: 'm-two' });
   const sent = await one.office.send(agent(A), { to: 'butler:wi_1@aihub', text: '到哪一步了' });

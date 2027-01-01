@@ -200,7 +200,7 @@ func TestRefusedDoneNamesTheOwingStep(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "run.json"), []byte(lane), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for refusal, want := range map[string]string{"- 缺 handoff:verdict：评审结论是 redo\n- 有 evidence:loop": "review", "- 缺 idle：步骤 fix 还在跑": ""} {
+	for refusal, want := range map[string]string{"- 缺 handoff:verdict：评审结论是 redo\n- 有 evidence:loop": "review", "- 缺 idle：步骤 fix 还在运行": ""} {
 		if got, err := missingFrom(dir, refusal); err != nil || got != want {
 			t.Errorf("%q: %q, %v; want %q", refusal, got, err, want)
 		}
