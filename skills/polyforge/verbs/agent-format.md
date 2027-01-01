@@ -34,7 +34,7 @@ pf agent draft <目录>
 写进 `agent.json`。
 
 - `name`：和已有的重了，按名字派它时会被拒绝。
-- `models`：用哪个模型，一串，第一个是首选，后面的是备用：`"models": [{ "harness": "claude" }, { "harness": "codex" }]`。
+- `models`：模型列表，第一个是首选，后面的是备用：`"models": [{ "harness": "claude" }, { "harness": "codex" }]`。
   `harness` 是 `claude`、`pi`、`codex` 或 `antigravity`。
   - 前一个起不来、没登录、额度用完或出错停下，就换下一个：别的会话派出去的自己换，用户正在聊的先问他。
     只换模型，不换账号。同一个模型不能写两次。
