@@ -9,6 +9,7 @@ import {
   type LaneHeader,
   type LaneStep,
 } from '@polyforge/contract';
+import { mask } from '@polyforge/kernel';
 import { oweKey } from '../model/header.ts';
 import { workflow, type LaneRoots } from './index.ts';
 
@@ -25,6 +26,11 @@ function sourceOf(entry: LaneEntry): HereSource {
   return 'custom';
 }
 
+function maskedParams(params: Record<string, string> | undefined): Record<string, string> {
+  if (!params) return {};
+  return Object.fromEntries(Object.entries(params).map(([key, value]) => [key, mask(value)]));
+}
+
 export async function hereWorkflows(
   roots: LaneRoots,
   needsTicket: (header: LaneHeader) => boolean,
@@ -34,14 +40,27 @@ export async function hereWorkflows(
   for (const entry of entries) {
     if (entry.pending && !existsSync(join(roots.custom, entry.name))) continue;
     const header = entry.header;
+    if (entry.error || !header) {
+      out.push({
+        name: entry.name,
+        summary: '',
+        source: sourceOf(entry),
+        params: {},
+        steps: [],
+        done: [],
+        ticketOnly: false,
+        error: mask(entry.error ?? 'workflow could not be loaded'),
+      });
+      continue;
+    }
     out.push({
       name: entry.name,
-      summary: header?.summary ?? '',
+      summary: mask(header.summary),
       source: sourceOf(entry),
-      params: header?.params ? { ...header.params } : {},
-      steps: (header?.steps ?? []).map(stepOf),
-      done: (header?.done ?? []).map(oweKey),
-      ticketOnly: header ? needsTicket(header) : false,
+      params: maskedParams(header.params),
+      steps: header.steps.map(stepOf),
+      done: (header.done ?? []).map(oweKey),
+      ticketOnly: needsTicket(header),
     });
   }
   return out;

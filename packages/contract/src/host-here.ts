@@ -18,6 +18,12 @@ export interface HereAgentTimer {
   paused?: true;
 }
 
+export interface HereAgentModel {
+  harness: string;
+  model?: string;
+  effort?: string;
+}
+
 export interface HereAgent {
   id: string;
   name: string;
@@ -26,7 +32,7 @@ export interface HereAgent {
   callable: boolean;
   onDuty: boolean;
   liaison?: true;
-  models: string[];
+  models: HereAgentModel[];
   access?: string;
   timers: HereAgentTimer[];
   topics: string[];
@@ -55,6 +61,7 @@ export interface HereWorkflow {
   steps: HereWorkflowStep[];
   done: string[];
   ticketOnly: boolean;
+  error?: string;
 }
 
 export interface HereAutomationRun {

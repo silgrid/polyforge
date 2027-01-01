@@ -10,7 +10,7 @@ import type {
 import { answerJSON, type Identity, type RouteHandler } from '@polyforge/contract/host';
 import { hereAutomations, hereTopicEvents } from '@polyforge/automation/host';
 import { ticketOnly } from '@polyforge/execution';
-import { hubPlan, type HubEngine, type HubRegistry } from '@polyforge/hub/host';
+import { compareNames, hubPlan, type HubEngine, type HubRegistry } from '@polyforge/hub/host';
 import { errorText } from '@polyforge/kernel';
 import { hereAgents, hereSkills, type AgentListenersSource } from '@polyforge/session/host';
 import { candidates, indexOf, type IndexEntry } from '@polyforge/settings';
@@ -25,8 +25,6 @@ export interface HostHereView {
   services: StationServices;
   listeners?: AgentListenersSource;
 }
-
-const compareNames = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
 async function readSection<T>(read: () => Promise<T[]> | T[]): Promise<HereSection<T>> {
   try {

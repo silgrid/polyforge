@@ -12,12 +12,20 @@ function sampleReport(): HostHere {
       items: [
         {
           id: 'coder', name: '写代码', note: '按要求改代码', source: 'builtin',
-          callable: true, onDuty: false, models: ['claude:opus:high'], access: 'allow-all',
+          callable: true, onDuty: false,
+          models: [{ harness: 'claude', model: 'opus', effort: 'high' }],
+          access: 'allow-all',
           timers: [], topics: [],
         },
         {
           id: 'review-pr', name: '代审', note: '按来信审 PR', source: 'custom',
-          callable: false, onDuty: true, models: ['pi:gateway/model-a'], access: 'look',
+          callable: false, onDuty: true,
+          models: [
+            { harness: 'pi', model: 'gateway/model-a' },
+            { harness: 'claude', effort: 'high' },
+            { harness: 'claude', model: 'high' },
+          ],
+          access: 'look',
           timers: [{ at: '09:00', zone: 'Asia/Shanghai', days: [1, 3, 5] }],
           topics: ['github.review'],
         },
@@ -48,18 +56,25 @@ function sampleReport(): HostHere {
           ticketOnly: true,
         },
         {
-          name: 'notes', summary: 'write notes', source: 'custom',
+          name: '每周 报告', summary: '第一行摘要\n第二行摘要', source: 'custom',
           params: {},
           steps: [{ id: 'fetch', kind: 'script' }, { id: 'write', kind: 'session' }],
           done: ['file:artifacts/notes.md'],
           ticketOnly: false,
+        },
+        {
+          name: 'broken-flow', summary: '', source: 'custom',
+          params: {}, steps: [], done: [], ticketOnly: false,
+          error: 'steps/missing.md is missing',
         },
       ],
     },
     automations: {
       items: [
         {
-          id: 'github-review-prs', name: '待我评审的 PR', note: '轮询 PR', source: 'custom',
+          id: 'github-review-prs', name: '待我评审的 PR',
+          note: `第一行说明\n${'长'.repeat(120)}`,
+          source: 'custom',
           enabled: true, schedule: 'every 5m', topics: ['github.review'],
           lastRun: { status: 'ok', at: Date.UTC(2027, 0, 1, 8, 0, 0) },
         },
@@ -93,7 +108,7 @@ function sampleReport(): HostHere {
   };
 }
 
-test('pf help here requests GET /host/here with cwd, renders all seven sections with sources and statuses, and --json matches', { timeout: 30_000 }, async (t) => {
+test('pf help here requests GET /host/here with cwd, renders all seven sections on one line each, and --json matches', { timeout: 30_000 }, async (t) => {
   const report = sampleReport();
   const st = await fakeStation(({ path }) => {
     if (path.startsWith('/host/here')) return { body: JSON.stringify(report) };
@@ -112,13 +127,32 @@ test('pf help here requests GET /host/here with cwd, renders all seven sections 
   assert.match(text.stdout, /^What this host has now:/);
   assert.match(text.stdout, /AIHub default: polyforge, demo/);
   assert.match(text.stdout, /Harnesses installed:\n {2}pi, codex/);
-  assert.match(text.stdout, /写代码 {2}coder.*内置.*可派.*按要求改代码/);
-  assert.match(text.stdout, /代审 {2}review-pr.*自定义.*值守.*按来信审 PR/);
+  assert.match(text.stdout, /host's settings/);
+  assert.match(text.stdout, /rule 7/);
+
+  const lines = text.stdout.split('\n');
+  const coderLine = lines.find(line => line.includes('coder'))!;
+  assert.match(coderLine, /写代码 {2}coder.*内置.*可派.*按要求改代码/);
+  const reviewLine = lines.find(line => line.includes('review-pr  '))!;
+  assert.match(reviewLine, /代审 {2}review-pr.*自定义.*值守.*按来信审 PR/);
+  assert.doesNotMatch(reviewLine, /可派/);
+  const liaisonLine = lines.find(line => line.includes('liaison'))!;
+  assert.doesNotMatch(liaisonLine, /可派/);
+
   assert.match(text.stdout, /用 Polyforge {2}polyforge.*内置.*教 AI 用 pf 命令/);
   assert.match(text.stdout, /接口变更核对 {2}api-check.*自定义/);
   assert.match(text.stdout, /develop.*内置.*default delivery lane/);
-  assert.match(text.stdout, /notes.*自定义.*write notes/);
-  assert.match(text.stdout, /待我评审的 PR {2}github-review-prs.*自定义.*启用/);
+  const spacedWfLine = lines.find(line => line.includes('每周 报告'))!;
+  assert.match(spacedWfLine, /第一行摘要 第二行摘要/);
+  const brokenWfLine = lines.find(line => line.includes('broken-flow'))!;
+  assert.match(brokenWfLine, /损坏/);
+  assert.match(brokenWfLine, /steps\/missing\.md is missing/);
+
+  const autoLine = lines.find(line => line.includes('github-review-prs'))!;
+  assert.match(autoLine, /待我评审的 PR {2}github-review-prs.*自定义.*启用/);
+  assert.match(autoLine, /第一行说明 长+…$/);
+  assert.equal(lines.some(line => line.includes('长'.repeat(100))), false);
+
   assert.match(text.stdout, /磁盘记录 {2}daily-disk.*AIHub.*停用/);
   assert.match(text.stdout, /github\.review/);
   assert.match(text.stdout, /only\.listened/);
@@ -129,7 +163,46 @@ test('pf help here requests GET /host/here with cwd, renders all seven sections 
   assert.deepEqual(JSON.parse(json.stdout), report);
 });
 
-test('pf help here <kind> <name-or-id> renders detail for each kind and omits dispatch command for liaison', { timeout: 30_000 }, async (t) => {
+test('pf help here caps overview at 10 items per kind and pf help here <kind> lists all items', { timeout: 30_000 }, async (t) => {
+  const report = sampleReport();
+  report.agents = {
+    items: Array.from({ length: 12 }, (_, index) => ({
+      id: `agent-${index + 1}`,
+      name: `智能体${index + 1}`,
+      note: `说明 ${index + 1}`,
+      source: 'custom',
+      callable: false,
+      onDuty: false,
+      models: [],
+      timers: [],
+      topics: [],
+    })),
+  };
+  const st = await fakeStation(({ path }) => {
+    if (path.startsWith('/host/here')) return { body: JSON.stringify(report) };
+    return { status: 404, body: '404 page not found\n' };
+  });
+  t.after(() => st.close());
+  const env = { PF_DAEMON_SOCKET: st.socket };
+
+  const overview = await runPf(['help', 'here'], env);
+  assert.equal(overview.code, 0, overview.stderr);
+  assert.match(overview.stdout, /agent-10/);
+  assert.doesNotMatch(overview.stdout, /agent-11/);
+  assert.match(overview.stdout, /还有 2 个，用 pf help here agent 看全/);
+
+  const all = await runPf(['help', 'here', 'agent'], env);
+  assert.equal(all.code, 0, all.stderr);
+  assert.match(all.stdout, /agent-11/);
+  assert.match(all.stdout, /agent-12/);
+  assert.doesNotMatch(all.stdout, /还有 .* 个/);
+
+  const allJson = await runPf(['help', 'here', 'agent', '--json'], env);
+  assert.equal(allJson.code, 0, allJson.stderr);
+  assert.equal(JSON.parse(allJson.stdout).length, 12);
+});
+
+test('pf help here <kind> <name-or-id> renders detail for each kind, quotes spaced workflow names, separates effort from model, and hides commands for broken workflows', { timeout: 30_000 }, async (t) => {
   const report = sampleReport();
   const st = await fakeStation(({ path }) => {
     if (path.startsWith('/host/here')) return { body: JSON.stringify(report) };
@@ -143,6 +216,8 @@ test('pf help here <kind> <name-or-id> renders detail for each kind and omits di
   assert.match(agent.stdout, /代审 \(review-pr\)/);
   assert.match(agent.stdout, /自定义/);
   assert.match(agent.stdout, /pi:gateway\/model-a/);
+  assert.match(agent.stdout, /claude \(default model, effort: high\)/);
+  assert.match(agent.stdout, /claude:high/);
   assert.match(agent.stdout, /look/);
   assert.match(agent.stdout, /09:00/);
   assert.match(agent.stdout, /github\.review/);
@@ -165,13 +240,20 @@ test('pf help here <kind> <name-or-id> renders detail for each kind and omits di
   assert.match(wfTicket.stdout, /build \(session\)/);
   assert.match(wfTicket.stdout, /merge \(tool:merge\)/);
   assert.match(wfTicket.stdout, /evidence:plan-light/);
-  assert.match(wfTicket.stdout, /--bundle develop/);
+  assert.match(wfTicket.stdout, /Start with ticket: pf submit <wi>/);
+  assert.doesNotMatch(wfTicket.stdout, /pf file create/);
   assert.doesNotMatch(wfTicket.stdout, /pf workflow start develop/);
 
-  const wfFree = await runPf(['help', 'here', 'workflow', 'notes'], env);
-  assert.equal(wfFree.code, 0, wfFree.stderr);
-  assert.match(wfFree.stdout, /fetch \(script\)/);
-  assert.match(wfFree.stdout, /pf workflow start notes/);
+  const wfSpaced = await runPf(['help', 'here', 'workflow', '每周 报告'], env);
+  assert.equal(wfSpaced.code, 0, wfSpaced.stderr);
+  assert.match(wfSpaced.stdout, /fetch \(script\)/);
+  assert.match(wfSpaced.stdout, /pf workflow start '每周 报告' --text/);
+  assert.match(wfSpaced.stdout, /Start with ticket: pf submit <wi>.*'每周 报告'/);
+
+  const wfBroken = await runPf(['help', 'here', 'workflow', 'broken-flow'], env);
+  assert.equal(wfBroken.code, 0, wfBroken.stderr);
+  assert.match(wfBroken.stdout, /Error: steps\/missing\.md is missing/);
+  assert.doesNotMatch(wfBroken.stdout, /Start with ticket|Start without ticket|pf submit|pf workflow start/);
 
   const auto = await runPf(['help', 'here', 'automation', 'github-review-prs'], env);
   assert.equal(auto.code, 0, auto.stderr);
@@ -218,7 +300,7 @@ test('pf help here handles duplicate names, missing names with suggestions, and 
   const miss = await runPf(['help', 'here', 'workflow', 'zzzzz'], env);
   assert.equal(miss.code, 1);
   assert.match(miss.stderr, /develop/);
-  assert.match(miss.stderr, /notes/);
+  assert.match(miss.stderr, /每周 报告/);
 
   const badKind = await runPf(['help', 'here', 'agents', 'coder'], env);
   assert.equal(badKind.code, 2);

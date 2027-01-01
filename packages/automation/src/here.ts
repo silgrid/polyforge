@@ -3,6 +3,7 @@ import type {
   HereEventDataType,
   HereTopicEvent,
 } from '@polyforge/contract';
+import { mask } from '@polyforge/kernel';
 import type { EventStore } from './events.ts';
 import { formatScheduleText } from './schedule.ts';
 import type { Automations } from './service.ts';
@@ -11,7 +12,7 @@ export function hereAutomations(automations: Pick<Automations, 'read'>): HereAut
   return automations.read().automations.map(item => ({
     id: item.id,
     name: item.name,
-    note: item.note,
+    note: mask(item.note),
     source: item.origin ? 'aihub' : 'custom',
     enabled: item.enabled,
     schedule: formatScheduleText(item.schedule),
@@ -20,7 +21,7 @@ export function hereAutomations(automations: Pick<Automations, 'read'>): HereAut
       lastRun: {
         status: item.lastRun.status,
         at: item.lastRun.endedAt ?? item.lastRun.startedAt,
-        ...(item.lastRun.reason && { reason: item.lastRun.reason }),
+        ...(item.lastRun.reason && { reason: mask(item.lastRun.reason) }),
       },
     }),
   }));
@@ -40,7 +41,8 @@ function eventShape(at: number, data: unknown): HereTopicEvent {
 export function hereTopicEvents(events: Pick<EventStore, 'list'>): Map<string, HereTopicEvent> {
   const latest = new Map<string, HereTopicEvent>();
   for (const event of events.list()) {
-    if (latest.has(event.topic)) continue;
+    const prev = latest.get(event.topic);
+    if (prev !== undefined && event.at < prev.at) continue;
     latest.set(event.topic, eventShape(event.at, event.data));
   }
   return latest;

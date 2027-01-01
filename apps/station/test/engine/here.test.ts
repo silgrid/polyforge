@@ -494,5 +494,104 @@ test('a broken agents file only fails the agents section while all other section
   assert.ok('items' in doc.workflows && doc.workflows.items.some(wf => wf.name === 'ship'));
   assert.ok('items' in doc.automations);
   assert.ok('items' in doc.topics);
-  assert.ok(readFileSync(join(w.state, 'agents.json'), 'utf8') === '{not valid json');
+  assert.equal(readFileSync(join(w.state, 'agents.json'), 'utf8'), '{not valid json');
+});
+
+test('values are masked via kernel.mask, broken workflows carry masked error without start commands, same-ms events keep the latest, and agent models separate effort from model', { timeout: 30_000 }, async t => {
+  const w = await createHereWorld(t);
+
+  const secretKey = 'sk-1234567890abcdefghijklmnop';
+  const secretToken = 'ghp_1234567890abcdefghijklmnopqrstuvwxyz';
+  const secretUrl = 'https://alice:topsecretpass@example.test/repo';
+  const secretParam = 'api_key=verysecretvalue123';
+
+  writeLaneDir(join(w.custom, 'secret-params'), {
+    'LANE.md': formatLane({
+      format: 1,
+      lane: 'secret-params',
+      summary: `summary with ${secretKey}`,
+      params: { endpoint: secretUrl, auth: secretParam },
+      steps: [{ id: 'work', run: 'session', brief: 'steps/work.md' }],
+    }, '# Goal\n'),
+    'steps/work.md': 'brief',
+  });
+
+  writeLaneDir(join(w.custom, 'broken-lane'), {
+    'LANE.md': formatLane({
+      format: 1,
+      lane: 'broken-lane',
+      summary: 'missing brief',
+      steps: [{ id: 'work', run: 'session', brief: `steps/${secretKey}.md` }],
+    }, '# Goal\n'),
+  });
+
+  const agentDraft = await w.services.sessions.agents.change(owner, { action: 'draft' });
+  const agentId = agentDraft.saved!;
+  await w.services.sessions.agents.change(owner, { action: 'draft-change', id: agentId, change: { name: '模型测试' } });
+  await w.services.sessions.agents.change(owner, { action: 'draft-change', id: agentId, change: { note: `note ${secretToken}` } });
+  await w.services.sessions.agents.change(owner, { action: 'draft-change', id: agentId, change: { prompt: '提示词。' } });
+  await w.services.sessions.agents.change(owner, {
+    action: 'draft-change',
+    id: agentId,
+    change: {
+      picks: {
+        models: [
+          { harness: 'claude', effort: 'high' },
+          { harness: 'claude', model: { id: 'high' } },
+        ],
+      },
+    },
+  });
+  await w.services.sessions.agents.change(owner, { action: 'draft-save', id: agentId });
+
+  const autoDraft = await w.services.automations.change(owner, { action: 'draft' });
+  await w.services.automations.change(owner, {
+    action: 'draft-change', id: autoDraft.saved!, name: '带密钥说明', slug: 'masked-auto',
+    note: `uses ${secretToken} and ${secretUrl}`,
+    schedule: { kind: 'repeat', everyMinutes: 5 }, topics: ['same.ms'], script: 'console.log(1);',
+  });
+  await w.services.automations.change(owner, { action: 'draft-save', id: autoDraft.saved! });
+  writeFileSync(join(w.state, 'automation-state.json'), JSON.stringify({
+    'masked-auto': {
+      enabled: true,
+      runs: [{ id: 'arun_2', startedAt: 1700000000000, status: 'failed', reason: `failed on ${secretUrl}` }],
+    },
+  }, null, 2));
+
+  w.services.events.send({
+    topic: 'same.ms', id: 'ev-1', title: 'first', data: { oldField: 1 }, mode: 'live', source: 'cli', at: 1700000000000,
+  });
+  w.services.events.send({
+    topic: 'same.ms', id: 'ev-2', title: 'second', data: { newField: 2 }, mode: 'live', source: 'cli', at: 1700000000000,
+  });
+
+  const jsonRes = await w.runPfCmd(['help', 'here', '--json']);
+  assert.equal(jsonRes.code, 0, jsonRes.stderr);
+  for (const leak of [secretKey, secretToken, 'topsecretpass', 'verysecretvalue123']) {
+    assert.equal(jsonRes.stdout.includes(leak), false, `JSON leaked ${leak}`);
+  }
+  const doc = JSON.parse(jsonRes.stdout) as HostHere;
+  assert.ok('items' in doc.workflows && 'items' in doc.topics && 'items' in doc.agents);
+
+  const broken = doc.workflows.items.find(item => item.name === 'broken-lane')!;
+  assert.ok(broken.error);
+  assert.equal(broken.error.includes(secretKey), false);
+  const brokenText = await w.runPfCmd(['help', 'here', 'workflow', 'broken-lane']);
+  assert.equal(brokenText.code, 0, brokenText.stderr);
+  assert.match(brokenText.stdout, /Error:/);
+  assert.doesNotMatch(brokenText.stdout, /Start with ticket|Start without ticket/);
+  assert.ok(doc.workflows.items.some(item => item.name === 'ship' && !item.error));
+
+  const sameMsTopic = doc.topics.items.find(item => item.name === 'same.ms')!;
+  assert.deepEqual(sameMsTopic.lastEvent?.dataKeys, ['newField']);
+
+  const modelAgent = doc.agents.items.find(item => item.id === agentId)!;
+  assert.deepEqual(modelAgent.models, [
+    { harness: 'claude', effort: 'high' },
+    { harness: 'claude', model: 'high' },
+  ]);
+  const modelText = await w.runPfCmd(['help', 'here', 'agent', agentId]);
+  assert.equal(modelText.code, 0, modelText.stderr);
+  assert.match(modelText.stdout, /claude \(default model, effort: high\)/);
+  assert.match(modelText.stdout, /claude:high/);
 });

@@ -3,20 +3,26 @@ import type {
   AgentModel,
   AgentTimers,
   HereAgent,
+  HereAgentModel,
   HereAgentTimer,
   HereSkill,
   HereSource,
 } from '@polyforge/contract';
+import { mask } from '@polyforge/kernel';
 import { liaisonAgent } from './agents.ts';
 import type { Sessions } from './service/index.ts';
 
 export type AgentListenersSource = () => Readonly<Record<string, AgentListeners>>;
 
-function formatAgentModel(item: AgentModel): string {
+function formatAgentModel(item: AgentModel): HereAgentModel {
   const model = item.model
     ? (item.model.provider ? `${item.model.provider}/${item.model.id}` : item.model.id)
-    : '';
-  return [item.harness, model, item.effort ?? ''].filter(Boolean).join(':');
+    : undefined;
+  return {
+    harness: item.harness,
+    ...(model && { model }),
+    ...(item.effort && { effort: item.effort }),
+  };
 }
 
 function timerSchedulesOf(entry: AgentTimers | undefined): HereAgentTimer[] {
@@ -54,7 +60,7 @@ export function hereAgents(
   return reply.agents.map(agent => ({
     id: agent.id,
     name: agent.name,
-    note: agent.note,
+    note: mask(agent.note),
     source: sourceOf(agent.builtin, agent.origin),
     callable: agent.callable === true,
     onDuty: agent.onDuty === true,
@@ -70,8 +76,8 @@ export function hereSkills(skills: Pick<Sessions['skills'], 'read'>): HereSkill[
   return skills.read().skills.map(skill => ({
     id: skill.id,
     name: skill.name,
-    note: skill.note,
-    when: skill.when,
+    note: mask(skill.note),
+    when: mask(skill.when),
     source: sourceOf(skill.builtin, skill.origin),
     readonly: Boolean(skill.fixed),
   }));

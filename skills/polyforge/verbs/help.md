@@ -26,17 +26,22 @@ work in a workflow step or a task too. `pf help here` reads this host's station.
   (source: 内置 / 自定义 / AIHub, and status: 可派, 值守), skills (with source),
   workflows (name and source; edited built-ins stay 内置, unsaved drafts are
   omitted, no internal id), automations (source and 启用 / 停用), and topics
-  (emitters and listeners, including topics with only listeners). The agent list
-  is this host's setting; which agents this session may start is rule 7 of the
-  host's session rules. `pf help here <kind> <name-or-id>` shows one item's
-  details (`kind` is `agent`, `skill`, `workflow`, `automation` or `topic`):
-  models, access, timers, listening topics and dispatch command (omitted for
-  liaison); skill slug, when, source and read-only flag; workflow params, steps,
-  done requirements and start commands (or why a work item is required);
+  (emitters and listeners, including topics with only listeners). Each overview
+  item fits on one line (long text is truncated); when a kind has more than 10
+  items, the overview shows the first 10 and `pf help here <kind>` prints all of
+  them. The agent list is this host's setting; which agents this session may
+  start is rule 7 of the host's session rules. `pf help here <kind> <name-or-id>`
+  shows one item's details (`kind` is `agent`, `skill`, `workflow`, `automation`
+  or `topic`): models (with model and effort kept distinct), access, timers,
+  listening topics and dispatch command (omitted for liaison); skill slug, when,
+  source and read-only flag; workflow params, steps, done requirements and start
+  commands (`pf submit <wi>` for a ready bound ticket, or `pf workflow start`
+  when allowed; a broken workflow shows its masked error and no start commands);
   automation schedule, status, topics and last run; topic emitters, listeners,
   latest live event's top-level `data` keys or non-object type (never title or
-  values; trials excluded) and emit command. No prompts, openings, timer or
-  listener text, skill bodies, scripts, run logs, keys or other hosts are shown.
+  values; trials excluded) and emit command. Returned values pass through the
+  host's secret masker; no prompts, openings, timer or listener text, skill
+  bodies, scripts, run logs, keys or other hosts are shown.
   An unknown kind exits 2; an unknown name lists similar or same-kind names and
   exits 1; a duplicate name lists ids to disambiguate and exits 1. Readable to
   local users, sessions, workflow steps, task agents and ticket butlers. One

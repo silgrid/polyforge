@@ -1,6 +1,7 @@
 import {
   HERE_KINDS,
   type HereAgent,
+  type HereAgentModel,
   type HereAgentTimer,
   type HereAutomation,
   type HereKind,
@@ -18,6 +19,10 @@ import { asPfError, errorText, exitCode, PfError } from '@polyforge/kernel';
 import { DialError } from '../transport/index.ts';
 import type { CliContext } from './context.ts';
 
+const OVERVIEW_LIMIT = 10;
+const BRIEF_MAX = 80;
+const SAFE_SHELL_WORD = /^[A-Za-z0-9._/@:+-]+$/;
+
 const sourceLabels: Readonly<Record<HereSource, string>> = {
   builtin: '内置',
   custom: '自定义',
@@ -26,6 +31,10 @@ const sourceLabels: Readonly<Record<HereSource, string>> = {
 
 const isHereKind = (value: string): value is HereKind =>
   (HERE_KINDS as readonly string[]).includes(value);
+
+function shellArg(value: string): string {
+  return SAFE_SHELL_WORD.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
 
 function isDialFailure(error: unknown): boolean {
   for (let e: unknown = error; e instanceof Error; e = e.cause) {
@@ -39,18 +48,10 @@ function writeError(cli: CliContext, code: string, message: string): void {
   else cli.stderr.write(`pf: ${message}\n`);
 }
 
-function sectionText<T>(title: string, section: HereSection<T>, line: (item: T) => string): string {
-  let text = `${title}\n`;
-  if ('error' in section) return `${text}  ${section.error}\n`;
-  if (section.items.length === 0) return `${text}  none\n`;
-  for (const item of section.items) text += `  ${line(item)}\n`;
-  return text;
-}
-
 function briefText(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
   const chars = Array.from(flat);
-  return chars.length > 80 ? `${chars.slice(0, 80).join('')}…` : flat;
+  return chars.length > BRIEF_MAX ? `${chars.slice(0, BRIEF_MAX).join('')}…` : flat;
 }
 
 function formatRefs(refs: readonly HereRef[]): string {
@@ -58,41 +59,78 @@ function formatRefs(refs: readonly HereRef[]): string {
   return refs.map(ref => `${ref.name} (${ref.id})`).join(', ');
 }
 
+function formatAgentLine(row: HereAgent): string {
+  const tags = [sourceLabels[row.source]];
+  if (row.callable) tags.push('可派');
+  if (row.onDuty) tags.push('值守');
+  const note = briefText(row.note);
+  return `${briefText(row.name)}  ${row.id}  [${tags.join(', ')}]${note ? `  ${note}` : ''}`;
+}
+
+function formatSkillLine(row: HereSkill): string {
+  const summary = briefText(row.note || row.when);
+  return `${briefText(row.name || row.id)}  ${row.id}  [${sourceLabels[row.source]}]${summary ? `  ${summary}` : ''}`;
+}
+
+function formatWorkflowLine(row: HereWorkflow): string {
+  if (row.error) {
+    return `${briefText(row.name)}  [${sourceLabels[row.source]}, 损坏]  ${briefText(row.error)}`;
+  }
+  const summary = briefText(row.summary);
+  return `${briefText(row.name)}  [${sourceLabels[row.source]}]${summary ? `  ${summary}` : ''}`;
+}
+
+function formatAutomationLine(row: HereAutomation): string {
+  const status = row.enabled ? '启用' : '停用';
+  const note = briefText(row.note);
+  return `${briefText(row.name)}  ${row.id}  [${sourceLabels[row.source]}, ${status}]${note ? `  ${note}` : ''}`;
+}
+
 function formatTopicLine(item: HereTopic): string {
-  const emit = item.emitters.map(ref => ref.id).join(', ') || '-';
-  const listen = item.listeners.map(ref => ref.name).join(', ') || '-';
+  const emit = briefText(item.emitters.map(ref => ref.id).join(', ') || '-');
+  const listen = briefText(item.listeners.map(ref => ref.name).join(', ') || '-');
   return `${item.name}  [发: ${emit} | 听: ${listen}]`;
 }
+
+function sectionText<T>(
+  title: string,
+  section: HereSection<T>,
+  line: (item: T) => string,
+  cap?: { kind: HereKind; limit: number },
+): string {
+  let text = `${title}\n`;
+  if ('error' in section) return `${text}  ${briefText(section.error)}\n`;
+  if (section.items.length === 0) return `${text}  none\n`;
+  const shown = cap && section.items.length > cap.limit ? section.items.slice(0, cap.limit) : section.items;
+  for (const item of shown) text += `  ${line(item)}\n`;
+  if (cap && section.items.length > cap.limit) {
+    text += `  还有 ${section.items.length - cap.limit} 个，用 pf help here ${cap.kind} 看全\n`;
+  }
+  return text;
+}
+
+const agentTitle = "Agents (this host's settings; which this session may start is rule 7 of the session rules):";
 
 function renderOverview(report: HostHere): string {
   const projects = sectionText('Projects:', report.projects,
     row => `AIHub ${row.profile}: ${row.projects.join(', ') || 'none'}`);
   const harnesses = 'error' in report.harnesses
-    ? `Harnesses installed:\n  ${report.harnesses.error}\n`
+    ? `Harnesses installed:\n  ${briefText(report.harnesses.error)}\n`
     : `Harnesses installed:\n  ${report.harnesses.items.join(', ') || 'none'}\n`;
-  const agents = sectionText(
-    "Agents (this host's settings; which this session may start is rule 7 of the session rules):",
-    report.agents,
-    row => {
-      const tags = [sourceLabels[row.source]];
-      if (row.callable) tags.push('可派');
-      if (row.onDuty) tags.push('值守');
-      return `${row.name}  ${row.id}  [${tags.join(', ')}]${row.note ? `  ${row.note}` : ''}`;
-    },
-  );
-  const skills = sectionText('Skills:', report.skills, row => {
-    const summary = row.note || briefText(row.when);
-    return `${row.name || row.id}  ${row.id}  [${sourceLabels[row.source]}]${summary ? `  ${summary}` : ''}`;
-  });
-  const workflows = sectionText('Workflows:', report.workflows, row =>
-    `${row.name}  [${sourceLabels[row.source]}]${row.summary ? `  ${row.summary}` : ''}`);
-  const automations = sectionText('Automations:', report.automations, row => {
-    const status = row.enabled ? '启用' : '停用';
-    return `${row.name}  ${row.id}  [${sourceLabels[row.source]}, ${status}]${row.note ? `  ${row.note}` : ''}`;
-  });
-  const topics = sectionText('Topics:', report.topics, formatTopicLine);
+  const agents = sectionText(agentTitle, report.agents, formatAgentLine, { kind: 'agent', limit: OVERVIEW_LIMIT });
+  const skills = sectionText('Skills:', report.skills, formatSkillLine, { kind: 'skill', limit: OVERVIEW_LIMIT });
+  const workflows = sectionText('Workflows:', report.workflows, formatWorkflowLine, { kind: 'workflow', limit: OVERVIEW_LIMIT });
+  const automations = sectionText('Automations:', report.automations, formatAutomationLine, { kind: 'automation', limit: OVERVIEW_LIMIT });
+  const topics = sectionText('Topics:', report.topics, formatTopicLine, { kind: 'topic', limit: OVERVIEW_LIMIT });
   const sections = [projects, harnesses, agents, skills, workflows, automations, topics].join('\n');
-  return `What this host has now:\n\n${sections}\nDetail: pf help here <agent|skill|workflow|automation|topic> <name-or-id>\n`;
+  return `What this host has now:\n\n${sections}\nDetail: pf help here <agent|skill|workflow|automation|topic> [<name-or-id>]\n`;
+}
+
+function formatModel(entry: HereAgentModel): string {
+  if (entry.model && entry.effort) return `${entry.harness}:${entry.model} (effort: ${entry.effort})`;
+  if (entry.model) return `${entry.harness}:${entry.model}`;
+  if (entry.effort) return `${entry.harness} (default model, effort: ${entry.effort})`;
+  return `${entry.harness} (default model)`;
 }
 
 function formatTimer(timer: HereAgentTimer): string {
@@ -108,7 +146,7 @@ function renderAgent(item: HereAgent): string {
     `Agent: ${item.name} (${item.id})`,
     `  Note: ${item.note || 'none'}`,
     `  Source: ${sourceLabels[item.source]}`,
-    `  Models: ${item.models.join(', ') || 'host default'}`,
+    `  Models: ${item.models.map(formatModel).join(', ') || 'host default'}`,
     `  Access: ${item.access || 'host default'}`,
     `  Callable: ${item.callable ? 'yes (可派)' : 'no'}`,
     `  On duty: ${item.onDuty ? 'yes (值守)' : 'no'}`,
@@ -116,7 +154,7 @@ function renderAgent(item: HereAgent): string {
     `  Listening topics: ${item.topics.join(', ') || 'none'}`,
   ];
   if (!item.liaison) {
-    lines.push(`  Start: pf agent start --agent ${item.id} --text "<task>"`);
+    lines.push(`  Start: pf agent start --agent ${shellArg(item.id)} --text "<task>"`);
   }
   return lines.join('\n') + '\n';
 }
@@ -132,6 +170,13 @@ function renderSkill(item: HereSkill): string {
 }
 
 function renderWorkflow(item: HereWorkflow): string {
+  if (item.error) {
+    return [
+      `Workflow: ${item.name}`,
+      `  Source: ${sourceLabels[item.source]}`,
+      `  Error: ${item.error}`,
+    ].join('\n') + '\n';
+  }
   const params = Object.entries(item.params).map(([k, v]) => `${k}=${v}`).join(', ') || 'none';
   const steps = item.steps.length === 0
     ? ['  Steps: none']
@@ -142,9 +187,10 @@ function renderWorkflow(item: HereWorkflow): string {
         return `    ${step.id} (${kind})`;
       }),
     ];
+  const quoted = shellArg(item.name);
   const noTicket = item.ticketOnly
     ? 'not supported (requires a work item; use pf submit)'
-    : `pf workflow start ${item.name} --text "<task>"`;
+    : `pf workflow start ${quoted} --text "<task>"`;
   return [
     `Workflow: ${item.name}`,
     `  Summary: ${item.summary || 'none'}`,
@@ -152,7 +198,7 @@ function renderWorkflow(item: HereWorkflow): string {
     `  Params: ${params}`,
     ...steps,
     `  Done: ${item.done.join(', ') || 'none'}`,
-    `  Start with ticket: pf file create --project <project> --bundle ${item.name} --goal "<goal>" && pf submit <wi>`,
+    `  Start with ticket: pf submit <wi> (for a ready ticket bound to ${quoted})`,
     `  Start without ticket: ${noTicket}`,
   ].join('\n') + '\n';
 }
@@ -190,7 +236,7 @@ function renderTopic(item: HereTopic): string {
     `  Emitters: ${formatRefs(item.emitters)}`,
     `  Listeners: ${formatRefs(item.listeners)}`,
     `  Last event: ${lastEvent}`,
-    `  Emit: pf event send --topic ${item.name} --id "<dedup-id>" --title "<title>" [--data '<json>']`,
+    `  Emit: pf event send --topic ${shellArg(item.name)} --id "<dedup-id>" --title "<title>" [--data '<json>']`,
   ].join('\n') + '\n';
 }
 
@@ -268,6 +314,24 @@ function lookupItem<T>(
   return { ok: false, code: 'DAEMON-404', message: `no ${kind} named "${query}" (none on this host)` };
 }
 
+function handleKindList(cli: CliContext, report: HostHere, kind: HereKind): number {
+  const show = <T>(title: string, section: HereSection<T>, line: (item: T) => string): number => {
+    if ('error' in section) {
+      writeError(cli, 'DAEMON-500', section.error);
+      return 1;
+    }
+    cli.stdout.write(cli.json ? JSON.stringify(section.items) + '\n' : sectionText(title, section, line));
+    return 0;
+  };
+  switch (kind) {
+    case 'agent': return show(agentTitle, report.agents, formatAgentLine);
+    case 'skill': return show('Skills:', report.skills, formatSkillLine);
+    case 'workflow': return show('Workflows:', report.workflows, formatWorkflowLine);
+    case 'automation': return show('Automations:', report.automations, formatAutomationLine);
+    case 'topic': return show('Topics:', report.topics, formatTopicLine);
+  }
+}
+
 function handleDetail(cli: CliContext, report: HostHere, kind: HereKind, query: string): number {
   const show = <T>(
     section: HereSection<T>,
@@ -304,7 +368,7 @@ async function fetchHostHere(cli: CliContext): Promise<HostHere> {
 
 export async function printHelpHere(cli: CliContext, args: readonly string[] = []): Promise<number> {
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
-    cli.stdout.write('usage: pf help here [<agent|skill|workflow|automation|topic> <name-or-id>] [--json]\n');
+    cli.stdout.write('usage: pf help here [<agent|skill|workflow|automation|topic> [<name-or-id>]] [--json]\n');
     return 0;
   }
   if (args.length > 0) {
@@ -313,8 +377,8 @@ export async function printHelpHere(cli: CliContext, args: readonly string[] = [
       writeError(cli, 'DAEMON-400', `unknown kind "${kind}"; expected one of: ${HERE_KINDS.join(', ')}`);
       return 2;
     }
-    if (args.length !== 2) {
-      writeError(cli, 'DAEMON-400', `usage: pf help here ${kind} <name-or-id>`);
+    if (args.length > 2) {
+      writeError(cli, 'DAEMON-400', `usage: pf help here ${kind} [<name-or-id>]`);
       return 2;
     }
   }
@@ -332,9 +396,8 @@ export async function printHelpHere(cli: CliContext, args: readonly string[] = [
     writeError(cli, pf?.code ?? 'DAEMON-500', pf?.message ?? errorText(error));
     return exitCode(error);
   }
-  if (args.length === 2) {
-    return handleDetail(cli, report, args[0] as HereKind, args[1]!);
-  }
+  if (args.length === 1) return handleKindList(cli, report, args[0] as HereKind);
+  if (args.length === 2) return handleDetail(cli, report, args[0] as HereKind, args[1]!);
   cli.stdout.write(cli.json ? JSON.stringify(report) + '\n' : renderOverview(report));
   return 0;
 }
