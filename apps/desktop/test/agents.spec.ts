@@ -746,6 +746,16 @@ test('folding installed agents persists in client-state, searches inside folded 
   await expect(row(page, '联络员')).toBeVisible();
 });
 
+test('changing a switch in the detail before clicking a list row keeps that agent selected even after re-sorting', async ({ page }) => {
+  await open(page, { agents: [{ ...notes, callable: true }, logs] });
+  await list(page).getByRole('region', { name: '已安装', exact: true }).getByRole('button', { name: /^已安装/ }).click();
+  await expect(detail(page).getByRole('heading', { level: 1, name: '整理发布说明' })).toBeVisible();
+  await detail(page).getByRole('switch', { name: /^会话可以自己派它/ }).uncheck();
+  await expect(list(page).getByRole('region', { name: '自定义' }).locator('.pf-list-row')).toHaveText([/^查线上日志/, /^整理发布说明/]);
+  await expect(detail(page).getByRole('heading', { level: 1, name: '整理发布说明' })).toBeVisible();
+  await expect(row(page, '整理发布说明')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('the menu: an ordinary session first, then the agents by kind, and an agent made on the page is there at once', async ({ page }) => {
   await page.route('https://station.invalid/**', route => route.fulfill({ contentType: 'text/html', body: '<main></main>' }));
   await page.goto('https://station.invalid/');

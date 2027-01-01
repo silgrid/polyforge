@@ -3,6 +3,7 @@ import type { ShareKind, ShareMark, ShareOrigin, ShareRow } from '@polyforge/con
 
 export type LibrarySource = {
   builtin?: boolean;
+  customized?: boolean;
   origin?: ShareOrigin;
 };
 
@@ -26,9 +27,7 @@ export const libraryGroupLabels: Record<LibraryGroupKind, string> = {
   custom: '自定义',
 };
 
-export const isCustom = (item: LibrarySource): boolean => !item.builtin && !item.origin;
-
-export const isInstalled = (item: LibrarySource): boolean => Boolean(item.builtin || item.origin);
+export const isCustom = (item: LibrarySource): boolean => !item.builtin && !item.customized && !item.origin;
 
 export function agentTypeRank(agent: { onDuty?: boolean; callable?: boolean }, hasTimers = false): number {
   if (agent.onDuty) return 0;

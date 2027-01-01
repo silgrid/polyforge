@@ -5,7 +5,6 @@ import type { ShareOrigin, ShareRow } from '@polyforge/contract';
 import {
   agentTypeRank,
   isCustom,
-  isInstalled,
   libraryGroups,
   libraryTags,
   partitionLibrary,
@@ -38,15 +37,12 @@ const shareRow = (kind: 'agent' | 'skill' | 'workflow', by: string, item: string
   removable: mine,
 });
 
-test('custom means neither builtin nor installed from AIHub, with builtin taking precedence', () => {
+test('custom means neither builtin, customized builtin, nor installed from AIHub', () => {
   assert.equal(isCustom({ builtin: false }), true);
-  assert.equal(isInstalled({ builtin: false }), false);
   assert.equal(isCustom({ builtin: true }), false);
-  assert.equal(isInstalled({ builtin: true }), true);
+  assert.equal(isCustom({ builtin: false, customized: true }), false);
   assert.equal(isCustom({ builtin: false, origin: origin('小满', 'a') }), false);
-  assert.equal(isInstalled({ builtin: false, origin: origin('小满', 'a') }), true);
   assert.equal(isCustom({ builtin: true, origin: origin('小满', 'a') }), false);
-  assert.equal(isInstalled({ builtin: true, origin: origin('小满', 'a') }), true);
 });
 
 test('agents partition into installed then custom, sorted by source, author, type tag, host order or name', () => {

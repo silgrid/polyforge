@@ -296,6 +296,8 @@ test('upstream news: compare upstream and local changes, block close while busy,
     },
   });
   await tab(page, 'AIHub 公开').click();
+  await expect(agentMain(page).getByRole('navigation', { name: 'AIHub 公开的智能体' })
+    .getByRole('button', { name: /^接口巡检/ }).locator('.pf-tag')).toContainText(['有更新']);
   await tab(page, '本机').click();
   await expect(banner).toContainText('小满公开了新版本（20261231.3），你现在用的没有动');
   await banner.getByRole('button', { name: '改用新的', exact: true }).click();
@@ -324,6 +326,8 @@ test('skill upstream news: keep mine then adopt newer version', async ({ page })
     },
   });
   await tab(page, 'AIHub 公开').click();
+  await expect(skillMain(page).getByRole('navigation', { name: 'AIHub 公开的技能' })
+    .getByRole('button', { name: /^发版日志检查/ }).locator('.pf-tag')).toContainText(['有更新']);
   await tab(page, '本机').click();
   await expect(skillRow(page, '发版日志检查').locator('.pf-tag')).toHaveText(['AIHub · 小满', '已修改', '有更新']);
   await skillRow(page, '发版日志检查').click();

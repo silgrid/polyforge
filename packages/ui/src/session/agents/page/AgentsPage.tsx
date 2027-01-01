@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Agent, AgentDraft, Workspace } from '@polyforge/contract';
+import type { Agent, AgentChange, AgentDraft, Workspace } from '@polyforge/contract';
 import { agentTypeRank, hasOnlineShare, libraryTags, partitionLibrary, pickLibraryItem, shareAuthor, useShares } from '@polyforge/ui/kit/browser';
 import { Button, ConfirmActionDialog, ErrorDetail, LibraryList, LibraryTags, SafeSessionMarkdown, ShareScopeTabs, SharedPage, toast, useAction, useConfirmAction, useInstalledFold, useShareTab } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
@@ -121,6 +121,16 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
     </div>)
     : undefined;
 
+  function changeDetail(id: string, input: AgentChange) {
+    setSelected(id);
+    return change(input);
+  }
+
+  function editDetail(id: string) {
+    setSelected(id);
+    edit(id);
+  }
+
   /** Kept by the page: an agent shown again is still locked while a setting of it is being saved. */
   const lock = (id: string) => ({ saving: saving.includes(id), hold: async (save: () => Promise<unknown>) => {
     setSaving(ids => [...ids, id]);
@@ -173,8 +183,11 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
           searchIcon={<Icon name="search" />} drafts={draftRows} installed={installed} custom={custom}
           folded={installedFolded} onToggleFold={() => setInstalledFolded(!installedFolded)}
           renderRow={renderRow} emptyCustom="暂无自定义智能体，点右上角「新建智能体」创建。" emptySearch="没有匹配的智能体。" />
-        {agent && <AgentDetail key={agent.id} picked={selected} {...settings} {...lock(agent.id)} hostHandover={handover} agent={agent} timers={timers?.[agent.id]} icon={Icon} shares={shares} change={change} onRefresh={refresh} onReload={reload} sessions={sessions} onStart={onStart} onTalk={onTalk}
-          editing={opening.busy} onEdit={() => edit(agent.id)}
+        {agent && <AgentDetail key={agent.id} picked={selected} {...settings} {...lock(agent.id)} hostHandover={handover}
+          agent={agent} timers={timers?.[agent.id]} icon={Icon} shares={shares}
+          change={input => changeDetail(agent.id, input)} onRefresh={refresh} onReload={reload}
+          sessions={sessions} onStart={onStart} onTalk={onTalk}
+          editing={opening.busy} onEdit={() => editDetail(agent.id)}
           onDelete={() => deleting.ask(agent)} onBack={back} />}
       </div>}
       </>}
