@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { stoppedLetterPrefix } from '@polyforge/contract';
 import { createMailbox, type LocalAddress, type MailAdmitResult, type Message } from '@polyforge/messaging';
-import { createNotices, createPostOffice } from '@polyforge/messaging/host';
+import { createHandBack, createNotices, createPostOffice, type SessionNow } from '@polyforge/messaging/host';
 import { FakeAihub } from '../../../test/fixtures/fake-aihub.ts';
 
 const [A, B, STEP, BUTLER, NEXT, FAR] = [1, 2, 3, 4, 5, 9].map(n => `${n}faf1898-ea66-41bb-8a09-6fa48381bdee`) as [string, string, string, string, string, string];
@@ -33,6 +33,28 @@ function online(t: TestContext) {
   hub.projects.set('demo', ['usr_1', 'usr_2']);
   one.office.attach('red', hub.line('m-one'));
   return { hub, ...one };
+}
+
+function handBackHost(t: TestContext) {
+  const state = mkdtempSync(join(tmpdir(), 'hand-back-')), parent = A, child = B;
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const answers: { opener: string; text: string }[] = [];
+  const childNow: SessionNow = { running: false, awaiting: false, background: [], away: false, closed: false, gone: false, stopped: false, answers: () => answers };
+  const refused = { reason: '这个会话的收件箱收不了。' };
+  let parentTakes = false;
+  let mailbox: ReturnType<typeof createMailbox>;
+  mailbox = createMailbox({ state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => undefined,
+    agent: id => id === parent ? { name: '派活的' } : id === child ? { name: '跑腿的', startedBy: parent } : undefined,
+    admitMail({ address, message }) {
+      if (address === `session:${parent}` && !parentTakes) return { outcome: 'failed', reason: refused.reason };
+      const session = address === `session:${parent}` ? parent : address === `session:${child}` ? child : undefined;
+      if (session) mailbox.sessionRow(session, { type: 'message_end', message: { role: 'user', requestId: message.id } });
+      return { outcome: 'accepted' };
+    } });
+  const handBack = createHandBack({ log() {}, mailbox: () => mailbox, session: id => id === child ? childNow : undefined,
+    letters: () => ({ failed() {}, over() {} }), takesOver: () => false });
+  const sendTask = (text: string) => mailbox.local({ kind: 'agent', address: `session:${parent}` }).send({ to: `agent:${child}@localhost`, text });
+  return { mailbox, handBack, answers, sendTask, refused, parentTakes: (value: boolean) => { parentTakes = value; } };
 }
 
 test('a letter to a session of this host that fails after its writer had the answer is told to the owner', async t => {
@@ -137,6 +159,38 @@ test('a letter AIHub refuses later, and one it gives up after seven days, are to
   assert.deepEqual(seen().filter(([id]) => id === `unsent:${kept.id}`), [[`unsent:${kept.id}`, '「一直没人收」：7 天没有送到，不再送了。', { session: A, letter: kept.id }]]);
   const { letter } = notices.list(true).find(({ id }) => id === `unsent:${kept.id}`)!;
   assert.deepEqual([letter!.to, Math.abs(Date.parse(letter!.at) - Date.parse(written)) < 5_000], ['user:usr_2@aihub', true]);
+});
+
+test('a hand-back conclusion the starter cannot take leaves one owner notice with its letter and reason', async t => {
+  const { mailbox, handBack, answers, sendTask, refused } = handBackHost(t);
+  const task = await sendTask('改端口');
+  answers.push({ opener: task.id, text: '端口改好了。' });
+  await handBack.attempt(B);
+  const rows = mailbox.notices(''), failed = mailbox.letter(`result:${task.id}`)!;
+  assert.deepEqual(rows.map(({ id }) => id), [`unsent:result:${task.id}`]);
+  const [notice] = rows;
+  assert.deepEqual([notice!.from, notice!.to, notice!.text, notice!.toName, notice!.reason, notice!.sent],
+    [`session:${B}`, 'user:owner@localhost', '端口改好了。', '派活的', refused.reason, { at: failed.at, to: `session:${A}` }]);
+  await handBack.attempt(B);
+  assert.equal(mailbox.notices('').length, 1);
+});
+
+test('a hand-back conclusion with no model left leaves one owner notice with its letter and reason', async t => {
+  const { mailbox, handBack, sendTask, refused } = handBackHost(t);
+  const task = await sendTask('改端口');
+  await handBack.noModelLeft(B, '没有可用的模型了。');
+  const rows = mailbox.notices('');
+  assert.deepEqual(rows.map(({ id, text, reason }) => [id, text, reason]),
+    [[`unsent:result:${task.id}`, '没有可用的模型了。', refused.reason]]);
+});
+
+test('a hand-back conclusion the starter takes leaves no owner notice', async t => {
+  const { mailbox, handBack, answers, sendTask, parentTakes } = handBackHost(t);
+  parentTakes(true);
+  const task = await sendTask('改端口');
+  answers.push({ opener: task.id, text: '端口改好了。' });
+  await handBack.attempt(B);
+  assert.deepEqual([mailbox.notices(''), (await mailbox.local(from(A)).status(`result:${task.id}`)).state], [[], 'delivered']);
 });
 
 test('the host\'s own word that a session stopped without an answer is no letter anyone waits for', async t => {

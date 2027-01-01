@@ -68,7 +68,9 @@ const report = (words: string, why?: string) => why ? `${why}${words && `\n\n停
 /** Sees when a session stopped, and replies to the tasks of those other sessions started. The reply is keyed by the last letter it answers, so a
  *  letter is answered once. */
 export function createHandBack({ mailbox, session, letters, log, takesOver }: {
-  mailbox(): Pick<ReturnType<typeof createMailbox>, 'local' | 'lettersIn' | 'repliedBy' | 'halt' | 'goOn' | 'flush' | 'passOn' | 'taken' | 'takeBack'>; session(id: string): SessionNow | undefined;
+  mailbox(): Pick<ReturnType<typeof createMailbox>,
+    'local' | 'lettersIn' | 'repliedBy' | 'halt' | 'goOn' | 'flush' | 'passOn' | 'taken' | 'takeBack' | 'unsent' | 'letter'>;
+  session(id: string): SessionNow | undefined;
   letters(): Pick<Progress, 'failed' | 'over'>; log(line: string): void;
   /** Whether the next model of its agent takes over from a session that failed; none does while it is `stopping`. */
   takesOver(id: string, fault: { error: string; resetsAt?: number }, stopping: boolean): boolean;
@@ -95,8 +97,17 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
   }
 
   const forMateOf = (tasks: readonly Message[]) => tasks.some(task => task.forMate) ? true as const : undefined;
-  const reply = (id: string, { id: asked }: Message, text: string, read?: true, forMate?: true) =>
-    mailbox().local({ kind: 'agent', address: boxOf(id) }).reply(asked, { text, inputId: `result:${asked}`, ...(read && { read }), ...(forMate && { forMate }) });
+  async function reply(id: string, { id: asked }: Message, text: string, read?: true, forMate?: true) {
+    const result = await mailbox().local({ kind: 'agent', address: boxOf(id) }).reply(asked, {
+      text, inputId: `result:${asked}`, ...(read && { read }), ...(forMate && { forMate }),
+    });
+    if (result.state === 'failed') {
+      const letter = mailbox().letter(result.id)!;
+      mailbox().unsent({ id: result.id, from: boxOf(id), to: letter.to, at: letter.at, text: letter.text,
+        ...(letter.toName && { toName: letter.toName }) }, result.reason!);
+    }
+    return result;
+  }
 
   async function settle(id: string, words: string, read?: true): Promise<number | undefined> {
     const child = session(id), tasks = open(id).filter(({ source }) => source === 'step');
