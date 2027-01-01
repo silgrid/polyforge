@@ -345,17 +345,20 @@ test('a single text field shows its Enter/Esc hint while edited without overlapp
   await addGroup.getByLabel('条目名称').press('Escape');
 
   await page.setViewportSize({ width: 390, height: 844 });
+  const disjoint = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+    a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5;
   const idleRow = (await nameRow.boundingBox())!;
   const idleSecret = (await secretRow.boundingBox())!;
   const idleNameInput = (await name.boundingBox())!;
   await name.fill('窄屏测试名称');
   await expect(hint).toBeVisible();
-  const [dirtyRow, dirtySecret, inputBox, hintBox] = await Promise.all([
-    nameRow.boundingBox(), secretRow.boundingBox(), name.boundingBox(), hint.boundingBox(),
+  const [dirtyRow, dirtySecret, inputBox, secretInputBox, hintBox] = await Promise.all([
+    nameRow.boundingBox(), secretRow.boundingBox(), name.boundingBox(), token.boundingBox(), hint.boundingBox(),
   ]);
   expect(dirtyRow).not.toBeNull();
   expect(dirtySecret).not.toBeNull();
   expect(inputBox).not.toBeNull();
+  expect(secretInputBox).not.toBeNull();
   expect(hintBox).not.toBeNull();
   expect(Math.abs(dirtyRow!.height - idleRow.height)).toBeLessThanOrEqual(0.5);
   expect(Math.abs(dirtySecret!.y - idleSecret.y)).toBeLessThanOrEqual(0.5);
@@ -363,6 +366,10 @@ test('a single text field shows its Enter/Esc hint while edited without overlapp
   expect(Math.abs(inputBox!.width - idleNameInput.width)).toBeLessThanOrEqual(0.5);
   expect(Math.abs(inputBox!.height - idleNameInput.height)).toBeLessThanOrEqual(0.5);
   expect(hintBox!.y).toBeGreaterThanOrEqual(inputBox!.y + inputBox!.height - 0.5);
+  expect(disjoint(hintBox!, inputBox!)).toBe(true);
+  expect(disjoint(hintBox!, secretInputBox!)).toBe(true);
+  expect(hintBox!.x).toBeGreaterThanOrEqual(dirtyRow!.x - 0.5);
+  expect(hintBox!.x + hintBox!.width).toBeLessThanOrEqual(dirtyRow!.x + dirtyRow!.width + 0.5);
   expect(hintBox!.x).toBeGreaterThanOrEqual(0);
   expect(hintBox!.x + hintBox!.width).toBeLessThanOrEqual(390);
   const overflow = await page.evaluate(() => {
@@ -382,37 +389,71 @@ test('a single text field shows its Enter/Esc hint while edited without overlapp
   expect(Math.abs(revertedRow.height - idleRow.height)).toBeLessThanOrEqual(0.5);
   expect(Math.abs(revertedSecret.y - idleSecret.y)).toBeLessThanOrEqual(0.5);
 
+  const host = dialog(page).getByRole('region', { name: '主机' });
+  const hostNameRow = host.locator('.pf-inline-single').filter({ has: page.getByRole('textbox', { name: '主机名称' }) });
+  const hostNameInput = hostNameRow.getByRole('textbox', { name: '主机名称' });
+  const hostAddrInput = host.getByLabel('主机地址');
+  const hostHint = hostNameRow.getByText('Enter 保存 · Esc 撤销');
+  const idleHostRow = (await hostNameRow.boundingBox())!;
+  await hostNameInput.fill('新主机');
+  await expect(hostHint).toBeVisible();
+  const [dirtyHostRow, hostInputBox, hostAddrBox, hostHintBox] = await Promise.all([
+    hostNameRow.boundingBox(), hostNameInput.boundingBox(), hostAddrInput.boundingBox(), hostHint.boundingBox(),
+  ]);
+  expect(Math.abs(dirtyHostRow!.height - idleHostRow.height)).toBeLessThanOrEqual(0.5);
+  expect(hostHintBox!.y).toBeGreaterThanOrEqual(hostInputBox!.y + hostInputBox!.height - 0.5);
+  expect(disjoint(hostHintBox!, hostInputBox!)).toBe(true);
+  expect(disjoint(hostHintBox!, hostAddrBox!)).toBe(true);
+  expect(hostHintBox!.x).toBeGreaterThanOrEqual(dirtyHostRow!.x - 0.5);
+  expect(hostHintBox!.x + hostHintBox!.width).toBeLessThanOrEqual(dirtyHostRow!.x + dirtyHostRow!.width + 0.5);
+  await hostNameInput.press('Escape');
+  await expect(hostHint).toHaveCount(0);
+
   const limits = dialog(page).getByRole('region', { name: '上限' });
   const bareRow = limits.locator('.pf-set-row').nth(0);
   const nextBareRow = limits.locator('.pf-set-row').nth(1);
+  const bareLabel = bareRow.locator('.pf-set-row-label > label');
   const bareInput = bareRow.getByRole('textbox', { name: '并发上限' });
+  const nextBareInput = nextBareRow.getByRole('textbox', { name: '任务上限' });
   const bareHint = bareRow.getByText('Enter 保存 · Esc 撤销');
-  await expect(bareHint).toHaveCount(0);
-  const [idleBareRow, idleNextBare, idleBareInput] = await Promise.all([
-    bareRow.boundingBox(), nextBareRow.boundingBox(), bareInput.boundingBox(),
-  ]);
-  await bareInput.fill('8');
-  await expect(bareHint).toBeVisible();
-  const [dirtyBareRow, dirtyNextBare, dirtyBareInput, bareHintBox] = await Promise.all([
-    bareRow.boundingBox(), nextBareRow.boundingBox(), bareInput.boundingBox(), bareHint.boundingBox(),
-  ]);
-  expect(Math.abs(dirtyBareRow!.height - idleBareRow!.height)).toBeLessThanOrEqual(0.5);
-  expect(Math.abs(dirtyNextBare!.y - idleNextBare!.y)).toBeLessThanOrEqual(0.5);
-  expect(Math.abs(dirtyBareInput!.x - idleBareInput!.x)).toBeLessThanOrEqual(0.5);
-  expect(Math.abs(dirtyBareInput!.width - idleBareInput!.width)).toBeLessThanOrEqual(0.5);
-  expect(Math.abs(dirtyBareInput!.height - idleBareInput!.height)).toBeLessThanOrEqual(0.5);
-  expect(bareHintBox!.y).toBeGreaterThanOrEqual(dirtyBareInput!.y + dirtyBareInput!.height - 0.5);
-  expect(bareHintBox!.x).toBeGreaterThanOrEqual(0);
-  expect(bareHintBox!.x + bareHintBox!.width).toBeLessThanOrEqual(390);
-  const bareOverflow = await page.evaluate(() => {
-    const content = document.querySelector('.pf-settings-content')!;
-    return { doc: document.documentElement.scrollWidth, content: content.scrollWidth - content.clientWidth };
-  });
-  expect(bareOverflow.doc).toBeLessThanOrEqual(390);
-  expect(bareOverflow.content).toBeLessThanOrEqual(1);
-  await bareInput.press('Escape');
-  await expect(bareHint).toHaveCount(0);
-  const [revertedBareRow, revertedNextBare] = await Promise.all([bareRow.boundingBox(), nextBareRow.boundingBox()]);
-  expect(Math.abs(revertedBareRow!.height - idleBareRow!.height)).toBeLessThanOrEqual(0.5);
-  expect(Math.abs(revertedNextBare!.y - idleNextBare!.y)).toBeLessThanOrEqual(0.5);
+  for (const phone of [false, true]) {
+    await dialog(page).evaluate((el, isPhone) => {
+      if (isPhone) el.setAttribute('data-phone', 'true');
+      else el.removeAttribute('data-phone');
+    }, phone);
+    await expect(bareHint).toHaveCount(0);
+    await nextBareRow.scrollIntoViewIfNeeded();
+    const [idleBareRow, idleNextBare, idleBareInput] = await Promise.all([
+      bareRow.boundingBox(), nextBareRow.boundingBox(), bareInput.boundingBox(),
+    ]);
+    await bareInput.fill('15');
+    await expect(bareHint).toBeVisible();
+    const [dirtyBareRow, dirtyNextBare, dirtyBareInput, bareLabelBox, nextBareInputBox, bareHintBox] = await Promise.all([
+      bareRow.boundingBox(), nextBareRow.boundingBox(), bareInput.boundingBox(),
+      bareLabel.boundingBox(), nextBareInput.boundingBox(), bareHint.boundingBox(),
+    ]);
+    expect(Math.abs(dirtyBareRow!.height - idleBareRow!.height)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(dirtyNextBare!.y - idleNextBare!.y)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(dirtyBareInput!.x - idleBareInput!.x)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(dirtyBareInput!.width - idleBareInput!.width)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(dirtyBareInput!.height - idleBareInput!.height)).toBeLessThanOrEqual(0.5);
+    expect(disjoint(bareHintBox!, dirtyBareInput!)).toBe(true);
+    expect(disjoint(bareHintBox!, bareLabelBox!)).toBe(true);
+    expect(disjoint(bareHintBox!, nextBareInputBox!)).toBe(true);
+    expect(bareHintBox!.x).toBeGreaterThanOrEqual(dirtyBareRow!.x - 0.5);
+    expect(bareHintBox!.x + bareHintBox!.width).toBeLessThanOrEqual(dirtyBareRow!.x + dirtyBareRow!.width + 0.5);
+    expect(bareHintBox!.x).toBeGreaterThanOrEqual(0);
+    expect(bareHintBox!.x + bareHintBox!.width).toBeLessThanOrEqual(390);
+    const bareOverflow = await page.evaluate(() => {
+      const content = document.querySelector('.pf-settings-content')!;
+      return { doc: document.documentElement.scrollWidth, content: content.scrollWidth - content.clientWidth };
+    });
+    expect(bareOverflow.doc).toBeLessThanOrEqual(390);
+    expect(bareOverflow.content).toBeLessThanOrEqual(1);
+    await bareInput.press('Escape');
+    await expect(bareHint).toHaveCount(0);
+    const [revertedBareRow, revertedNextBare] = await Promise.all([bareRow.boundingBox(), nextBareRow.boundingBox()]);
+    expect(Math.abs(revertedBareRow!.height - idleBareRow!.height)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(revertedNextBare!.y - idleNextBare!.y)).toBeLessThanOrEqual(0.5);
+  }
 });

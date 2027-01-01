@@ -35,6 +35,7 @@ function Fixture() {
   const [levels, setLevels] = useState<readonly string[]>(['low']);
   const [items, setItems] = useState<string[]>(['alpha']);
   const [limit, setLimit] = useState('4');
+  const [taskLimit, setTaskLimit] = useState('2');
   const [host, setHost] = useState({ name: '实验室', origin: 'https://lab.example.com', autoOpen: true });
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="pf-settings" aria-label="原地编辑" onCancel={event => { event.preventDefault(); events.push('dialog cancel'); }}>
@@ -86,7 +87,10 @@ function Fixture() {
           <InlineField label="并发上限" layout="bare" inputMode="numeric" value={limit}
             onSave={async next => { await write(`limit=${next}`); setLimit(next); }} />
         </SettingRow>
-        <SettingRow label="任务上限"><span className="pf-set-value">2</span></SettingRow>
+        <SettingRow label="任务上限">
+          <InlineField label="任务上限" layout="bare" inputMode="numeric" value={taskLimit}
+            onSave={async next => { await write(`taskLimit=${next}`); setTaskLimit(next); }} />
+        </SettingRow>
       </section>
       <button type="button">外部按钮</button>
     </div>
