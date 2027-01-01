@@ -160,6 +160,7 @@ A butler token reaches only rows marked `butler`. Scenario bindings are separate
 | `POST /lane-analysis` | user |
 | `GET /lane-analysis/{id}` | user |
 | `GET /status` | user, step, task |
+| `GET /host/here` | user, step, task, butler |
 | `GET /jobs/{wi}/session-notes` | user, step, task |
 | `GET /jobs/{wi}/overrides` | user, step, task |
 | `GET /jobs/{wi}/watch` | user, step, task |

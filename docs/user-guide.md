@@ -100,8 +100,10 @@ intent has an exact verb underneath (`pf queue`, `pf submit`, `pf watch`,
 `pf answer`, and the rest), the skill's fragments own each verb's real shapes,
 and `pf help <verb>` prints them. `pf help` lists what this host can do, `pf help
 <command> --full` prints the complete usage of one command, and `pf help here`
-lists the projects, agents, Harnesses and workflows this host has now. When you
-already know the verb, the terminal is fine; the chat path is the main road.
+lists the projects, Harnesses, agents, skills, workflows, automations and topics
+this host has now (including user-defined ones; `pf help here <kind> <name>`
+shows how to use one). When you already know the verb, the terminal is fine; the
+chat path is the main road.
 
 ### Codex
 

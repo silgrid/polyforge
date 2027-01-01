@@ -132,7 +132,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | what workflows does this host have / 有哪些工作流 / 装了哪些工作流 | `verbs/workflow.md` (`pf workflow`) | CLI |
 | install or upgrade / 装机或升级 | No verb: the Polyforge app installs a host, the host's own page offers its upgrade | app, host page |
 | register or bind a workspace / 登记工作空间、绑定项目 | Settings › Workspaces | host page |
-| help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |
+| help / what skills / usage / what this host has / 速查 / 怎么用 / 这台主机有哪些能力 | `verbs/help.md` (`pf help here`) | CLI + daemon |
 | how do I customize / extend / configure polyforge / where are the config keys / 怎么扩展 / 自定义 / 配置 polyforge | `verbs/extensions.md` (`pf help extensions`) | CLI |
 | what version / which build / what's this binary / 什么版本 / 查版本 | `verbs/version.md` | CLI |
 

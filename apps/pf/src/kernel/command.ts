@@ -115,7 +115,7 @@ const helpActions: readonly { what: string; helps: readonly string[] }[] = [
   { what: 'Run checks while holding the machine alone', helps: ['ops --full'] },
   { what: 'See what the whole team is running', helps: ['fleet --full'] },
   { what: 'Check the host when it misbehaves', helps: ['doctor --full'] },
-  { what: 'See what this host has now', helps: ['here'] },
+  { what: 'See what this host has now (including user-defined ones)', helps: ['here'] },
 ];
 
 const helpGroups: readonly { id: Group; title: string }[] = [

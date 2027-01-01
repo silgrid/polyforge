@@ -57,6 +57,7 @@ const socket = [
     'GET /task/list',
     'GET /task/show/{id}',
   ]),
+  ...rows('socket', ['host', 'step', 'task', 'butler'], ['GET /host/here']),
   ...rows('socket', ['host', 'task'], ['GET /jobs/{wi}/artifact', 'GET /jobs/{wi}/transcript']),
   ...rows('socket', ['host', 'step', 'butler'], [
     'GET /agent/self', 'GET /agent/list', 'GET /agent/show',
