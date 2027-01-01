@@ -122,7 +122,7 @@ export class Guard {
   }
 
   ledger(runId: string): LedgerEntry[] { return this.#store.ledger(runId); }
-
+  dir(runId: string): string { return this.#store.dir(runId); }
   #places(): MemberIndex {
     return this.#index ??= memberIndex(this.#runs.values(), runId => this.#members.read(runId), runId => this.ledger(runId));
   }

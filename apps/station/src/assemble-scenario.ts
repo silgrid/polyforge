@@ -5,6 +5,6 @@ import { scenario, type ScenarioPorts } from './faces/scenario.ts';
 
 export function assembleScenario(options: ToolOptions, ports: Required<Pick<ScenarioPorts, 'bus' | 'mailbox'>> & Pick<ScenarioPorts, 'events' | 'automations' | 'workflow'>) {
   const tools = scenarioTools({ ...options, mailbox: ports.mailbox.service });
-  const face = scenario({ ...ports, tools, toolOps });
+  const face = scenario({ ...ports, guard: options.guard, tools, toolOps });
   return { tools, face };
 }

@@ -35,8 +35,8 @@ const MoreIcon = () => <Icon name="more" />;
 export const stepCell = (root: HTMLElement | null, step: string) =>
   root?.querySelector<HTMLElement>(`.run-conv-steps [data-step="${CSS.escape(step)}"]`);
 
-function Steps({ snapshot, wi, profile, labels, models, renderStep, phone, panel, step: shown, onStep }: StepParts & {
-  snapshot: RunSnapshot; wi: string; profile: string;
+function Steps({ snapshot, wi, profile, project, labels, models, renderStep, phone, panel, step: shown, onStep }: StepParts & {
+  snapshot: RunSnapshot; wi: string; profile: string; project: string;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const client = useMemo(() => dispatchClient(wi, profile), [wi, profile]);
@@ -47,7 +47,8 @@ function Steps({ snapshot, wi, profile, labels, models, renderStep, phone, panel
     const box = strip.current!, now = view.defaultStep && stepCell(box.parentElement, view.defaultStep);
     if (now) box.scrollLeft = now.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;
   }, []);
-  const open = view.steps.find(step => step.id === shown), openRun = snapshot.header.steps.find(step => step.id === shown)?.run;
+  const open = view.steps.find(step => step.id === shown);
+  const openSpec = snapshot.header.steps.find(step => step.id === shown);
   return <>
     <div ref={strip} className="run-conv-steps" role="group" aria-label="步骤" onKeyDown={moveInRow}>{view.steps.map(step => {
       const waiting = step.id === waitingId, back = step.reworks > 0 && step.state !== 'done';
@@ -65,10 +66,12 @@ function Steps({ snapshot, wi, profile, labels, models, renderStep, phone, panel
         <small data-back={back && !waiting && !word || undefined}>{note}</small>
       </button>;
     })}</div>
-    {open && <StepFlyout step={open} run={openRun!} ledger={snapshot.ledger}
+    {open && openSpec && <StepFlyout step={open} spec={openSpec} ledger={snapshot.ledger}
+      runTarget={{ hub: profile, project, wi }}
       waiting={open.id === waitingId} labels={labels} catalogs={models?.catalogs} renderStep={renderStep}
       settings={runEnded(snapshot.run) || isRunID(wi) ? undefined
-        : <StepSettings client={client} models={models} read={settings} step={open.id} readOnly={false} stepLabel={labels.stepLabel} sessionStep={openRun === 'session'} />}
+        : <StepSettings client={client} models={models} read={settings} step={open.id} readOnly={false}
+          stepLabel={labels.stepLabel} sessionStep={openSpec.run === 'session'} />}
       anchor={panel} phone={phone} opener={() => stepCell(panel.current, open.id)} onClose={() => onStep(undefined)} />}
   </>;
 }
@@ -152,7 +155,7 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
       </p>}
       {row.reason && !down && <p className="run-conv-reason">{row.reason}</p>}
     </header>
-    {snapshot && <Steps snapshot={snapshot} wi={wi} profile={profile} {...steps} />}
+    {snapshot && <Steps snapshot={snapshot} wi={wi} profile={profile} project={project} {...steps} />}
     {[error, butler.read?.error && `无法读取${name}：${butler.read.error}`, butler.restarting.error, butler.publishError, moving.error].map(text => text
       && <p key={text} className="run-error run-conv-error" role="alert">{text}</p>)}
     <div ref={body} className="run-conv-body" tabIndex={-1} data-keyboard-slide={session ? '' : undefined}>

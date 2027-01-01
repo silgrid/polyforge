@@ -25,6 +25,21 @@
 .step-flyout-note pre { margin: 6px 0 0; padding: 8px 10px; overflow-x: auto; border-radius: var(--r6); background: var(--hover); font: calc(12px * var(--pf-ui-scale, 1))/1.6 var(--pf-font-mono); }
 .step-flyout-note .step-flyout-who { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-flyout-note .step-flyout-none { padding: 16px 0; color: var(--muted); text-align: center; }
+.step-script-live, .step-script-section { margin-top: 10px; }
+.step-script-section + .step-flyout-who { margin-top: 12px; }
+.step-script-records { display: grid; gap: 8px; margin-top: 6px; min-width: 0; }
+.step-script-record { min-width: 0; overflow: hidden; border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--sub); }
+.step-script-record-head { align-items: flex-start; gap: 8px; padding: 8px 10px; cursor: pointer; }
+.step-script-record-head::before { margin-top: 4px; }
+.step-script-record-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.step-script-record-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.step-script-label { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; min-width: 0; }
+.step-script-unit { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.step-script-time { margin-inline-start: auto; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); white-space: nowrap; }
+.step-script-cmd { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-script-record[open] .step-script-cmd { white-space: pre-wrap; word-break: break-all; }
+.step-script-record-body { padding: 8px 10px 10px; border-top: var(--hair) solid var(--line); }
+.step-script-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--red, var(--amber)); font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
 
 .step-flyout[data-phone] { inset: 0; width: 100%; height: 100%; padding: env(safe-area-inset-top, 0px) 0 var(--pf-safe-bottom, 0px); border: 0; border-radius: 0; box-shadow: none; }
 .step-flyout[data-phone] > header { padding: 8px 12px 10px 14px; }
