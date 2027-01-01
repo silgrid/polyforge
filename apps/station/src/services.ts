@@ -175,7 +175,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   } = ticketMail({
     hubs, runs: () => runs, service: () => service, mailbox: () => mailbox, waitsFor, workspaceState, protocolOf, log,
     moved: (hub, wi) => bus.publish(topics.run(hub, wi), 'member.changed', { wi }) });
-  const service: Sessions = sessions({ ...options, limits: sessionLimits,
+  const service: Sessions = sessions({ ...options, log, limits: sessionLimits,
     listeners: stationListenerOptions(options, stationEvents.events, () => mailbox, log),
     lettersWait: id => mailbox.awaits(`session:${id}`),
     wordOf: (id, letter) => mailbox.wordOf(id, letter),
@@ -369,6 +369,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   /** What a stop left unanswered, except by a session archived since. */
   async function catchUp() {
+    await service.cleanupTryouts();
     await reconcile();
     handBackAll();
   }

@@ -74,6 +74,7 @@ type TryoutHostInput = {
   root: string;
   sessionShare: number | undefined;
   onSessionShare: (share: number) => void;
+  dropComposer: (id: string) => void;
   editingProps: (
     connection: Connection,
     session: Session,
@@ -91,7 +92,7 @@ type EditingCallbacks = {
 };
 
 export function draftEditorSessionProps({
-  kind, transport, connection, root, sessionShare, onSessionShare, editingProps,
+  kind, transport, connection, root, sessionShare, onSessionShare, dropComposer, editingProps,
 }: TryoutHostInput): Pick<DraftTryoutHost, 'startTryout' | 'closeTryout' | 'renderTryoutSession'> & {
   sessionShare: number | undefined;
   onSessionShare: (share: number) => void;
@@ -129,7 +130,10 @@ export function draftEditorSessionProps({
       }
       return row;
     },
-    closeTryout: id => call(transport, 'deleteSessionWithHistory', { key: connection!.key, id }),
+    async closeTryout(id: string) {
+      await call(transport, 'deleteSessionWithHistory', { key: connection!.key, id });
+      dropComposer(id);
+    },
     renderTryoutSession: (session, reopen) => (connection
       ? <EditingSessionSlot title="试用会话" {...editingProps(connection, session, reopen)}
           onBusy={() => undefined} onRefresh={() => undefined} />

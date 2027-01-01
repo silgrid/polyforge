@@ -13,10 +13,17 @@ export type DashboardUsageSource = SessionProjectContext & {
 
 type ChainMeta = {
   kind: UsageRow['kind'];
+  internal: boolean;
   agent?: UsageRow['agent'];
   project?: string;
   ticket?: { hub: string; wi: string };
 };
+
+function isInternalChain(chain: SessionChain): boolean {
+  const session = chain.tail ?? chain.head;
+  if (session) return isInternalSession(session);
+  return chain.turns.some(turn => turn.agent !== undefined && internalAgentIds.has(turn.agent));
+}
 
 function slotOf(boundaries: readonly number[], at: number): number {
   if (boundaries.length < 2 || at < boundaries[0]! || at >= boundaries[boundaries.length - 1]!) {
@@ -71,10 +78,11 @@ function resolveTicket(
 
 function describeChain(chain: SessionChain, source: DashboardUsageSource): ChainMeta {
   const kind = resolveKind(chain);
+  const internal = isInternalChain(chain);
   const agent = kind === 'agent' ? resolveAgent(chain, source) : undefined;
   const project = chainProject(chain, source);
   const ticket = resolveTicket(chain, kind, source);
-  return { kind, agent, project, ticket };
+  return { kind, internal, agent, project, ticket };
 }
 
 function fallbackTitle(kind: UsageRow['kind'], harness: Harness): string {
@@ -101,6 +109,7 @@ function createUsageRow(slot: number, chain: SessionChain, turn: RecordedTurn, m
     cacheRead: 0,
     cacheWrite: 0,
     ...(!chain.tail ? { gone: true as const } : {}),
+    ...(meta.internal ? { internal: true as const } : {}),
   };
 }
 

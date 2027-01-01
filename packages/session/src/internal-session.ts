@@ -9,10 +9,14 @@ export const agentAuthoringId = 'authoring';
 export const skillAuthoringId = 'skill-authoring';
 export const tryoutAgentId = 'tryout';
 
-export const internalAgentIds: ReadonlySet<string> = new Set([
+const draftAuthoringIds: ReadonlySet<string> = new Set([
   agentAuthoringId,
   skillAuthoringId,
   automationAuthoringId,
+]);
+
+export const internalAgentIds: ReadonlySet<string> = new Set([
+  ...draftAuthoringIds,
   tryoutAgentId,
 ]);
 
@@ -24,7 +28,7 @@ export const validTryoutKey = (value: unknown): value is TryoutKey => {
 };
 
 export const editsDraft = ({ agent }: Pick<Session, 'agent'>): boolean =>
-  agent?.id === agentAuthoringId || agent?.id === skillAuthoringId || agent?.id === automationAuthoringId;
+  agent !== undefined && draftAuthoringIds.has(agent.id);
 
 export const isTryout = ({ tryout }: Pick<Session, 'tryout'>): boolean => tryout !== undefined;
 

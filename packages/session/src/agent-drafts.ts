@@ -91,7 +91,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   archive(principal: Principal, id: string): Promise<unknown>;
   restore(principal: Principal, id: string): Promise<unknown>;
   erase(principal: Principal, id: string): Promise<unknown>;
-  eraseTryouts?: (principal: Principal, id: string) => Promise<void>;
+  eraseTryouts?: (principal: Principal, id: string, after?: () => void | Promise<void>) => Promise<void>;
 }) {
   const roots = rootsIn(state);
   const home = (id: string) => join(officialOf(id) ? roots.builtin : roots.own, id);
@@ -224,18 +224,22 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   async function save(principal: Principal, id: string, anyway: unknown, overwrite: unknown): Promise<AgentsReply> {
     complete(id, anyway, overwrite);
     await draftChats.putAway(principal, id);
-    await eraseTryouts?.(principal, id);
-    const draft = dir(id);
-    agents.put(complete(id, anyway, overwrite), overwrite === true);
-    rmSync(draft, { recursive: true });
+    const finish = () => {
+      const draft = dir(id);
+      agents.put(complete(id, anyway, overwrite), overwrite === true);
+      rmSync(draft, { recursive: true });
+    };
+    if (eraseTryouts) await eraseTryouts(principal, id, finish);
+    else finish();
     return { ...read(), saved: id };
   }
 
   async function discard(principal: Principal, id: string): Promise<void> {
     if (agents.read().some(row => row.id === id)) await draftChats.putAway(principal, id);
     else await draftChats.eraseChats(principal, id);
-    await eraseTryouts?.(principal, id);
-    rmSync(dir(id), { recursive: true });
+    const finish = () => rmSync(dir(id), { recursive: true });
+    if (eraseTryouts) await eraseTryouts(principal, id, finish);
+    else finish();
   }
 
   async function change(principal: Principal, input: Record<string, unknown>): Promise<AgentsReply> {
@@ -253,14 +257,15 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
       return read();
     }
     const own = action === 'delete' && agents.read().find(row => row.id === id && !row.builtin);
-    if (own) {
-      await draftChats.eraseChats(principal, own.id);
-      await eraseTryouts?.(principal, own.id);
-    }
-    const draft = ids().find(name => name === id);
-    if (own && draft) rmSync(dir(draft), { recursive: true });
-    agents.change(input);
-    if (action === 'change' && draft && !draftOf(draft).problem) edit(draft, input.change);
+    if (own) await draftChats.eraseChats(principal, own.id);
+    const finishDelete = () => {
+      const draft = ids().find(name => name === id);
+      if (own && draft) rmSync(dir(draft), { recursive: true });
+      agents.change(input);
+      if (action === 'change' && draft && !draftOf(draft).problem) edit(draft, input.change);
+    };
+    if (own && eraseTryouts) await eraseTryouts(principal, own.id, finishDelete);
+    else finishDelete();
     return read();
   }
 
@@ -284,6 +289,8 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     read, readForTryout, versions: agents.versions, shares: agents.shares, change, place,
     ensure: async (principal: Principal, id: unknown) => {
       agents.ensureMigrated();
+      dir(id);
+      await eraseTryouts?.(principal, id as string);
       return await draftChats.ensure(principal, id);
     },
   };

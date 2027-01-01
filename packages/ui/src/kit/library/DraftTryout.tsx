@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { Harness, Session, Workspace } from '@polyforge/contract';
-import { MenuPopup } from '../MenuPopup.tsx';
+import { MenuPopup, MenuRow, ProjectRows } from '../MenuPopup.tsx';
 import { Button, ErrorDetail } from '../ui/index.ts';
 
 export type TryoutTarget = { cwd?: string; project?: string; harness?: Harness };
@@ -28,7 +28,9 @@ type ActiveTryout = {
   session?: TryoutSession;
   signature: string;
   error?: string;
+  closeError?: string;
   busy: boolean;
+  closing?: boolean;
 };
 
 function placeTitle(workspaces: readonly Workspace[], target: TryoutTarget): string {
@@ -70,15 +72,16 @@ export function useDraftTryout({
   signatureRef.current = config?.signature ?? '';
   closeRef.current = closeTryout;
 
-  const dispose = (sessionId: string | undefined) => {
-    if (!sessionId) return Promise.resolve();
+  async function release(sessionId: string | undefined): Promise<void> {
+    if (!sessionId) return;
+    await closeRef.current?.(sessionId);
     if (sessionRef.current === sessionId) sessionRef.current = undefined;
-    return closeRef.current?.(sessionId).catch(() => undefined) ?? Promise.resolve();
-  };
+  }
 
   useEffect(() => () => {
     serial.current++;
-    void dispose(sessionRef.current);
+    const sessionId = sessionRef.current;
+    if (sessionId) void closeRef.current?.(sessionId).catch(() => undefined);
   }, [id]);
 
   async function open(target: TryoutTarget): Promise<void> {
@@ -93,13 +96,26 @@ export function useDraftTryout({
     if (!flushed || run !== serial.current) return;
     const snapshot = signatureRef.current;
     onOpened();
+    if (previous) {
+      setState(current => (current
+        ? { ...current, closing: true, closeError: undefined }
+        : { target: chosen, signature: snapshot, busy: true }));
+      try {
+        await release(previous);
+      } catch (error) {
+        if (run !== serial.current) return;
+        setState(current => (current
+          ? { ...current, closing: false, closeError: errorText(error) }
+          : { target: chosen, signature: snapshot, error: errorText(error), busy: false }));
+        return;
+      }
+      if (run !== serial.current) return;
+    }
     setState({ target: chosen, signature: snapshot, busy: true });
-    await dispose(previous);
-    if (run !== serial.current) return;
     try {
       const session = await startTryout({ draft: id, ...chosen });
       if (run !== serial.current) {
-        void dispose(session.id);
+        void closeRef.current?.(session.id).catch(() => undefined);
         return;
       }
       sessionRef.current = session.id;
@@ -117,16 +133,26 @@ export function useDraftTryout({
   }
 
   async function close(): Promise<void> {
-    serial.current++;
+    const run = ++serial.current;
     setAnchor(undefined);
     const previous = sessionRef.current;
-    setState(undefined);
-    await dispose(previous);
+    if (!previous) {
+      setState(undefined);
+      return;
+    }
+    setState(current => (current ? { ...current, closing: true, closeError: undefined } : undefined));
+    try {
+      await release(previous);
+      if (run === serial.current) setState(undefined);
+    } catch (error) {
+      if (run !== serial.current) return;
+      setState(current => (current ? { ...current, closing: false, closeError: errorText(error) } : current));
+    }
   }
 
   const restart = () => (state ? open(state.target) : Promise.resolve());
   const switchHarness = (harness: Harness) => (state ? open({ ...state.target, harness }) : Promise.resolve());
-  const stale = Boolean(state && !state.busy && config && config.signature !== state.signature);
+  const stale = Boolean(state && !state.busy && !state.closing && config && config.signature !== state.signature);
 
   return { anchor, setAnchor, state, stale, open, close, restart, switchHarness };
 }
@@ -140,32 +166,9 @@ export function TryoutPlaceMenu({ anchor, workspaces, onPick, onClose }: {
   const active = workspaces.filter(item => !item.disabled);
   return <MenuPopup anchor={anchor} label="在哪里试用？" className="agent-menu" onClose={onClose}>
     <p aria-hidden="true">在哪里试用？</p>
-    {active.map(workspace => {
-      const projects = workspace.bindings.flatMap(({ profile, projects: names }) =>
-        names.map(name => ({ key: `${profile}/${name}`, name })));
-      return <div key={workspace.path} role="group" aria-label={workspace.name}>
-        <h3 aria-hidden="true">{workspace.name}</h3>
-        {projects.map(({ key, name }) => (
-          <button key={key} type="button" role="menuitem" className="shell-button"
-            onClick={() => onPick({ cwd: workspace.path, project: key })}>
-            <span><span className="agent-menu-title"><strong>{name}</strong></span></span>
-          </button>
-        ))}
-        {!projects.length && (
-          <button type="button" role="menuitem" className="shell-button"
-            onClick={() => onPick({ cwd: workspace.path })}>
-            <span><span className="agent-menu-title"><strong>就在这个工作空间</strong></span></span>
-          </button>
-        )}
-      </div>;
-    })}
+    <ProjectRows workspaces={active} row={(cwd, project) => ({ run: () => onPick({ cwd, project }) })} />
     {active.length > 0 && <hr />}
-    <button type="button" role="menuitem" className="shell-button" onClick={() => onPick({})}>
-      <span>
-        <span className="agent-menu-title"><strong>不用工作空间</strong></span>
-        <small>在主机根目录打开</small>
-      </span>
-    </button>
+    <MenuRow name="session" title="不用工作空间" note="在主机根目录打开" run={() => onPick({})} />
   </MenuPopup>;
 }
 
@@ -194,6 +197,7 @@ export function TryoutPane({
 }) {
   const place = placeTitle(workspaces, state.target);
   const currentHarness = state.target.harness ?? (state.session?.harness !== 'unknown' ? state.session?.harness : undefined);
+  const locked = state.busy || state.closing === true;
   return <aside className="draft-tryout" aria-label="试用会话">
     <div className="draft-tryout-bar">
       <p className="draft-tryout-warn" role="status">试用 · 用的是未保存的内容，会真的动手，也会用额度</p>
@@ -201,7 +205,7 @@ export function TryoutPane({
         <span className="draft-tryout-place">{place}</span>
         {chooseHarness && harnesses && harnesses.length > 0 && (
           <select className="pf-inline-select draft-tryout-harness" aria-label="试用 Harness"
-            disabled={state.busy || !ready}
+            disabled={locked || !ready}
             value={currentHarness ?? ''}
             onChange={event => {
               const next = event.target.value as Harness;
@@ -214,12 +218,13 @@ export function TryoutPane({
             ))}
           </select>
         )}
-        <Button size="small" kind="plain" onClick={() => void onClose()}>关闭试用</Button>
+        <Button size="small" kind="plain" busy={state.closing} disabled={state.closing} onClick={() => void onClose()}>关闭试用</Button>
       </div>
     </div>
+    {state.closeError && <ErrorDetail className="desktop-form-error">{state.closeError}</ErrorDetail>}
     {stale && <section className="pf-notice draft-tryout-stale" aria-label="草稿已修改">
       <span role="status">内容已修改，重新试用</span>
-      <Button size="small" busy={state.busy} disabled={!ready || state.busy} onClick={() => void onRestart()}>重新试用</Button>
+      <Button size="small" busy={locked} disabled={!ready || locked} onClick={() => void onRestart()}>重新试用</Button>
     </section>}
     <div className="draft-tryout-body">
       {state.error ? <ErrorDetail className="desktop-form-error">{state.error}</ErrorDetail>

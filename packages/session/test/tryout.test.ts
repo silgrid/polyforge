@@ -1,21 +1,19 @@
 // carries: packages/session/src/internal-session.ts, packages/session/src/agent-drafts.ts, packages/session/src/skill-drafts.ts, packages/session/src/skills.ts, packages/session/src/service/tryout.ts, packages/session/src/service/pages.ts, packages/session/src/service/sharing.ts, packages/session/src/service/auto-handover.ts, packages/session/src/service/command.ts, packages/session/src/refusals.ts, packages/session/src/pi-background.ts, packages/session/src/store.ts, packages/session/src/store-keys.ts, packages/session/src/dashboard/records.ts, packages/session/src/dashboard/usage.ts
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
 import type { Agent, Harness } from '@polyforge/contract';
 import {
   antigravityPolicy, dashboardRuns, dashboardTurns, dashboardUsage, isInternalSession,
-  presets, rulesOf, sessionRules, sessions, tryoutAgentId,
+  presets, rulesOf, sessionRules, sessions, SessionStore, tryoutAgentId,
   type Adapter, type Runtime, type RuntimeInput,
 } from '../index.ts';
-import { groupAlive, procStartTime } from '../src/pi-extensions/common.ts';
+import { cleanupOrphanedTryouts } from '../src/service/tryout.ts';
+import { procStartTime } from '../src/pi-extensions/common.ts';
 import { saveAgent } from '../../../test/fixtures/agents.ts';
 
 const owner = { kind: 'user' } as const;
@@ -46,6 +44,10 @@ function fakeAdapter(
           entry.prompts.push(text);
           input.onEvent({ type: 'agent_start' });
           if (hold) await hold.promise;
+          input.onEvent({
+            type: 'context_usage',
+            stats: { totals: { input: 500, output: 120, cacheRead: 30, cacheWrite: 10 } },
+          });
           input.onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '收到' }] } });
           input.onEvent({ type: 'agent_settled' });
         },
@@ -317,10 +319,23 @@ test('tryout sessions are internal: hidden from lists, dashboard, sharing, hando
   assert.equal(dashboardRuns(dashSource, { agent: id }).runs.length, 0);
   assert.equal(dashboardTurns(dashSource, { from: now - 60_000, to: now + 60_000 }).runs.some(row => row.session === tryId), false);
 
+  const liveUsage = dashboardUsage(dashSource, [now - 60_000, now + 60_000]).rows.find(row => row.session === tryId);
+  assert.ok(liveUsage, 'live tryout usage must still count toward totals and models');
+  assert.equal(liveUsage.input, 500);
+  assert.equal(liveUsage.output, 120);
+  assert.equal(liveUsage.kind, 'main');
+  assert.equal(liveUsage.agent, undefined);
+  assert.equal(liveUsage.internal, true);
+
   await w.service.erase(owner, { id: tryId, removeWorktrees: false });
   assert.equal(dashboardRuns(dashSource, { from: now - 60_000, to: now + 60_000 }).runs.some(row => row.session === tryId), false);
-  const usageRows = dashboardUsage(dashSource, [now - 60_000, now + 60_000]).rows;
-  assert.equal(usageRows.some(row => row.session === tryId && row.kind === 'agent'), false);
+  const goneUsage = dashboardUsage(dashSource, [now - 60_000, now + 60_000]).rows.find(row => row.session === tryId);
+  assert.ok(goneUsage, 'deleted tryout usage must still count toward totals and models');
+  assert.equal(goneUsage.input, 500);
+  assert.equal(goneUsage.kind, 'main');
+  assert.equal(goneUsage.agent, undefined);
+  assert.equal(goneUsage.internal, true);
+  assert.equal(goneUsage.gone, true);
 });
 
 test('tryout sessions are deleted on save, drop, delete, workspace deregister and restart, keeping workspace files', async t => {
@@ -372,8 +387,95 @@ test('tryout sessions are deleted on save, drop, delete, workspace deregister an
   assert.equal(w.service.store.sessions.has(restartTry), false);
 });
 
-test('after kill -9 of a host running a Pi tryout background task, restart kills the process group and removes the session', { timeout: 30_000 }, async t => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-tryout-kill9-')));
+test('opening edit page reclaims leftover tryout; per-draft queue serializes concurrent opens and drops', async t => {
+  let gate: PromiseWithResolvers<void> | undefined;
+  let disabled = false;
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-tryout-queue-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, 'state');
+  const home = join(root, 'home');
+  const ws = join(root, 'ws-alpha');
+  mkdirSync(state, { recursive: true });
+  mkdirSync(home, { recursive: true });
+  mkdirSync(ws, { recursive: true });
+  const skill = makeSkillBundle(root);
+  const launches: { harness: Harness; input: RuntimeInput; prompts: string[]; closed: boolean }[] = [];
+  const adapter = fakeAdapter(launches, 'pi');
+  const service = sessions({
+    state, workspace: root, home, skill,
+    adapters: { pi: adapter, claude: fakeAdapter(launches, 'claude') },
+    available: async () => {
+      if (gate) await gate.promise;
+      return true;
+    },
+    workspaces: {
+      of: cwd => (cwd === ws || cwd.startsWith(`${ws}/`) ? ws : undefined),
+      protectedPath: () => false,
+      disabledAt: cwd => (disabled && cwd === ws ? true : undefined),
+      deletedAt: () => undefined,
+      projects: async () => [],
+      pairs: () => [],
+      roots: () => [ws],
+    },
+  });
+  t.after(async () => {
+    service.stopTimers();
+    for (const host of service.hosts.values()) await host.close();
+  });
+  await service.skills.ready();
+
+  const agentId = await saveAgent(input => service.agents.change(owner, input), dev);
+  await service.agents.change(owner, { action: 'draft', id: agentId });
+  await service.agents.change(owner, { action: 'draft-change', id: agentId, change: { prompt: '重开回收。' } });
+  const leftover = (await service.ensure(owner, { type: 'ensure_session', tryout: { kind: 'agent', id: agentId }, cwd: ws })).sessionId;
+  assert.equal(service.store.sessions.has(leftover), true);
+  await service.ensure(owner, { type: 'ensure_session', draft: agentId });
+  assert.equal(service.store.sessions.has(leftover), false, 'reopening agent editor must delete leftover tryout');
+
+  await service.skills.change(owner, { action: 'draft', id: 'ticket-talk' });
+  await service.skills.change(owner, { action: 'draft-change', id: 'ticket-talk', text: '技能重开回收。' });
+  const skillLeftover = (await service.ensure(owner, { type: 'ensure_session', tryout: { kind: 'skill', id: 'ticket-talk' }, cwd: ws })).sessionId;
+  assert.equal(service.store.sessions.has(skillLeftover), true);
+  await service.ensure(owner, { type: 'ensure_session', skill: 'ticket-talk' });
+  assert.equal(service.store.sessions.has(skillLeftover), false, 'reopening skill editor must delete leftover tryout');
+
+  gate = Promise.withResolvers<void>();
+  const first = service.ensure(owner, { type: 'ensure_session', tryout: { kind: 'agent', id: agentId }, cwd: ws });
+  const second = service.ensure(owner, { type: 'ensure_session', tryout: { kind: 'agent', id: agentId }, cwd: ws });
+  await sleep(20);
+  gate.resolve();
+  gate = undefined;
+  const [r1, r2] = await Promise.all([first, second]);
+  assert.notEqual(r1.sessionId, r2.sessionId);
+  const liveAgentTryouts = [...service.store.sessions.values()].filter(s => s.tryout?.kind === 'agent' && s.tryout.id === agentId);
+  assert.deepEqual(liveAgentTryouts.map(s => s.id), [r2.sessionId], 'concurrent opens must leave only one tryout session');
+
+  gate = Promise.withResolvers<void>();
+  const pendingOpen = service.ensure(owner, { type: 'ensure_session', tryout: { kind: 'agent', id: agentId }, cwd: ws });
+  await sleep(20);
+  const dropping = service.agents.change(owner, { action: 'draft-drop', id: agentId });
+  await sleep(20);
+  gate.resolve();
+  gate = undefined;
+  await pendingOpen;
+  await dropping;
+  assert.equal([...service.store.sessions.values()].some(s => s.tryout?.id === agentId), false, 'queued drop must remove tryout created ahead of it');
+
+  await service.agents.change(owner, { action: 'draft', id: agentId });
+  await service.agents.change(owner, { action: 'draft-change', id: agentId, change: { prompt: '停用测试。' } });
+  gate = Promise.withResolvers<void>();
+  const blockedOpen = service.ensure(owner, { type: 'ensure_session', tryout: { kind: 'agent', id: agentId }, cwd: ws });
+  await sleep(20);
+  disabled = true;
+  gate.resolve();
+  gate = undefined;
+  await assert.rejects(blockedOpen, { httpStatus: 409 });
+  assert.equal([...service.store.sessions.values()].some(s => s.tryout?.id === agentId), false, 'disabled workspace during harness wait must not leave a tryout');
+});
+
+test('startup cleanup keeps session and logs when an orphaned Pi background process cannot be killed', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-tryout-unkillable-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   const state = join(root, 'state');
   const home = join(root, 'home');
   const ws = join(root, 'ws');
@@ -381,90 +483,36 @@ test('after kill -9 of a host running a Pi tryout background task, restart kills
   mkdirSync(home, { recursive: true });
   mkdirSync(ws, { recursive: true });
 
-  const sessionIndex = fileURLToPath(new URL('../index.ts', import.meta.url));
-  const commonPath = fileURLToPath(new URL('../src/pi-extensions/common.ts', import.meta.url));
-  const script = join(root, 'host-child.mts');
-  writeFileSync(script, `
-import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { sessions } from ${JSON.stringify(sessionIndex)};
-import { polyforgeDataRoot, procStartTime } from ${JSON.stringify(commonPath)};
-
-const state = process.argv[2];
-const home = process.argv[3];
-const ws = process.argv[4];
-const owner = { kind: 'user' as const };
-const adapter = { available: async () => true, start: async () => { throw new Error('unused'); } };
-const svc = sessions({ state, workspace: ws, home, adapters: { pi: adapter, claude: adapter } });
-const { saved: draftId } = await svc.agents.change(owner, { action: 'draft' });
-await svc.agents.change(owner, { action: 'draft-change', id: draftId, change: { name: '崩溃测试' } });
-await svc.agents.change(owner, { action: 'draft-change', id: draftId, change: { prompt: '测试。' } });
-const { sessionId } = await svc.ensure(owner, { type: 'ensure_session', tryout: { kind: 'agent', id: draftId }, cwd: ws });
-
-const taskId = randomUUID();
-const taskDir = join(polyforgeDataRoot(home), 'bg-tasks', sessionId, taskId);
-mkdirSync(taskDir, { recursive: true });
-const bg = spawn(process.execPath, ['-e', 'const { spawn } = require("node:child_process"); const c = spawn("/bin/sleep", ["300"], { stdio: "ignore" }); setInterval(() => {}, 1000);'], {
-  detached: true,
-  stdio: 'ignore',
-  env: { ...process.env, PF_STATION_SESSION: sessionId },
-});
-bg.unref();
-const start = procStartTime(bg.pid);
-writeFileSync(join(taskDir, 'task.json'), JSON.stringify({
-  id: taskId, sessionId, status: 'running', wrapperPid: bg.pid, wrapperStart: start,
-}));
-process.stdout.write(JSON.stringify({ sessionId, pgid: bg.pid, taskDir }) + '\\n');
-setInterval(() => {}, 60_000);
-`);
-
-  const child = spawn(process.execPath, ['--experimental-transform-types', script, state, home, ws], {
-    env: { ...process.env, HOME: home },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let pgid = 0;
-  t.after(() => {
-    try { child.kill('SIGKILL'); } catch {}
-    if (pgid > 1) try { process.kill(-pgid, 'SIGKILL'); } catch {}
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  let stdout = '';
-  let stderr = '';
-  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
-  const ready = await new Promise<{ sessionId: string; pgid: number; taskDir: string }>((resolve, reject) => {
-    child.stdout.setEncoding('utf8').on('data', chunk => {
-      stdout += chunk;
-      const nl = stdout.indexOf('\n');
-      if (nl >= 0) resolve(JSON.parse(stdout.slice(0, nl)));
-    });
-    child.once('exit', (code, signal) => reject(new Error(`host child exited early (${code}/${signal}): ${stderr}`)));
-  });
-  pgid = ready.pgid;
-
-  assert.equal(groupAlive(pgid), true);
-  assert.ok(procStartTime(pgid) !== null);
-  assert.equal(existsSync(join(state, 'sessions', ready.sessionId, 'meta.json')), true);
-
-  const exited = once(child, 'exit');
-  process.kill(child.pid!, 'SIGKILL');
-  const [, sig] = await exited;
-  assert.equal(sig, 'SIGKILL');
-
-  assert.equal(groupAlive(pgid), true, 'background task process group survives kill -9 of host until restart cleanup');
-
   const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('unused'); } };
-  const restarted = sessions({ state, workspace: ws, home, adapters: { pi: adapter, claude: adapter } });
-  t.after(async () => {
-    restarted.stopTimers();
-    for (const host of restarted.hosts.values()) await host.close();
-  });
-  await restarted.cleanupTryouts();
+  const initial = sessions({ state, workspace: ws, home, adapters: { pi: adapter, claude: adapter } });
+  const { saved: draftId } = await initial.agents.change(owner, { action: 'draft' });
+  await initial.agents.change(owner, { action: 'draft-change', id: draftId, change: { name: '停不掉测试' } });
+  await initial.agents.change(owner, { action: 'draft-change', id: draftId, change: { prompt: '测试。' } });
+  const { sessionId } = await initial.ensure(owner, { type: 'ensure_session', tryout: { kind: 'agent', id: draftId }, cwd: ws });
+  initial.stopTimers();
 
-  assert.equal(groupAlive(pgid), false, 'restart cleanup must terminate surviving Pi background task process group');
-  assert.equal(restarted.store.sessions.has(ready.sessionId), false);
-  assert.equal(existsSync(join(state, 'sessions', ready.sessionId)), false);
-  assert.equal(existsSync(join(home, '.pi', 'agent', 'polyforge', 'bg-tasks', ready.sessionId)), false);
+  const taskDir = join(home, '.pi', 'agent', 'polyforge', 'bg-tasks', sessionId, randomUUID());
+  mkdirSync(taskDir, { recursive: true });
+  const selfStart = procStartTime(process.pid);
+  assert.ok(selfStart !== null);
+  writeFileSync(join(taskDir, 'task.json'), JSON.stringify({
+    id: 'stuck-task', sessionId, status: 'running', wrapperPid: process.pid, wrapperStart: selfStart,
+  }));
+
+  const logs: string[] = [];
+  const store = new SessionStore(state);
+  let erased = false;
+  await cleanupOrphanedTryouts({
+    store,
+    home,
+    log: line => logs.push(line),
+    stopGroup: async () => { throw new Error('EPERM: mock stuck process group'); },
+    sweepMarkers: async () => ({ report: { layers: [], survivors: [] }, err: null }),
+    eraseDirect: async () => { erased = true; },
+  });
+
+  assert.equal(erased, false, 'session must not be erased when process group failed to stop');
+  assert.equal(store.sessions.has(sessionId), true, 'session must be kept when process group failed to stop');
+  assert.equal(existsSync(join(taskDir, 'task.json')), true, 'Pi background record must be kept when process group failed to stop');
+  assert.ok(logs.some(line => line.includes(sessionId) && line.includes('EPERM')), `expected failure log, got: ${logs.join('\n')}`);
 });

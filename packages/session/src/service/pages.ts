@@ -12,6 +12,7 @@ import { createAgents, liaisonAgent, promptOf } from '../agents.ts';
 import { isInternalSession, isTryout } from '../internal-session.ts';
 import { readCatalog } from '../session-defaults.ts';
 import { startRefusal, workflowRefusal } from '../refusals.ts';
+import { projectPromptSuffix } from '../adapters/session-rules.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import { codexThread, deleteCodexThread } from '../adapters/codex-threads.ts';
 import { removePiBackground } from '../pi-background.ts';
@@ -38,7 +39,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const agents = createAgents(options.state, adopt, store);
   try { agents.settleVersions(); } catch { /* the page of the agents says why */ }
   const { agentDrafts, skills, tryouts } = createLibraryDrafts({
-    options, store, agents, agentStart, firstHarness, harnessAvailable, patch, hostFor, erase, named: s => named(s),
+    options, store, agents, agentStart, firstHarness, harnessAvailable, patch, hostFor, stopFor, named: s => named(s),
+    eraseDirect: (p, id) => erase(p, { id, removeWorktrees: false }, true),
     resolveCwd: raw => resolveSessionCwd(raw, workspaceRoot(), registry),
     setPlace: (id, place) => chain.places.set(id, place),
   });
@@ -73,7 +75,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   async function stopInside(path: string): Promise<void> {
     const inside = [...store.sessions.values()].filter(session => matchWorkspace([{ path }], session.cwd) !== undefined);
     await Promise.all(inside.map(session => (isTryout(session)
-      ? erase({ kind: 'user' }, { id: session.id, removeWorktrees: false }).catch(() => undefined)
+      ? tryouts.eraseById({ kind: 'user' }, session.id)
       : stopFor(session.id, '注销'))));
   }
 
@@ -212,8 +214,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       throw refused(409, skipped.map(({ why }) => why).join('') + (usable.length ? `现在能用的：${usable.join('、')}。` : '') || '没有可用的 Harness，请先在设置中安装');
     }
     const defaults = options.initialOptions?.(harness), { requested } = chosen ?? choiceOf({ harness });
-    const [hub, ...name] = project?.split('/') ?? [];
-    const working = project ? `\n\n这次做的项目：${name.join('/')}（AIHub：${hub}）。用户没说别的，就按它来；pf 命令要写项目时用它。` : '';
+    const working = projectPromptSuffix(project);
     return { harness, ...(chosen && list.length > 1 && { place: next ? { at: next, behind, tried: skipped } : { at: chosen, behind: list.slice(rests + 1), tried: [] } }), start: {
       ...(requested && { requested }),
       access: agent.access ? presets[agent.access as PresetId] : defaults?.access,
@@ -479,7 +480,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
       ...(publicSessions()(item) && { public: true }), ...(item.seenAt !== undefined && { seenAt: item.seenAt }) };
   }
 
-  async function erase(principal: Principal, { id, removeWorktrees }: Ref & { removeWorktrees: boolean }) {
+  async function erase(principal: Principal, { id, removeWorktrees }: Ref & { removeWorktrees: boolean }, bypassTryout = false) {
+    if (!bypassTryout && store.sessions.get(id)?.tryout) return await tryouts.eraseById(principal, id);
     if (store.sessions.get(id)?.agent?.id === liaisonAgent) throw refused(409, '联络员不能删除。', { ok: false, outcome: 'refused' });
     for (const stretch of store.stretches(id)) {
       const item = store.sessions.get(stretch);

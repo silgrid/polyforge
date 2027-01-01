@@ -3,7 +3,7 @@ import { open, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { object as record } from '@polyforge/contract';
 import type { HarnessPicks } from '@polyforge/contract';
-import { failure } from '@polyforge/kernel';
+import { errorText, failure } from '@polyforge/kernel';
 import { refused } from './errors.ts';
 import type { Data } from './errors.ts';
 import { isPathSegment, polyforgeDataRoot, procStartTime, sameProcess, wholeCharacters } from './pi-extensions/common.ts';
@@ -72,9 +72,14 @@ export async function stopPiBackground(sessionId: string, taskId: string, kind: 
   catch { throw refused(409, '任务的进程已不在，未发送停止信号。'); }
 }
 
-export async function stopAllPiBackground(sessionId: string, home?: string): Promise<void> {
-  if (!isPathSegment(sessionId)) return;
+export async function stopAllPiBackground(
+  sessionId: string,
+  home?: string,
+  stopGroup: (pgid: number, boundMs: number) => Promise<void> = killGroup,
+): Promise<string[]> {
+  if (!isPathSegment(sessionId)) return [];
   const root = polyforgeDataRoot(home);
+  const failures: string[] = [];
   const kinds = [
     ['bg-tasks', 'task.json', 'wrapperPid', 'wrapperStart'],
     ['subagents', 'agent.json', 'childPid', 'childStart'],
@@ -90,9 +95,14 @@ export async function stopAllPiBackground(sessionId: string, home?: string): Pro
       const start = data[startKey];
       if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 1) continue;
       if (typeof start !== 'number' || !sameProcess(pid, start)) continue;
-      await killGroup(pid, 2_000).catch(() => undefined);
+      try {
+        await stopGroup(pid, 2_000);
+      } catch (err) {
+        failures.push(`${kind}/${id} (pid ${pid}): ${errorText(err)}`);
+      }
     }
   }
+  return failures;
 }
 
 /** Only once the session's Pi has exited: its session_shutdown may still write. */

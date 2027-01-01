@@ -213,3 +213,65 @@ test('phone 390px wide supports tryout on both agent and skill editors', async (
   await expect(sPane.getByRole('region', { name: '草稿已修改' })).toContainText('内容已修改，重新试用');
   await capture(page, 'phone-390-skill-tryout-stale', ['light']);
 });
+
+test('failed tryout close keeps pane open with error for retry and closing clears queued messages', async ({ page }) => {
+  await openAgents(page);
+  let failDelete = true;
+  let trySessionId = '';
+  page.on('response', async response => {
+    const req = response.request();
+    if (req.method() !== 'POST' || new URL(req.url()).pathname !== '/api/agent/new') return;
+    const body = req.postDataJSON() as Record<string, unknown> | null;
+    if (!body?.tryout) return;
+    const json = await response.json().catch(() => undefined) as { sessionId?: string } | undefined;
+    if (json?.sessionId) trySessionId = json.sessionId;
+  });
+  await page.route('**/api/sessions/*/delete', async route => {
+    if (failDelete) {
+      failDelete = false;
+      return route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: '会话正在停止，请重试。' }),
+      });
+    }
+    return route.fallback();
+  });
+  await page.route('**/api/agent/*', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path !== '/api/agent/new' && route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as Record<string, unknown> | null;
+      if (body?.type === 'prompt' && trySessionId && path === `/api/agent/${trySessionId}`) {
+        return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'busy' }) });
+      }
+    }
+    return route.fallback();
+  });
+
+  await agentRow(page, '整理发布说明').click();
+  await agentButton(page, '编辑').click();
+  const ed = agentEditor(page);
+  await agentBox(page, '默认开场消息').fill('还没发出去的开场消息。');
+  await ed.locator('header').getByRole('button', { name: '试用', exact: true }).click();
+  await page.getByRole('menu', { name: '在哪里试用？' }).getByRole('menuitem', { name: /^polyforge/ }).click();
+
+  const pane = ed.getByRole('complementary', { name: '试用会话' });
+  await expect(pane).toBeVisible();
+  await expect.poll(() => trySessionId).not.toBe('');
+
+  const queuedCount = (id: string) => page.evaluate(target => {
+    const raw = window.localStorage.getItem('polyforge.sendQueue.v2');
+    if (!raw) return 0;
+    const rows = JSON.parse(raw) as { session?: string }[];
+    return rows.filter(item => item.session === target).length;
+  }, id);
+  await expect.poll(() => queuedCount(trySessionId)).toBeGreaterThan(0);
+
+  await pane.getByRole('button', { name: '关闭试用', exact: true }).click();
+  await expect(pane).toBeVisible();
+  await expect(pane).toContainText('会话正在停止，请重试');
+
+  await pane.getByRole('button', { name: '关闭试用', exact: true }).click();
+  await expect(pane).toHaveCount(0);
+  expect(await queuedCount(trySessionId)).toBe(0);
+});

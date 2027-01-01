@@ -1,13 +1,13 @@
 import { harnessLabel, type Agent } from '@polyforge/contract';
 import { sessionMarker } from '@polyforge/contract/host';
-import { failure as refused } from '@polyforge/kernel';
+import { errorText, failure as refused, PfError } from '@polyforge/kernel';
 import { authorizedCwd } from '@polyforge/settings/host';
-import { skillTryoutPrompt } from '../adapters/session-rules.ts';
+import { projectPromptSuffix, skillTryoutPrompt } from '../adapters/session-rules.ts';
 import { createAgentDrafts } from '../agent-drafts.ts';
 import { createAgents, liaisonAgent } from '../agents.ts';
 import { isTryout, tryoutAgentId, validTryoutKey, type TryoutKey } from '../internal-session.ts';
 import { stopAllPiBackground } from '../pi-background.ts';
-import { cleanupByMarkers } from '../runtime/proc/cleanup.ts';
+import { cleanupByMarkers, killGroup } from '../runtime/proc/cleanup.ts';
 import { createSkills } from '../skills.ts';
 import { isHarness, type Harness, type Session, type SessionStore } from '../store.ts';
 import type { Place } from './model-chain.ts';
@@ -42,58 +42,133 @@ type TryoutDeps = {
   resolveCwd(raw: unknown): string;
   named(session: Session): Record<string, unknown>;
   setPlace(id: string, place: Place): void;
-  erase(principal: Principal, input: { id: string; removeWorktrees: boolean }): Promise<unknown>;
-};
-
-const projectSuffix = (project?: string): string => {
-  if (!project) return '';
-  const [hub, ...name] = project.split('/');
-  return `\n\n这次做的项目：${name.join('/')}（AIHub：${hub}）。用户没说别的，就按它来；pf 命令要写项目时用它。`;
+  stopFor(id: string, action: '注销' | '归档' | '删除' | '停下'): Promise<void>;
+  eraseDirect(principal: Principal, id: string): Promise<unknown>;
 };
 
 const systemPrincipal: Principal = { kind: 'user' };
+const draftKey = (kind: TryoutKey['kind'], id: string) => `${kind}:${id}`;
+
+export async function cleanupOrphanedTryouts({
+  store, home, log = console.error, eraseDirect,
+  stopGroup = killGroup,
+  sweepMarkers = cleanupByMarkers,
+}: {
+  store: SessionStore;
+  home?: string;
+  log?: (line: string) => void;
+  eraseDirect(principal: Principal, id: string): Promise<unknown>;
+  stopGroup?: (pgid: number, boundMs: number) => Promise<void>;
+  sweepMarkers?: typeof cleanupByMarkers;
+}): Promise<void> {
+  const orphaned = [...store.sessions.values()].filter(isTryout);
+  for (const session of orphaned) {
+    const failures: string[] = [];
+    if (session.harness === 'pi') {
+      failures.push(...await stopAllPiBackground(session.id, home, stopGroup));
+    }
+    try {
+      const marked = await sweepMarkers([`${sessionMarker}=${session.id}`], 2_000);
+      if (marked.err) failures.push(marked.err.detail);
+    } catch (err) {
+      failures.push(errorText(err));
+    }
+    if (failures.length > 0) {
+      log(`tryout cleanup kept ${session.id}: ${failures.join('; ')}`);
+      continue;
+    }
+    if (!store.sessions.has(session.id)) continue;
+    try {
+      await eraseDirect(systemPrincipal, session.id);
+    } catch (err) {
+      if (!(err instanceof PfError && err.httpStatus === 404)) {
+        log(`tryout cleanup failed to erase ${session.id}: ${errorText(err)}`);
+      }
+    }
+  }
+}
 
 export function createTryouts({
   options, store, agentDrafts, skills, agentStart, firstHarness, harnessAvailable,
-  resolveCwd, named, setPlace, erase,
+  resolveCwd, named, setPlace, stopFor, eraseDirect,
 }: TryoutDeps) {
+  const queues = new Map<string, Promise<void>>();
+
+  function enqueue<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const prior = queues.get(key) ?? Promise.resolve();
+    const result = prior.then(work, work);
+    const settled = result.then(() => undefined, () => undefined);
+    queues.set(key, settled);
+    void settled.finally(() => {
+      if (queues.get(key) === settled) queues.delete(key);
+    });
+    return result;
+  }
+
   function matching(kind: TryoutKey['kind'], id?: string): Session[] {
     return [...store.sessions.values()].filter(session =>
       session.tryout?.kind === kind && (id === undefined || session.tryout.id === id));
   }
 
-  async function eraseMatching(principal: Principal, kind: TryoutKey['kind'], id?: string): Promise<void> {
-    for (const session of matching(kind, id)) {
-      if (!store.sessions.has(session.id)) continue;
-      await erase(principal, { id: session.id, removeWorktrees: false }).catch(() => undefined);
+  async function eraseOne(principal: Principal, id: string): Promise<void> {
+    if (!store.sessions.has(id)) return;
+    await stopFor(id, '停下');
+    if (!store.sessions.has(id)) return;
+    try {
+      await eraseDirect(principal, id);
+    } catch (err) {
+      if (!(err instanceof PfError && err.httpStatus === 404)) throw err;
     }
+  }
+
+  async function eraseMatching(principal: Principal, kind: TryoutKey['kind'], id: string): Promise<void> {
+    for (const session of matching(kind, id)) {
+      await eraseOne(principal, session.id);
+    }
+  }
+
+  async function eraseDraft(
+    principal: Principal,
+    kind: TryoutKey['kind'],
+    id: string,
+    after?: () => void | Promise<void>,
+  ): Promise<void> {
+    await enqueue(draftKey(kind, id), async () => {
+      await eraseMatching(principal, kind, id);
+      await after?.();
+    });
+  }
+
+  async function eraseById(principal: Principal, id: string): Promise<{ ok: true; sessionId: string }> {
+    const tryout = store.sessions.get(id)?.tryout;
+    if (!tryout) {
+      await eraseOne(principal, id);
+      return { ok: true, sessionId: id };
+    }
+    await enqueue(draftKey(tryout.kind, tryout.id), () => eraseOne(principal, id));
+    return { ok: true, sessionId: id };
   }
 
   async function closeAll(): Promise<void> {
     for (const session of [...store.sessions.values()].filter(isTryout)) {
-      if (!store.sessions.has(session.id)) continue;
-      await erase(systemPrincipal, { id: session.id, removeWorktrees: false }).catch(() => undefined);
+      try {
+        await eraseById(systemPrincipal, session.id);
+      } catch (err) {
+        (options.log ?? console.error)(`tryout close failed ${session.id}: ${errorText(err)}`);
+      }
     }
   }
 
-  async function stopOrphaned(session: Session): Promise<void> {
-    if (session.harness === 'pi') {
-      await stopAllPiBackground(session.id, options.home).catch(() => undefined);
-    }
-    await cleanupByMarkers([`${sessionMarker}=${session.id}`], 2_000).catch(() => undefined);
-  }
+  const cleanupPromise = cleanupOrphanedTryouts({
+    store,
+    home: options.home,
+    log: options.log,
+    eraseDirect,
+  });
 
-  const startup = [...store.sessions.values()].filter(isTryout);
-  const cleanupPromise = (async () => {
-    for (const session of startup) {
-      await stopOrphaned(session);
-      if (!store.sessions.has(session.id)) continue;
-      await erase(systemPrincipal, { id: session.id, removeWorktrees: false }).catch(() => undefined);
-    }
-  })();
-
-  async function ensureAgent(principal: Principal, id: string, cwd: string, project?: string) {
+  async function ensureAgent(principal: Principal, id: string, rawCwd: unknown, project?: string) {
     if (id === liaisonAgent) throw refused(409, '联络员不能试用。');
+    resolveCwd(rawCwd);
     const draft = agentDrafts.readForTryout(id);
     const synthetic: Agent = {
       id: tryoutAgentId,
@@ -105,8 +180,10 @@ export function createTryouts({
       ...(draft.access && { access: draft.access }),
       public: false,
     };
-    const opening = (project && draft.openings?.[project]) || draft.opening || undefined;
     const { harness, start, place } = await agentStart(synthetic, project);
+    const cwd = resolveCwd(rawCwd);
+    const latest = agentDrafts.readForTryout(id);
+    const opening = (project && latest.openings?.[project]) || latest.opening || undefined;
     await eraseMatching(principal, 'agent', id);
     const created = store.create(harness, cwd, { ...start, public: false, tryout: { kind: 'agent', id } });
     if (place) setPlace(created.id, place);
@@ -120,11 +197,12 @@ export function createTryouts({
     };
   }
 
-  async function ensureSkill(principal: Principal, id: string, cwd: string, project?: string, wantedHarness?: unknown) {
+  async function ensureSkill(principal: Principal, id: string, rawCwd: unknown, project?: string, wantedHarness?: unknown) {
     if (wantedHarness !== undefined && !isHarness(wantedHarness)) {
       throw refused(400, `没有这个 Harness：${wantedHarness}`);
     }
-    const skill = skills.readForTryout(id);
+    resolveCwd(rawCwd);
+    skills.readForTryout(id);
     let harness: Harness | undefined;
     if (wantedHarness !== undefined) {
       if (!await harnessAvailable(wantedHarness)) {
@@ -135,8 +213,10 @@ export function createTryouts({
       harness = await firstHarness();
     }
     if (!harness) throw refused(409, '没有可用的 Harness，请先在设置中安装');
+    const cwd = resolveCwd(rawCwd);
+    const skill = skills.readForTryout(id);
     const defaults = options.initialOptions?.(harness);
-    const prompt = skillTryoutPrompt(skill) + projectSuffix(project);
+    const prompt = skillTryoutPrompt(skill) + projectPromptSuffix(project);
     await eraseMatching(principal, 'skill', id);
     const created = store.create(harness, cwd, {
       ...defaults,
@@ -149,16 +229,18 @@ export function createTryouts({
 
   async function ensure(principal: Principal, input: Record<string, unknown>) {
     if (!validTryoutKey(input.tryout)) throw refused(400, '试用请求无效。');
-    const cwd = resolveCwd(input.cwd);
+    const { kind, id } = input.tryout;
     const project = typeof input.project === 'string' && input.project ? input.project : undefined;
-    if (input.tryout.kind === 'agent') return await ensureAgent(principal, input.tryout.id, cwd, project);
-    return await ensureSkill(principal, input.tryout.id, cwd, project, input.harness);
+    return await enqueue(draftKey(kind, id), () => (kind === 'agent'
+      ? ensureAgent(principal, id, input.cwd, project)
+      : ensureSkill(principal, id, input.cwd, project, input.harness)));
   }
 
   return {
     ensure,
-    eraseAgent: (principal: Principal, id: string) => eraseMatching(principal, 'agent', id),
-    eraseSkill: (principal: Principal, id: string) => eraseMatching(principal, 'skill', id),
+    eraseById,
+    eraseAgent: (principal: Principal, id: string, after?: () => void | Promise<void>) => eraseDraft(principal, 'agent', id, after),
+    eraseSkill: (principal: Principal, id: string, after?: () => void | Promise<void>) => eraseDraft(principal, 'skill', id, after),
     cleanup: () => cleanupPromise,
     closeAll,
   };
@@ -178,7 +260,7 @@ export function createLibraryDrafts(
       await deps.patch(principal, { id, archived: false });
       await deps.hostFor(deps.store.sessions.get(id)!).resume();
     },
-    erase: (principal: Principal, id: string) => deps.erase(principal, { id, removeWorktrees: false }),
+    erase: (principal: Principal, id: string) => deps.eraseDirect(principal, id),
   };
   const agentDrafts = createAgentDrafts<Principal>({
     state: deps.options.state,
@@ -186,7 +268,7 @@ export function createLibraryDrafts(
     store: deps.store,
     start: deps.agentStart,
     ...drafts,
-    eraseTryouts: (principal, id) => tryouts.eraseAgent(principal, id),
+    eraseTryouts: (principal, id, after) => tryouts.eraseAgent(principal, id, after),
   });
   const skills = createSkills<Principal>({
     state: deps.options.state,
@@ -195,7 +277,7 @@ export function createLibraryDrafts(
     store: deps.store,
     start: deps.agentStart,
     ...drafts,
-    eraseTryouts: (principal, id) => tryouts.eraseSkill(principal, id),
+    eraseTryouts: (principal, id, after) => tryouts.eraseSkill(principal, id, after),
   });
   tryouts = createTryouts({ ...deps, agentDrafts, skills });
   return { agentDrafts, skills, tryouts };

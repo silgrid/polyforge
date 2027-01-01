@@ -1,7 +1,8 @@
 import type { Agent, Session, Workspace } from '@polyforge/contract';
-import { projectsIn } from '../model/session-groups.ts';
+import { MenuRow, ProjectRows, projectsIn } from '../../kit/MenuPopup.tsx';
 import type { AgentsIcon } from './agents.ts';
-import { MenuRow } from './MenuPopup.tsx';
+
+export { ProjectRows };
 
 export type AgentStart = { agent: string; cwd?: string; project?: string; opening?: string };
 
@@ -18,19 +19,6 @@ export const onlyProject = (workspace?: Workspace) => {
   const projects = workspace ? projectsIn(workspace) : [];
   return projects.length === 1 ? projects[0]!.key : undefined;
 };
-
-export function ProjectRows({ icon, workspaces, bare, row }: {
-  icon?: AgentsIcon; workspaces: Workspace[]; bare?: boolean; row: (cwd: string, project?: string) => { note?: string; run?: () => void };
-}) {
-  return workspaces.map(workspace => {
-    const { path, name } = workspace, projects = projectsIn(workspace);
-    return <div key={path} role="group" aria-label={name}>
-      {!bare && <h3 aria-hidden="true">{name}</h3>}
-      {projects.map(({ key, name }) => <MenuRow key={key} icon={icon} name="folder" title={name} {...row(path, key)} />)}
-      {!projects.length && <MenuRow icon={icon} name="folder" title="就在这个工作空间" {...row(path)} />}
-    </div>;
-  });
-}
 
 export function AgentPlaces({ icon, agent, sessions, workspaces, bare, onPick }: {
   icon: AgentsIcon; agent: Agent; sessions: readonly Session[]; workspaces: Workspace[]; bare?: boolean; onPick: (start: AgentStart) => void;

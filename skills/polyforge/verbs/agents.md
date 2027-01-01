@@ -35,7 +35,7 @@ pf agent show (--to … | --member … [--wi …] [--project …] [--workspace �
   prints the answer).
 - `pf agent list` joins this host's agents with those of other hosts that AIHub knows
   (yours, and the public ones of teammates), the last active first, and says whose each is
-  and on which host. A teammate's ticket butler that is not public shows only with `--wi`. An agent of another
+  and on which host. Internal sessions (draft-editing and tryout sessions) are excluded. A teammate's ticket butler that is not public shows only with `--wi`. An agent of another
   host is `busy`, `awaiting` (its owner's confirmation), `idle` or `lost` (its host); `--state` narrows
   this host's agents only and, like `--workspace`, leaves those out; `--all` adds this host's archived sessions. A last line says when an AIHub
   has more than its first page (50) or did not answer. When the workspace is bound to several
@@ -145,6 +145,7 @@ said below for an agent that writes project code.
 | 「这个工作空间没绑项目「…」。绑了的：…」 | Take a name from the list. When none is bound, leave `--project` out. |
 | 「--project 要和 --agent 一起写。」 | Name an agent, or leave `--project` out. |
 | 「这个会话是别的会话派出来的，不能再派别人。…」 | Do it yourself, or say in the answer what should be started. |
+| 「试用会话不能派别的智能体。」 | A tryout session cannot start other agents: close tryout or test from an ordinary session. |
 | 「这个会话不能联网，派出去的也不能，Antigravity 做不到。…」 | As for 「… 尚未就绪…」 above, with Pi, Claude Code or Codex to choose from. |
 | 「你派出去的会话里没有「…」。现在有：…」, 「有几个「…」，写地址。…」 | Take the address from the list. |
 | 「你没有派出去的会话。」 | There is nothing of this session's to stop; the user can stop another in its page. |

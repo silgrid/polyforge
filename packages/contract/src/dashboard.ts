@@ -267,6 +267,7 @@ export type UsageRow = {
   cacheRead: number;
   cacheWrite: number;
   gone?: true;
+  internal?: true;
 };
 
 export type UsageReply = {

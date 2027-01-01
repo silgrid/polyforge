@@ -105,6 +105,12 @@ export const SKILL_DRAFT_RULES = [
   '3. 保存只由用户在页面上点「保存」，你没有保存的办法，不要说已经保存。',
 ].join('\n');
 
+export function projectPromptSuffix(project?: string): string {
+  if (!project) return '';
+  const [hub, ...name] = project.split('/');
+  return `\n\n这次做的项目：${name.join('/')}（AIHub：${hub}）。用户没说别的，就按它来；pf 命令要写项目时用它。`;
+}
+
 export function skillTryoutPrompt(skill: { name: string; slug?: string; when?: string; text: string }): string {
   const title = skill.slug ? `${skill.name}（${skill.slug}）` : skill.name;
   const lines = [
