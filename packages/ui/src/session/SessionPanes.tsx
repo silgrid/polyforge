@@ -65,7 +65,7 @@ function ConversationPane({
   const active = pane.tabs.find(row => row.id === pane.active);
   const activeSession = isSessionTab(active) ? active : undefined;
   const selected = pane.id === layout.selected;
-  const visible = view === 'split' || selected;
+  const visible = !collapsed && (view === 'split' || selected);
   const canMerge = pane.id !== panes[0].id;
   const canSplit = panes.length < maxPanes;
   const content = `session-content-${pane.id}`;

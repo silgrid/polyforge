@@ -11,7 +11,7 @@ export type DividerPlacement = {
   length: number;
   origin: number;
   resizable: boolean;
-  hitSide: 'left' | 'right';
+  hitSide: 'left' | 'right' | 'none';
   fixedFirst: number;
   flex: number;
   share: number;
@@ -42,60 +42,48 @@ function leftmostPane(node: PaneNode): Pane {
   return node.kind === 'pane' ? node : leftmostPane(node.first);
 }
 
+function rightmostPane(node: PaneNode): Pane {
+  return node.kind === 'pane' ? node : rightmostPane(node.second);
+}
+
 function hasCollapsed(node: PaneNode): boolean {
   return node.kind === 'pane' ? Boolean(node.collapsed) : hasCollapsed(node.first) || hasCollapsed(node.second);
 }
 
-function topColumns(node: PaneNode): PaneNode[] {
-  return node.kind === 'split' && node.axis === 'columns'
-    ? [...topColumns(node.first), ...topColumns(node.second)]
-    : [node];
-}
-
-function openMinWidth(node: PaneNode, paneWidth: number): number {
-  if (node.kind === 'pane' || node.axis !== 'columns') return paneWidth;
-  return openMinWidth(node.first, paneWidth) + dividerSize + openMinWidth(node.second, paneWidth);
-}
-
-function placeOpenColumns(node: PaneNode, length: number, paneWidth: number, out: Map<number, number>) {
-  if (node.kind === 'pane' || node.axis !== 'columns') {
-    out.set(node.id, length);
+function collectColumns(node: PaneNode, weight: number, cols: { node: PaneNode; weight: number }[]) {
+  if (node.kind === 'split' && node.axis === 'columns') {
+    const share = node.ratio / 100;
+    collectColumns(node.first, weight * share, cols);
+    collectColumns(node.second, weight * (1 - share), cols);
     return;
   }
-  const available = length - dividerSize;
-  const requested = node.even ? (length + dividerSize) * node.ratio / 100 - dividerSize : available * node.ratio / 100;
-  const minFirst = openMinWidth(node.first, paneWidth);
-  const minSecond = openMinWidth(node.second, paneWidth);
-  const first = Math.max(minFirst, Math.min(requested, available - minSecond));
-  placeOpenColumns(node.first, first, paneWidth, out);
-  placeOpenColumns(node.second, available - first, paneWidth, out);
+  cols.push({ node, weight });
 }
 
 function distributeColumns(tree: PaneNode, width: number, paneWidth: number): Map<number, number> {
-  const cols = topColumns(tree);
-  const base = new Map<number, number>();
-  placeOpenColumns(tree, Math.max(width, openMinWidth(tree, paneWidth)), paneWidth, base);
+  const cols: { node: PaneNode; weight: number }[] = [];
+  collectColumns(tree, 1, cols);
   const widths = new Map<number, number>();
   let remaining = width - (cols.length - 1) * dividerSize;
-  let pool: PaneNode[] = [];
+  let pool: { node: PaneNode; weight: number }[] = [];
   for (const col of cols) {
-    if (col.kind === 'pane' && col.collapsed) {
-      widths.set(col.id, collapsedPaneWidth);
+    if (col.node.kind === 'pane' && col.node.collapsed) {
+      widths.set(col.node.id, collapsedPaneWidth);
       remaining -= collapsedPaneWidth;
     } else {
       pool.push(col);
     }
   }
   while (pool.length) {
-    const total = pool.reduce((sum, col) => sum + (base.get(col.id) ?? paneWidth), 0);
-    const locked = pool.filter(col => remaining * (base.get(col.id) ?? paneWidth) / total < minSize(col, 'columns', paneWidth));
+    const total = pool.reduce((sum, col) => sum + col.weight, 0);
+    const locked = pool.filter(col => remaining * col.weight / total < minSize(col.node, 'columns', paneWidth));
     if (!locked.length) {
-      for (const col of pool) widths.set(col.id, remaining * (base.get(col.id) ?? paneWidth) / total);
+      for (const col of pool) widths.set(col.node.id, remaining * col.weight / total);
       break;
     }
     for (const col of locked) {
-      const min = minSize(col, 'columns', paneWidth);
-      widths.set(col.id, min);
+      const min = minSize(col.node, 'columns', paneWidth);
+      widths.set(col.node.id, min);
       remaining -= min;
     }
     pool = pool.filter(col => !locked.includes(col));
@@ -108,6 +96,14 @@ function columnSpan(node: PaneNode, widths: Map<number, number>): number {
   return columnSpan(node.first, widths) + dividerSize + columnSpan(node.second, widths);
 }
 
+function dividerHitSide(node: Split, resizable: boolean): 'left' | 'right' | 'none' {
+  if (node.axis !== 'columns' || !resizable) return 'right';
+  const leftCollapsed = Boolean(rightmostPane(node.first).collapsed);
+  const rightCollapsed = Boolean(leftmostPane(node.second).collapsed);
+  if (!rightCollapsed) return 'right';
+  return leftCollapsed ? 'none' : 'left';
+}
+
 export function minSize(node: PaneNode, axis: Axis, paneWidth: number): number {
   if (node.kind === 'pane') return axis === 'columns' ? (node.collapsed ? collapsedPaneWidth : paneWidth) : minPaneHeight;
   const first = minSize(node.first, axis, paneWidth);
@@ -117,8 +113,8 @@ export function minSize(node: PaneNode, axis: Axis, paneWidth: number): number {
 
 export function placePanes(tree: PaneNode, width: number, height: number, paneWidth: number): Placement[] {
   const items: Placement[] = [];
-  const columnWidths = hasCollapsed(tree) ? distributeColumns(tree, width, paneWidth) : undefined;
-  function place(node: PaneNode, rect: Rect) {
+  const topWidths = hasCollapsed(tree) ? distributeColumns(tree, width, paneWidth) : undefined;
+  function place(node: PaneNode, rect: Rect, columnWidths?: Map<number, number>) {
     if (node.kind === 'pane') {
       items.push({ node, rect });
       return;
@@ -127,13 +123,14 @@ export function placePanes(tree: PaneNode, width: number, height: number, paneWi
     const [position, size] = columns ? ['left', 'width'] as const : ['top', 'height'] as const;
     const length = rect[size];
     const available = length - dividerSize;
-    const fixedFirst = columns && columnWidths ? fixedColumnWidth(node.first) : 0;
-    const fixedSecond = columns && columnWidths ? fixedColumnWidth(node.second) : 0;
+    const activeWidths = columns ? columnWidths : undefined;
+    const fixedFirst = activeWidths ? fixedColumnWidth(node.first) : 0;
+    const fixedSecond = activeWidths ? fixedColumnWidth(node.second) : 0;
     const flex = available - fixedFirst - fixedSecond;
     const minFirst = minSize(node.first, node.axis, paneWidth);
     const minSecond = minSize(node.second, node.axis, paneWidth);
-    const requested = columns && columnWidths
-      ? columnSpan(node.first, columnWidths)
+    const requested = activeWidths
+      ? columnSpan(node.first, activeWidths)
       : node.even
         ? (length + dividerSize) * node.ratio / 100 - dividerSize
         : available * node.ratio / 100;
@@ -142,21 +139,20 @@ export function placePanes(tree: PaneNode, width: number, height: number, paneWi
     const openSecond = available - first - fixedSecond;
     const resizable = !columns || (openFirst > 0 && openSecond > 0);
     const share = flex > 0 ? 100 * openFirst / flex : node.ratio;
-    const hitSide: 'left' | 'right' = columns && resizable && leftmostPane(node.second).collapsed ? 'left' : 'right';
-    place(node.first, { ...rect, [size]: first });
+    place(node.first, { ...rect, [size]: first }, activeWidths);
     items.push({
       node,
       rect: { ...rect, [position]: rect[position] + first, [size]: dividerSize },
       length: available,
       origin: rect[position],
       resizable,
-      hitSide,
+      hitSide: dividerHitSide(node, resizable),
       fixedFirst,
       flex,
       share,
     });
-    place(node.second, { ...rect, [position]: rect[position] + first + dividerSize, [size]: available - first });
+    place(node.second, { ...rect, [position]: rect[position] + first + dividerSize, [size]: available - first }, activeWidths);
   }
-  place(tree, { left: 0, top: 0, width, height });
+  place(tree, { left: 0, top: 0, width, height }, topWidths);
   return items;
 }

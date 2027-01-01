@@ -249,7 +249,7 @@ const paneWidths = (layout: PaneLayout, width: number, minPaneWidth: number) =>
     .filter((item): item is Extract<typeof item, { node: { kind: 'pane' } }> => item.node.kind === 'pane')
     .map(item => Math.round(item.rect.width));
 
-test('collapsing splits freed width by pre-collapse shown widths and expanding restores exact widths', () => {
+test('collapsing splits freed width by open ratios, allows resize within open bounds, and restores exact widths', () => {
   const layout = threeColumns();
   const [p0, p1, p2] = listPanes(layout.tree).map(pane => pane.id);
   assert.deepEqual([...collapsiblePanes(layout.tree)], [p0, p1, p2]);
@@ -262,15 +262,13 @@ test('collapsing splits freed width by pre-collapse shown widths and expanding r
   assert.deepEqual(paneWidths(reducePanes(collapsedMid, { type: 'expand', pane: p1 }), 2402, 600), beforeEqual);
 
   const rootSplit = layout.tree.kind === 'split' ? layout.tree.id : -1;
-  const clampedEqual = reducePanes(layout, { type: 'resize', split: rootSplit, ratio: 43 });
-  assert.deepEqual(paneWidths(clampedEqual, 1802, 600), [600, 600, 600]);
-  const collapsedClampedEqual = reducePanes(clampedEqual, { type: 'collapse', pane: p1 });
-  assert.deepEqual(paneWidths(collapsedClampedEqual, 1802, 600), [882, collapsedPaneWidth, 882]);
-  assert.deepEqual(paneWidths(reducePanes(collapsedClampedEqual, { type: 'expand', pane: p1 }), 1802, 600), [600, 600, 600]);
+  assert.deepEqual(paneWidths(collapsedMid, 1802, 600), [882, collapsedPaneWidth, 882]);
+  const nudged = reducePanes(collapsedMid, { type: 'resize', split: rootSplit, ratio: 55 });
+  assert.deepEqual(paneWidths(nudged, 1802, 600), [970, collapsedPaneWidth, 794]);
 
-  const clampedSkewed = reducePanes(layout, { type: 'resize', split: rootSplit, ratio: 60 });
-  assert.deepEqual(paneWidths(clampedSkewed, 2402, 600), [1200, 600, 600]);
-  const collapsedSkewed = reducePanes(clampedSkewed, { type: 'collapse', pane: p1 });
+  const skewed = reducePanes(layout, { type: 'resize', split: rootSplit, ratio: 50 });
+  assert.deepEqual(paneWidths(skewed, 2402, 600), [1200, 600, 600]);
+  const collapsedSkewed = reducePanes(skewed, { type: 'collapse', pane: p1 });
   assert.deepEqual(paneWidths(collapsedSkewed, 2402, 600), [1576, collapsedPaneWidth, 788]);
   assert.deepEqual(paneWidths(reducePanes(collapsedSkewed, { type: 'expand', pane: p1 }), 2402, 600), [1200, 600, 600]);
 });
@@ -283,7 +281,7 @@ test('collapsed strips subtract from minimum width and divider drag uses visible
   assert.equal(minSize(collapsedMid.tree, 'columns', 600), 600 * 2 + collapsedPaneWidth + 2);
   assert.deepEqual(paneWidths(collapsedMid, minSize(collapsedMid.tree, 'columns', 600), 600), [600, collapsedPaneWidth, 600]);
 
-  const dividers = (state: PaneLayout, width = 3600) => placePanes(state.tree, width, 800, 200)
+  const dividers = (state: PaneLayout, width = 3600) => placePanes(state.tree, width, 800, 600)
     .filter((item): item is DividerPlacement => 'resizable' in item);
   const initial = dividers(collapsedMid);
   assert.equal(initial.length, 2);
@@ -299,13 +297,41 @@ test('collapsed strips subtract from minimum width and divider drag uses visible
   assert.equal(Math.round(dividers(atMax)[0].share), 80);
 
   const atSixty = reducePanes(collapsedMid, { type: 'resize', split: initial[0].node.id, ratio: 60 });
-  const after = paneWidths(atSixty, 3600, 200);
+  const after = paneWidths(atSixty, 3600, 600);
   assert.equal(after[1], collapsedPaneWidth);
   assert.ok(Math.abs(after[0] / (after[0] + after[2]) - 0.6) < 0.01);
 
   const twoCollapsed = reducePanes(collapsedMid, { type: 'collapse', pane: p0 });
   assert.deepEqual(dividers(twoCollapsed).map(item => item.resizable), [false, false]);
   assert.equal(reducePanes(twoCollapsed, { type: 'collapse', pane: p2 }), twoCollapsed);
+});
+
+test('nested columns inside a row split keep local widths and dividers between two strips do not overhang', () => {
+  let nested = reducePanes(initialPaneLayout, { type: 'split', pane: 0, axis: 'columns' });
+  nested = reducePanes(nested, { type: 'split', pane: 1, axis: 'rows' });
+  nested = reducePanes(nested, { type: 'split', pane: 1, axis: 'columns' });
+  nested = reducePanes(nested, { type: 'collapse', pane: 0 });
+  const widths = paneWidths(nested, 2000, 600);
+  assert.equal(widths[0], collapsedPaneWidth);
+  assert.equal(widths[1], widths[2]);
+  assert.equal(widths[1] + widths[2] + 1, 2000 - collapsedPaneWidth - 1);
+  const innerDivider = placePanes(nested.tree, 2000, 800, 600)
+    .filter((item): item is DividerPlacement => 'resizable' in item && item.node.axis === 'columns' && item.resizable)[0];
+  assert.ok(innerDivider);
+  const resized = reducePanes(nested, { type: 'resize', split: innerDivider.node.id, ratio: 60 });
+  const resizedWidths = paneWidths(resized, 2000, 600);
+  assert.ok(resizedWidths[1] > resizedWidths[2] + 300);
+
+  let four = reducePanes(initialPaneLayout, { type: 'split', pane: 0, axis: 'columns' });
+  four = reducePanes(four, { type: 'split', pane: 0, axis: 'columns' });
+  four = reducePanes(four, { type: 'split', pane: 1, axis: 'columns' });
+  const [, midLeft, midRight] = listPanes(four.tree).map(pane => pane.id);
+  let bothMidCollapsed = reducePanes(four, { type: 'collapse', pane: midLeft });
+  bothMidCollapsed = reducePanes(bothMidCollapsed, { type: 'collapse', pane: midRight });
+  const center = placePanes(bothMidCollapsed.tree, 2000, 800, 600)
+    .filter((item): item is DividerPlacement => 'resizable' in item && item.resizable);
+  assert.equal(center.length, 1);
+  assert.equal(center[0].hitSide, 'none');
 });
 
 test('collapse rules forbid single panes, stacked rows, and the last open pane; actions keep an open selected pane', () => {

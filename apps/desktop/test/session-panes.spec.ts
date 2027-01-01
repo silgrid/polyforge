@@ -1,6 +1,11 @@
 // carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/CollapsedPane.tsx, packages/ui/src/session/pane-layout.ts, packages/ui/src/session/pane-geometry.ts, packages/ui/src/session/session-activity.ts, packages/ui/src/session/SessionDialog.tsx, packages/ui/src/session/session-panes.css, packages/ui/src/session/tab-drag.ts, packages/ui/src/kit/ui/icons.tsx
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { createWww, serveFrame } from '../../station/src/faces/files.ts';
 import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
@@ -793,10 +798,23 @@ test('a collapsed running pane keeps live stream, queued send, dialog drafts, we
   await openPanes(page).nth(1).getByRole('button', { name: '取消答复', exact: true }).click();
 
   await collapseButton(openPanes(page).nth(1)).click();
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/release', {
+    data: { id: 'seed-claude', reply: { role: 'assistant', content: [{ type: 'text', text: '第一轮回答完成' }] } },
+  })).ok()).toBe(true);
   await expect.poll(() => prompts, slow).toEqual(['流式测试消息', '排队的一条']);
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/release', {
+    data: { id: 'seed-claude', reply: { role: 'assistant', content: [{ type: 'text', text: '第二轮排队回答完成' }] } },
+  })).ok()).toBe(true);
 
+  await expandButton(collapsedStrips(page).first()).click();
+  const settled = openPanes(page).nth(1);
+  await expect(settled.getByText('第一轮回答完成', { exact: true })).toHaveCount(1, slow);
+  await expect(settled.getByText('第二轮排队回答完成', { exact: true })).toHaveCount(1, slow);
+  await expect(settled.getByRole('article').filter({ hasText: '排队的一条' })).toHaveCount(1, slow);
+  await expect(queue(settled)).toHaveCount(0);
+  await expect(message(settled)).toHaveValue('收起前的未发草稿');
+
+  await collapseButton(settled).click();
   const collapsedMid = collapsedStrips(page).first();
   const stripBox = (await collapsedMid.boundingBox())!;
   const release = await dragTab(page, tab(left, 'Pi 历史'), { x: stripBox.x + stripBox.width / 2, y: stripBox.y + 120 });
@@ -807,31 +825,88 @@ test('a collapsed running pane keeps live stream, queued send, dialog drafts, we
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
 });
 
-test('a saved pane layout without collapse flags restores open and collapsing keeps web tabs mounted', async ({ page, request }) => {
+test('a saved layout restores open, a real web tab keeps form state across collapse, and an overflowed tab scrolls into view on expand', async ({ page, request }) => {
   await page.setViewportSize({ width: 2200, height: 980 });
-  const legacyLayout = {
+  const fixturePort = Number(process.env.CLIENT_FIXTURE_PORT || 31866);
+  const host = `http://127.0.0.1:${fixturePort}`;
+  const previewPort = fixturePort + 18;
+  const preview = `http://127.0.0.1:${previewPort}`;
+  const workspace = join(mkdtempSync(join(tmpdir(), 'pf-panes-www-')), 'work');
+  mkdirSync(join(workspace, 'www', 'form'), { recursive: true });
+  writeFileSync(join(workspace, 'www', 'form', 'index.html'), '<!doctype html><title>表单页</title><input placeholder="网页表单" />');
+  let loads = 0;
+  const www = createWww({ workspaces: () => [{ path: workspace }] });
+  const previewServer = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', preview);
+    if (url.pathname.startsWith('/frame/')) return void serveFrame(req, res, url, new URL(host));
+    if (url.pathname.startsWith('/files/')) {
+      if (url.pathname.endsWith('/form/') || url.pathname.endsWith('/form/index.html')) loads++;
+      return void www.serve(req, res, url, new URL(host));
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>(resolve => previewServer.listen(previewPort, '127.0.0.1', resolve));
+
+  try {
+    const legacyLayout = {
+      tree: {
+        kind: 'split', id: 2, axis: 'columns', ratio: 50, even: true,
+        first: { kind: 'pane', id: 0, tabs: ['seed-pi', 'web:/files/work/form/'], active: 'web:/files/work/form' },
+        second: { kind: 'pane', id: 1, tabs: ['seed-claude'], active: 'seed-claude' },
+      },
+      selected: 1, nextId: 3,
+    };
+    expect((await request.post('/__fixture/reset', { data: {
+      jobMode: 'ack', previewOrigin: preview, clientState: { paneMinWidth: '600', conversationPanel: 'closed', paneLayout: legacyLayout },
+    } })).ok()).toBe(true);
+    await page.reload();
+    await expect(openPanes(page)).toHaveCount(2);
+    await expect(collapsedStrips(page)).toHaveCount(0);
+
+    const webTab = page.locator('.web-tab[data-base="/files/work/form"]');
+    const formInput = page.frameLocator('.web-tab[data-base="/files/work/form"] iframe')
+      .frameLocator('iframe').getByPlaceholder('网页表单');
+    await expect(formInput).toBeVisible({ timeout: 20_000 });
+    await formInput.fill('填了一半的网页表单');
+    expect(loads).toBe(1);
+
+    await collapseButton(openPanes(page).first()).click();
+    await expect(collapsedStrips(page)).toHaveCount(1);
+    await expect(webTab).toBeHidden();
+    await expandButton(collapsedStrips(page).first()).click();
+    await expect(webTab).toBeVisible();
+    await expect(formInput).toHaveValue('填了一半的网页表单');
+    expect(loads).toBe(1);
+  } finally {
+    await new Promise(resolve => previewServer.close(resolve));
+    rmSync(join(workspace, '..'), { recursive: true, force: true });
+  }
+});
+
+test('expanding a restored collapsed pane with overflowing tabs scrolls the active tab into view', async ({ page, request }) => {
+  const extraTitles = Array.from({ length: 8 }, (_, index) => `超长溢出标签标题用于验证展开滚动定位-${index + 1}`);
+  const overflowLayout = {
     tree: {
       kind: 'split', id: 2, axis: 'columns', ratio: 50, even: true,
-      first: { kind: 'pane', id: 0, tabs: ['seed-pi', 'web:5173/'], active: 'web:5173' },
+      first: { kind: 'pane', id: 0, tabs: extraTitles.map((_, index) => `tab-${index}`), active: 'tab-7', collapsed: true },
       second: { kind: 'pane', id: 1, tabs: ['seed-claude'], active: 'seed-claude' },
     },
     selected: 1, nextId: 3,
   };
   expect((await request.post('/__fixture/reset', { data: {
-    jobMode: 'ack', clientState: { paneMinWidth: '600', conversationPanel: 'closed', paneLayout: legacyLayout },
+    jobMode: 'ack',
+    sessions: tabSessions(extraTitles),
+    clientState: { paneMinWidth: '600', conversationPanel: 'closed', paneLayout: overflowLayout },
   } })).ok()).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 980 });
   await page.reload();
-  await expect(openPanes(page)).toHaveCount(2);
-  await expect(collapsedStrips(page)).toHaveCount(0);
-
-  const webTab = page.locator('.web-tab[data-base="/preview/5173"]');
-  await expect(webTab).toBeVisible();
-  await webTab.evaluate(node => { node.setAttribute('data-mark', 'kept'); });
-  await collapseButton(openPanes(page).first()).click();
   await expect(collapsedStrips(page)).toHaveCount(1);
-  await expect(webTab).toBeHidden();
-  await expect(webTab).toHaveAttribute('data-mark', 'kept');
   await expandButton(collapsedStrips(page).first()).click();
-  await expect(webTab).toBeVisible();
-  await expect(webTab).toHaveAttribute('data-mark', 'kept');
+  const expandedPane = openPanes(page).first();
+  const activeTab = expandedPane.locator('[role="tab"][aria-selected="true"]');
+  const strip = expandedPane.locator('.pane-tabs');
+  await expect.poll(async () => {
+    const [tabBox, stripBox] = [(await activeTab.boundingBox())!, (await strip.boundingBox())!];
+    return tabBox.x >= stripBox.x - 1 && tabBox.x + tabBox.width <= stripBox.x + stripBox.width + 1;
+  }).toBe(true);
 });
