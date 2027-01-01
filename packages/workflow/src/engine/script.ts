@@ -215,9 +215,9 @@ export function scripts(
     const ipcAbort = new AbortController();
     let end = '';
     if (!existsSync(job.result)) {
+      let child: ReturnType<typeof spawnGrouped> | undefined;
       try {
         const out = openSync(join(dir, launched.log), 'a');
-        let child;
         try {
           child = spawnGrouped(process.execPath, [entry, launch], {
             cwd: dir, env, stdio: ['ignore', out, out, 'ipc'], killMs: 2000, reap: true,
@@ -234,7 +234,7 @@ export function scripts(
         attachChannel(child.child, run, owner, ipcAbort.signal);
         job.kill = () => {
           ipcAbort.abort();
-          child.stop();
+          child!.stop();
         };
         sendMessage(child.child, { op: 'start' });
         const late = setTimeout(stopJob, left, job, 'step.overtime');
@@ -242,6 +242,8 @@ export function scripts(
         clearTimeout(late);
         end = error ? errorText(error) : signal ?? `退出码 ${code}`;
       } catch (error) {
+        child?.stop();
+        await child?.ended;
         end = errorText(error);
       } finally {
         ipcAbort.abort();

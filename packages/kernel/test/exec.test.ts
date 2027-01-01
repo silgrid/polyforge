@@ -103,3 +103,30 @@ test('stopGroup terminates a detached leader and its child even when SIGTERM is 
   assert.equal(alive(leader.pid!), '');
   assert.equal(alive(childPid), '');
 });
+
+test('stopGroup treats a zombie-only process group as gone without timing out', { skip: process.platform !== 'linux', timeout: 15_000 }, async (t) => {
+  const dir = tempDir(t);
+  const pidFile = path.join(dir, 'zombie-leader.pid');
+  const holder = spawn(process.execPath, ['-e', `
+    const { spawn } = require('node:child_process');
+    const { writeFileSync } = require('node:fs');
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+    writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+    setInterval(() => {}, 1000);
+  `], { stdio: 'ignore' });
+  let leaderPid = 0;
+  t.after(() => {
+    try { process.kill(holder.pid!, 'SIGCONT'); } catch {}
+    try { process.kill(holder.pid!, 'SIGKILL'); } catch {}
+    if (leaderPid > 1) try { process.kill(-leaderPid, 'SIGKILL'); } catch {}
+  });
+  const deadline = Date.now() + 5000;
+  while (!fs.existsSync(pidFile) && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
+  leaderPid = Number(fs.readFileSync(pidFile, 'utf8'));
+  const start = processStart(leaderPid);
+  assert.ok(start);
+  process.kill(holder.pid!, 'SIGSTOP');
+  const startedAt = Date.now();
+  await stopGroup(leaderPid, start, 200);
+  assert.ok(Date.now() - startedAt < 2000);
+});

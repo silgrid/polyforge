@@ -93,7 +93,8 @@ if (process.send) {
 
 function writeResult(payload: unknown): void {
   if (disconnected) return;
-  writeFileSync(`${result}.tmp`, JSON.stringify(payload), { flush: true });
+  const raw = JSON.stringify(payload);
+  writeFileSync(`${result}.tmp`, raw, { flush: true });
   try { linkSync(`${result}.tmp`, result); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
   finally { rmSync(`${result}.tmp`); }
@@ -107,8 +108,20 @@ async function conclude(payload: Record<string, unknown>, exitCode: number): Pro
     try { mark = await request<VersionMark>({ op: 'stamp' }); } catch {}
   }
   if (disconnected) return new Promise<never>(() => {});
-  written = true;
-  writeResult(mark ? { ...payload, mark } : payload);
+  const body = mark ? { ...payload, mark } : payload;
+  try {
+    writeResult(body);
+    written = true;
+  } catch (error) {
+    console.error(error);
+    const text = (error as Error)?.message || String(error);
+    const fallback = { cause: 'script_error', text, ...(mark && { mark }) };
+    try {
+      writeResult(fallback);
+      written = true;
+    } catch {}
+    process.exit(1);
+  }
   process.exit(exitCode);
 }
 

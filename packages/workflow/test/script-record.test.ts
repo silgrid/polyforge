@@ -1,7 +1,8 @@
 // carries: packages/workflow/src/engine/script.ts, packages/workflow/src/engine/script-run.ts, packages/workflow/src/engine/commands.ts, packages/workflow/src/engine/guard.ts, packages/kernel/src/exec/group.ts
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { processStart } from '@polyforge/kernel';
@@ -438,5 +439,35 @@ test('a script reads the latest step parameters updated concurrently before it e
   await starting;
   await until(() => !e.guard.get(id).tool);
   assert.equal(rows(on, 'handoffs.jsonl')[0].body, 'new|new');
+  await e.die();
+});
+
+test('failing to persist launch metadata after spawn stops the waiting script child instead of leaking it', T, async t => {
+  const on = place(t, `export default () => ({ status: 'done', text: 'never' });`);
+  const launchPath = join(on.dir, 'scripts', 'verify@1.json');
+  const origRename = fs.renameSync;
+  let spawnedPid = 0;
+  t.mock.method(fs, 'renameSync', (oldPath: fs.PathLike, newPath: fs.PathLike) => {
+    if (String(newPath) === launchPath) {
+      const data = JSON.parse(readFileSync(oldPath, 'utf8'));
+      if (data.pgid) {
+        spawnedPid = data.pgid;
+        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+      }
+    }
+    return origRename(oldPath, newPath);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    if (spawnedPid > 1) try { process.kill(-spawnedPid, 'SIGKILL'); } catch {}
+  });
+  const e = engine(on);
+  await e.guard.open(id, on.lane, {});
+  await e.dispatch('verify');
+  await until(() => !e.guard.get(id).tool);
+  assert.ok(spawnedPid > 1);
+  await gone([spawnedPid]);
   await e.die();
 });

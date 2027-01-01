@@ -416,3 +416,67 @@ test('a skipped upstream step cannot supply prior handoff inputs to downstream s
   assert.equal(last(e).result.text, 'undefined');
   await e.die();
 });
+
+test('a session step records the exact inputs it received even when parameters change during preparation, and the next round uses the updated value', T, async t => {
+  const on = stage(t);
+  const header = freezeHeader({
+    lane: 'session-params',
+    params: { target: 'old' },
+    steps: [{ id: 'write', run: 'session', brief: 'write.md', inputs: { target: 'param:target' } }],
+  } as unknown as Parameters<typeof freezeHeader>[0]);
+  const reached = Promise.withResolvers<void>();
+  const go = Promise.withResolvers<void>();
+  let pausedOnce = false;
+  const e = engine(on, {
+    background: async () => {
+      if (!pausedOnce) {
+        pausedOnce = true;
+        reached.resolve();
+        await go.promise;
+      }
+      return [];
+    },
+  });
+  await e.guard.open(id, { project, header } as unknown as LaneSnapshot, {});
+  const starting = e.dispatch('write');
+  await reached.promise;
+  await e.guard.settings(id, run => ({ settings: { ...run.settings, step: { write: { params: { target: 'new' } } } }, result: undefined }));
+  go.resolve();
+  await starting;
+  const firstStarted = e.guard.ledger(id).at(-1)!.change as any;
+  assert.deepEqual(firstStarted.inputs, { target: 'old' });
+  assert.match(on.texts.get('s1')!, /这一步的输入：\n- target：old/);
+
+  await e.handoff('write', 'done', 'First round.');
+  await e.dispatch('write');
+  const secondStarted = e.guard.ledger(id).at(-1)!.change as any;
+  assert.deepEqual(secondStarted.inputs, { target: 'new' });
+  assert.match(on.texts.get('s2')!, /这一步的输入：\n- target：new/);
+  await e.die();
+});
+
+test('returning an unserializable BigInt or circular value records script_error immediately instead of hanging', { timeout: 10_000 }, async t => {
+  for (const [name, body, pattern] of [
+    ['bigint', "export default () => ({ status: 'done', text: 'ok', fields: { n: 1n } });", /BigInt/i],
+    ['circular', "export default () => { const v: any = { status: 'done', text: 'ok' }; v.self = v; return v; };", /circular/i],
+  ] as const) {
+    const on = stage(t);
+    const scripts = join(on.dir, 'lane', 'scripts');
+    mkdirSync(scripts, { recursive: true });
+    writeFileSync(join(scripts, 'step.ts'), body);
+    const header = freezeHeader({
+      lane: 'bad-json',
+      steps: [{ id: 'step', run: 'scripts/step.ts', budget: '5s' }],
+    } as unknown as Parameters<typeof freezeHeader>[0]);
+    const e = engine(on);
+    await e.guard.open(id, { project, header } as unknown as LaneSnapshot, {});
+    const startedAt = Date.now();
+    await e.dispatch('step');
+    await until(() => !e.guard.get(id).tool);
+    assert.ok(Date.now() - startedAt < 3000, name);
+    assert.equal(last(e).result.status, 'fail', name);
+    assert.equal(last(e).cause, 'script_error', name);
+    assert.match(last(e).result.text, pattern, name);
+    await e.die();
+  }
+});
