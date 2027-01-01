@@ -1,12 +1,13 @@
 import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { existsSync, readFileSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import { TICKET_ACTIONS } from '@polyforge/contract';
 import { errorText, PATTERNS } from '@polyforge/kernel';
-import type { Run, Tool } from '../guard/index.ts';
+import type { Run } from '../guard/index.ts';
 import { declarations, matches } from './scope.ts';
 import { frozenLane, headOf, type Repo } from './snapshot.ts';
-import type { ToolInputs, ToolOptions, ToolPrincipal, ProjectSettings } from './index.ts';
-import { evidence, handoffs, passed } from '@polyforge/workflow/host';
+import type { ToolInputs, ToolOptions, ProjectSettings } from './index.ts';
+import { evidence, handoffs, passed, type Action } from '@polyforge/workflow/host';
 import { checkMerge } from './done.ts';
 import { hardenedRemote } from './remote.ts';
 
@@ -204,47 +205,51 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
   await forge.clean(input).catch(left);
   return { name, head, base, commit, status: 'merged', ...(checks?.length ? { checks } : {}), ...(cleanup && { cleanup }) };
 }
-export function gitTool(options: ToolOptions, tool: Tool, life: { withSteps<T>(wi: string, fn: () => Promise<T>): Promise<T>; notSkipped(run: Run, step: string): void }) {
-  return async (input: ToolInputs['/run/sync'] & ToolInputs['/run/merge'], _: ToolPrincipal, signal?: AbortSignal) => {
-    const { wi } = input;
-    const { guard } = options;
-    const start = guard.get(wi);
-    const specs = start.lane.header.steps.filter(s => s.run === `tool:${tool}`);
-    const step = (specs.find(s => s.id === start.step) ?? specs[0])?.id;
-    if (!step) throw new Error(`Missing tool:${tool} step`);
-    life.notSkipped(start, step);
-    let stopped: string[] = [];
-    const begin = () => life.withSteps(wi, async () => {
-      stopped = Object.entries(guard.members(wi).woken).filter(([, woken]) => woken.live).map(([id]) => id);
-      return guard.apply(wi, { kind: 'tool.started', tool, step }, start);
-    });
-    const fail = async (error: unknown): Promise<never> => {
-      await guard.apply(wi, { kind: 'tool.done', tool, cause: errorText(error) });
-      throw error;
-    };
-    const waived = tool === 'merge' ? await checkMerge(options, start, { step, perOwner: input.perOwner,
-      repos: await unmerged(options, start).catch(async error => { await begin(); return fail(error); }) }) : [];
-    const run = await begin();
-    const repos: Outcome[] = [];
-    let queued = false;
-    try {
+export type GitToolResult = {
+  status: string;
+  repos: Outcome[];
+  stopped?: string[];
+  waived?: string[];
+};
+type GitToolInput = Partial<ToolInputs['/run/sync'] & ToolInputs['/run/merge']>;
+
+export function gitActions(options: ToolOptions): Record<'sync' | 'publish' | 'merge', Action<GitToolInput, GitToolResult, string[]>> {
+  const { guard } = options;
+  const runFor = (tool: 'sync' | 'publish' | 'merge'): NonNullable<Action<GitToolInput, GitToolResult, string[]>['run']> =>
+    async ({ run, step, input, stopped, prepared: waived = [], signal }) => {
+      const repos: Outcome[] = [];
       const sources = frozenLane(run.lane).repos;
       const deadline = tool === 'merge' ? Date.now() + MERGE_WAIT_MS : undefined;
-      queued = tool === 'sync' && !await guard.landing.enter(wi, sources.map(r => r.name), signal);
-      if (!queued) for (const repo of sources) {
-        signal?.throwIfAborted();
-        if ((await git(repo, 'branch', '--show-current')).trim() !== repo.branch) throw new Error(`Wrong branch: ${repo.name}`);
-        const human = (run.settings as ProjectSettings).step?.[step]?.by === 'human';
-        const result = tool === 'sync' ? await sync(repo, !!input.continue, options.mergeRules, signal) : await land(options, run, repo, human, input, signal, deadline);
-        repos.push(result);
-        if (result.status === 'base-moved') break;
+      const queued = tool === 'sync' && !await guard.landing.enter(run.wi, sources.map(r => r.name), signal);
+      if (!queued) {
+        for (const repo of sources) {
+          signal?.throwIfAborted();
+          if ((await git(repo, 'branch', '--show-current')).trim() !== repo.branch) throw new Error(`Wrong branch: ${repo.name}`);
+          const human = (run.settings as ProjectSettings).step?.[step]?.by === 'human';
+          const result = tool === 'sync'
+            ? await sync(repo, !!input.continue, options.mergeRules, signal)
+            : await land(options, run, repo, human, input as ToolInputs['/run/merge'], signal, deadline);
+          repos.push(result);
+          if (result.status === 'base-moved') break;
+        }
       }
-    } catch (error) {
-      return fail(error);
-    }
-    const status = queued ? 'waiting' : ['conflict', 'base-moved', 'waiting', 'merged', 'ff', 'published'].find(s => repos.some(r => r.status === s)) ?? 'unchanged';
-    const result = { status, repos, ...(stopped.length > 0 && { stopped }), ...(waived.length > 0 && { waived }) };
-    await guard.apply(wi, { kind: 'tool.done', tool, result });
-    return result;
+      const status = queued ? 'waiting'
+        : ['conflict', 'base-moved', 'waiting', 'merged', 'ff', 'published'].find(s => repos.some(r => r.status === s)) ?? 'unchanged';
+      return { status, repos, ...(stopped.length > 0 && { stopped }), ...(waived.length > 0 && { waived }) };
+    };
+
+  return {
+    sync: { ...TICKET_ACTIONS.sync, inline: true, run: runFor('sync') },
+    publish: { ...TICKET_ACTIONS.publish, inline: true, run: runFor('publish') },
+    merge: {
+      ...TICKET_ACTIONS.merge,
+      inline: true,
+      before: async ({ run, step, input, recordFailure }) => checkMerge(options, run, {
+        step,
+        perOwner: input.perOwner,
+        repos: await unmerged(options, run).catch(recordFailure),
+      }),
+      run: runFor('merge'),
+    },
   };
 }
