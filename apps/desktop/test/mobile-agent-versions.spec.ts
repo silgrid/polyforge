@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/ui/Dialog.tsx, packages/ui/src/kit/desktop-surfaces.css
+// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/library/*, packages/ui/src/kit/ui/Dialog.tsx, packages/ui/src/kit/desktop-surfaces.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { box, button, content, detail, editor, history, inUse, prepare, row, save, saveMenu, saved, stacked, told, updated, version, world } from './agents-fixture.ts';
@@ -73,8 +73,8 @@ test('an agent of one\'s own is compared with its present version, and a save as
   };
   await editor(page).getByRole('tab', { name: '智能体内容' }).tap();
   await saveOver('20261224.1');
-  const notice = editor(page).getByRole('region', { name: '在用的内容换过了' });
-  for (const name of ['重新编辑', '存成新版本']) await expect(notice.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+  const notice = editor(page).getByRole('region', { name: '当前使用的版本已更新' });
+  for (const name of ['重新编辑', '保存为新版本']) await expect(notice.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
   await fits(page);
   await shot(page, '手机-换过了');
   await notice.getByRole('button', { name: '重新编辑' }).tap();
@@ -83,7 +83,7 @@ test('an agent of one\'s own is compared with its present version, and a save as
   await editor(page).getByRole('tab', { name: '智能体内容' }).tap();
   await expect(box(page, '提示词')).toHaveValue('写成 1 组。');
   await saveOver('20261224.2');
-  await notice.getByRole('button', { name: '存成新版本' }).tap();
+  await notice.getByRole('button', { name: '保存为新版本' }).tap();
   await told(page, '已保存，现在用的是 20261231.1。');
   await inUse(page, '20261231.1');
 });

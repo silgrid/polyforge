@@ -617,7 +617,7 @@ keep it when edited. A custom lane already there with a built-in's name acts as
 that built-in's local version.
 An edit copy's `LANE.md` header lane name is authoritative (not its id), copies are never
 claimed by a work item, and only an explicit save writes the lane.
-Saving either creates a new version (`YYYYMMDD.N`, UTC) or overwrites the
+Saving either creates a new version (`YYYYMMDD.N`, host timezone) or overwrites the
 version that was active when editing began (keeping its label and timestamp);
 switching versions, returning to official and keeping local versions update
 `_versions/lanes.json` before changing the formal directory. Version history,

@@ -50,8 +50,8 @@ upgrade notifies you when the official built-in changes without overwriting your
 version.
 
 Copies are not claimed by work items, and per-file autosave writes only the copy. A save
-requires the user's confirmation, waits while its workflow session is replying,
-and either creates a new version (`YYYYMMDD.N`, UTC) or overwrites the active
+waits while its workflow session is replying and writes directly,
+either creating a new version (`YYYYMMDD.N`, host timezone) or overwriting the active
 version when editing began (keeping its label and timestamp); version history,
 switching versions, returning to official, comparison and starting from an older
 version read the content library. A copy must carry every brief it names, `_shared/…` ones

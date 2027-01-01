@@ -124,7 +124,9 @@ export function syncShownColumns(tree: PaneNode, width: number, paneWidth: numbe
   return syncColumnRatios(tree, distributeColumns(tree, width, paneWidth));
 }
 
-export function resizeColumns(tree: PaneNode, splitId: number, sharePercent: number, width: number, paneWidth: number): PaneNode | undefined {
+export function resizeColumns(
+  tree: PaneNode, splitId: number, sharePercent: number, width: number, paneWidth: number,
+): PaneNode | undefined {
   const target = findTopColumnSplit(tree, splitId);
   if (!target) return undefined;
   const leftCols: ColumnEntry[] = [];

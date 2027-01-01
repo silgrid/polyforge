@@ -68,7 +68,10 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
     setStarting(version.label); setActionError('');
     try {
       const opened = await client.startFromVersion(entry.name, version.label);
-      if (alive.current) onEditCopy({ copyId: opened.id, title: opened.name ?? opened.lastSavedName ?? entry.name, lastSavedName: opened.lastSavedName ?? entry.name });
+      if (alive.current) {
+        const label = opened.name ?? opened.lastSavedName ?? entry.name;
+        onEditCopy({ copyId: opened.id, title: `编辑「${label}」`, lastSavedName: opened.lastSavedName ?? entry.name });
+      }
     } catch (error) {
       if (alive.current) setActionError(failedText('无法以此版本开始编辑', error));
     } finally { if (alive.current) setStarting(''); }
