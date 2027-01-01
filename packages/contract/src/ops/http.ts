@@ -23,6 +23,14 @@ export const pageSkills = {
   read: op('http', 'GET /api/settings/skills', login),
   write: op('http', 'POST /api/settings/skills', login),
 };
+export const pageAutomations = {
+  read: op('http', 'GET /api/automations', login),
+  write: op('http', 'POST /api/automations', login),
+  detail: op('http', 'GET /api/automations/{id}', login),
+  versions: op('http', 'GET /api/automations/{id}/versions', login),
+  runOutput: op('http', 'GET /api/automations/{id}/runs/{runId}', login),
+  events: op('http', 'GET /api/automation-events', login),
+};
 export const pageShares = {
   list: op('http', 'GET /api/shares', login),
   content: op('http', 'GET /api/shares/content', login),
@@ -175,6 +183,7 @@ export const httpOps = [
   pageSkills.read,
   pageSkills.write,
   op('http', 'GET /api/settings/skills/{id}/versions', login),
+  ...Object.values(pageAutomations),
   op('http', 'GET /api/settings/accounts/{harness}', login),
   op('http', 'GET /api/settings/accounts/{harness}/sign-in', login),
   op('http', 'POST /api/settings/accounts/{harness}/sign-in', login),

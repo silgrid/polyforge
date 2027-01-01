@@ -1,4 +1,4 @@
-import { createEventStore, type EventStore } from '@polyforge/automation/host';
+import { createAutomations, createEventStore, type Automations, type EventStore } from '@polyforge/automation/host';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import {
@@ -33,6 +33,42 @@ function createStationEvents(state: string, bus: ReturnType<typeof createBus>, l
     resolveAutomationRun(runId: string) { return resolver?.(runId); },
     setAutomationRunResolver(fn: ((runId: string) => AutomationRunMeta | undefined) | undefined) { resolver = fn; },
   };
+}
+
+function createStationAutomation({ options, service, mailbox, bus, log }: {
+  options: SessionOptions;
+  service: Sessions;
+  mailbox: ReturnType<typeof createMailbox>;
+  bus: ReturnType<typeof createBus>;
+  log: (line: string) => void;
+}) {
+  const stationEvents = createStationEvents(options.state, bus, log);
+  const automations: Automations = createAutomations({
+    state: options.state,
+    events: stationEvents.events,
+    draftChats: service.draftChats,
+    notify(notice) {
+      void mailbox.ingest({
+        id: `automation-failed:${notice.automationId}:${notice.at}`,
+        from: 'user:owner@localhost',
+        to: 'user:owner@localhost',
+        text: notice.reason,
+        reason: notice.reason,
+        slug: notice.name,
+        at: new Date(notice.at).toISOString(),
+        read: false,
+        status: 'delivered',
+        source: 'system',
+        notice: true,
+      });
+    },
+    onChange(detail) {
+      bus.publish(topics.automations, detail.kind, detail);
+    },
+    log,
+  });
+  stationEvents.setAutomationRunResolver(automations.resolveRun);
+  return { ...stationEvents, automations };
 }
 
 export const owner = { kind: 'user' } as const;
@@ -313,7 +349,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
   }
   return { catchUp, handBackAll, leaveGoOn, stopAgent, stopStarted, waitsFor, formalTurn, refusedTurn, recheckTicket(profile: string, wi: string) { const connection = cells().get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, ...createStationEvents(options.state, bus, log), sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, stepOf, workspaceProjects, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
+    bus, ...createStationAutomation({ options, service, mailbox, bus, log }), sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, stepOf, workspaceProjects, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },

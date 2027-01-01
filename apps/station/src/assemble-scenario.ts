@@ -3,7 +3,7 @@ import type { ToolOptions } from '@polyforge/execution';
 import { scenarioTools } from '../../../tools/scenario/lib/tools.ts';
 import { scenario, type ScenarioPorts } from './faces/scenario.ts';
 
-export function assembleScenario(options: ToolOptions, ports: Required<Pick<ScenarioPorts, 'bus' | 'mailbox'>> & Pick<ScenarioPorts, 'events' | 'workflow'>) {
+export function assembleScenario(options: ToolOptions, ports: Required<Pick<ScenarioPorts, 'bus' | 'mailbox'>> & Pick<ScenarioPorts, 'events' | 'automations' | 'workflow'>) {
   const tools = scenarioTools({ ...options, mailbox: ports.mailbox.service });
   const face = scenario({ ...ports, tools, toolOps });
   return { tools, face };
