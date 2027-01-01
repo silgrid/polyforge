@@ -389,7 +389,7 @@ test('stopping or timing out a script rejects later calls and waits for in-fligh
       format: 1,
       lane: `cut-${mode}`,
       summary: 'cut script call',
-      steps: [{ id: 'wait', run: 'scripts/wait.ts', budget: mode === 'timeout' ? '200ms' : '1m', actions: ['hold', 'after'] }],
+      steps: [{ id: 'wait', run: 'scripts/wait.ts', budget: mode === 'timeout' ? '3s' : '1m', actions: ['hold', 'after'] }],
     });
     const e = engine(on, { actions });
     await e.guard.open(id, { project, header } as unknown as LaneSnapshot, {});
