@@ -49,15 +49,17 @@ test('the sessions on duty are apart from the others of 智能体, by agent and 
   assert.deepEqual(group(sessions, { spaces, term: 'z · b' }).groupKeys, []);
 });
 
-test('the liaison is in agentGroups, but in no other list of sessions, archived or not, and not to be picked', () => {
+test('the liaison is excluded from agentGroups, search, archived and every other sidebar list', () => {
   const liaison: Partial<Session> = { agent: { id: 'liaison', name: '联络员' }, onDuty: true, ...talk };
-  const groups = group([row('own'), row('now', liaison), row('before', { ...liaison, archived: true })], { term: '' });
+  const sessions = [row('own'), row('now', liaison), row('before', { ...liaison, archived: true })];
+  const groups = group(sessions, { term: '' });
   assert.deepEqual(ids(groups.pickable), ['own']);
   assert.deepEqual([groups.dutyRows, groups.agentRows, groups.generalRows].flatMap(ids), []);
   assert.equal(groups.archivedCount, 0);
-  assert.equal(groups.agentGroups.length, 1);
-  assert.equal(groups.agentGroups[0]!.id, 'liaison');
-  assert.deepEqual(ids(groups.agentGroups[0]!.duty), ['now']);
+  assert.deepEqual(groups.agentGroups, []);
+  const searched = group(sessions, { term: '联络员' });
+  assert.deepEqual([searched.dutyRows, searched.agentRows, searched.generalRows].flatMap(ids), []);
+  assert.deepEqual(searched.agentGroups, []);
 });
 
 test('a search finds what a session on duty started, however old and though the one on duty does not match', () => {
@@ -220,7 +222,7 @@ test('what a step sent out is left out of the list, a search still finds it, and
     ['由 note · run_8 的步骤 write 派出', '派它的步骤已经不在了', undefined]);
 });
 
-test('agentGroups folds each agent into one row across manual, started, general and liaison sessions, excluding step-started, archived and disabled workspaces', () => {
+test('agentGroups folds each agent into one row across manual, started and general sessions, excluding liaison, step-started, archived and disabled workspaces', () => {
   const old = Date.now() - 40 * 86_400_000;
   const sessions = [
     row('parent'),
@@ -245,23 +247,18 @@ test('agentGroups folds each agent into one row across manual, started, general 
     { id: 'unused', name: '没会话的', builtin: false, onDuty: false },
   ];
   const groups = group(sessions, { days: 15, agents, activity: id => states[id] });
-  assert.deepEqual(groups.agentGroups.map(g => g.id), ['liaison', 'review', 'removed']);
-
-  const liaisonGroup = groups.agentGroups[0]!;
-  assert.equal(liaisonGroup.name, '联络员');
-  assert.equal(liaisonGroup.onDuty, true);
-  assert.deepEqual(ids(liaisonGroup.duty), ['l-now']);
+  assert.deepEqual(groups.agentGroups.map(g => g.id), ['review', 'removed']);
   assert.equal(groups.pickable.some(s => s.agent?.id === 'liaison'), false);
   assert.equal(groups.archivedGroups.some(g => g.rows.some(s => s.agent?.id === 'liaison')), false);
 
-  const reviewGroup = groups.agentGroups[1]!;
+  const reviewGroup = groups.agentGroups[0]!;
   assert.equal(reviewGroup.name, '新名字审查');
   assert.equal(reviewGroup.running, 2);
   assert.equal(reviewGroup.awaiting, true);
   assert.deepEqual(ids(reviewGroup.live), ['r-started', 'r-manual']);
   assert.deepEqual(ids(reviewGroup.recent), ['r-talk', 'r-old']);
 
-  const removedGroup = groups.agentGroups[2]!;
+  const removedGroup = groups.agentGroups[1]!;
   assert.equal(removedGroup.name, '已删智能体');
   assert.deepEqual(ids(removedGroup.recent), ['d-deleted']);
 });

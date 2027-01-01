@@ -81,11 +81,9 @@ function FlowCard({ page, summary }: CardCtx) {
 }
 
 function SpanCard({ page, summary }: CardCtx) {
-  const measured = summary.spanBuckets.reduce((sum, bucket) => sum + bucket.tickets.length, 0);
-  const noStart = summary.done.length - measured;
   const note = [
     summary.medianTookMs !== null ? `一半在 ${formatDuration(summary.medianTookMs, true)}内` : '',
-    noStart > 0 ? `${noStart} 张没记开工` : '',
+    summary.noStartCount > 0 ? `${summary.noStartCount} 张没记开工` : '',
   ].filter(Boolean).join('，') || undefined;
   const openSpanBucket = (title: string, index: number) => {
     const bucket = summary.spanBuckets[index];
@@ -163,7 +161,7 @@ function TicketListRow({ row, scope, now, onOpen }: {
     </span>
     <AgentFaces agents={row.agents} emptyText={emptyAgentsText(row, scope)} />
     <span>{row.ownerName}</span>
-    <span>{ticketSpanText(row.ticket, now, '还没开工')}</span>
+    <span>{ticketSpanText(row.ticket, now)}</span>
   </button>;
 }
 

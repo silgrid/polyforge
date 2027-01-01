@@ -222,3 +222,55 @@ test('distinguishes waiting for you from waiting for another owner, handles work
   assert.equal(loadingOf('mine', [read, unread]), true);
   assert.equal(loadingOf('team', [read, unread]), false);
 });
+
+test('treats done tickets closed under 10s after claim as unrecorded start while keeping 10s and open tickets', () => {
+  const tickets: DashTicket[] = [
+    { id: 'd-fast', slug: 'shop#20', title: '补认领秒关', project: '商城前端', status: 'done', at: 'done', created: NOW - 4 * HOUR, started: NOW - 2 * HOUR, closed: NOW - 2 * HOUR + 100, moved: NOW - 2 * HOUR + 100, owner: 'me' },
+    { id: 'd-2h', slug: 'shop#21', title: '正常两小时', project: '商城前端', status: 'done', at: 'done', created: NOW - 5 * HOUR, started: NOW - 3 * HOUR, closed: NOW - HOUR, moved: NOW - HOUR, owner: 'me' },
+    { id: 'doing-fresh', slug: 'shop#22', title: '刚认领在做', project: '商城前端', status: 'running', at: 'doing', created: NOW - HOUR, started: NOW - 3_000, moved: NOW - 3_000, owner: 'me', lane: 'develop', step: '写代码' },
+  ];
+  const summary = buildTicketsSummary({
+    filter: filterOf(),
+    now: NOW,
+    hubs,
+    reads: {
+      tickets: [sliceOf('team', '团队', { profile: 'team', people: { me: '你' }, projects: ['商城前端'], tickets, before: {} })],
+      work: { value: undefined, reading: false, refresh: () => {} },
+    },
+    waitingAsks: [],
+  });
+
+  assert.equal(summary.done.length, 2);
+  assert.equal(summary.medianTookMs, 2 * HOUR);
+  assert.deepEqual(summary.spanBuckets.map(b => [b.label, b.tickets.map(t => t.ticket.id)]), [
+    ['0–2时', []],
+    ['2–4时', ['d-2h']],
+    ['4–8时', []],
+    ['8–24时', []],
+    ['1–2 天', []],
+    ['2 天+', []],
+  ]);
+  const measured = summary.spanBuckets.reduce((sum, b) => sum + b.tickets.length, 0);
+  assert.equal(measured, 1);
+  assert.equal(summary.noStartCount, 1);
+  assert.deepEqual(summary.doing.map(r => r.ticket.id), ['doing-fresh']);
+
+  const boundaryTickets: DashTicket[] = [
+    { id: 'd-9999', slug: 'shop#23', title: '差一毫秒十秒', project: '商城前端', status: 'done', at: 'done', created: NOW - 2 * HOUR, started: NOW - HOUR, closed: NOW - HOUR + 9_999, moved: NOW - HOUR + 9_999, owner: 'me' },
+    { id: 'd-10000', slug: 'shop#24', title: '正好十秒', project: '商城前端', status: 'done', at: 'done', created: NOW - 2 * HOUR, started: NOW - HOUR, closed: NOW - HOUR + 10_000, moved: NOW - HOUR + 10_000, owner: 'me' },
+  ];
+  const boundary = buildTicketsSummary({
+    filter: filterOf(),
+    now: NOW,
+    hubs,
+    reads: {
+      tickets: [sliceOf('team', '团队', { profile: 'team', people: { me: '你' }, projects: ['商城前端'], tickets: boundaryTickets, before: {} })],
+      work: { value: undefined, reading: false, refresh: () => {} },
+    },
+    waitingAsks: [],
+  });
+
+  assert.equal(boundary.medianTookMs, 10_000);
+  assert.deepEqual(boundary.spanBuckets[0]!.tickets.map(t => t.ticket.id), ['d-10000']);
+  assert.equal(boundary.noStartCount, 1);
+});

@@ -19,6 +19,7 @@ test('rule 3 tells every harness about inline visual HTML blocks, theme color va
       assert.ok(rule3.includes(token), `${harness} missing ${token}`);
     }
     assert.match(rule3, /www\/ only for pages meant to open on their own/i, harness);
+    assert.match(rule3, /`pf help visual`/, harness);
   }
 });
 

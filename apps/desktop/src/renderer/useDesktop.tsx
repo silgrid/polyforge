@@ -425,7 +425,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const liaison = onDutyRow(all, 'liaison');
   useEffect(rereadAgents, [liaison?.id, liaison?.outdated]);
   const activity = sessionActivity(all, connection?.list, inView, background), railActivity = withStarted(activity, all);
-  const { pickable, archivedGroups, archivedCount, workspaceGroups, directoryRows, deletedRows, generalRows, agentRows, dutyRows, agentGroups, groupKeys, shownCount,
+  const { pickable, archivedGroups, archivedCount, workspaceGroups, directoryRows, deletedRows, generalRows, agentRows, dutyRows, agentGroups, startedGroups, groupKeys, shownCount,
     filteredCount, agedCount } = groupSessions({ sessions: all, workspaces: registered, filter: sessionFilter, inUse, term, agents, activity });
   const listedPlace = (row: Session) => placed((row.agent && !row.fromStep ? row : starterOf(all, row)) ?? row);
   const sessionPlace = session && listedPlace(session);
@@ -913,7 +913,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     refreshing, mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, agentsOpen, skillsOpen, automationsOpen, agentsClient, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     listed, selected, session, sessionPlace, filteredCount, agedCount, term, activity,
-    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, agentGroups, workspaceGroups, openGroup, agentsExpanded, railActivity, railPlace,
+    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, agentGroups, startedGroups, workspaceGroups, openGroup, agentsExpanded, railActivity, railPlace,
     generalOpen, workspacesOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, sessionTitle, dashboardAgent, dashboardLiveAgents, dashboardWaitingSessions,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showAgents, showSkills, showAutomations, askedAutomation, clearAskedAutomation, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,

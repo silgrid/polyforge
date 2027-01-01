@@ -4,7 +4,7 @@ import { scriptOf, type LaneStep } from '@polyforge/contract';
 import { lastRound, type LedgerEntry, type Run } from '../model/run.ts';
 import { oweKey } from '../model/header.ts';
 import { evidence, handoffs, type Evidence, type Heads } from './records.ts';
-import { frozenLane } from './snapshot.ts';
+import { laneHeader } from './snapshot.ts';
 import type { RunParts } from './step.ts';
 
 export function oweParts(key: string) {
@@ -18,7 +18,7 @@ export const hasFile = (dir: string, name: string) => existsSync(join(dir, name)
 export const checkKey = ({ cwd, argv }: Pick<Evidence, 'cwd' | 'argv'>) => JSON.stringify([cwd, argv]);
 
 export async function check({ heads, plan }: Pick<RunParts, 'heads' | 'plan'>, run: Run, ledger: readonly LedgerEntry[], dir: string, step: string) {
-  const spec = frozenLane(run.lane).header.steps.find(s => s.id === step);
+  const spec = laneHeader(run.lane).steps.find(s => s.id === step);
   if (!spec) throw new Error(`Unknown step: ${step}`);
   const current = await heads(run);
   const last = scriptOf(spec) && lastRound(run.wi, ledger, id => id === step);
