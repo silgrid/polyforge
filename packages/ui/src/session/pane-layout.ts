@@ -340,7 +340,7 @@ export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): P
       };
     }
     if (node.kind !== 'split' || (node.axis !== 'columns' && node.axis !== 'rows') || typeof node.even !== 'boolean' ||
-        typeof node.ratio !== 'number' || !(node.ratio >= 5 && node.ratio <= 94)) return undefined;
+        typeof node.ratio !== 'number' || !(node.ratio > 0 && node.ratio < 100)) return undefined;
     const first = restore(node.first, depth + 1);
     const second = first && restore(node.second, depth + 1);
     return second && { kind: 'split', id: node.id, axis: node.axis, ratio: node.ratio, even: node.even, first, second };

@@ -228,11 +228,30 @@ test('malformed or oversized layouts are ignored', () => {
   const pane = (id: number) => ({ kind: 'pane', id, tabs: [] });
   const split = (id: number, first: object, second: object) => ({ kind: 'split', id, axis: 'rows', ratio: 50, even: true, first, second });
   for (const tree of [null, 'pane', { kind: 'pane', id: -1, tabs: [] }, { kind: 'pane', id: 0 },
-    split(1, pane(0), pane(0)), { ...split(1, pane(0), pane(2)), ratio: 95 },
+    split(1, pane(0), pane(0)), { ...split(1, pane(0), pane(2)), ratio: 100 },
     split(1, pane(0), split(3, pane(2), split(5, pane(4), split(7, pane(6), pane(8)))))]) {
     assert.equal(restorePaneLayout({ tree, selected: 0, nextId: 1 }, rows()), undefined);
   }
   assert.equal(restorePaneLayout(undefined, rows()), undefined);
+});
+
+test('a layout whose columns were resized past the single divider limits comes back whole', () => {
+  let layout = initialPaneLayout;
+  for (let i = 0; i < 3; i++) layout = reducePanes(layout, { type: 'split', pane: listPanes(layout.tree)[0].id, axis: 'columns' });
+  const wide = { width: 3603, minPaneWidth: 600 };
+  const dividers = () => placePanes(layout.tree, wide.width, 800, 600).filter((item): item is DividerPlacement => 'resizable' in item);
+  const panes = listPanes(layout.tree).map(pane => pane.id);
+  const push = (index: number) => {
+    layout = reducePanes(layout, { type: 'resize', split: dividers()[index].node.id, ratio: 95, ...wide });
+  };
+  layout = reducePanes(layout, { type: 'collapse', pane: panes[0], ...wide });
+  push(2);
+  push(1);
+  layout = reducePanes(layout, { type: 'collapse', pane: panes[1], ...wide });
+  push(2);
+  assert.ok(layout.tree.kind === 'split' && layout.tree.ratio > 94);
+  const restored = restorePaneLayout(JSON.parse(JSON.stringify(savePaneLayout(layout))), rows('a', 'b', 'c', 'd'));
+  assert.deepEqual(restored?.tree, layout.tree);
 });
 
 function threeColumns() {
