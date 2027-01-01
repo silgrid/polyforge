@@ -13,7 +13,7 @@ import {
 } from './agent-delivery.ts';
 import { liaisonAgent } from './liaison-agent.ts';
 import { validId } from './store.ts';
-import { latestDue, nextTimerAt, timerIntervals, validZone } from './timer-times.ts';
+import { latestDue, nextTimerAt, parseClock, parseWeekdays, timerIntervals, validZone } from './timer-times.ts';
 
 type StoredGoing = { at: number; session: string; sent?: boolean };
 type StoredLast = { at: number; skipped: string; session?: string };
@@ -37,7 +37,6 @@ export type TimerHooks = {
 
 const checkIntervalMs = 10_000;
 const fireWindowMs = 60_000;
-const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const timerSendId = (timerId: string, at: number) => `timer:${timerId}:${at}`;
 
@@ -51,14 +50,6 @@ const logError = (error: unknown) => logAgentError('agent-timers', error);
 const sameSchedule = (a: AgentTimer, b: AgentTimer) =>
   a.at === b.at && a.zone === b.zone && a.every === b.every && isDeepStrictEqual(a.days, b.days);
 
-function parseDays(days: unknown): number[] | undefined {
-  if (days === undefined) return undefined;
-  if (!Array.isArray(days) || !days.length) throw failure(400, '星期至少选一天。');
-  const numbers = days.map(day => typeof day === 'number' && Number.isInteger(day) && day >= 1 && day <= 7 ? day : 0);
-  if (numbers.includes(0) || new Set(numbers).size !== numbers.length) throw failure(400, '星期只能选 1 到 7，且不能重复。');
-  return numbers.sort((a, b) => a - b);
-}
-
 function parseEvery(every: unknown): number | undefined {
   if (every === undefined) return undefined;
   if (typeof every !== 'number' || !(timerIntervals as readonly number[]).includes(every)) {
@@ -70,10 +61,10 @@ function parseEvery(every: unknown): number | undefined {
 function parseTimer(raw: unknown): AgentTimer {
   const row = record(raw);
   if (!row) throw failure(400, '定时器格式不对。');
-  const { id, at, zone, workspace, project, text, paused } = row;
+  const { id, zone, workspace, project, text, paused } = row;
   if (!validId(id)) throw failure(400, '定时器编号无效。');
-  if (typeof at !== 'string' || !timePattern.test(at)) throw failure(400, '时间要写成 HH:MM，比如 09:00。');
-  const days = parseDays(row.days);
+  const at = parseClock(row.at);
+  const days = parseWeekdays(row.days);
   const every = parseEvery(row.every);
   if (days && every !== undefined) throw failure(400, '星期和间隔不能同时设。');
   if (typeof zone !== 'string' || !validZone(zone)) throw failure(400, '时区名不对。');
