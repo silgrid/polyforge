@@ -1,30 +1,32 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { LaneHeader, LaneStep, LaneTrial, LaneTrialRow } from '@polyforge/contract';
+import type { LaneHeader, LaneStep, LaneTrial, LaneTrialRow, LaneTrialWords } from '@polyforge/contract';
 import {
-  checkHandoff, freezeHeader, runTrial as runEngineTrial, TRIAL_ID,
-  type TrialParts, type TrialPasses, type TrialSays, type TrialSession, type TrialStop,
+  parseTrial, runTrial as runEngineTrial, TRIAL_ID,
+  type Guard, type TrialParts, type TrialPasses, type TrialSays, type TrialSession, type TrialStop,
 } from '@polyforge/workflow/host';
-import { Guard, Slots, type Tool } from '../guard/index.ts';
+import { ticketWords } from '../butler/words.ts';
+import type { Tool } from '../guard/index.ts';
 import { git } from '../taskrepo/index.ts';
 import { ticketOnly } from '../ticket-only.ts';
-import { check, planFor } from '../tools/check.ts';
-import { checkDone, checkMerge } from '../tools/done.ts';
+import { planFor } from '../tools/check.ts';
+import { checkMerge, repoLabel, ticketOwes } from '../tools/done.ts';
 import type { ToolOptions } from '../tools/index.ts';
 import { heads } from '../tools/snapshot.ts';
 
 const repo = 'code';
 const identity = ['-c', 'user.name=trial', '-c', 'user.email=trial@localhost', '-c', 'commit.gpgsign=false'];
 const conf = 'check=quick|fast|true\ncheck=all|full|true\n';
-const failing = ({ status, red, handoff }: TrialSays) =>
-  status === 'fail' || !!red?.length || (!!handoff?.verdict && handoff.verdict !== 'merge');
 
-async function openTicket(root: string, dir: string, header: LaneHeader): Promise<TrialSession> {
+export const TICKET_TRIAL_WORDS: LaneTrialWords = {
+  paths: { normal: '正常', rework: '返工', failed: '有一步失败', empty: '没东西可做' },
+  engine: '真工单的检查',
+  checked: '只查产出、证据、交接和合并、完成时的检查对不对得上。',
+  unchecked: '说明文字、同步冲突、排队、发布和 PR 检查会不会过、收尾登记、项目里跳过的步骤、人工合并、权限、时限',
+};
+
+async function openTicket(root: string, dir: string, guard: Guard): Promise<TrialSession> {
   const code = join(dir, 'repos', repo);
-  const guard = new Guard({
-    root, hub: TRIAL_ID, bus: { publish() {} }, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
-    stepTimeoutMs: 3_600_000, stop: async () => {}, pendingwrites: { enqueue: async () => {} }, sessionMessages: () => [],
-  });
   const options = { guard, root, hub: TRIAL_ID, workItem: async () => ({ attrs: { wrap_report: {} } }) } as unknown as ToolOptions;
   const versions: string[] = [];
   const tip = () => versions.at(-1)!;
@@ -74,27 +76,20 @@ async function openTicket(root: string, dir: string, header: LaneHeader): Promis
   await git(code, 'init', '-q', '-b', 'trial');
   await commit('.polyforge/verify-scope.conf', conf);
   base = tip();
-  await guard.open(TRIAL_ID, {
-    project: TRIAL_ID,
-    header: freezeHeader(header),
-    repos: [{ name: repo, dir: code, branch: 'trial', target: 'main', base }],
-    lane_pin: {},
-  }, {});
 
   return {
-    guard,
+    lane: { repos: [{ name: repo, dir: code, branch: 'trial', target: 'main', base }] },
+    cwd: code,
+    evidenceExtra: { repo },
+    heads,
+    plan: planFor,
+    where: repoLabel,
+    owed: ticketOwes(options),
+    words: ticketWords,
     beforeWork: async (_step, says) => {
       if (says.flags?.code) await commit('code.txt', `${versions.length}`);
     },
-    heads,
-    evidence: async (run, step, label) => {
-      const planned = await planFor(run, dir, step.id, label);
-      const commands = planned?.commands.length ? planned.commands : [{ argv: ['true'], cwd: code }];
-      return commands.map(({ argv, cwd }) => ({ argv, cwd, extra: { repo } }));
-    },
-    checkStep: (run, stepId) => check(run, guard.ledger(TRIAL_ID), dir, stepId),
     use,
-    checkDone: () => checkDone(options, { wi: TRIAL_ID, why: TRIAL_ID }),
     readable: line => versions.reduce(
       (text, sha, i) => text.replace(new RegExp(` ?${sha.slice(0, 7)} ?`, 'g'), `第 ${i + 1} 版代码`),
       line,
@@ -104,13 +99,21 @@ async function openTicket(root: string, dir: string, header: LaneHeader): Promis
 
 const ticketTrial: TrialParts = {
   flags: { session: ['code'], 'tool:sync': ['code'] },
-  failing,
+  words: TICKET_TRIAL_WORDS,
+  reworkWord: '返工',
   noFailWhy: '这条路没有一步失败：至少一步写 status: fail、red，或 verdict 不是 merge',
-  defaultField: name => name === 'verdict' ? 'merge' : 'trial',
-  checkHandoff: (step, input, fields) => checkHandoff(input, fields, step.metric),
   open: openTicket,
 };
 
+function usesTicketTrial(header: LaneHeader, trial?: string): boolean {
+  if (ticketOnly.needs(header)) return true;
+  if (trial === undefined) return false;
+  const { paths } = parseTrial(trial, header, ticketTrial.flags);
+  return Object.values(paths).some(script =>
+    'items' in script && script.items.some(({ says }) => says.flags?.code !== undefined || !!says.red?.length),
+  );
+}
+
 export async function runTrial(lane: { header: LaneHeader; trial?: string }): Promise<LaneTrial> {
-  return ticketOnly.needs(lane.header) ? runEngineTrial(lane, ticketTrial) : runEngineTrial(lane);
+  return usesTicketTrial(lane.header, lane.trial) ? runEngineTrial(lane, ticketTrial) : runEngineTrial(lane);
 }

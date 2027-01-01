@@ -50,7 +50,9 @@ test('a sound workflow passes on all four paths and the merge check really ran',
 });
 
 test('no trial data is said as such', async () => {
-  assert.deepEqual(await runTrial({ header: good }), { ok: false, missing: true, paths: [], problems: [] });
+  const { ok, missing, paths, problems, words } = await runTrial({ header: good });
+  assert.deepEqual({ ok, missing, paths, problems }, { ok: false, missing: true, paths: [], problems: [] });
+  assert.equal(words?.engine, '真工单的检查');
 });
 
 test('a sync after the verification stops at the merge: the verified code is not the newest', async () => {
@@ -140,35 +142,30 @@ test('an unknown step or a handoff the engine refuses fails its own path at that
   assert.match((await failure(good, 'normal', '[{review: {handoff: {verdict: maybe}}}]')).extra.join(), /review 的交接不合格式.*verdict: maybe/);
 });
 
-test('a non-code workflow trial runs without creating a git repository or invoking git', async t => {
-  const fetchStep: LaneStep = { id: 'fetch', run: 'scripts/fetch.ts', budget: '5m', owes: [{ file: 'artifacts/raw.json' }, { handoff: 'count' }] };
-  const summarize = step('summarize', { owes: [{ file: 'artifacts/summary.md' }] });
-  const deliver: LaneStep = { id: 'deliver', run: 'scripts/deliver.ts', budget: '5m', back: ['summarize'], owes: [{ handoff: 'sent' }] };
-  const digest: LaneHeader = {
-    format: 1,
-    lane: 'digest',
-    summary: '拉数据、写摘要、脚本收尾',
-    done: [{ file: 'artifacts/summary.md' }, { handoff: 'sent' }],
-    steps: [fetchStep, summarize, deliver],
-  };
+test('a dual-use lane routes to the plain engine without git, or to a ticket trial when trial data uses code or red', async t => {
+  const draft = step('draft', { owes: [{ evidence: 'lint' }] });
+  const checkStep = step('check', { back: ['draft'] });
+  const dual: LaneHeader = { format: 1, lane: 'notes', summary: 'notes', steps: [draft, checkStep] };
+
   const savedPath = process.env.PATH;
   t.after(() => { process.env.PATH = savedPath; });
   process.env.PATH = '';
-
-  const { ok, missing, paths, problems } = await runTrial({
-    header: digest,
-    trial: [
-      'normal: [fetch, summarize, deliver]',
-      'rework: [fetch, summarize, {deliver: {status: fail}}, summarize, deliver]',
-      'failed: [fetch, summarize, {deliver: {status: fail}}, ask]',
-      'empty: [{fetch: {handoff: {count: 0}}}, ask]',
-    ].join('\n'),
+  const plain = await runTrial({
+    header: dual,
+    trial: 'normal: [draft, check]\nrework: [draft, {check: {status: fail}}, draft, check]\nfailed: [draft, {check: {status: fail}}, ask]\nempty: [{draft: {status: ask}}, ask]\n',
   });
-  assert.deepEqual({ ok, missing, problems }, { ok: true, missing: false, problems: [] });
-  assert.deepEqual(paths.map(p => [p.path, p.status, p.end, p.mergeChecks]), [
-    ['normal', 'pass', 'done', 0],
-    ['rework', 'pass', 'done', 0],
-    ['failed', 'pass', 'ask', 0],
-    ['empty', 'pass', 'ask', 0],
-  ]);
+  assert.deepEqual([plain.ok, plain.words], [true, undefined]);
+
+  process.env.PATH = savedPath;
+  const withCode = await runTrial({
+    header: dual,
+    trial: 'normal: [{draft: {code: true}}, check]\nrework: [draft, {check: {status: fail}}, draft, check]\nfailed: [draft, {check: {status: fail}}, ask]\nempty: [{draft: {status: ask}}, ask]\n',
+  });
+  assert.deepEqual([withCode.ok, withCode.words?.engine], [true, '真工单的检查']);
+
+  const withRed = await runTrial({
+    header: dual,
+    trial: 'normal: [draft, check]\nrework: [draft, {check: {status: fail}}, draft, check]\nfailed: [{draft: {red: [lint]}}, ask]\nempty: [{draft: {status: ask}}, ask]\n',
+  });
+  assert.deepEqual([withRed.ok, withRed.words?.engine], [true, '真工单的检查']);
 });

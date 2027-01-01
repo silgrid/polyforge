@@ -88,7 +88,7 @@ test('an engine trial enforces done evidence, rework limit, back arrows, missing
   });
   const noBackRow = noBack.paths.find(p => p.path === 'rework')!;
   assert.deepEqual([noBackRow.status, noBackRow.at, noBackRow.extra], [
-    'fail', 'deliver', ['流程图上没有这条返工箭头：deliver 的 back 里没有 summarize'],
+    'fail', 'deliver', ['流程图上没有这条退回箭头：deliver 的 back 里没有 summarize'],
   ]);
 
   const tooMany = await runTrial({
@@ -101,7 +101,7 @@ test('an engine trial enforces done evidence, rework limit, back arrows, missing
     ].join('\n'),
   });
   const rework = tooMany.paths.find(p => p.path === 'rework')!;
-  assert.deepEqual([rework.status, rework.at, rework.engine], ['fail', 'deliver', ['返工超过 1 次，引擎停下']]);
+  assert.deepEqual([rework.status, rework.at, rework.engine], ['fail', 'deliver', ['退回超过 1 次，引擎停下']]);
 
   const badCode = await runTrial({
     header: digest,
@@ -115,4 +115,33 @@ test('an engine trial enforces done evidence, rework limit, back arrows, missing
   const codeRow = badCode.paths.find(p => p.path === 'normal')!;
   assert.deepEqual([codeRow.status, codeRow.at], ['fail', 'summarize']);
   assert.match(codeRow.extra[0]!, /有不认识的写法 code/);
+});
+
+test('a session-only review lane in an engine trial enforces the same handoff verdict check and default as a real run', async () => {
+  const draft: LaneStep = { id: 'draft', run: 'session', brief: 'steps/draft.md' };
+  const review: LaneStep = { id: 'review', run: 'session', brief: 'steps/review.md', metric: 'review', back: ['draft'], owes: [{ handoff: 'verdict' }] };
+  const header: LaneHeader = { format: 1, lane: 'notes-review', summary: 'notes', done: [{ handoff: 'verdict' }], steps: [draft, review] };
+  const ok = await runTrial({
+    header,
+    trial: [
+      'normal: [draft, review]',
+      'rework: [draft, {review: {handoff: {verdict: redo}}}, draft, review]',
+      'failed: [draft, {review: {handoff: {verdict: redo}}}, ask]',
+      'empty: [{draft: {status: ask}}, ask]',
+    ].join('\n'),
+  });
+  assert.equal(ok.ok, true);
+
+  const bad = await runTrial({
+    header,
+    trial: [
+      'normal: [draft, {review: {handoff: {verdict: maybe}}}]',
+      'rework: [draft, {review: {handoff: {verdict: redo}}}, draft, review]',
+      'failed: [draft, {review: {handoff: {verdict: redo}}}, ask]',
+      'empty: [{draft: {status: ask}}, ask]',
+    ].join('\n'),
+  });
+  const badRow = bad.paths.find(p => p.path === 'normal')!;
+  assert.deepEqual([badRow.status, badRow.at], ['fail', 'review']);
+  assert.match(badRow.extra[0]!, /review 的交接不合格式.*Invalid verdict/);
 });
