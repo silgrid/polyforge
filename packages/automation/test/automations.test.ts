@@ -503,6 +503,16 @@ test('scripts refuse trials before start, respect env allowlist, enforce trial t
   await waitFor(() => w.service.detail('stop-trial').automation?.trial?.status === 'stopped');
 });
 
+test('a continuous automation that failed shows when it starts again', async t => {
+  const w = await setupWorld(t, { continuousBackoffBaseMs: 60_000 });
+  await w.boot();
+  await w.createSaved({ slug: 'retry-later', schedule: { kind: 'continuous' }, script: 'process.exit(1);' });
+  await w.act({ action: 'enable', id: 'retry-later' });
+
+  await waitFor(() => w.service.detail('retry-later').runs[0]?.status === 'failed');
+  assert.ok(w.service.detail('retry-later').automation?.nextAt);
+});
+
 test('updating script of a running continuous automation marks the previous run stopped instead of stuck running', async t => {
   const w = await setupWorld(t);
   await w.boot();

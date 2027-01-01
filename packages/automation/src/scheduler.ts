@@ -39,11 +39,9 @@ export function createAutomationScheduler(options: {
     retryTimers.delete(id);
   }
 
-  function scheduleRetry(id: string, delayMs: number): void {
+  function scheduleRetry(id: string, entry: StoredAutomationState, delayMs: number): void {
     cancelRetry(id);
-    const states = store.loadStates();
-    store.stateOf(states, id).nextAt = nowOf() + delayMs;
-    store.saveStates(states);
+    entry.nextAt = nowOf() + delayMs;
     const timer = setTimeout(() => {
       retryTimers.delete(id);
       void serial(() => launchIfContinuous(id)).catch(error => log(`automation continuous retry ${id}: ${errorText(error)}`));
@@ -68,7 +66,7 @@ export function createAutomationScheduler(options: {
       });
       return;
     }
-    if (entry.enabled && running) scheduleRetry(id, continuousBackoffMs(failures, backoffBaseMs));
+    if (entry.enabled && running) scheduleRetry(id, entry, continuousBackoffMs(failures, backoffBaseMs));
   }
 
   function handleLiveFinish(id: string, run: AutomationRun, stoppedByHost: boolean): void {
