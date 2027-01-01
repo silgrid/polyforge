@@ -24,8 +24,8 @@ const ALL_PAGES = [
   { id: 'tickets', label: '工单', ready: '工单都在哪一步' },
   { id: 'tasks', label: '任务', ready: '工作流和定时器' },
   { id: 'agents', label: '智能体', ready: '今天' },
-  { id: 'links', label: '协作', ready: '谁和谁配合' },
-  { id: 'team', label: '团队', ready: '每个人手上的活' },
+  { id: 'links', label: '协作', ready: '协作关系' },
+  { id: 'team', label: '团队', ready: '成员进行中的工单' },
   { id: 'usage', label: '用量', ready: '账号额度' },
 ] as const;
 
@@ -95,7 +95,7 @@ async function expectActiveTabVisible(page: Page, label: string) {
 }
 
 async function expectTeamBlankAligned(page: Page) {
-  const blank = card(page, '每个人手上的活').locator('.crew article', { hasText: '手上没有在做的工单。' }).first();
+  const blank = card(page, '成员进行中的工单').locator('.crew article', { hasText: '手上没有在做的工单。' }).first();
   await expect(blank).toBeVisible();
   const delta = await blank.evaluate(article => {
     const face = article.querySelector<HTMLElement>('.dash-face')!;
@@ -121,7 +121,7 @@ async function checkAllSevenPages(page: Page, checkTouch: boolean) {
   await filters(page).getByRole('group', { name: '看谁的', exact: true }).getByRole('button', { name: '全队', exact: true }).click();
   await expect(card(page, '队友公开的会话')).toBeVisible();
   await expectNoHorizontalOverflow(page, '协作全队');
-  const splitStacked = await card(page, '谁和谁配合').evaluate(tile => {
+  const splitStacked = await card(page, '协作关系').evaluate(tile => {
     const box = tile.querySelector<HTMLElement>('.graph-box')!.getBoundingClientRect();
     const side = tile.querySelector<HTMLElement>('.graph-side')!.getBoundingClientRect();
     return side.top >= box.bottom - 1;

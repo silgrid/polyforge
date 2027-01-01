@@ -264,7 +264,7 @@ test('dashboard/parts renders Tile, SliceBody, ViewToggle, MissedRows, StepTrack
   }));
   assert.match(missedHtml, /class="missed"/);
   assert.match(missedHtml, /<strong>外包<\/strong>没读到/);
-  assert.match(missedHtml, /再试一次/);
+  assert.match(missedHtml, /重试/);
 
   const trackHtml = renderToStaticMarkup(createElement(parts.StepTrack, {
     steps: [{ name: '写代码', state: 'done' }, { name: '审查', state: 'now' }, { name: '合入', state: 'next' }],
@@ -367,10 +367,10 @@ test('Drawer and TicketDrawer both format idle tickets in whole days as N 天没
     work: { hub: 'team', wi: 'w1', rounds: 1, returned: 0, sessions: [], wait: { what: '确认', at: now - 26 * HOUR_MS } },
   }, now), undefined);
   assert.equal(ticketIdleNote(entry, now, true), undefined);
-  assert.equal(trailEmptyText({}), '还没开工，前面还有工单在做。');
-  assert.equal(trailEmptyText({ closed: now - HOUR_MS }), '没有记到派活记录。');
-  assert.equal(trailEmptyText({ started: now - HOUR_MS }), '没有记到派活记录。');
-  assert.equal(trailEmptyText({ started: now - HOUR_MS, closed: now - HOUR_MS + 100 }), '没有记到派活记录。');
+  assert.equal(trailEmptyText({}), '尚未开工，前面还有工单进行中。');
+  assert.equal(trailEmptyText({ closed: now - HOUR_MS }), '没有记到派发记录。');
+  assert.equal(trailEmptyText({ started: now - HOUR_MS }), '没有记到派发记录。');
+  assert.equal(trailEmptyText({ started: now - HOUR_MS, closed: now - HOUR_MS + 100 }), '没有记到派发记录。');
 
   const sessionsHtml = renderToStaticMarkup(createElement(Drawer, {
     open: {

@@ -39,10 +39,10 @@ test('each session started has a card below the commands that did it: mark, name
     await expect(cards(page)).toHaveText([/^看登录超时的改动运行中/, /^手机宽度跑测试运行中/]);
     await expect(cards(page).locator('summary [data-harness]')).toHaveCount(2);
     expect(await cards(page).locator('summary [data-harness]').evaluateAll(marks => marks.map(mark => mark.getAttribute('data-harness')))).toEqual(['pi', 'codex']);
-    await expect(pane(page).getByRole('region', { name: '子 agent' })).toHaveCount(1);
+    await expect(pane(page).getByRole('region', { name: '子代理' })).toHaveCount(1);
   }
   await fold(page).click();
-  await expect(fold(page)).toHaveAccessibleName(/2 次工具调用 · 2 个子 agent/);
+  await expect(fold(page)).toHaveAccessibleName(/2 次工具调用 · 2 个子代理/);
   await expect(cards(page)).toHaveCount(2);
   await expect(pane(page).locator('details.session-tool .session-tool-label')).toHaveText([/pf agent start 代码审查/, /pf agent start --harness codex/, '看登录超时的改动', '手机宽度跑测试']);
   await cards(page).first().locator('summary').click();
@@ -52,7 +52,7 @@ test('each session started has a card below the commands that did it: mark, name
   await expect(card).toContainText('普通会话 · Codex');
   await expect(card).toContainText('还没有结论。');
   await card.getByRole('button', { name: '查看详情' }).click();
-  const panel = page.getByRole('dialog', { name: '子 agent 详情' });
+  const panel = page.getByRole('dialog', { name: '子代理详情' });
   await expect(panel.getByRole('heading', { level: 2 })).toHaveText('手机宽度跑测试');
   await expect(panel.getByRole('button', { name: '打开完整会话' })).toBeVisible();
 });

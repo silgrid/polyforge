@@ -43,7 +43,7 @@ export function HandoverPopover({ handover, onGone }: { handover: Handover; onGo
       {!step && !failed && timers.length > 0 && <p className="session-handover-timers">{timers.length} 个定时任务会停，由新会话重建。</p>}
       <div className="session-handover-foot">{step ? <Button size="small" disabled={step === 'moving'} onClick={cancel}>取消交接</Button> : <>
         {failed ? <Button size="small" onClick={() => { close(); write(true); }}>自己写说明</Button> : <Button size="small" onClick={close}>以后再说</Button>}
-        <Button kind="primary" size="small" onClick={start}>{failed ? '再试一次' : '交接'}</Button></>}</div>
+        <Button kind="primary" size="small" onClick={start}>{failed ? '重试' : '交接'}</Button></>}</div>
     </div>}
   </SessionPopover>;
 }

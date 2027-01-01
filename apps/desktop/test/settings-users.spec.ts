@@ -52,13 +52,13 @@ test('a user\'s name opens the user\'s keys: one issued shows there, one revoked
   const wang = userRow(page, '王五'), name = wang.getByRole('button', { name: /^王五/ });
   await name.click();
   await expect(wang).toContainText('usr_wang');
-  await expect(wang).toContainText('还没有密钥');
+  await expect(wang).toContainText('暂无密钥');
   await wang.getByRole('button', { name: '发密钥', exact: true }).click();
   await wang.getByRole('button', { name: '我已保存', exact: true }).click();
   await expect(wang).toContainText('key_1全部项目');
   await userRow(page, '赵六').getByRole('button', { name: /^赵六/ }).click();
   await expect(name).toHaveAttribute('aria-expanded', 'false');
-  await expect(userRow(page, '赵六')).toContainText('还没有密钥');
+  await expect(userRow(page, '赵六')).toContainText('暂无密钥');
   await name.click();
   await wang.getByRole('button', { name: '吊销 key_1', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '吊销 key_1？' });
@@ -66,7 +66,7 @@ test('a user\'s name opens the user\'s keys: one issued shows there, one revoked
   expect(await writes(page)).toEqual(['key']);
   await confirm.getByRole('button', { name: '吊销', exact: true }).click();
   await expect(wang).toContainText('0 个密钥');
-  await expect(wang).toContainText('还没有密钥');
+  await expect(wang).toContainText('暂无密钥');
   expect(await writes(page)).toEqual(['key', 'revoke']);
 });
 
@@ -101,8 +101,8 @@ test('an admin lists the AIHub\'s users, adds one in place and issues a key show
 
   await section.getByRole('button', { name: '添加用户', exact: true }).click();
   const form = section.getByRole('group', { name: '在 AIHub team 添加用户' });
-  await form.getByLabel('名字', { exact: true }).fill('钱七');
-  await form.getByLabel('名字', { exact: true }).press('Enter');
+  await form.getByLabel('名称', { exact: true }).fill('钱七');
+  await form.getByLabel('名称', { exact: true }).press('Enter');
   await expect(form.getByRole('alert')).toContainText('人类用户须填写邮箱。');
   expect(await writes(page)).toEqual([]);
   await form.getByLabel('邮箱', { exact: true }).fill('qian@example.test');

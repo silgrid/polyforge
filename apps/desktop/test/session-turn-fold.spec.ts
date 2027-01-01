@@ -208,18 +208,18 @@ test('the 后台 button lists the running sub-agents with their time and opens t
     expect((await emit(request, { type: 'subagent_update', ...identity(n), agent: running })).ok()).toBe(true);
   }
   await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 2'] });
-  await expect(toggle).toHaveAccessibleName('后台：2 个子 agent、任务或工作流在运行');
+  await expect(toggle).toHaveAccessibleName('后台：2 个子代理、任务或工作流在运行');
   const look = () => toggle.evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
   const want = await look();
   await toggle.hover();
   await expect.poll(look).toEqual(want);
   await page.mouse.move(1, 1);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByRole('list', { name: '运行中的子 agent 和任务' })).toHaveCount(0);
+  await expect(page.getByRole('list', { name: '运行中的子代理和任务' })).toHaveCount(0);
   await expect(page.locator('.session-notices .session-running')).toHaveCount(0);
 
   await toggle.click();
-  const list = page.getByRole('list', { name: '运行中的子 agent 和任务' });
+  const list = page.getByRole('list', { name: '运行中的子代理和任务' });
   const items = list.getByRole('button');
   await expect(items).toHaveCount(2);
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');

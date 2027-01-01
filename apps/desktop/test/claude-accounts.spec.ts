@@ -101,7 +101,7 @@ test('改名 and 移除: the name is changed in place, a removal asks first and 
   const host = await serveAccounts(page, { rows: [main, work], quotas: { default: used(42, 63), work: used(12, 29) } });
   const { row, menu } = await openAccounts(page);
   await menu('工作账号', '改名');
-  const name = row('工作账号').getByRole('textbox', { name: '名字', exact: true });
+  const name = row('工作账号').getByRole('textbox', { name: '名称', exact: true });
   await expect(name).toHaveValue('工作账号');
   await name.fill('公司订阅');
   await row('工作账号').getByRole('button', { name: '保存', exact: true }).click();
@@ -191,7 +191,7 @@ test('添加账号 names it, then signs in to it; signed in, it waits to be take
   const { auth, row, menu } = await openAccounts(page);
   await auth.getByRole('button', { name: '添加账号', exact: true }).click();
   const form = auth.getByRole('group', { name: '添加账号', exact: true });
-  await form.getByRole('textbox', { name: '名字', exact: true }).fill('工作账号');
+  await form.getByRole('textbox', { name: '名称', exact: true }).fill('工作账号');
   await form.getByRole('button', { name: '添加', exact: true }).click();
   const added = row('工作账号');
   await expect(added.getByRole('link', { name: link, exact: true })).toBeVisible();
@@ -221,7 +221,7 @@ test('a new account\'s quota shows once it signed in', async ({ page }) => {
   Object.assign(host, { interval: 0, querying: 'new-1' });
   const { auth, row } = await openAccounts(page);
   await auth.getByRole('button', { name: '添加账号', exact: true }).click();
-  await auth.getByRole('textbox', { name: '名字', exact: true }).fill('工作账号');
+  await auth.getByRole('textbox', { name: '名称', exact: true }).fill('工作账号');
   await auth.getByRole('group', { name: '添加账号', exact: true }).getByRole('button', { name: '添加', exact: true }).click();
   const added = row('工作账号');
   await added.getByLabel('一次性授权输入', { exact: true }).fill('fixture-code');

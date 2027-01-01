@@ -55,7 +55,7 @@ type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'pre
 
 type Drawer = SidePanelChoice;
 type SidePanel = Exclude<Drawer, 'closed'>;
-const panelLabels = { jobs: '在跑的工作流', queue: '票队列', messages: '团队消息', files: '文件', debug: '调试' } as const;
+const panelLabels = { jobs: '运行中的工作流', queue: '工单队列', messages: '团队消息', files: '文件', debug: '调试' } as const;
 const panelIcons = { jobs: 'flow', queue: 'document', messages: 'message', files: 'folder', debug: 'bug' } as const;
 const deskTools: readonly SidePanel[] = ['jobs', 'queue', 'messages', 'files', 'debug'];
 const phoneTools: readonly SidePanel[] = ['jobs', 'queue', 'messages', 'files'];

@@ -2,8 +2,10 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
+type ToolName = '运行中的工作流' | '工单队列';
 type PanelName = '在跑的工作流' | '票队列';
-export const tool = (page: Page, name: PanelName = '在跑的工作流') => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
+const panelOf: Record<ToolName, PanelName> = { '运行中的工作流': '在跑的工作流', '工单队列': '票队列' };
+export const tool = (page: Page, name: ToolName = '运行中的工作流') => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 export const pane = (page: Page) => page.getByRole('complementary', { name: /^(在跑的工作流|票队列)$/ });
 export const panelTitle = (page: Page, name: PanelName) => pane(page).getByRole('heading', { level: 2, name: new RegExp(`^${name}`) });
 export const conversation = (page: Page) => pane(page).getByRole('region', { name: /启动智能体对话$/ });
@@ -13,12 +15,12 @@ export const steps = (page: Page) => conversation(page).getByRole('group', { nam
 export const stepCell = (page: Page, name: string) => steps(page).getByRole('button', { name: new RegExp(`^${name}，`) });
 export const stepFlyout = (page: Page) => page.locator('dialog.step-flyout');
 export const ask = (root: Page | Locator, title: RegExp) => root.getByRole('article', { name: title });
-async function toPanel(page: Page, name: PanelName) {
+async function toPanel(page: Page, name: ToolName) {
   if (await tool(page, name).getAttribute('aria-expanded') !== 'true') await tool(page, name).click();
-  await expect(panelTitle(page, name)).toBeVisible();
+  await expect(panelTitle(page, panelOf[name])).toBeVisible();
 }
-export const toQueue = (page: Page) => toPanel(page, '票队列');
-export const toRunning = (page: Page) => toPanel(page, '在跑的工作流');
+export const toQueue = (page: Page) => toPanel(page, '工单队列');
+export const toRunning = (page: Page) => toPanel(page, '运行中的工作流');
 export const queueCard = (page: Page, ref: string) => pane(page).getByRole('region', { name: '队列卡片' }).getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(`^${ref} `) }) });
 export const headOf = (card: Locator) => card.evaluate(node => {
   const box = (part: Element) => { const { left, right, top, bottom } = part.getBoundingClientRect(); return { left, right, top, bottom }; };

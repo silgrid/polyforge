@@ -75,7 +75,7 @@ test('on a phone a sub-agent\'s box and its amber mark stay after the turn ends,
   await page.clock.runFor(5_000);
   await shows(page, info, 'Claude 历史', 'awaiting');
   const card = page.locator('fieldset.session-dialog');
-  await expect(card.locator('.session-dialog-source')).toHaveText('子 agent「跑页面测试」');
+  await expect(card.locator('.session-dialog-source')).toHaveText('子代理「跑页面测试」');
 
   await fixture(request, 'release', { id: 'seed-claude' });
   await expect(page.getByText('流式回答完成', { exact: true })).toBeVisible();

@@ -11,7 +11,7 @@ import { StartedItem } from './StartedSessions.tsx';
 import type { StartedWork } from './StartedSessions.tsx';
 import './session-running-detail.css';
 
-export const kindLabel = { agent: '子 agent', bash: '后台命令', monitor: '监视', cron: '定时任务' } as const;
+export const kindLabel = { agent: '子代理', bash: '后台命令', monitor: '监视', cron: '定时任务' } as const;
 
 function RunningItems({ items, runs, started, reveal, asked, onOpen, onStarted, onDetail, close, focusToggle }: Omit<BackgroundProps, 'onGone'>
   & { close: () => void; focusToggle: () => void }) {
@@ -23,7 +23,7 @@ function RunningItems({ items, runs, started, reveal, asked, onOpen, onStarted, 
     close();
   }, [asked, close, focusToggle]);
   const now = useNow(1_000, items.some(item => item.startedAt !== undefined || item.waiting) || started.some(work => work.since !== undefined));
-  return <ul className="session-running" aria-label="运行中的子 agent 和任务">
+  return <ul className="session-running" aria-label="运行中的子代理和任务">
     {runs.map(({ key, title, state, open }) => <li key={key} className="session-running-started">
       <button type="button" title={title} onClick={() => { close(); open(); }}><SessionIcon name="flow" />
         <span className="session-running-name">{title}</span><span className="session-running-state">{state}</span></button></li>)}
@@ -73,7 +73,7 @@ function BackgroundButton({ items, onGone, ...list }: BackgroundProps) {
   const count = items.length + list.runs.length + list.started.length;
   const awaiting = list.started.filter(({ state }) => state === 'awaiting').length;
   const asks = awaiting ? `${awaiting} 个待答复` : '';
-  return <SessionPopover {...dockPopover} label={`后台：${count} 个子 agent、任务或工作流在运行${asks && `，${asks}`}`}
+  return <SessionPopover {...dockPopover} label={`后台：${count} 个子代理、任务或工作流在运行${asks && `，${asks}`}`}
     buttonContent={`后台 ${count}${asks && ` · ${asks}`}`} onGone={onGone} under=".session-running-detail">
     {api => <RunningItems items={items} {...list} {...api} />}
   </SessionPopover>;

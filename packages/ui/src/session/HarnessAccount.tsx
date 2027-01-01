@@ -23,7 +23,7 @@ const pastes = {
 
 const switched = '正在跑的这一轮用原来的账号跑完，各会话从下一条消息起用新账号。';
 const agySwitched = `${switched}换的时候，会话开着的开发服务器会停掉。`;
-const nameCheck = (value: string) => value ? undefined : '请输入名字。';
+const nameCheck = (value: string) => value ? undefined : '请输入名称。';
 const MoreIcon = () => <Icon name="more" />;
 
 const gatewayWarned = 'polyforge.gateway-warned';
@@ -269,7 +269,7 @@ export function HarnessAccount({ harness, connected, active, onAuthenticated, re
       </div>
       {renaming === id && <RowForm label={`改名 ${title}`} submit="保存" values={{ name: title }} onClose={() => setRenaming('')}
         onSave={async draft => { await send({ action: 'rename', account: id, name: draft.name }); setRenaming(''); }}>
-        <GroupField name="name" label="名字" layout="bare" maxLength={60} validate={nameCheck} />
+        <GroupField name="name" label="名称" layout="bare" maxLength={60} validate={nameCheck} />
       </RowForm>}
       {compact && !many && quotaError}
       {compact && !without && <QuotaMeters account={figures} />}
@@ -322,7 +322,7 @@ export function HarnessAccount({ harness, connected, active, onAuthenticated, re
       {said(gatewayAccount, gateway.inUse)}</>,
   };
   const adding = several && listed && <Add label="添加账号" values={{ name: '' }} disabled={!connected || locked} onSave={draft => add(draft.name)}>
-    <GroupField name="name" label="名字" placeholder="例如 工作账号" layout={phone ? undefined : 'bare'} maxLength={60} validate={nameCheck} />
+    <GroupField name="name" label="名称" placeholder="例如 工作账号" layout={phone ? undefined : 'bare'} maxLength={60} validate={nameCheck} />
   </Add>;
   const apart = many && signedInIds.length > 0 && quota.quota?.supported;
   return <>

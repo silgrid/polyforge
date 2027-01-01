@@ -57,7 +57,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 test('shows each teammate with active tickets, busy status, dispatches, done count, and opens ticket and detail drawers', async ({ page }) => {
   await openTeam(page);
-  const crewCard = card(page, '每个人手上的活');
+  const crewCard = card(page, '成员进行中的工单');
   const members = crewCard.locator('.crew > article');
   await expect(members).toHaveCount(5);
 
@@ -175,7 +175,7 @@ test('switches between external AIHubs, excludes built-in, remembers choice acro
   await hubSelect(page).selectOption('out');
   await savedHub;
 
-  const crewCard = card(page, '每个人手上的活');
+  const crewCard = card(page, '成员进行中的工单');
   await expect(crewCard.locator('.crew > article')).toHaveCount(3);
   await expect(crewCard).toContainText('程一');
   await expect(crewCard).toContainText('白露');
@@ -186,12 +186,12 @@ test('switches between external AIHubs, excludes built-in, remembers choice acro
   await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await expect(nav(page).getByRole('button', { name: /^团队/ })).toHaveAttribute('aria-current', 'page');
   await expect(hubSelect(page)).toHaveValue('out');
-  await expect(card(page, '每个人手上的活')).toContainText('程一');
+  await expect(card(page, '成员进行中的工单')).toContainText('程一');
 
   await openTeam(page, { fixture: { downHub: 'out' }, clientState: { dashboardAihub: 'out' } });
   const deadCard = card(page, '团队');
   await expect(deadCard).toContainText('读取失败');
-  await expect(deadCard.getByRole('button', { name: '再试一次', exact: true })).toBeVisible();
+  await expect(deadCard.getByRole('button', { name: '重试', exact: true })).toBeVisible();
   const savedTickets = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
   await nav(page).getByRole('button', { name: /^工单/ }).click();
   await savedTickets;
@@ -232,7 +232,7 @@ test('team tab shows AIHub list loading while pending and avoids builtin-only no
   await expect(board(page)).toContainText('正在读取AIHub 列表');
   await expect(board(page)).not.toContainText('内置 AIHub 只有你自己');
   release();
-  await expect(card(page, '每个人手上的活')).toBeVisible();
+  await expect(card(page, '成员进行中的工单')).toBeVisible();
 
   await page.unroute('**/api/workspaces');
   await page.route('**/api/workspaces', route => route.fulfill({
@@ -266,8 +266,8 @@ test('communication card stays unchanged under project filter with 不分项目,
   await page.keyboard.press('Escape');
 
   await projectSelect(page).selectOption('team/商城前端');
-  await expect(card(page, '每个人手上的活')).not.toContainText('首页改成可滑动的卡片');
-  await expect(card(page, '每个人手上的活')).toContainText('另有 1 次没有项目');
+  await expect(card(page, '成员进行中的工单')).not.toContainText('首页改成可滑动的卡片');
+  await expect(card(page, '成员进行中的工单')).toContainText('另有 1 次没有项目');
   await expect(talkCard.locator('header small')).toContainText('不分项目');
   await expect(talkCard).toContainText('你 ↔ 南乔');
   await expect(talkCard).toContainText('林川 ↔ 小禾');

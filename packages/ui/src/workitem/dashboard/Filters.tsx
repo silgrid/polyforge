@@ -38,7 +38,7 @@ export function Filters({
   return <div className="board-filters" role="group" aria-label="筛选">
     <h2 className="board-title">
       <span>{spec.label}</span>
-      {spec.localOnly && <small>这台主机</small>}
+      {spec.localOnly && <small>此主机</small>}
     </h2>
     <div className="pf-inline-segments" role="group" aria-label="看多久">
       {rangeChoices.map(choice => <button

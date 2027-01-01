@@ -522,7 +522,7 @@ test('「确认并开跑」连按只提交一次，成功后在排队中；被�
   await expect(queueCard(page, 'polyforge#633')).toContainText('正在开跑');
   await expect(section(page, '等你确认').getByRole('button', { name: /^polyforge#633/ })).toHaveCount(0);
   expect(await preps(page)).toEqual([submitted('wi_ask', { approve: true })]);
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('3');
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('3');
   await queueCard(page, 'polyforge#612').getByRole('button', { name: '开跑 polyforge#612' }).click();
   await expect(queueCard(page, 'polyforge#612')).toContainText('正在开跑');
   expect(await preps(page)).toEqual([submitted('wi_ask', { approve: true }), submitted('wi_ready')]);
@@ -537,7 +537,7 @@ test('「确认并开跑」连按只提交一次，成功后在排队中；被�
 test('做完的票在「等你核对」：写明已经做完，没有「开跑」；红数算上它', async ({ page }) => {
   await openWorld(page, { ...queueWorld(), cards: queueCards().filter(card => card.wi === 'wi_check') });
   await expect(panelTitle(page, '票队列')).toBeVisible();
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('1');
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('1');
   await expect(panelTitle(page, '票队列').getByLabel('1 张等你核对、等你确认或没跑起来')).toHaveText('1');
   const card = section(page, '等你核对').getByRole('listitem');
   await expect(card).toHaveCount(1);
@@ -558,7 +558,7 @@ test('「核对通过，关票」：连点只发一次，关掉后卡片消失',
   await expect(page.getByText('polyforge#654 已关工单')).toBeVisible();
   await expect(card).toHaveCount(0);
   await expect(section(page, '等你核对')).toHaveCount(0);
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('3');
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('3');
   expect(await preps(page)).toEqual([{ ...submitted('wi_check'), action: 'close' }]);
 });
 
@@ -573,7 +573,7 @@ test('「核对通过，关票」：在工单页关掉，队列里的卡片和�
   });
   await openWorld(page, { ...queueWorld(), cards: [...queueCards(), second] });
   const detail = page.getByRole('region', { name: '工单详情', exact: true }), box = detail.getByRole('group', { name: '等你核对' });
-  const red = tool(page, '票队列').locator('.shell-tool-attention-count');
+  const red = tool(page, '工单队列').locator('.shell-tool-attention-count');
   await expect(red).toHaveText('5');
   await queueCard(page, 'polyforge#654').getByRole('button', { name: /^polyforge#654/ }).click();
   await expect(box).toBeVisible();
@@ -712,8 +712,8 @@ test('被拒的原因随票走：票后来变了，或者关掉面板，就不�
   await expect(card).toContainText('工作空间已停用');
   await expect(alert).toHaveCount(0);
   await refuse();
-  await tool(page, '票队列').click();
-  await tool(page, '票队列').click();
+  await tool(page, '工单队列').click();
+  await tool(page, '工单队列').click();
   await expect(card).toBeVisible();
   await expect(alert).toHaveCount(0);
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 502, json: { error: '主机没有回应。' } }), { times: 1 });
@@ -866,8 +866,8 @@ test('顶栏的数字与面板一致：红数是「卡住了，等你」的行�
   await openPane(page, butler);
   await expect(tool(page).locator('.shell-tool-count')).toHaveText('1');
   await expect(tool(page)).toHaveAccessibleDescription('1 个在跑，2 件卡住了，等你');
-  await expect(tool(page, '票队列')).toHaveAccessibleDescription('4 张等你核对、等你确认或没跑起来');
-  for (const [name, count] of [['在跑的工作流', '2'], ['票队列', '4']] as const) await expect(tool(page, name).locator('.shell-tool-attention-count')).toHaveText(count);
+  await expect(tool(page, '工单队列')).toHaveAccessibleDescription('4 张等你核对、等你确认或没跑起来');
+  for (const [name, count] of [['运行中的工作流', '2'], ['工单队列', '4']] as const) await expect(tool(page, name).locator('.shell-tool-attention-count')).toHaveText(count);
   await expect(panelTitle(page, '在跑的工作流').locator('.side-tab-asks')).toHaveText('2');
   const waiting = pane(page).getByRole('region', { name: '卡住了，等你' });
   await expect(waiting.getByRole('heading')).toHaveText('卡住了，等你（2）');
@@ -892,7 +892,7 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
   await signIn(page);
   if (await tool(page).getAttribute('aria-expanded') === 'true') await tool(page).click();
   await expect(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toBeHidden();
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('1');
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('1');
   await expect(tool(page).locator('.shell-tool-count')).toHaveCount(0);
   const initial = reads;
   phase = 'running';
@@ -914,7 +914,7 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
     await page.request.post('/__fixture/broadcast', { data: { channel: name, event: { epoch: 'e', seq: reads + index + 1 } } });
   }
   await expect.poll(() => reads).toBeGreaterThan(before);
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('1');
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('1');
 });
 
 

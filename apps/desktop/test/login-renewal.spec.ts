@@ -22,7 +22,7 @@ async function signInByForm(page: Page) {
 }
 
 async function openJobs(page: Page) {
-  if (!await jobsPane(page).isVisible()) await page.getByRole('button', { name: '在跑的工作流', exact: true }).click();
+  if (!await jobsPane(page).isVisible()) await page.getByRole('button', { name: '运行中的工作流', exact: true }).click();
   await expect(row(page)).toBeVisible();
 }
 

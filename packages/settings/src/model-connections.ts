@@ -7,7 +7,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { object as record, piEfforts } from '@polyforge/contract';
 import { claudeSignInEnv } from '@polyforge/contract/host';
 import { failure, PfError, readCapped } from '@polyforge/kernel';
-import { savedDefaultModel } from './session-defaults.ts';
+import { referencedModelConflict, savedDefaultModel } from './session-defaults.ts';
+export type { ModelReference } from './session-defaults.ts';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
 
 export const maxModelConnectionsRequestBytes = 64 * 1024;
@@ -37,7 +38,6 @@ type Marker = { name: string; address: string };
 export type NativeFile = { path: string; target: string; version: string; value: Data };
 type SavedConnection = { harness: ModelConnectionHarness; protocol: ModelConnectionProtocol; id: string; marker: Marker; ready: boolean;
   hasApiKey: boolean; key?: string; models: ModelConnection['models']; disabled: Data[]; file: NativeFile };
-export type ModelReference = { kind: 'chain' | 'workflow'; label: string };
 type Config = {
   minimumHarnessVersions: Readonly<Record<ModelConnectionHarness, string>>;
   state: string; cwd: string; localFixtureOrigin?: string; ready: (harness: ModelConnectionHarness) => Promise<boolean>;
@@ -568,12 +568,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
   function refuseReferencedModel(found: ReadonlyMap<string, readonly ModelReference[]>, modelId: string, subject = '此模型') {
     const references = found.get(modelId);
     if (!references) throw unreadableReferences();
-    if (references.length) {
-      const labels = references.map(item => item.label);
-      const shown = labels.slice(0, 5).join('、') + (labels.length > 5 ? ` 等 ${labels.length} 处` : '');
-      const referenceKinds = [...new Set(references.map(item => item.kind))];
-      throw failure(409, `${subject}仍被引用：${shown}。请先改用其他模型。`, { referenceKinds });
-    }
+    if (references.length) throw referencedModelConflict(references, subject);
   }
 
   async function writeProviderKey(input: Data, verify: () => void): Promise<ReturnType<typeof read>> {

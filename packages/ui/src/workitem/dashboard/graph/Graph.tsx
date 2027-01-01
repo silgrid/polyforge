@@ -68,7 +68,7 @@ function buildTableData(layout: GraphLayout, hideLive?: boolean): TableData {
       const row = [
         nodeById.get(edge.from)?.name ?? edge.from,
         nodeById.get(edge.to)?.name ?? edge.to,
-        edge.kind === 'letter' ? '写信' : '派活',
+        edge.kind === 'letter' ? '写信' : '派发',
         edgeUnit(edge),
       ];
       return hideLive ? row : [...row, edge.live > 0 ? `${edge.live} 个` : '—'];
@@ -198,7 +198,7 @@ function EdgeMark({
   const title = edgeText(edge, nameOf);
   const unit = edgeUnit(edge);
   const rows: ChartTipRow[] = [
-    { tone: edge.kind === 'letter' ? 'c2' : 'c1', label: edge.kind === 'letter' ? '写信' : '派活', value: unit },
+    { tone: edge.kind === 'letter' ? 'c2' : 'c1', label: edge.kind === 'letter' ? '写信' : '派发', value: unit },
   ];
   if (edge.live > 0) {
     rows.push({ tone: 'c1', label: '运行中', value: `${edge.live} 个` });
@@ -391,7 +391,7 @@ export function RelationGraph({
   asTable = false,
   hideLive = false,
   unrecorded,
-  emptyText = '这段时间没有派活，也没有写信。',
+  emptyText = '这段时间没有派发，也没有写信。',
 }: RelationGraphProps) {
   const plot = usePlotWidth(fixedWidth ?? 720);
   const scale = useUiScale();

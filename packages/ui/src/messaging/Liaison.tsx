@@ -94,7 +94,7 @@ function Letter({ round, settled, onOpenWorkItem, onPass, onChanged }: {
     if (!closed.current) setMarking(false);
   }
   return <li>
-    <button type="button" className="pf-list-row liaison-letter" aria-expanded={open} title={open ? '收起' : '看全文'} onClick={() => setOpen(!open)}>
+    <button type="button" className="pf-list-row liaison-letter" aria-expanded={open} title={open ? '收起' : '查看全文'} onClick={() => setOpen(!open)}>
       <span><strong>{partyName(round.from)}</strong><time dateTime={round.lastAt} title={round.lastAt}>{timeLabel(round.lastAt, true)}</time></span>
       {!open && <span className="liaison-letter-text">{plainTitle(round.title)}</span>}
     </button>

@@ -129,7 +129,7 @@ export function SessionRow({
   const listed = actions.kind === 'listed' ? actions : undefined;
   const metaContent = formatRowMeta(row, { summary, place, withTime, ago });
   const badge = started && !renaming ? startedBadgeInfo(started.group) : undefined;
-  const badgeLabel = started && badge ? `子 agent ${started.group.total}${badge.detail ? ` · ${badge.detail}` : ''}` : undefined;
+  const badgeLabel = started && badge ? `子代理 ${started.group.total}${badge.detail ? ` · ${badge.detail}` : ''}` : undefined;
   return <div className="shell-session-item" data-current={current || undefined} data-renaming={renaming || undefined}>
     {renaming && listed ? <div ref={field} className="shell-session-rename pf-inline-scope">
       <SessionMark harness={row.harness} icon={Icon} />
@@ -165,7 +165,7 @@ export function SessionRow({
       title={badgeLabel}
       onClick={event => started.onToggle(event.currentTarget)}
     >
-      子 agent {started.group.total}
+      子代理 {started.group.total}
       {badge.detail && <span className="shell-session-started-state"> · {badge.detail}</span>}
     </button>}
     {pinned && !renaming && <span className="shell-session-pin" title="已固定"><Icon name="pin" /></span>}

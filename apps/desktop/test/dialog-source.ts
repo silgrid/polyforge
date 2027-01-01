@@ -15,7 +15,7 @@ export async function approvalNamesItsSource(page: Page, request: APIRequestCont
   const card = page.locator('fieldset.session-dialog');
   const ask = async (dialog: object) => expect((await request.post('/__fixture/dialog', { data: { id: 'seed-claude', dialog } })).ok()).toBe(true);
   await ask({ id: 'from-agent', method: 'confirm', title: 'claude 请求使用 Bash', message: 'npm run lint', agent: '检查代码风格' });
-  await expect(card.locator('.session-dialog-source')).toHaveText('子 agent「检查代码风格」');
+  await expect(card.locator('.session-dialog-source')).toHaveText('子代理「检查代码风格」');
   await expect(card.locator('.session-dialog-source')).toBeInViewport();
   const box = (await card.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);

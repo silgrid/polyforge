@@ -11,7 +11,8 @@ const height = (page: Page, selector: string) => page.locator(selector).first().
 const headers = {
   jobs: '.jobs-pane > header', files: '.shell-files-panel header.side-tabs-head', messages: '.team-messages > header',
 } as const;
-const labels = { jobs: '在跑的工作流', files: '文件', messages: '团队消息' } as const;
+const toolLabels = { jobs: '运行中的工作流', files: '文件', messages: '团队消息' } as const;
+const panelLabels = { jobs: '在跑的工作流', files: '文件', messages: '团队消息' } as const;
 
 async function signIn(page: Page) {
   await enter(page);
@@ -30,8 +31,8 @@ test('the session tab bar and every side panel header share one 32px height', as
   expect(await height(page, '.shell-topbar')).toBe(42);
   expect(await height(page, '.pane-tabbar')).toBe(32);
   for (const which of ['jobs', 'files', 'messages'] as const) {
-    if (await tool(page, labels[which]).getAttribute('aria-expanded') !== 'true') await tool(page, labels[which]).click();
-    await expect(panel(page, labels[which])).toBeVisible();
+    if (await tool(page, toolLabels[which]).getAttribute('aria-expanded') !== 'true') await tool(page, toolLabels[which]).click();
+    await expect(panel(page, panelLabels[which])).toBeVisible();
     expect(await height(page, headers[which]), which).toBe(32);
     const [bar, head] = await Promise.all(['.pane-tabbar', headers[which]].map(selector =>
       page.locator(selector).first().evaluate(element => element.getBoundingClientRect().bottom)));
@@ -86,7 +87,7 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
   await page.keyboard.type('echo kept');
   await expect(shell.locator('.xterm-rows')).toContainText('echo kept');
 
-  await tool(page, '在跑的工作流').click();
+  await tool(page, '运行中的工作流').click();
   await expect(shell).toBeVisible();
   await expect(jobs).toBeVisible();
   await tool(page, '文件').click();

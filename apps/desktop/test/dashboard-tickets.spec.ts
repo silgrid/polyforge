@@ -261,7 +261,7 @@ test('unreachable AIHub shows 没读到 with padding and keeps healthy counts', 
   const missed = card(page, '工单').locator('.missed');
   await expect(missed).toContainText('out');
   await expect(missed).toContainText('读取失败');
-  await expect(missed.getByRole('button', { name: '再试一次' })).toBeVisible();
+  await expect(missed.getByRole('button', { name: '重试' })).toBeVisible();
   const pads = await missed.evaluate(el => {
     const s = getComputedStyle(el);
     return [s.paddingLeft, s.paddingRight];
@@ -627,12 +627,12 @@ test('ticket drawer says 没有记到派活记录 for closed unstarted ticket wi
   await listCard.getByRole('button', { name: /未认领直接关闭/ }).click();
   const closedDialog = page.getByRole('dialog', { name: '未认领直接关闭', exact: true });
   await expect(closedDialog).toBeVisible();
-  await expect(closedDialog).toContainText('没有记到派活记录。');
-  await expect(closedDialog).not.toContainText('还没开工，前面还有工单在做。');
+  await expect(closedDialog).toContainText('没有记到派发记录。');
+  await expect(closedDialog).not.toContainText('尚未开工，前面还有工单进行中。');
   await page.keyboard.press('Escape');
 
   await listCard.getByRole('button', { name: /排队等待分配/ }).click();
   const queuedDialog = page.getByRole('dialog', { name: '排队等待分配', exact: true });
   await expect(queuedDialog).toBeVisible();
-  await expect(queuedDialog).toContainText('还没开工，前面还有工单在做。');
+  await expect(queuedDialog).toContainText('尚未开工，前面还有工单进行中。');
 });

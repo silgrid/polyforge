@@ -98,7 +98,7 @@ test('a member goes to Jira to connect, reads their name back, disconnects, and 
   await expect(go).toHaveAttribute('target', '_blank');
   await expect(jira).toContainText('授权完回到这里就好，10 分钟内有效。');
   await settings(page).screenshot({ path: testInfo.outputPath('member-link.png') });
-  await jira.getByRole('button', { name: '重新拿一个', exact: true }).click();
+  await jira.getByRole('button', { name: '重新获取', exact: true }).click();
   await expect(go).toHaveAttribute('href', 'https://auth.atlassian.com/authorize?state=2');
   await change(page, mine);
   await expect(jira).toContainText('张三');

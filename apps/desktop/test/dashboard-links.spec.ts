@@ -95,14 +95,14 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 test('mine view counts match independently calculated fixture totals across time ranges, project filters, and reload', async ({ page }) => {
   const fixture = await openLinks(page);
-  const graphCard = card(page, '谁和谁配合');
+  const graphCard = card(page, '协作关系');
 
   for (const [range, label] of [['7d', '7 天'], ['30d', '30 天'], ['today', '今天']] as const) {
     await rangeGroup(page).getByRole('button', { name: label, exact: true }).click();
     const { from, to } = windowBounds(range, fixture.now);
     const expectedStarts = fixture.starts.filter(item => item.at >= from && item.at <= to).length;
     const expectedLetters = fixture.letters.filter(item => item.at >= from && item.at <= to).length;
-    await expect(graphCard.locator('header small')).toContainText(`派活 ${expectedStarts} 次，写信 ${expectedLetters} 封`);
+    await expect(graphCard.locator('header small')).toContainText(`派发 ${expectedStarts} 次，写信 ${expectedLetters} 封`);
   }
 
   const savedRange = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
@@ -123,7 +123,7 @@ test('mine view counts match independently calculated fixture totals across time
     const expectedStarts = weekStarts.filter(item => projectMatches(item.project, filterValue)).length;
     const expectedLetters = weekLetters.filter(item => projectMatches(item.project, filterValue)).length;
     const expectedUnscoped = weekStarts.filter(item => !item.project).length;
-    await expect(graphCard.locator('header small')).toContainText(`派活 ${expectedStarts} 次，写信 ${expectedLetters} 封`);
+    await expect(graphCard.locator('header small')).toContainText(`派发 ${expectedStarts} 次，写信 ${expectedLetters} 封`);
     if (expectedUnscoped > 0) {
       await expect(graphCard.locator('header small')).toContainText(`另有 ${expectedUnscoped} 次没有项目`);
     }
@@ -170,7 +170,7 @@ test('mine view counts match independently calculated fixture totals across time
     await expect(pairsCard.locator('.dash-rank-row').nth(i).locator('b')).toHaveText(String(expectedPairs[i]!.count));
   }
 
-  const trafficCard = card(page, '每天派活和写信');
+  const trafficCard = card(page, '每天派发和写信');
   await trafficCard.getByRole('button', { name: '看表格', exact: true }).click();
   const trafficRows = trafficCard.locator('tbody tr');
   await expect(trafficRows).toHaveCount(7);
@@ -233,7 +233,7 @@ test('picking nodes and edges verifies exact lit counts, own-session dispatches,
   const week = windowBounds('7d', fixture.now);
   const weekStarts = fixture.starts.filter(item => item.at >= week.from && item.at <= week.to);
   const weekLetters = fixture.letters.filter(item => item.at >= week.from && item.at <= week.to);
-  const graphCard = card(page, '谁和谁配合');
+  const graphCard = card(page, '协作关系');
   const side = graphCard.locator('.graph-side');
 
   await expect(side).toContainText('正在配合');
@@ -245,7 +245,7 @@ test('picking nodes and edges verifies exact lit counts, own-session dispatches,
   expect(sideMetrics.pairsMargin).toBe('6px');
 
   await graphCard.locator('svg[data-graph] .graph-node').filter({ hasText: '你' }).first().click();
-  await expect(side.locator('.side-sum')).toHaveText('这台主机');
+  await expect(side.locator('.side-sum')).toHaveText('此主机');
   await expect(side).toContainText('交给了');
   const myOwnStarts = weekStarts.filter(item => !item.from.startsWith('t:'));
   const myLiveStarts = myOwnStarts.filter(item => item.live);
@@ -309,13 +309,13 @@ test('picking nodes and edges verifies exact lit counts, own-session dispatches,
     Array.from(row.querySelectorAll('th, td')).map(cell => cell.textContent?.trim() ?? ''),
   ));
   expect(tableRows.some(cols => cols[0] === '你' && cols[1] === '商城改版')).toBe(false);
-  const dispatchSum = tableRows.filter(cols => cols[2] === '派活').reduce((sum, cols) => sum + parseInt(cols[3]!, 10), 0);
-  const liveSum = tableRows.filter(cols => cols[2] === '派活' && cols[4] !== '—').reduce((sum, cols) => sum + parseInt(cols[4]!, 10), 0);
+  const dispatchSum = tableRows.filter(cols => cols[2] === '派发').reduce((sum, cols) => sum + parseInt(cols[3]!, 10), 0);
+  const liveSum = tableRows.filter(cols => cols[2] === '派发' && cols[4] !== '—').reduce((sum, cols) => sum + parseInt(cols[4]!, 10), 0);
   expect(dispatchSum).toBe(weekStarts.length);
   expect(liveSum).toBe(weekStarts.filter(item => item.live).length);
   await graphCard.getByRole('button', { name: '看图', exact: true }).click();
 
-  const trafficCard = card(page, '每天派活和写信');
+  const trafficCard = card(page, '每天派发和写信');
   await trafficCard.locator('.zone[data-clickable="true"]').last().click();
   const drawer = page.getByRole('dialog');
   await expect(drawer).toBeVisible();
@@ -329,7 +329,7 @@ test('jumping from overview cooperation graph focuses the clicked node on links 
   const miniGraph = card(page, '谁在和谁配合');
   await miniGraph.locator('svg[data-graph] .graph-node').filter({ hasText: '商城改版' }).click();
   await expect(nav(page).getByRole('button', { name: /^协作/ })).toHaveAttribute('aria-current', 'page');
-  const side = card(page, '谁和谁配合').locator('.graph-side');
+  const side = card(page, '协作关系').locator('.graph-side');
   await expect(side.locator('h3')).toContainText('商城改版');
 });
 
@@ -372,11 +372,11 @@ test('team view shows busy people, per-person since dates, unrecorded people wit
       : teamData,
   });
 
-  const graphCard = card(page, '谁和谁配合');
+  const graphCard = card(page, '协作关系');
   const side = graphCard.locator('.graph-side');
   await expect(scopeGroup(page).getByRole('button', { name: '全队', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(graphCard.locator('header small')).toContainText('从 12 月 26 日起');
-  await expect(graphCard.locator('header small')).toContainText('派活 6 次，写信 6 封');
+  await expect(graphCard.locator('header small')).toContainText('派发 6 次，写信 6 封');
   await expect(graphCard).toContainText('没公开的会话');
 
   await expect(side).toContainText('正在配合');
@@ -401,7 +401,7 @@ test('team view shows busy people, per-person since dates, unrecorded people wit
   await expect(side.locator('button.line')).toHaveCount(0);
 
   await graphCard.locator('svg[data-graph] .graph-edge[aria-label^="没公开的会话 → 写代码"]').dispatchEvent('click');
-  await expect(side.locator('.side-sum')).toContainText('派活 2 次');
+  await expect(side.locator('.side-sum')).toContainText('派发 2 次');
   await expect(side.locator('.side-sum')).not.toContainText('从 ');
   await expect(side.locator('button.line')).toHaveCount(0);
 
@@ -418,18 +418,18 @@ test('team view shows busy people, per-person since dates, unrecorded people wit
   const teamRows = await teamTable.locator('tbody tr').evaluateAll(rows => rows.map(row =>
     Array.from(row.querySelectorAll('th, td')).map(cell => cell.textContent?.trim() ?? ''),
   ));
-  const teamDispatchSum = teamRows.filter(cols => cols[2] === '派活').reduce((sum, cols) => sum + parseInt(cols[3]!, 10), 0);
+  const teamDispatchSum = teamRows.filter(cols => cols[2] === '派发').reduce((sum, cols) => sum + parseInt(cols[3]!, 10), 0);
   expect(teamDispatchSum).toBe(6);
 
-  await card(page, '每天派活和写信').getByRole('button', { name: '看表格', exact: true }).click();
-  await expect(card(page, '每天派活和写信').getByRole('table')).toContainText('无记录');
+  await card(page, '每天派发和写信').getByRole('button', { name: '看表格', exact: true }).click();
+  await expect(card(page, '每天派发和写信').getByRole('table')).toContainText('无记录');
 
   await rangeGroup(page).getByRole('button', { name: '今天', exact: true }).click();
-  await expect(card(page, '每小时派活和写信').locator('header')).not.toContainText('派活从');
+  await expect(card(page, '每小时派发和写信').locator('header')).not.toContainText('派发从');
 
   await rangeGroup(page).getByRole('button', { name: '7 天', exact: true }).click();
   await projectSelect(page).selectOption('team/商城前端');
-  await expect(graphCard.locator('header small')).toContainText('派活 4 次，写信 6 封');
+  await expect(graphCard.locator('header small')).toContainText('派发 4 次，写信 6 封');
   await expect(graphCard.locator('header small')).toContainText('写信不分项目');
 
   await filters(page).getByRole('combobox', { name: 'AIHub', exact: true }).selectOption('out');
@@ -453,7 +453,7 @@ test('phone layout keeps pick bar sticky while scrolling, clears selection, and 
   await page.getByRole('button', { name: /^会话导航/ }).click();
   await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
 
-  const graphCard = card(page, '谁和谁配合');
+  const graphCard = card(page, '协作关系');
   const pickBar = graphCard.locator('.pick-bar');
   await expect(pickBar).toContainText('点一个点或一条线，看它的明细');
   await graphCard.locator('svg[data-graph] .graph-node').filter({ hasText: '商城改版' }).click();

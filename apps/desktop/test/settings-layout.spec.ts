@@ -201,7 +201,7 @@ test('a workspace shows in three tabs: 项目, 基本信息 and 维护', async (
     .toHaveAttribute('aria-current', 'page');
   await tabs.getByRole('tab', { name: '维护' }).click();
   await expect(detail.getByRole('button', { name: '重建', exact: true })).toBeVisible();
-  await expect(detail.getByRole('button', { name: '注销', exact: true })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '移除', exact: true })).toBeVisible();
   await expect(detail.getByRole('textbox', { name: '名称', exact: true })).toBeHidden();
 });
 

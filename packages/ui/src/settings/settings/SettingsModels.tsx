@@ -2,14 +2,13 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
 import { useNow } from '../../kit/session-time.ts';
-import { HostError } from '../../kit/host-login.ts';
 import { Button, ErrorDetail } from '../../kit/ui/index.ts';
 import { installationLabels } from '../../models/useHarnessSetup.ts';
 import { internalProvider } from '../../models/model-label.ts';
 import { candidateHarnesses, errorText, harnessFacts, harnessLabel } from '@polyforge/contract';
 import { effortLabel, sessionEfforts } from '@polyforge/contract';
 import type { Harness, PermissionChoice, PiExtensionsState } from '@polyforge/contract';
-import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
+import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker, ReferenceLinks } from './ConnectionForm.tsx';
 import { isEditableConnection, providerLabel } from '../../models/connection-types.ts';
 import type { ConnectionUse, EditableConnection } from '../../models/connection-types.ts';
 import { GroupField, GroupSelect, InlineField, InlineGroup, InlineSecret, InlineSelect, InlineStatus, InlineSwitch, useInlineGroup,
@@ -84,20 +83,6 @@ export function installationState(setup: SettingsModelProps['harnessSetup'], har
   const state = setup?.pending?.includes(harness) ? 'installing' : error ? 'failed' : updating ? 'ready' : row?.state;
   return { state, updating, version: row?.version, error: error ?? row?.error, detail: error ? undefined : row?.detail,
     startedAt: row?.state === 'installing' ? row.startedAt : undefined };
-}
-
-function referenceJumps(failure: unknown) {
-  const kinds = failure instanceof HostError && Array.isArray(failure.body.referenceKinds) ? failure.body.referenceKinds : [];
-  return { defaults: kinds.includes('defaults'), chain: kinds.includes('chain') };
-}
-
-function ReferenceLinks({ failure, onDefaults, onChain }: { failure?: unknown; onDefaults: () => void; onChain: () => void }) {
-  const jumps = failure ? referenceJumps(failure) : undefined;
-  if (!jumps?.defaults && !jumps?.chain) return null;
-  return <p className="pf-settings-jumps">
-    {jumps.defaults && <button type="button" className="pf-settings-jump" onClick={onDefaults}>去默认值 ›</button>}
-    {jumps.chain && <button type="button" className="pf-settings-jump" onClick={onChain}>去主机默认回退链 ›</button>}
-  </p>;
 }
 
 function useElapsed(startedAt?: number) {
@@ -258,7 +243,9 @@ export function SettingsModels({ props, active, harness: initial, place, account
     section?.scrollIntoView({ block: 'start' });
     section?.querySelector<HTMLElement>('select, button')?.focus({ preventScroll: true });
   }
-  const links = (failure?: unknown) => <ReferenceLinks failure={failure} onDefaults={goToDefaults} onChain={() => onOpenDefaultChain?.()} />;
+  const links = (failure?: unknown) => (
+    <ReferenceLinks failure={failure} onDefaults={goToDefaults} onChain={() => onOpenDefaultChain?.()} />
+  );
 
   function saved<T>(write: ((input: T) => void | Promise<void>) | undefined) {
     return write && (async (input: T) => {

@@ -172,7 +172,7 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
         onChange={event => setTerm(event.target.value)} />}
     </div>}
     {all && rest.length > 0 && <ScrollList>{rest.filter(row => row.name.includes(term.trim())).map(line)}</ScrollList>}
-    {cell.projects?.length === 0 && <SettingBlock><Empty>还没有项目</Empty></SettingBlock>}
+    {cell.projects?.length === 0 && <SettingBlock><Empty>暂无项目</Empty></SettingBlock>}
     <AddRow label="新建项目" groupLabel={`在 ${cellName(cell)} 新建项目`} disabled={!cell.canCreate}
       values={{ name: '', description: '' }} onSave={create}>
       <span ref={form} style={{ position: 'absolute' }} />
@@ -290,7 +290,7 @@ function RepoSection({ data, onWrite }: {
         onRemove={() => write({ action: 'repo-remove', ...target, name: repo.name, was: repo.url })} />)}
     </ul></ScrollList>}
     {project.canManage && reposBlock && <SettingBlock><p className="pf-set-value" role="note">{reposBlock}</p></SettingBlock>}
-    {!repos.length && !editable && <SettingBlock><Empty>还没有仓库</Empty></SettingBlock>}
+    {!repos.length && !editable && <SettingBlock><Empty>暂无仓库</Empty></SettingBlock>}
     {editable && <AddRow label="添加仓库" groupLabel={`添加仓库到 ${project.name}`}
       values={{ name: '', url: '', description: '' }} onSave={draft => write({ action: 'repo-add', ...target, name: draft.name,
         url: draft.url, ...(draft.description ? { description: draft.description } : {}) })}>
@@ -377,7 +377,7 @@ function UserPicker({ profile, members }: { profile: string; members: readonly P
   const counts = new Map<string, number>();
   for (const user of users) counts.set(user.displayName, (counts.get(user.displayName) ?? 0) + 1);
   return <>
-    <span className="pf-inline-control"><input className="pf-inline-input" aria-label="用户" value={draft.query} placeholder="名字" spellCheck={false}
+    <span className="pf-inline-control"><input className="pf-inline-input" aria-label="用户" value={draft.query} placeholder="名称" spellCheck={false}
       autoComplete="off" readOnly={saving} onChange={event => { set('query', event.target.value); set('user', ''); }} /></span>
     <div className="pf-projects-picker">
     {searching && <p className="pf-settings-muted" role="status">正在搜索…</p>}

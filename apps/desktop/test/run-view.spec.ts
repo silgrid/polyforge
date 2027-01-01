@@ -300,7 +300,7 @@ test('步骤浮框: 它派出去的子 agent 要你确认时，在只读的浮�
   await connect(page);
   expect((await page.request.post('/__fixture/dialog', { data: { id: 'by-step', dialog: { id: 'lint', method: 'confirm', title: '运行这条命令？', message: 'npm run lint' } } })).ok()).toBe(true);
   await (await openWorkItem(page)).getByRole('button', { name: /正在运行的步骤/ }).click();
-  const popover = page.locator('.run-step-popover:visible'), asked = popover.locator('.session-dialog').filter({ hasText: '子 agent「核对两处说法」' });
+  const popover = page.locator('.run-step-popover:visible'), asked = popover.locator('.session-dialog').filter({ hasText: '子代理「核对两处说法」' });
   await expect(asked).toContainText('npm run lint', { timeout: 15_000 });
   await expect(popover.locator('textarea')).toHaveCount(0);
   const answered = page.waitForRequest(request => request.method() === 'POST' && request.url().includes('by-step'));
@@ -863,7 +863,7 @@ test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的
   await expect(butler.getByText(/系统通知|派发说明/)).toHaveCount(0);
 
   await expect(butler).not.toContainText('"kind"');
-  await event.getByRole('button', { name: '看原文' }).click();
+  await event.getByRole('button', { name: '查看原文' }).click();
   await expect(event.locator('pre')).toHaveText(handed);
   await event.getByRole('button', { name: '复制', exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(handed);
@@ -1366,7 +1366,7 @@ test('步骤会话: 派活只写步骤、轮次和票的标题，点开看全文
   const dispatch = from(popover, '系统 · 派发任务');
   await expect(dispatch.locator('.session-message-text')).toHaveText('构建 · 第 1 轮：车道改到本地');
   await expect(popover).not.toContainText('主机派发的说明原文');
-  await dispatch.getByRole('button', { name: '看全文' }).click();
+  await dispatch.getByRole('button', { name: '查看全文' }).click();
   await expect(dispatch.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true');
   await expect(dispatch.locator('pre')).toHaveText(brief);
   await expect(from(popover, '你').locator('.session-message-text')).toHaveText('按建议：跑一遍');
@@ -1382,7 +1382,7 @@ test('打开的步骤会话在票管家会话读到之后还开着，展开的�
   const detail = await openWorkItem(page);
   await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
   const popover = page.locator('.run-step-popover:visible');
-  await from(popover, '系统 · 派发任务').getByRole('button', { name: '看全文' }).click();
+  await from(popover, '系统 · 派发任务').getByRole('button', { name: '查看全文' }).click();
   answer.resolve();
   await expect(detail.locator('.ticket-butler-session .run-running-row')).toBeVisible();
   await expect(popover.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true');
@@ -1446,14 +1446,14 @@ test('票管家和步骤会话: 被完成通知唤醒后的过程收成一行，
       await patient(root.locator('.session-working')).toBeVisible();
       return;
     }
-    await patient(line).toHaveAccessibleName(/^过程详情：\s*核对交接 · 子 agent 已完成 · 2 次工具调用$/);
+    await patient(line).toHaveAccessibleName(/^过程详情：\s*核对交接 · 子代理已完成 · 2 次工具调用$/);
     await patient(root.locator('details.session-tool, .session-notice-row')).toHaveCount(0);
     await line.click();
     await patient(root.locator('details.session-tool')).toHaveCount(2);
     await patient(root.locator('.session-notice-row')).toHaveCount(1);
     await line.click();
   };
-  await check(butler, '别的步骤', false);
+  await check(butler, '其他步骤', false);
   await shot(page, '票管家');
   await stepCell(page, '审查').click();
   await check(stepFlyout(page), '系统 · 派发任务', true);

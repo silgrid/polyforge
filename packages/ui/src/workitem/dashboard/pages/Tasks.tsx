@@ -15,7 +15,7 @@ import type { TaskDefRow, TasksModel } from './tasks-model.ts';
 import './tasks.css';
 
 const RUNS_PER_PAGE = 8;
-const DEF_COLUMNS = ['名字', '多久一次', '最近几次', '成了几次', '一次多久', '下次'] as const;
+const DEF_COLUMNS = ['名称', '多久一次', '最近几次', '成了几次', '一次多久', '下次'] as const;
 const RUN_COLUMNS = ['任务', '走到第几步', '结果', '用了多久', '什么时候'] as const;
 
 type CardCtx = { page: DashboardPageProps; model: TasksModel };

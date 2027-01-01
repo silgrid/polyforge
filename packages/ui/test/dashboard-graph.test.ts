@@ -396,7 +396,7 @@ test('RelationGraph renders SVG marks, show-all button, and screen-reader table'
   assert.match(tableHtml, /class="dash-twin"/);
   assert.match(tableHtml, /订单重构主会话/);
   assert.match(tableHtml, /写代码/);
-  assert.match(tableHtml, /派活/);
+  assert.match(tableHtml, /派发/);
   assert.match(tableHtml, /写信/);
   assert.match(tableHtml, /运行中/);
   assert.doesNotMatch(tableHtml, /<th scope="row">林晨<\/th><td>订单重构主会话<\/td>/);

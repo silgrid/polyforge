@@ -128,13 +128,13 @@ test('团队 picks an external AIHub and follows projects; 用量 marks 这台�
   await expect(hubSelect(page)).toHaveValue('out');
   await expect(projectSelect(page)).toHaveValue('out/会员小程序');
   await expect(projectSelect(page).locator('option')).toHaveText(['全部项目', '会员小程序', '活动页']);
-  await expect(board(page).getByRole('region', { name: '每个人手上的活', exact: true }).getByRole('article')).toHaveCount(3);
+  await expect(board(page).getByRole('region', { name: '成员进行中的工单', exact: true }).getByRole('article')).toHaveCount(3);
   await expect.poll(() => requests.some(req => req.path === '/api/dashboard/team' && req.params.profile === 'out')).toBe(true);
   await expect.poll(() => requests.some(req => req.path === '/api/dashboard/tickets' && req.params.profile === 'out' && req.params.scope === 'team')).toBe(true);
 
   await saved(page, () => hubSelect(page).selectOption('team'));
   await expect(projectSelect(page)).toHaveValue('');
-  await expect(board(page).getByRole('region', { name: '每个人手上的活', exact: true }).getByRole('article')).toHaveCount(5);
+  await expect(board(page).getByRole('region', { name: '成员进行中的工单', exact: true }).getByRole('article')).toHaveCount(5);
 
   await nav(page).getByRole('button', { name: /^总览/ }).click();
   await projectSelect(page).selectOption('own/个人笔记');
@@ -142,7 +142,7 @@ test('团队 picks an external AIHub and follows projects; 用量 marks 这台�
   await expect(projectSelect(page)).toHaveValue('');
 
   await saved(page, () => nav(page).getByRole('button', { name: /^用量/ }).click());
-  await expect(filters(page).getByRole('heading', { level: 2 })).toHaveText('用量这台主机');
+  await expect(filters(page).getByRole('heading', { level: 2 })).toHaveText('用量此主机');
   await expect(scopeGroup(page)).toHaveCount(0);
   await expect(hubSelect(page)).toHaveCount(0);
   await expect(filters(page).getByRole('button', { name: /个智能体在跑/ })).toBeVisible();

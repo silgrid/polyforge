@@ -77,14 +77,14 @@ export function CommentThread({ path, place, comments, reload, className = '', o
         {target && <div className="comment-quote"><p>回复 <strong>{target.author}</strong>（{dateMinute(target.createdAt)}）：{excerpt(target.body)}</p></div>}
         <FoldedMarkdown className="comment-body" text={comment.body} />
       </li>;
-    })}</ol> : <p className="comment-none">还没有评论</p>}
+    })}</ol> : <p className="comment-none">暂无评论</p>}
     <form className="comment-form" onSubmit={event => { event.preventDefault(); void send(); }}>
       {replyTo && <div className="comment-replying"><p>回复 {replyTo.author}：{excerpt(replyTo.body)}</p>
         <button type="button" className="shell-button comment-link" data-tap="wide" disabled={sending} onClick={() => reply()}>取消</button></div>}
       <textarea ref={attach} rows={2} aria-label="写一条评论" placeholder="写一条评论…" value={text} readOnly={sending}
         onChange={event => keep(path, { text: event.target.value, replyTo })} />
       <div className="comment-send">
-        {onOpenRunning && <p>这张工单正在跑，它看不到评论。要对它说话，去<span className="comment-running">「<button type="button" onClick={onOpenRunning}>在跑的工作流</button>」</span>里的对话。</p>}
+        {onOpenRunning && <p>这张工单正在运行，看不到评论。要对它说话，请前往<span className="comment-running">「<button type="button" onClick={onOpenRunning}>运行中的工作流</button>」</span>里的对话。</p>}
         <Button kind="primary" type="submit" busy={sending} disabled={!unsent}>评论</Button>
       </div>
       {error && <ErrorDetail className="comment-error">{error}</ErrorDetail>}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { errorText } from '@polyforge/contract';
 import { dateMinute } from '../../kit/format.ts';
+import { HostError } from '../../kit/host-login.ts';
 import { Button, ConfirmDialog, ErrorDetail, toast, useClosed } from '../../kit/ui/index.ts';
 import { piKeyProviders, protocolLabels, protocols, providerLabel } from '../../models/connection-types.ts';
 import type { ConnectionUse, ConnectionDraft, ConnectionEdit, ConnectionHarness, ConnectionModelPick, ConnectionProtocol, EditableConnection, ModelProbe,
@@ -15,6 +16,20 @@ import type { ProbeState } from '../../models/model-picker.tsx';
 import type { SettingsPiAuthorization } from '../../models/settings-types.ts';
 import { SettingBlock, SettingRow } from '@polyforge/ui/kit/components';
 import './connections.css';
+
+function referenceJumps(failure: unknown) {
+  const kinds = failure instanceof HostError && Array.isArray(failure.body.referenceKinds) ? failure.body.referenceKinds : [];
+  return { defaults: kinds.includes('defaults'), chain: kinds.includes('chain') };
+}
+
+export function ReferenceLinks({ failure, onDefaults, onChain }: { failure?: unknown; onDefaults: () => void; onChain: () => void }) {
+  const jumps = failure ? referenceJumps(failure) : undefined;
+  if (!jumps?.defaults && !jumps?.chain) return null;
+  return <p className="pf-settings-jumps">
+    {jumps.defaults && <button type="button" className="pf-settings-jump" onClick={onDefaults}>去默认值 ›</button>}
+    {jumps.chain && <button type="button" className="pf-settings-jump" onClick={onChain}>去主机默认回退链 ›</button>}
+  </p>;
+}
 
 const protocolOptions = protocols.map(value => ({ value, label: protocolLabels[value] }));
 const nameCheck = (value: string) => !value ? '请输入显示名称。' : value.length > 60 ? '显示名称最多 60 个字符。' : undefined;

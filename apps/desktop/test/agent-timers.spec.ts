@@ -165,7 +165,7 @@ test('every last-run state renders and opens its session; duty, ask, deregistere
   await expect(rows.nth(2).getByRole('button', { name: /上次 .+ · 等你回答/ })).toBeVisible();
   await expect(rows.nth(3).getByRole('button', { name: /上次 .+ · 停下了没做完/ })).toBeVisible();
 
-  await expect(rows.nth(4)).toContainText('deleted-dir（已注销）');
+  await expect(rows.nth(4)).toContainText('deleted-dir（已移除）');
   await expect(rows.nth(4)).toContainText(otherZone);
   await expect(rows.nth(4)).toContainText(`上次 昨天 ${expectedClock(goneLastAt, otherZone)}`);
   await expect(rows.nth(4).locator('.agents-timer-link')).toHaveCount(0);

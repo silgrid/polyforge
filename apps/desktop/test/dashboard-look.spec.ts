@@ -73,7 +73,7 @@ for (const [theme, label] of lookThemes) {
     await expectReadable(card(page, '今天').locator('svg.dash-plot'), `${label} 智能体时间轴`, 4);
 
     await nav(page).getByRole('button', { name: /^协作/ }).click();
-    await expectReadable(card(page, '谁和谁配合').locator('svg.graph-plot'), `${label} 协作关系图`, 6);
+    await expectReadable(card(page, '协作关系').locator('svg.graph-plot'), `${label} 协作关系图`, 6);
     await expectReadable(card(page, '写代码和审查来回几轮').locator('svg.dash-plot'), `${label} 协作轮数柱`, 3);
 
     await nav(page).getByRole('button', { name: /^团队/ }).click();

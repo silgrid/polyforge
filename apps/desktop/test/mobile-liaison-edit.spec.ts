@@ -49,7 +49,7 @@ async function changeAndRestart(page: Page) {
   await expect(dialog.getByRole('button', { name: '交接', exact: true })).toBeInViewport({ ratio: 1 });
   await shot(page, '手机-联络员-自己写说明');
   await dialog.getByRole('button', { name: '取消' }).tap();
-  await restart(talk(page)).getByRole('button', { name: '再试一次' }).tap();
+  await restart(talk(page)).getByRole('button', { name: '重试' }).tap();
   await finishRestart(page, 'liaison-1');
   await expect(restart(talk(page))).toHaveCount(0);
   await expect(talk(page).getByRole('textbox', { name: '消息', exact: true })).toBeVisible();

@@ -17,8 +17,8 @@ export function ticketIdleNote(entry: Pick<DrawerTicketEntry, 'ticket' | 'work'>
 
 export function trailEmptyText(ticket: Pick<DashTicket, 'started' | 'closed'>): string {
   return ticket.started === undefined && ticket.closed === undefined
-    ? '还没开工，前面还有工单在做。'
-    : '没有记到派活记录。';
+    ? '尚未开工，前面还有工单进行中。'
+    : '没有记到派发记录。';
 }
 
 type Props = {
@@ -38,7 +38,7 @@ function trailHeading(row: TrailRow): string {
   if (row.kind === 'closed') return '关工单';
   if (row.kind === 'wait') return row.from ? `${row.from} 等你` : '等你答复';
   if (row.kind === 'returned') return `${row.from ?? '审查'} → ${row.to ?? '执行'}`;
-  return [row.from, row.to].filter(Boolean).join(' → ') || '派活';
+  return [row.from, row.to].filter(Boolean).join(' → ') || '派发';
 }
 
 function trailTone(row: TrailRow): string {
@@ -98,7 +98,7 @@ function TimeTrail({ rows, now, onOpenSession, renderSessionMark }: {
   onOpenSession: (id: string) => void;
   renderSessionMark: Props['renderSessionMark'];
 }) {
-  if (rows.length === 0) return <p className="blank">没有可比较用时的派活记录。</p>;
+  if (rows.length === 0) return <p className="blank">没有可比较用时的派发记录。</p>;
   const longest = Math.max(1, ...rows.map(row => Math.max(0, turnEnd(row, now) - row.at)));
   return <ol className="story">
     {rows.map((row, index) => {

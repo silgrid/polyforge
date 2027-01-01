@@ -103,7 +103,7 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   await app.getByRole('button', { name: '安卓 App', exact: true }).click();
   await expect(app).toContainText('签名证书 SHA-256尚未发布');
   await app.getByRole('button', { name: '安卓 App', exact: true }).click();
-  await expect(block(page).getByText('还没有添加手机', { exact: true })).toBeVisible();
+  await expect(block(page).getByText('暂无手机', { exact: true })).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
   await shoot(page, testInfo, 'empty');
 

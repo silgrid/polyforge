@@ -120,7 +120,7 @@ test('one that failed says why; it may be tried again, or the note written by ha
   await open(page, { timers: ['看一眼线上报错，'.repeat(60)], first: { handover: { ...past, failed: 'API Error: 529' } } });
   await chip(page).click();
   await expect(pop(page)).toContainText('没交接成：API Error: 529。');
-  await expect(pop(page).getByRole('button')).toHaveText(['自己写说明', '再试一次']);
+  await expect(pop(page).getByRole('button')).toHaveText(['自己写说明', '重试']);
   await pop(page).getByRole('button', { name: '自己写说明' }).click();
   await expect(body(page)).toBeFocused();
   await expect(dialog(page).getByRole('button', { name: '交接', exact: true })).toBeDisabled();

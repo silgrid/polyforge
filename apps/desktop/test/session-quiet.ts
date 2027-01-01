@@ -125,14 +125,14 @@ export async function runningSubagentsFold(page: Page, request: APIRequestContex
   await expect(items).toHaveText([/核对第 1 部分/, /核对第 2 部分/, /核对第 3 部分/]);
   await expect(thread(page).getByRole('article').filter({ hasText: '三个子 agent 已在后台核对' })).toBeVisible();
   await expect(fold(page)).toHaveCount(1);
-  await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*1 条消息 · 3 个子 agent$/);
+  await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*1 条消息 · 3 个子代理$/);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
   const group = thread(page).locator('.session-tools > .session-tool-group');
   await expect(group.locator('details.session-tool .session-tool-status')).toHaveText(['运行中', '运行中', '运行中']);
 
   await items.nth(1).getByRole('button').click();
   if (detail) {
-    const panel = page.getByRole('dialog', { name: '子 agent 详情' });
+    const panel = page.getByRole('dialog', { name: '子代理详情' });
     await expect(panel.getByRole('heading', { level: 2 })).toHaveText('核对第 2 部分');
     await panel.getByRole('button', { name: '定位' }).click();
   }
@@ -149,7 +149,7 @@ export async function runningSubagentsFold(page: Page, request: APIRequestContex
   await expect(runningCount(page)).toHaveCount(0);
   await expect(group).toHaveCount(0);
   await fold(page).click();
-  await expect(thread(page).locator('.session-process-body').getByRole('region', { name: '子 agent' }).locator('.session-tool-status')).toHaveText(['已完成', '已完成', '已完成']);
+  await expect(thread(page).locator('.session-process-body').getByRole('region', { name: '子代理' }).locator('.session-tool-status')).toHaveText(['已完成', '已完成', '已完成']);
 }
 
 export async function backgroundLanes(page: Page, request: APIRequestContext, shot?: (name: string) => string) {
@@ -179,7 +179,7 @@ export async function backgroundLanes(page: Page, request: APIRequestContext, sh
 
   const reply = thread(page).getByRole('article').filter({ hasText: answer.content[0].text });
   const folded = async (pass: string) => {
-    await expect(fold(page), pass).toHaveAccessibleName(/^过程详情：\s*4 个子 agent$/);
+    await expect(fold(page), pass).toHaveAccessibleName(/^过程详情：\s*4 个子代理$/);
     await expect(fold(page), pass).toHaveAttribute('aria-expanded', 'false');
     await expect(reply, pass).toBeVisible();
     await expect(thread(page).locator('.session-process-body'), pass).toHaveCount(0);
@@ -350,7 +350,7 @@ export async function subagentWaiting(page: Page, request: APIRequestContext) {
   await expect(items.first().locator('.session-running-time')).toHaveText(/^\d+ 秒$/);
   await expect(items.first().locator('.session-running-name')).toHaveText('跑门禁');
   await items.first().getByRole('button').click();
-  const panel = page.getByRole('dialog', { name: '子 agent 详情' });
+  const panel = page.getByRole('dialog', { name: '子代理详情' });
   const waiting = panel.getByRole('region', { name: '等待的后台任务' });
   await expect(waiting.getByRole('heading')).toHaveText(/^等待后台任务（2）· 已等 \d+ 秒$/);
   await expect(waiting.getByRole('listitem')).toHaveCount(2);

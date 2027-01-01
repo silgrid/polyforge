@@ -61,7 +61,7 @@ function toolAction(name: string, args?: ToolArgs): { verb: string; subject?: st
     case 'ls': case 'workspace_list': return action('列出', path);
     case 'webfetch': return action('获取', argText(args, 'url'));
     case 'websearch': return action('搜索网页', argText(args, 'query'));
-    case 'agent': case 'task': return action('子 agent ·', argText(args, 'description'));
+    case 'agent': case 'task': return action('子代理 ·', argText(args, 'description'));
     case 'todowrite': return { verb: '更新计划任务' };
   }
 }
@@ -185,7 +185,7 @@ function AgentCard({ run, settled }: { run: ToolRun; settled: boolean }) {
         })}</ol>
       </>}
       {agent.result && <><p>{agent.status === 'running' ? '最新输出' : '结果摘要'}</p>
-        <pre tabIndex={0} aria-label="子 agent 结果">{agent.result}</pre></>}
+        <pre tabIndex={0} aria-label="子代理结果">{agent.result}</pre></>}
       {(run.result ?? run.partial) && (run.status === 'error' || (!agent.result && !agent.background)) && <ResultBlock run={run} />}
       {run.worktree && <CardWorktree worktree={run.worktree} running={agent.status === 'running' && !unconfirmed} />}
     </div>
@@ -324,7 +324,7 @@ function answerView(value: Message) {
 
 export type MessageLook = { switched: boolean; final: boolean; overview?: string };
 
-const noticeSource = { background_task: '后台任务', subagent: '子 agent', compaction: '上下文', wake: '', error: '模型错误', account: '账号' };
+const noticeSource = { background_task: '后台任务', subagent: '子代理', compaction: '上下文', wake: '', error: '模型错误', account: '账号' };
 const noticeIcons = { background_task: 'terminal', subagent: 'spark', compaction: 'flow', wake: 'terminal', error: 'warning', account: 'terminal' } as const;
 
 export type NoticeTarget = (id: string) => ToolRun | undefined;
@@ -549,8 +549,8 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
         const group: Row[] = [];
         for (; list[index]?.agent; index++) group.push(list[index]);
         index--;
-        nodes.push(<section key={`agents:${run?.key ?? row.key}`} className="session-tool-group" aria-label="子 agent">
-          <h3>子 agent</h3>
+        nodes.push(<section key={`agents:${run?.key ?? row.key}`} className="session-tool-group" aria-label="子代理">
+          <h3>子代理</h3>
           {group.map(({ run, started }) => run ? card(run, false) : <StartedAgentCard key={cardKey(started!)} card={started!} onOpen={openStarted(started!.row.id)} />)}
         </section>);
       } else if (notice) {
@@ -574,7 +574,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
       const work = parseNotice(notice.text);
       const { title, label, card } = noticeTitle(notice.text, noticeTarget);
       return { title: 'session' in notice && work && work.kind !== 'compaction' ? work.label : label ?? (card && title),
-        ...(work && work.kind !== 'compaction' ? { kind: work.kind === 'agent' ? '子 agent ' : '后台任务', state: noticeState(work) } : {}) };
+        ...(work && work.kind !== 'compaction' ? { kind: work.kind === 'agent' ? '子代理' : '后台任务', state: noticeState(work) } : {}) };
     });
     const over = (run: ToolRun) => (run.agent && run.agent.status !== 'running') || history.notices?.some(({ text }) => {
       const work = parseNotice(text);
@@ -639,7 +639,7 @@ export function runningCall(runs: ToolRuns): RunningCall | undefined {
   const action = toolAction(last.name, last.args);
   const tool = last.name.replace(/^mcp__.+?__/, '').toLowerCase();
   const work = tool === 'agent' || tool === 'task'
-    ? `正在等子 agent${action?.subject ? `：${action.subject}` : ''}`
+    ? `正在等子代理${action?.subject ? `：${action.subject}` : ''}`
     : action ? `正在${action.verb}${action.subject ? `：${action.subject}` : ''}`
     : `正在用 ${last.name}`;
   return { label: `${work}${running.length > 1 ? ` · 等 ${running.length} 项` : ''}`, startedAt: last.startedAt };

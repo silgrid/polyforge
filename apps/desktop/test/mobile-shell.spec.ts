@@ -72,7 +72,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
   expect(await page.evaluate(() => (window as { __pfBackSubscriptions?: number }).__pfBackSubscriptions)).toBe(1);
   await expect(tool(page, '文件')).toBeVisible();
-  await expect(tool(page, '在跑的工作流')).toBeVisible();
+  await expect(tool(page, '运行中的工作流')).toBeVisible();
   expect((await navButton(page).boundingBox())!.height).toBeGreaterThanOrEqual(32);
   await shot(page, info, '01-home');
   expect(await pressBack(page)).toBe(false);
@@ -324,7 +324,7 @@ test('a new session with no Harness in the Android shell says so and opens 设�
 
 test('a new session closes the panel over it', async ({ page }) => {
   await signIn(page);
-  await tool(page, '在跑的工作流').click();
+  await tool(page, '运行中的工作流').click();
   const panels = page.locator('#workstation-panels');
   await expect(panels).toBeVisible();
   await navButton(page).click();
@@ -402,7 +402,7 @@ test('the Android shell\'s top bar holds six 36 px tools, both run panels first;
     const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
     await expect(tools).toHaveCount(6);
     expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-      .toEqual(['在跑的工作流', '票队列', '团队消息', '文件', '系统通知', '主题：跟随系统']);
+      .toEqual(['运行中的工作流', '工单队列', '团队消息', '文件', '系统通知', '主题：跟随系统']);
     const width = page.viewportSize()!.width;
     const boxes = [];
     for (const button of await tools.all()) {
@@ -461,7 +461,7 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     const menu = page.getByRole('banner').locator('.shell-station-menu');
     const summary = menu.locator('summary');
     await expect(summary).toBeVisible();
-    expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '在跑的工作流').boundingBox())!.x);
+    expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '运行中的工作流').boundingBox())!.x);
     await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(6);
     await fitsWidth(page);
     await expect(summary).toHaveAccessibleName('切换主机，当前为 开发机');
@@ -651,7 +651,7 @@ test('back closes the overlays top first: dialog, menu, drawer, panel, then hist
   expect(await pressBack(page)).toBe(true);
   await expect(rail(page)).toBeHidden();
 
-  await tool(page, '在跑的工作流').click();
+  await tool(page, '运行中的工作流').click();
   const jobs = page.getByRole('complementary', { name: '在跑的工作流', exact: true });
   await expect(jobs).toBeVisible();
   expect(await pressBack(page)).toBe(true);

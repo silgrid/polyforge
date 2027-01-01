@@ -658,7 +658,7 @@ test('the settings stand beside the sessions, below them where there is no room,
 
   await page.reload();
   await page.setViewportSize({ width: 1100, height: 900 });
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '在跑的工作流', exact: true }).click();
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true }).click();
   await expect(detail(page)).toHaveCount(0);
   await row(page, '整理发布说明').click();
   await expect(list(page)).toBeHidden();
@@ -822,7 +822,7 @@ test.describe('on a phone', () => {
       polyforgeAndroid.onmessage({ data: JSON.stringify({ t: 'back', id: 'back-1' }) });
     });
     const panel = page.getByRole('complementary', { name: '在跑的工作流', exact: true });
-    await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '在跑的工作流', exact: true }).click();
+    await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true }).click();
     await expect(panel).toBeVisible();
     await back();
     await expect(panel).toBeHidden();

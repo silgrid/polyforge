@@ -286,7 +286,7 @@ test('a ticket\'s conversation with its butler slides the same @phone-390-only',
   await page.addInitScript(inset => { (window as unknown as App).__pfNavInset = inset; }, bar);
   await openPhoneApp(page, { ...phoneReset, butler: world({ wi: 'wi_a', waiting: true }) });
   await longTicket(page, 'butler-wi_a');
-  await tool(page, '在跑的工作流').click();
+  await tool(page, '运行中的工作流').click();
   await cardOf(page, 'polyforge#500').click();
   await expect(page.getByText('第 39 条记录', { exact: true })).toBeVisible();
   await expect(page.locator('.run-conv .run-asks')).toBeVisible();

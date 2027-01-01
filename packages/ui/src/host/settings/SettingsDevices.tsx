@@ -211,7 +211,7 @@ const deviceBadges = (device: PairedDevice) => <>{device.current && <StatusBadge
 
 function DesktopRows({ list, pending, onRemove }: { list: DeviceList; pending: boolean; onRemove: (device: PairedDevice) => void }) {
   const fold = useFold();
-  if (!list.devices.length) return <SettingBlock><Empty>还没有添加手机</Empty></SettingBlock>;
+  if (!list.devices.length) return <SettingBlock><Empty>暂无手机</Empty></SettingBlock>;
   return <ScrollList>{list.devices.map(device => <FoldRow key={device.id} {...fold(device.id)} role="group" aria-label={device.name}
     name={<>{device.name} {deviceBadges(device)}</>} note={`最近登录 ${dateTime(device.lastSeenAt)}`}
     control={<RemoveButton label={`移除 ${device.name}`} disabled={pending} onClick={() => onRemove(device)} />}>
@@ -220,7 +220,7 @@ function DesktopRows({ list, pending, onRemove }: { list: DeviceList; pending: b
 }
 
 function DeviceRows({ list, pending, onRemove }: { list: DeviceList; pending: boolean; onRemove: (device: PairedDevice) => void }) {
-  if (!list.devices.length) return <Empty>还没有添加手机</Empty>;
+  if (!list.devices.length) return <Empty>暂无手机</Empty>;
   return <>
     <ul className="pf-settings-devices-list" aria-label="已添加的手机">
       {list.devices.map(device => <li key={device.id} className="pf-set-card pf-settings-devices-row" aria-label={device.name}>

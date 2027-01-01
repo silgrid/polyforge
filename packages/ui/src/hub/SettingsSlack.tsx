@@ -91,7 +91,7 @@ function MyAccount({ profile, bound, code, onCode, onUnbound }: {
     <SettingRow label={<span>我的 Slack</span>} error={action.error}>
       <code className="pf-set-mono pf-users-key">{command}</code>
       <CopyButton className="pf-set-link" title="复制这一句" text={command} />
-      <Button size="small" disabled={action.pending} onClick={take}>重新拿一个</Button>
+      <Button size="small" disabled={action.pending} onClick={take}>重新获取</Button>
     </SettingRow>
     <SettingBlock><p className="pf-settings-muted" role="note">在 Slack 任意聊天的输入框里发出这一句就绑好了，10 分钟内有效。</p></SettingBlock>
   </>;

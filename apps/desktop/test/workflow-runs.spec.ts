@@ -9,7 +9,7 @@ test.describe.configure({ timeout: 60_000 });
 
 const ticket = { wi: 'wi_a', slug: 'polyforge#500', goal: '登录页修复' };
 const question = '这份周报按什么排？', options = [{ id: 'by-time', label: '按时间排', recommended: true }, { id: 'by-person', label: '按人排' }];
-const red = (page: Page, name?: '票队列') => tool(page, name).locator('.shell-tool-attention-count');
+const red = (page: Page, name?: '工单队列') => tool(page, name).locator('.shell-tool-attention-count');
 const waiting = (page: Page) => pane(page).getByRole('region', { name: '卡住了，等你' });
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const session = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
@@ -60,7 +60,7 @@ test('没关联 AIHub 也看得到在跑的，不拿去关联的提示挡住它'
   await openPane(page, withRuns(world(), { wi: 'run_7', title: '周报' }));
   await expect(cardOf(page, 'note · run_7')).toBeVisible();
   await expect(pane(page).getByText('尚未关联 AIHub · 项目')).toHaveCount(0);
-  await page.getByRole('button', { name: /^票队列/ }).click();
+  await page.getByRole('button', { name: /^工单队列/ }).click();
   await expect(pane(page).getByText('尚未关联 AIHub · 项目')).toBeVisible();
 });
 
@@ -100,7 +100,7 @@ test('只有子 agent 等确认：那次运行算一张红的，两个在等也�
   await expect(waiting(page)).toContainText('子 agent 等你确认');
   await cardOf(page, 'note · run_7').click();
   await stepCell(page, 'write').click();
-  const asked = stepFlyout(page).locator('.session-dialog').filter({ hasText: '子 agent「查上周的票」' });
+  const asked = stepFlyout(page).locator('.session-dialog').filter({ hasText: '子代理「查上周的票」' });
   const answered = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/api/agent/by-1'));
   await asked.getByRole('button', { name: '允许' }).click();
   await answered;
@@ -200,7 +200,7 @@ test('右侧栏把页面挤窄时先收起工作流列表，「返回列表」�
   const list = page.getByRole('navigation', { name: '工作流列表' });
   const title = detail.getByRole('heading', { name: 'ship' });
   await expect(list).toBeVisible();
-  await tool(page, '票队列').click();
+  await tool(page, '工单队列').click();
   await expect(list).toBeHidden();
   await expect(title).toBeVisible();
   expect(await detail.evaluate(node => node.clientWidth === node.parentElement!.clientWidth)).toBe(true);
@@ -209,7 +209,7 @@ test('右侧栏把页面挤窄时先收起工作流列表，「返回列表」�
   await detail.getByRole('button', { name: '返回列表' }).click();
   await expect(list).toBeVisible();
   await expect(detail).toBeHidden();
-  await tool(page, '票队列').click();
+  await tool(page, '工单队列').click();
   await expect(title).toBeVisible();
   await expect(list).toBeVisible();
   await detail.getByRole('button', { name: '去票队列' }).click();
@@ -259,9 +259,9 @@ test('结果信：点「看这次运行」各自打开对的那个，没能开�
   await expect(conversation(page).getByRole('heading', { name: '周报' })).toBeVisible();
   await expect(letters.filter({ hasText: '没能开跑' }).getByRole('button', { name: '打开工单' })).toBeVisible();
   const background = session(page).locator('.session-background');
-  await expect(background).toHaveAccessibleName('后台：2 个子 agent、任务或工作流在运行');
+  await expect(background).toHaveAccessibleName('后台：2 个子代理、任务或工作流在运行');
   await background.click();
-  const list = page.getByRole('list', { name: '运行中的子 agent 和任务' });
+  const list = page.getByRole('list', { name: '运行中的子代理和任务' });
   await expect(list.getByRole('button')).toHaveText([/note · run_7 周报/, /polyforge#500 登录页修复/]);
   await list.getByRole('button', { name: /polyforge#500/ }).click();
   await expect(conversation(page).getByRole('heading', { name: '登录页修复' })).toBeVisible();
@@ -271,7 +271,7 @@ test('结果信：点「看这次运行」各自打开对的那个，没能开�
 test('票队列：红色数字对，已开跑的能「去看」，在排队的留在原处；刷新页面后还是原来那个面板', async ({ page }) => {
   await openPane(page, { ...queueWorld(), cards: [...queueWorld().cards, ...world(ticket).cards], runs: world(ticket).runs });
   await expect(red(page)).toHaveCount(0);
-  await expect(red(page, '票队列')).toHaveText('4');
+  await expect(red(page, '工单队列')).toHaveText('4');
   await toQueue(page);
   const start = (ref: string) => pane(page).getByRole('listitem').filter({ hasText: ref }).getByRole('button', { name: /开跑/ });
   await page.route('**/api/polyforge/prep', route => route.fulfill({ json: { ok: true, action: 'submit', state: 'queued', queuedReason: 'waiting for a free execution slot' } }), { times: 1 });

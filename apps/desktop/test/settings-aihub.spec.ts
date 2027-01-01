@@ -176,7 +176,7 @@ test('no project yet: nothing in red', async ({ page }, testInfo) => {
     executionDisabled: true, executionDisabledReason: 'no-workspace' })], canAddCells: true, canWriteCells: true }, projects: { cells: [teamHub([])] } });
   await aihubRows(page).filter({ hasText: 'team' }).click();
   await settingsTab(page, '项目').click();
-  await expect(detail(page).getByText('还没有项目', { exact: true })).toBeVisible();
+  await expect(detail(page).getByText('暂无项目', { exact: true })).toBeVisible();
   for (const name of ['连接', '高级', '项目']) {
     await settingsTab(page, name).click();
     await expect(detail(page).locator('.pf-settings-error')).toHaveCount(0);

@@ -211,7 +211,7 @@ test('in a 900 px window the right panel over the conversation ends above the te
   await page.setViewportSize({ width: 900, height: 760 });
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  await topTools(page).getByRole('button', { name: '在跑的工作流', exact: true }).click();
+  await topTools(page).getByRole('button', { name: '运行中的工作流', exact: true }).click();
   await expect(page.locator('#workstation-panels')).toBeVisible();
   await terminalButton(page).click();
   await expect(shell(page).getByRole('status')).toHaveText('已连接');

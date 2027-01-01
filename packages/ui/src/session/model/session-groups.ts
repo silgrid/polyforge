@@ -25,7 +25,7 @@ export const stepStarter = ({ fromStep }: Session) => fromStep && (fromStep.step
 export const conversationHarnesses = (sessions: readonly Session[], row: Session) =>
   [...new Set([row, ...sessions.filter(other => latestStretchOf(sessions, other).id === row.id)].map(({ harness }) => harnessLabel(harness)))];
 
-export const removedWorkspaceLabel = '已注销';
+export const removedWorkspaceLabel = '已移除';
 
 export const workspaceKey = (path: string) => `w:${path}`;
 export const deletedKey = (name: string) => `x:${name}`;

@@ -55,7 +55,7 @@ async function walk(page: Page, size: string, phone: boolean) {
   for (const [n, count] of [[711, 0], [713, 0], [714, 1]] as const) await expect(start(n)).toHaveCount(count);
   await shot(page, `${size}-在跑的工作流队列-就绪`);
 
-  await tool(page, '票队列').click();
+  await tool(page, '工单队列').click();
   await expect(pane(page)).toBeHidden();
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('button', { name: '工单入口', exact: true }).click();

@@ -79,7 +79,7 @@ function UserList({ cell, revision }: { cell: UsersCell; revision: number }) {
 function NewUserFields() {
   const { draft } = useInlineGroup<{ displayName: string; kind: string; email: string; role: string }>();
   return <>
-    <GroupField name="displayName" label="名字" layout="bare" maxLength={64} placeholder="名字" validate={displayNameProblem} />
+    <GroupField name="displayName" label="名称" layout="bare" maxLength={64} placeholder="名称" validate={displayNameProblem} />
     <GroupField name="email" label="邮箱" layout="bare" type="email" maxLength={254} placeholder={draft.kind === 'human' ? '邮箱' : '邮箱（可空）'}
       validate={value => emailProblem(value, draft.kind)} />
     <GroupSelect name="kind" label="类型" layout="bare" options={kindOptions} />
@@ -126,7 +126,7 @@ function UserKeys({ cell, user, about, onRevoked }: { cell: UsersCell; user: Aih
   return <>
     {about && <div className="pf-set-row"><span className="pf-set-value">{about}</span></div>}
     {!keys ? <SettingBlock><ReadState loading={!error} error={error} what="密钥" onRetry={reload} /></SettingBlock>
-      : !keys.length && <div className="pf-set-row"><span className="pf-set-value">还没有密钥</span></div>}
+      : !keys.length && <div className="pf-set-row"><span className="pf-set-value">暂无密钥</span></div>}
     {keys?.map(key => <SettingRow key={key.id} label={<><code className="pf-set-mono">{key.id}</code><small>{key.project_id || '全部项目'}</small></>}>
       <Button size="small" aria-label={`吊销 ${key.id}`} onClick={() => confirm.ask(key.id)}>吊销</Button>
     </SettingRow>)}

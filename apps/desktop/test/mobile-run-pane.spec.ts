@@ -348,7 +348,7 @@ test('same-named projects fit @phone-390-only', async ({ page }) => {
   };
   const notice = page.locator('.work-notice');
   await openTwins(page);
-  await showTool(page, '票队列');
+  await showTool(page, '工单队列');
   const refs = pane(page).locator('.queue-card b');
   await expect(refs).toHaveText(['shop#12 · team', 'shop#12 · lab', 'legacy#1']);
   await whole(refs);
@@ -359,7 +359,7 @@ test('same-named projects fit @phone-390-only', async ({ page }) => {
   await whole(notice);
   await shot(page, 'twins-disabled');
   await showSession(page, /elsewhere/, '随便问问');
-  await tool(page, '票队列').click();
+  await tool(page, '工单队列').click();
   await page.getByRole('button', { name: 'shop#12', exact: true }).first().click();
   await expect(notice.getByRole('button')).toHaveText(['team', 'lab']);
   await whole(notice);

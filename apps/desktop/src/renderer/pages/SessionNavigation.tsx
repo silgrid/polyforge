@@ -104,7 +104,7 @@ function RailSessionPopup({
     return <AgentSessions
       key={`started:${startedGroup.id}`}
       title={startedParent.title}
-      ariaLabel={`${startedParent.title}的子 agent`}
+      ariaLabel={`${startedParent.title}的子代理`}
       summary={startedSummaryText(startedGroup)}
       sections={[
         { label: '运行中', rows: startedGroup.live },

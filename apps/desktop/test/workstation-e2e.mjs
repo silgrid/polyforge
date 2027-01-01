@@ -958,7 +958,7 @@ async function run() {
     console.log('PASS browser reads the session file tree, previews an authorized file, and inserts its reference');
 
     assert.equal((await page.request.get(`${origin}/api/memory?profile=memory-e2e&project=another-project`)).status(), 403);
-    await page.getByRole('button', { name: '在跑的工作流', exact: true }).click();
+    await page.getByRole('button', { name: '运行中的工作流', exact: true }).click();
     await check(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '记忆', exact: true }).click();
     await check(page.getByRole('heading', { name: '记忆', exact: true })).toBeVisible();

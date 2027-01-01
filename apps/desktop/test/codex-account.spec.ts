@@ -214,7 +214,7 @@ for (const [width, phone] of [['电脑', false], ['手机', true]] as const) tes
     await expect(row(page, 'Codex 登录').getByRole('button', { name: '退出登录', exact: true })).toBeVisible();
     await look(page, '一个账号', 'Codex 登录');
     await auth(page).getByRole('button', { name: '添加账号', exact: true }).click();
-    const name = auth(page).getByRole('textbox', { name: '名字', exact: true });
+    const name = auth(page).getByRole('textbox', { name: '名称', exact: true });
     await name.fill('工作账号');
     await name.press('Enter');
     const work = row(page, '工作账号'), first = row(page, '默认账号');

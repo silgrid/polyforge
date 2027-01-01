@@ -22,8 +22,8 @@ test('a script says whether it ran to its end, and why not', () => {
   const end = (status: 'done' | 'fail' | 'ask', cause?: string, text = 't') => toolLines({ kind: 'tool.done', tool: 'script', ...(cause && { cause }),
     result: { status, exit: 0, text, fields: {}, log: '', output: '' } })[0]!.text;
   assert.deepEqual([end('done'), end('fail'), end('ask'), end('fail', 'step.overtime', '没跑完：超过了时长上限'), end('fail', 'no_result', '没跑完：没交结果就退出了（退出码 4）')],
-    ['跑完了。', '没做成。', '停下来问。', '没跑完：超过了时长上限。', '没跑完：没交结果就退出了（退出码 4）。']);
-  assert.equal(toolLines({ kind: 'tool.done', tool: 'script', cause: 'station_restart' })[0]!.text, '没跑完：主机重启。');
+    ['已完成。', '失败。', '停下来问。', '没跑完：超过了时长上限。', '没跑完：没交结果就退出了（退出码 4）。']);
+  assert.equal(toolLines({ kind: 'tool.done', tool: 'script', cause: 'station_restart' })[0]!.text, '未完成：主机重启。');
 });
 
 test('the recorded result reads in words, a line for each repository', () => {

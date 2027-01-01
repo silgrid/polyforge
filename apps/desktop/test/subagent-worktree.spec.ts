@@ -5,7 +5,7 @@ import { signIn } from './page-fixture.ts';
 import { runningList } from './running-popover.ts';
 
 const key = (n: number) => `00000000-0000-4000-8000-${String(700 + n).padStart(12, '0')}`;
-const agentDrawer = (page: Page) => page.getByRole('dialog', { name: '子 agent 详情' });
+const agentDrawer = (page: Page) => page.getByRole('dialog', { name: '子代理详情' });
 const emit = (request: APIRequestContext, event: object) => request.post('/__fixture/emit', { data: { id: 'seed-pi', event } });
 
 const agentId = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
@@ -43,7 +43,7 @@ test('the drawer of an isolated sub-agent shows its worktree; once it ended and 
   await (await runningList(page)).getByRole('button').click();
   const drawer = agentDrawer(page);
   const panel = drawer.getByRole('region', { name: '隔离 worktree' });
-  await expect(panel.locator('dd')).toHaveText([branch, path, '子 agent 正在其中工作', '无改动']);
+  await expect(panel.locator('dd')).toHaveText([branch, path, '子代理正在其中工作', '无改动']);
   await expect(panel.getByRole('button', { name: '移除 worktree' })).toHaveCount(0);
 
   await seed(request, { task: { ...task, status: 'completed', steerable: undefined, worktree: { path, branch, state: 'kept' } },

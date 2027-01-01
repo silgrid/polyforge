@@ -15,7 +15,7 @@ import { pane as runPane, toQueue } from './run-world.ts';
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
 const composer = (page: Page) => selected(page).getByRole('textbox', { name: '消息', exact: true });
-const topJobs = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '在跑的工作流', exact: true });
+const topJobs = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true });
 const jobsPanel = (page: Page) => page.getByRole('complementary', { name: '在跑的工作流', exact: true });
 const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 const project = (page: Page, dir: string) => rail(page).getByTitle(dir, { exact: true });
@@ -556,8 +556,8 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
 test('the jobs tool counts running work items; the top bar has no breadcrumb', async ({ page, request }) => {
   await signIn(page);
   await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
-  await expect(tool(page, '在跑的工作流').locator('.shell-tool-count')).toHaveText('1');
-  await expect(tool(page, '在跑的工作流')).toHaveAccessibleDescription('1 个在跑');
+  await expect(tool(page, '运行中的工作流').locator('.shell-tool-count')).toHaveText('1');
+  await expect(tool(page, '运行中的工作流')).toHaveAccessibleDescription('1 个运行中');
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: /刷新会话|主机设置/ })).toHaveCount(0);
   const stationMenu = page.locator('.shell-station-menu summary');
@@ -571,9 +571,9 @@ test('the jobs tool counts running work items; the top bar has no breadcrumb', a
   await list.hover();
   await page.mouse.wheel(0, 30);
   await page.waitForTimeout(500);
-  await expect(tool(page, '在跑的工作流').locator('.shell-tool-count')).toHaveText('1');
+  await expect(tool(page, '运行中的工作流').locator('.shell-tool-count')).toHaveText('1');
   await page.mouse.wheel(0, -120);
-  await expect(tool(page, '在跑的工作流').locator('.shell-tool-count')).toHaveCount(0);
+  await expect(tool(page, '运行中的工作流').locator('.shell-tool-count')).toHaveCount(0);
   await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
   await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
 });
@@ -1177,8 +1177,8 @@ test('已注销的工作空间 sits at the foot of the session list and folds as
   } })).ok()).toBe(true);
   await signIn(page);
   const list = rail(page).locator('.shell-session-list');
-  const gone = rail(page).getByRole('region', { name: '已注销的工作空间', exact: true });
-  const fold = gone.getByRole('button', { name: '已注销的工作空间', exact: true });
+  const gone = rail(page).getByRole('region', { name: '已移除的工作空间', exact: true });
+  const fold = gone.getByRole('button', { name: '已移除的工作空间', exact: true });
   const group = gone.getByRole('button', { name: /^gone/ });
   const note = rail(page).locator('.shell-filter-note');
   await expect(note).toHaveText('1 个会话早于 15 天未列出');

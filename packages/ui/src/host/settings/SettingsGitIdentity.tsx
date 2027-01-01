@@ -22,7 +22,7 @@ const remoteProblem = (value: string) => remotePattern.test(value.trim()) ? unde
 const who = (user: { name?: string; email?: string }) => user.email ? `${user.name ? `${user.name} ` : ''}<${user.email}>` : user.name ?? '';
 
 const RemoteField = () => <GroupField name="remote" label="仓库地址" layout="bare" maxLength={200} validate={remoteProblem} placeholder="github.com/组织" />;
-const RuleName = () => <GroupField name="name" label="名字" layout="bare" maxLength={100} validate={nameProblem(false)} placeholder="名字（可空）" />;
+const RuleName = () => <GroupField name="name" label="名称" layout="bare" maxLength={100} validate={nameProblem(false)} placeholder="名称（可空）" />;
 
 /** The tabs' ids are the sections openSettings('github', { section }) opens at. */
 export function SettingsGitPage({ connected, target }: { connected: boolean; target: SettingsTarget }) {
@@ -105,7 +105,7 @@ export function GitIdentitySection({ connected, revision }: { connected: boolean
   ];
   const own = <InlineGroup<Draft> label="默认身份" layout="bare" values={{ name: status.default.name ?? '', email: status.default.email ?? '' }}
     onSave={editable ? ({ name, email }) => change({ action: 'default', name, email }) : undefined}>
-    <SettingRow label="名字"><GroupField name="name" label="名字" layout="bare" maxLength={100} validate={nameProblem(true)} placeholder="例如 Zhang San" /></SettingRow>
+    <SettingRow label="名称"><GroupField name="name" label="名称" layout="bare" maxLength={100} validate={nameProblem(true)} placeholder="例如 Zhang San" /></SettingRow>
     <SettingRow label="邮箱"><GroupField name="email" label="邮箱" layout="bare" maxLength={254} validate={gitEmailIssue} placeholder="例如 you@example.com" /></SettingRow>
   </InlineGroup>;
   return <>{section(<>
@@ -121,12 +121,12 @@ export function GitIdentitySection({ connected, revision }: { connected: boolean
   </>)}
     {!phone && <SettingsSection title="按仓库地址">
       {status.rules.length > 0 && <ScrollList>{status.rules.map(rule => <FoldRow key={rule.id} {...fold(rule.id)} name={rule.remote}
-        note={`${rule.name || status.default.name || '默认名字'} · ${rule.email}`}
+        note={`${rule.name || status.default.name || '默认名称'} · ${rule.email}`}
         control={editable && <RemoveButton label={`删除规则 ${rule.remote}`} onClick={() => { setRemoveError(''); setRemoving(rule); }} />}>
         <InlineGroup<RuleDraft> label={`规则 ${rule.remote}`} layout="bare" values={{ remote: rule.remote, name: rule.name ?? '', email: rule.email ?? '' }}
           onSave={editable ? ({ remote, name, email }) => change({ action: 'update', id: rule.id, remote, email, ...(name && { name }) }) : undefined}>
           <SettingRow label="仓库地址"><RemoteField /></SettingRow>
-          <SettingRow label="名字"><RuleName /></SettingRow>
+          <SettingRow label="名称"><RuleName /></SettingRow>
           <SettingRow label="邮箱"><GroupField name="email" label="邮箱" layout="bare" maxLength={254} validate={gitEmailIssue} /></SettingRow>
         </InlineGroup>
       </FoldRow>)}</ScrollList>}

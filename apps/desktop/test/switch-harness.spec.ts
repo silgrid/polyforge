@@ -114,7 +114,7 @@ test('the tasks that would stop are all listed before anything changes; left alo
   await ask(page);
   await expect(status(page).locator('p')).toHaveText(['换到 Codex 会停掉这些：', '定时任务要请 Codex 重建。']);
   await expect(status(page).getByRole('listitem')).toHaveText([`后台命令 · ${shell.label}`, `定时任务 · ${cron.label}`]);
-  await status(page).getByRole('button', { name: '先不换' }).click();
+  await status(page).getByRole('button', { name: '暂不切换' }).click();
   await expect(box(page)).toHaveValue(words);
   await expect(chip(page)).toHaveText('Claude Code');
   await choose(page);
@@ -419,10 +419,10 @@ test('a sub-agent from before the line is only read, one after it takes words', 
   const steer = page.getByRole('form', { name: '插话' });
   const detail = async (at: number) => {
     const card = main(page).locator(`details[data-tool-key="${agent(at).toolKey}"]`);
-    await main(page).getByText(/1 个子 agent/).nth(at - 1).click();
+    await main(page).getByText(/1 个子代理/).nth(at - 1).click();
     await card.locator('summary').click();
     await card.getByRole('button', { name: '查看详情' }).click();
-    await expect(page.getByRole('dialog', { name: '子 agent 详情' }).getByRole('heading', { level: 2 })).toHaveText(`核对 ${at}`);
+    await expect(page.getByRole('dialog', { name: '子代理详情' }).getByRole('heading', { level: 2 })).toHaveText(`核对 ${at}`);
   };
   await open(page, { first: { harness: 'pi' }, context: [talk[0], agent(1), talk[1]] });
   await ask(page, '接着做', 'Claude Code');
