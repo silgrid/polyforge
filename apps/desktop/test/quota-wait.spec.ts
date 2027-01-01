@@ -133,7 +133,7 @@ for (const { device, phone, use } of [
     await noAdvice(page);
     await shot(page, '7-card-butler');
     await recover();
-    await expect(line).toHaveText('构建');
+    await expect(line).toHaveText('第 1 / 4 步 · 构建');
     await expect(pane(page)).not.toContainText('等额度');
     await shot(page, '8-card-running');
   });

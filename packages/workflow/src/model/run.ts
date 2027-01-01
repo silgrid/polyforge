@@ -1,4 +1,6 @@
-import { stepUsesSession, type LaneTool } from '@polyforge/contract';
+import { frozenWorkflowVersion, pinVersion, stepUsesSession, type FrozenWorkflowLane, type LaneTool } from '@polyforge/contract';
+
+export { pinVersion };
 
 export interface LaneSnapshot {
   project: string;
@@ -183,6 +185,24 @@ export function project(runId: string, previous: Run | undefined, entry: LedgerE
     default: throw new Error('Unknown change');
   }
   return run;
+}
+
+export function frozenWorkflowFacts(run: Pick<Run, 'step' | 'lane'>): {
+  workflow: string;
+  workflowVersion?: string;
+  stepIndex?: number;
+  stepCount: number;
+} {
+  const lane = run.lane as LaneSnapshot & FrozenWorkflowLane;
+  const workflowVersion = frozenWorkflowVersion(lane);
+  const stepCount = lane.header.steps.length;
+  const at = run.step ? lane.header.steps.findIndex(step => step.id === run.step) : -1;
+  return {
+    workflow: lane.header.lane,
+    ...(workflowVersion ? { workflowVersion } : {}),
+    ...(at >= 0 ? { stepIndex: at + 1 } : {}),
+    stepCount,
+  };
 }
 
 export function lastRound(runId: string, ledger: readonly LedgerEntry[], of: (step: string) => boolean): number {

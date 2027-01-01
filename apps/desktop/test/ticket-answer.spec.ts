@@ -35,7 +35,7 @@ test('点选项：问题在输入框正上方，选项的文字发到票管家�
   await expect(composer(page)).toHaveAttribute('placeholder', '和启动智能体说话…');
   await expect(thread(page).getByText('你说：跑一遍')).toBeVisible();
   await expect(detail.getByText('待发送')).toHaveCount(0);
-  await expect(pane(page).getByRole('region', { name: '运行中' }).getByRole('button', { name: /^polyforge#500/ })).toBeVisible();
+  await expect(pane(page).getByRole('region', { name: '运行中' }).getByRole('button', { name: /polyforge#500/ })).toBeVisible();
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveCount(0);
   await shot(page, 'desktop-answered');
   expect(prompts).toEqual(['跑一遍']);
@@ -207,7 +207,7 @@ test('多行的提问：第一行是标题，其余照原来的换行是正文',
 test('多行的提问没有卡片时：「卡住了，等你」那一行只写第一行，读屏也是', async ({ page }) => {
   await openPane(page, { ...world({ pending: [{ ...smoke, title: '过目一下？\n报告：artifacts/verify/report.md' }] }), cards: [], runs: {} });
   const line = pane(page).getByRole('region', { name: '卡住了，等你' }).getByRole('button', { name: '启动智能体提问 过目一下？', exact: true });
-  await expect(line.locator('.run-card-title')).toHaveText('过目一下？');
+  await expect(line.locator('.run-card-reason')).toHaveText('过目一下？');
 });
 
 test('很长的链接不把提问撑宽：右栏最窄和加宽时都在对话区里，没有横向滚动', async ({ page }) => {
@@ -251,7 +251,7 @@ test('票管家没起来：卡片写原因，会话上面写原因和「重试�
   const reason = '启动智能体的模型链里没有本机可用的模型';
   const down = { state: 'no-model', reason };
   await openPane(page, world({ waiting: false, ticket: down, card: { status: 'butler_down', group: 'waiting', reason, retry: 'butler' } }));
-  const card = pane(page).getByRole('region', { name: '卡住了，等你' }).getByRole('button', { name: /^polyforge#500/ });
+  const card = pane(page).getByRole('region', { name: '卡住了，等你' }).getByRole('button', { name: /polyforge#500/ });
   await expect(card).toContainText('启动智能体没起来');
   await expect(card).toContainText(reason);
   const detail = await openTicket(page);

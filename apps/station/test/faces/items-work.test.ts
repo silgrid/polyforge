@@ -387,14 +387,14 @@ test('cards derive host statuses, list background tasks and skip finished and el
   const byWi = new Map<string, any>(cards.filter((entry: any) => entry.wi).map((entry: any) => [entry.wi, entry]));
   assert.deepEqual(Object.fromEntries([...byWi].map(([wi, e]) => [wi, [e.status, e.group, e.reason ?? '']])), {
     wi_pause: ['paused', 'running', ''],
-    wi_answer: ['awaiting_answer', 'waiting', ''], wi_manual: ['running', 'running', ''],
-    wi_manual_p: ['paused', 'running', ''], wi_sub: ['queued', 'queue', ''], wi_needs: ['awaiting_analysis', 'queue', ''],
+    wi_answer: ['awaiting_answer', 'waiting', ''],
+    wi_sub: ['queued', 'queue', ''], wi_needs: ['awaiting_analysis', 'queue', ''],
     wi_parked: ['parked', 'waiting', ''], wi_stuck: ['stuck', 'waiting', ''], wi_failed: ['start_failed', 'queue', 'clone failed'],
     wi_ready: ['ready', 'queue', ''], wi_draft: ['draft', 'queue', ''], wi_version: ['awaiting_analysis', 'queue', ''],
   });
   assert.deepEqual([byWi.get('wi_sub').waiting, byWi.has('wi_version'), byWi.has('wi_done')], ['waiting', true, false]);
   assert.equal(byWi.size, cards.filter((entry: any) => entry.wi).length);
-  assert.deepEqual(items.map(entry => entry.id).filter(id => !byWi.has(id)), ['wi_done', 'wi_elsewhere']);
+  assert.deepEqual(items.map(entry => entry.id).filter(id => !byWi.has(id)), ['wi_done', 'wi_manual', 'wi_manual_p', 'wi_elsewhere']);
   assert.deepEqual(cards.filter((entry: any) => entry.taskId), [{
     key: 'task:fixture-cell:task_2222222222222222', taskId: 'task_2222222222222222', profile: 'fixture-cell',
     workspace: f.a, project: p, goal: '后台任务', status: 'running', group: 'running', model: 'pi:m',
@@ -402,6 +402,8 @@ test('cards derive host statuses, list background tasks and skip finished and el
   const listedRows = (await f.raw(`${prefix}/work-items?project=${p}`)).body.items;
   const listStatus = new Map(listedRows.map((entry: any) => [entry.id, entry.displayStatus]));
   for (const entry of byWi.values() as Iterable<any>) assert.equal(listStatus.get(entry.wi), entry.status, entry.wi);
+  assert.equal(listStatus.get('wi_manual'), 'running');
+  assert.equal(listStatus.get('wi_manual_p'), 'paused');
   assert.equal(listStatus.get('wi_version'), 'awaiting_analysis');
   assert.equal(listStatus.get('wi_draft'), 'draft');
   await f.replies({ 'file show': { json: item('wi_done', 'done') } });
@@ -469,15 +471,18 @@ test('a main session\'s ticket says who does it', async t => {
   await f.replies(replies);
   const { cards } = (await f.raw(`${prefix}/cards`)).body, list = (await f.raw(`${prefix}/work-items?project=${project}`)).body.items;
   const shown: Record<string, unknown> = {};
-  for (const card of cards) {
-    await f.replies({ ...replies, 'file show': { json: items.find(({ id }) => id === card.wi) } });
-    const { item: detail } = (await f.raw(`${prefix}/work-items/${card.wi}?profile=fixture-cell`)).body;
-    const row = list.find(({ id }: { id: string }) => id === card.wi);
-    assert.deepEqual([row.displayStatus, row.currentStep, detail.displayStatus, detail.displayReason, detail.currentStep],
-      [card.status, card.step, card.status, card.reason, card.step], card.wi);
-    shown[card.wi] = [card.status, card.reason, card.step];
-  }
+  for (const card of cards) shown[card.wi] = [card.status, card.reason, card.step];
   assert.deepEqual(shown, { wi_m1: ['ready', words, undefined], wi_m2: ['ready', undefined, undefined],
+    wi_m3: ['awaiting_analysis', words, undefined] });
+  const listed: Record<string, unknown> = {};
+  for (const entry of items) {
+    await f.replies({ ...replies, 'file show': { json: entry } });
+    const { item: detail } = (await f.raw(`${prefix}/work-items/${entry.id}?profile=fixture-cell`)).body;
+    const row = list.find(({ id }: { id: string }) => id === entry.id);
+    assert.deepEqual([detail.displayStatus, detail.currentStep], [row.displayStatus, row.currentStep], entry.id);
+    listed[entry.id] = [row.displayStatus, detail.displayReason, row.currentStep];
+  }
+  assert.deepEqual(listed, { wi_m1: ['ready', words, undefined], wi_m2: ['ready', undefined, undefined],
     wi_m3: ['awaiting_analysis', words, undefined], wi_m4: ['running', undefined, 'session'], wi_m5: ['paused', undefined, undefined],
     wi_m6: ['running', undefined, 'session'] });
 });
@@ -517,9 +522,9 @@ test('a ticket a session holds says so though an earlier run of it lies on this 
   await f.replies({ queue: { json: { items: [{ ...row, status: 'running' }] } }, 'file show': { json: { ...row, status: 'running' } },
     'ops status': { json: { queue: {}, jobs: [{ work_item_id: wi, slug: row.slug, status: 'running' }] } },
     watch: { json: { known: true, work_item: wi, slug: row.slug, events: [], execution: { workflow_status: 'needs_owner', current_step: 'review', steps: {} } } } });
-  const card = (await f.raw(`${prefix}/cards`)).body.cards[0], listed = (await f.raw(`${prefix}/work-items?project=${project}`)).body.items[0];
+  const cards = (await f.raw(`${prefix}/cards`)).body.cards, listed = (await f.raw(`${prefix}/work-items?project=${project}`)).body.items[0];
   const { item } = (await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body;
-  assert.deepEqual([card.step, listed.currentStep, item.currentStep], ['session', 'session', 'session']);
+  assert.deepEqual([cards, listed.currentStep, item.currentStep], [[], 'session', 'session']);
 });
 
 test('the queue cards of a project nothing runs in carry their facts in the host order, and a list with more than 200 is named', async t => {
