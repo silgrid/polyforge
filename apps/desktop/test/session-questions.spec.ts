@@ -23,7 +23,7 @@ test('three questions share a card: a tab for each, the first in view, nothing t
   await page.keyboard.press('ArrowRight');
   await expect(at(page)).toHaveText('页面');
   await ask(page, request, three, { agent: '检查代码风格' });
-  await expect(card(page).locator('.session-dialog-source')).toHaveText('子 agent「检查代码风格」');
+  await expect(card(page).locator('.session-dialog-source')).toHaveText('子代理「检查代码风格」');
 });
 
 test('a choice goes on to the next question not answered; several choices wait for 「下一题」', async ({ page, request }) => {

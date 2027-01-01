@@ -87,7 +87,7 @@ function doctorRows(report: HealthReport, input: HealthInputs): HealthRow[] {
     const keep = check.name === 'workspace scratch' && check.items?.[0]?.detail;
     if (keep) summary = `${summary.replace(/。?$/, '。')}长期目录 scratch/keep 占 ${formatBytes(Number(keep))}，不会自动清。`;
     if (check.name === 'repository checks' && check.items) {
-      summary = `有 ${check.items.length} 个仓库没写自己的检查：${check.items.map(item => item.name).join('、')}。工单只跑默认的几条。在会话里说「接入这个项目」就能写好。`;
+      summary = `有 ${check.items.length} 个仓库没写自己的检查：${check.items.map(item => item.name).join('、')}。工单只运行默认的几条。在会话里说「接入这个项目」就能写好。`;
     }
     const named = check.cell && check.cell !== 'default' ? input.connections?.get(check.cell) ?? check.cell : undefined;
     return { id: `doctor:${check.name}:${check.cell ?? ''}`, check: { name: check.name, ...(check.cell ? { cell: check.cell } : {}) },
@@ -153,7 +153,7 @@ function skillsRow(problems: SkillProblem[]): HealthRow {
   const failed = named('failed');
   const kept = named('kept');
   return { id: 'session-skills', group: 'host', title: '内置 skill', status: failed ? 'fail' : 'warn', summary:
-    (failed && `会话用不了内置的：${failed}。请检查这些文件夹能否写入，再重启主机。`) +
+    (failed && `会话无法使用内置的：${failed}。请检查这些文件夹能否写入，再重启主机。`) +
     (kept && `会话用的是你自己的，不是内置的：${kept}。移走后重启主机，就会用内置的。`) };
 }
 
@@ -202,7 +202,7 @@ function umaskRow(umask: string): HealthRow {
 }
 
 const xcodeToolsRow: HealthRow = { id: 'xcode-tools', group: 'host', title: 'Xcode 命令行工具', status: 'fail',
-  summary: '没有安装 Xcode 命令行工具，git 用不了；在终端运行 xcode-select --install。', action: copy('xcode-select --install') };
+  summary: '没有安装 Xcode 命令行工具，git 不可用；在终端运行 xcode-select --install。', action: copy('xcode-select --install') };
 
 function linuxSandboxRow({ restricted, profile, command }: LinuxSandboxHealth): HealthRow {
   const row = { id: 'linux-sandbox', group: 'host', title: '此电脑的应用沙盒' } as const;
@@ -237,7 +237,7 @@ export function healthRows(input: HealthInputs): HealthRow[] {
   if (input.linuxSandbox) rows.push(linuxSandboxRow(input.linuxSandbox));
   for (const origin of input.origins ?? []) {
     rows.push({ id: `origin:${origin.id}`, group: 'host', title: originTitles[origin.id], status: origin.ok ? 'pass' : 'warn',
-      summary: origin.ok ? `连得上 ${origin.host}。` : origin.message ?? `连不上 ${origin.host}。` });
+      summary: origin.ok ? `可连接 ${origin.host}。` : origin.message ?? `无法连接 ${origin.host}。` });
   }
   return rows.map((row, index) => ({ row, index })).sort((a, b) => groupOrder.indexOf(a.row.group) - groupOrder.indexOf(b.row.group) ||
     statusOrder[a.row.status] - statusOrder[b.row.status] || a.index - b.index).map(({ row }) => row);

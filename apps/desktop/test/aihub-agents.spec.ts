@@ -74,7 +74,7 @@ const project = (page: Page) => dash(page).getByRole('group', { name: '筛选' }
 const pager = (page: Page) => dash(page).locator('.pf-pager');
 
 async function expectNumbers(page: Page, active: string, butlers: string, hosts: string) {
-  for (const [name, value] of [['近 1 小时活跃', active], ['在跑的启动智能体', butlers], ['有 Agent 的主机', hosts]] as const) {
+  for (const [name, value] of [['近 1 小时活跃', active], ['运行中的启动智能体', butlers], ['有 Agent 的主机', hosts]] as const) {
     await expect(dash(page).getByRole('region', { name, exact: true }).locator('.dash-metric-value'), name).toHaveText(value);
   }
 }
@@ -120,7 +120,7 @@ test('Agent: the last 24 hours and every running butler, or all; three numbers o
   const reads = await openAgents(page);
   await expect(range(page, /^近 24 小时/)).toHaveAttribute('aria-pressed', 'true');
   await expectNumbers(page, '4', '2', '3');
-  await expect(dash(page).getByRole('region', { name: '在跑的启动智能体' })).toContainText('停着等人的也算；别人的只算公开的');
+  await expect(dash(page).getByRole('region', { name: '运行中的启动智能体' })).toContainText('停着待答复的也算；他人的仅算公开的');
   await expect(grouping(page)).toHaveValue('machine');
   await expect(heads(page)).toHaveText(['主机：我的 dev-1 · 3 个', '主机：王 · wang-mac · 13 个', '主机：周 · zhou-box · 11 个']);
   await expect(rows(page)).toHaveCount(25);
@@ -129,7 +129,7 @@ test('Agent: the last 24 hours and every running butler, or all; three numbers o
   await expect(row(page, 'Claude 历史').getByRole('cell').nth(4)).toHaveText('在忙，已 12 分钟');
   await expect(row(page, '#286 的启动智能体').getByRole('cell')).toHaveText(['#286 的启动智能体', 'polyforge', '我的 dev-1', '—', '在等你确认，已 4 分钟', '写信']);
   await expect(row(page, '#12 的启动智能体').getByRole('cell')).toHaveText(['#12 的启动智能体', 'web', '王 · wang-mac', '—', '在忙', '写信']);
-  await expect(row(page, '未命名会话').getByRole('cell')).toHaveText(['未命名会话', 'web', '王 · wang-mac', 'Claude Code · claude-opus-5-5', '主机失联，已 18 分钟', '写信']);
+  await expect(row(page, '未命名会话').getByRole('cell')).toHaveText(['未命名会话', 'web', '王 · wang-mac', 'Claude Code · claude-opus-5-5', '主机离线，已 18 分钟', '写信']);
   await expect(row(page, '帮我看看昨晚的构建为什么红了').getByRole('cell')).toHaveText(
     ['帮我看看昨晚的构建为什么红了', 'polyforge、web', '我的 dev-1', 'Pi · glm-5.3', '30分钟前', '写信']);
   await pager(page).getByRole('button', { name: '下一页' }).click();

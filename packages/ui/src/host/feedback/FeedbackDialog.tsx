@@ -23,7 +23,7 @@ type Phase = { kind: 'loading' } | { kind: 'ready' } | { kind: 'sending' } | { k
 
 function refusalText(error: unknown): string {
   if (error instanceof HostError) {
-    if (error.code === 'CORE-422') return `有一项内容像是密钥或令牌，没有生成链接：${error.detail ?? error.message}。删掉或改掉那一项后再试。`;
+    if (error.code === 'CORE-422') return `有一项内容像是密钥或令牌，没有生成链接：${error.detail ?? error.message}。删除或修改那一项后再试。`;
     return error.detail ? `${error.message}${error.detail}` : error.message;
   }
   return error instanceof Error ? error.message : '操作失败，请重试。';
@@ -131,7 +131,7 @@ export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: Feedbac
     </>}>
     <FeedbackContext.Provider value={undefined}>
       <p className="feedback-intro feedback-public">将公开发布到 GitHub：在 GitHub 上用你自己的账号提交给 polyforge 维护者，所有人都能看到。</p>
-      <p className="feedback-intro">下面每一项都会写进 issue，提交前可以展开查看、取消勾选或删掉。截图可以在 GitHub 页面上直接粘贴。以前提交的在「<a
+      <p className="feedback-intro">下面每一项都会写进 issue，提交前可以展开查看、取消勾选或删除。截图可以在 GitHub 页面上直接粘贴。以前提交的在「<a
         className="feedback-entry" href={feedbackMyIssuesUrl} target="_blank" rel="noopener noreferrer">我的反馈</a>」。</p>
       <Field label="发生了什么" error={summaryError}>
         <textarea rows={seed.summary ? 8 : 3} value={summary} maxLength={4000} data-autofocus onChange={event => setSummary(event.target.value)} />

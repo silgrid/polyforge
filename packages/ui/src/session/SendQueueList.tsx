@@ -34,7 +34,7 @@ export const SendQueueList = forwardRef<HTMLElement, Props>(function SendQueueLi
           {entry.state === 'failed' && <button type="button" className="session-plain" onClick={() => onRetry(entry)}>重试</button>}
           <button type="button" className="session-plain" disabled={going} title={why ?? '放回输入框，改完可以重新发送'}
             onClick={() => onRecall(entry)}>编辑</button>
-          <button type="button" className="session-plain" disabled={going} title={why ?? '从待发送里拿掉，不再发送'}
+          <button type="button" className="session-plain" disabled={going} title={why ?? '从待发送中移除，不再发送'}
             onClick={() => onCancel(entry)}>撤销</button>
         </span>}
       </li>;

@@ -29,7 +29,7 @@ function TicketChat({ state, ticket, onClose }: { state: Desktop; ticket: Ticket
   const paths = new Set(own.map(row => row.path));
   const rows = state.pickable.filter(row => paths.has(state.placed(row).workspace ?? ''));
   const empty = unreadWorkspaces(state) ?? (own.length ? `项目 ${ticket.project} 的工作空间里还没有会话，可以新建一个。`
-    : `项目 ${ticket.project} 还没有绑定到这台主机在用的工作空间，所以没有它的会话。`);
+    : `项目 ${ticket.project} 尚未绑定到此主机在用的工作空间，暂无会话。`);
   const opening = useSessionOpening(chosen.create, '开聊', words);
   const start = () => {
     if (paths.has(ticket.workspace)) chosen.create(ticket.workspace, words);

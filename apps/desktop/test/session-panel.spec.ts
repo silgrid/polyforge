@@ -166,7 +166,7 @@ test('the background popover closes on Esc from its trigger without reaching the
   const toggle = region.locator('.session-meta .session-background');
   await expect(toggle).toHaveText('后台 1');
   await toggle.click();
-  const list = page.getByRole('list', { name: '运行中的子 agent 和任务' });
+  const list = page.getByRole('list', { name: '运行中的子代理和任务' });
   await expect(list).toBeVisible();
   await expect(toggle).toBeFocused();
   await page.keyboard.press('Escape');
@@ -347,7 +347,7 @@ test('record mode opens a sub-agent\'s detail to read only, with no worktree int
   await expect(worktree).toBeVisible();
   await expect(worktree.getByRole('button', { name: '移除 worktree' })).toHaveCount(0);
   await card.getByRole('button', { name: '查看详情' }).click();
-  const detail = page.getByRole('dialog', { name: '子 agent 详情' });
+  const detail = page.getByRole('dialog', { name: '子代理详情' });
   await expect(detail.getByRole('heading', { level: 2 })).toHaveText('隔离改动');
   await expect(detail.getByRole('button', { name: /停止|移除 worktree|发送/ })).toHaveCount(0);
   await expect(detail.getByRole('textbox')).toHaveCount(0);
@@ -398,7 +398,7 @@ test('步骤浮框：一步的事实、下一轮和会话；Esc 和 ✕ 关掉�
   await expect(step(page, '构建')).toBeFocused();
 });
 
-const agentDetail = (page: Page) => flyout(page).getByRole('dialog', { name: '子 agent 详情' });
+const agentDetail = (page: Page) => flyout(page).getByRole('dialog', { name: '子代理详情' });
 const taskDetail = (page: Page) => flyout(page).getByRole('dialog', { name: '后台任务详情' });
 async function openRunningStep(page: Page) {
   await openFlyoutPage(page);
@@ -648,7 +648,7 @@ test('步骤浮框在手机上：后台 N 点开能看子代理', async ({ brows
   const page = await context.newPage();
   const work = await openStepWork(page);
   await runningButton(page).tap();
-  const list = page.getByRole('list', { name: '运行中的子 agent 和任务' });
+  const list = page.getByRole('list', { name: '运行中的子代理和任务' });
   for (const row of await list.getByRole('button').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await list.getByRole('button', { name: /核对文档/ }).tap();
   await expect(agentDetail(page).getByText('第一处已核对。')).toBeVisible();

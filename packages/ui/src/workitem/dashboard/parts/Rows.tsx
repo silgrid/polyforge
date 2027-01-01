@@ -45,7 +45,7 @@ export function AgentFace({ name, live = false, titled = false, large = false }:
     data-face={[...name][0] ?? '?'}
     data-live={live ? '' : undefined}
     data-size={large ? 'lg' : undefined}
-    title={titled ? (live ? `${name}，正在跑` : name) : undefined}
+    title={titled ? (live ? `${name}，运行中` : name) : undefined}
     aria-label={titled ? name : undefined}
     aria-hidden={titled ? undefined : true}
   />;

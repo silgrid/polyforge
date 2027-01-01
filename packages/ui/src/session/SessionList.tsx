@@ -65,7 +65,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
       <ul>{sent.tasks.map((task, at) => <li key={at} title={task.label}>{kindLabel[task.kind]} · {task.label}</li>)}</ul>
       {sent.tasks.some(task => task.kind === 'cron') && <p>定时任务要请 {harnessLabel(sent.harness!)} 重建。</p>}
       <button type="button" className="session-link" disabled={!canRetry} onClick={() => retry(sent.tasks!.map(({ taskId }) => taskId))}>停掉并换</button>
-      <button type="button" className="session-link" onClick={() => restore(true)}>先不换</button>
+      <button type="button" className="session-link" onClick={() => restore(true)}>暂不切换</button>
     </div>;
     return <div className="session-message-status" role={line.alert ? 'alert' : 'status'} data-phase={sent.phase}>
       <span>{line.text}</span>

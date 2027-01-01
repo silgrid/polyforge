@@ -158,7 +158,7 @@ test.describe('composer facts', () => {
       await expect(breakdown.getByRole('listitem')).toHaveText(['系统提示7,1053.6%', '系统工具11,3175.7%', '记忆文件1,7930.9%', '技能1,9621%', 'Later kind4000.2%']);
       await expect(breakdown).toContainText('另有延迟加载的工具定义 11,946 tokens，不占窗口');
       await expect(detail).not.toContainText(/Free space|Autocompact|剩余空间/);
-      await expect(detail.getByRole('region', { name: '本会话累计（含子 agent）' }).locator('dl > div'))
+      await expect(detail.getByRole('region', { name: '本会话累计（含子代理）' }).locator('dl > div'))
         .toHaveText(['输入100', '输出50', '缓存读3,000', '缓存写2,000', '缓存命中率58.8%', '估算费用（按标价）$0.0095']);
       await expect(detail).not.toContainText('未知');
       await detail.screenshot({ path: testInfo.outputPath(`context-usage-${colorScheme}.png`) });
@@ -198,11 +198,11 @@ test('connected empty workstation keeps the desktop shell and starts a general c
   expect((await request.post('/__fixture/reset', { data: { empty: true } })).ok()).toBe(true);
   await connect(page);
   const jobs = page.getByRole('complementary', { name: '在跑的工作流', exact: true });
-  if (!(await jobs.isVisible())) await page.getByRole('button', { name: '在跑的工作流', exact: true }).click();
+  if (!(await jobs.isVisible())) await page.getByRole('button', { name: '运行中的工作流', exact: true }).click();
   await expect(jobs.getByText('现在没有在跑的', { exact: true })).toBeVisible();
   await jobs.getByRole('button', { name: '关闭在跑的工作流' }).click();
   await expect(jobs).toHaveCount(0);
-  await page.getByRole('button', { name: '在跑的工作流', exact: true }).click();
+  await page.getByRole('button', { name: '运行中的工作流', exact: true }).click();
   await expect(jobs).toBeVisible();
   const created = page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new');
   await plainSession(page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }));
@@ -215,7 +215,7 @@ test('without an AIHub · 项目 linked, the 在跑的工作流 panel shows a ne
   await page.route(/\/api\/polyforge\/cards$/, route => route.fulfill({ json: { cards: null, unconfigured: true, failures: [] } }));
   await connect(page);
   const jobs = page.getByRole('complementary', { name: '在跑的工作流', exact: true });
-  if (!(await jobs.isVisible())) await page.getByRole('button', { name: '在跑的工作流', exact: true }).click();
+  if (!(await jobs.isVisible())) await page.getByRole('button', { name: '运行中的工作流', exact: true }).click();
   const note = jobs.locator('.jobs-note');
   await expect(note).toContainText('尚未关联 AIHub · 项目');
   await expect(note).toContainText('在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的工单。');
@@ -673,7 +673,7 @@ test('a session-list read lost to a proxy\'s 502 leaves the sidebar quiet (the c
   await proxied;
   const sidebar = page.getByRole('complementary', { name: '会话导航' });
   await expect(sidebar.getByRole('alert')).toHaveCount(0);
-  await expect(sidebar).not.toContainText('主机服务暂时连不上');
+  await expect(sidebar).not.toContainText('主机服务暂时无法连接');
   failing = false;
   const answered = page.waitForResponse(item => item.url().endsWith('/api/sessions') && item.status() === 200);
   await page.clock.fastForward(5_500);

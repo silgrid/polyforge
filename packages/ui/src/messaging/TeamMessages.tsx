@@ -769,7 +769,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
           </span>
         </div></div>}
         <form className="team-messages-reply" data-slide="input" hidden={picked !== undefined} onSubmit={event => void send(event)}>
-          {repliesError && <p className="team-messages-feedback" role="alert">读不到 AI 起草的进度：{repliesError}</p>}
+          {repliesError && <p className="team-messages-feedback" role="alert">无法读取 AI 起草的进度：{repliesError}</p>}
           {ask && <DraftStrip key={ask.id} draft={ask} place={fill?.id === ask.id && fill.text === ask.text ? 'box' : draft.trim() ? 'waiting' : 'left'}
             onOpen={() => onOpenSession(ask.session)} onEnd={() => endAsk(ask)} onUse={() => {
               putIn(active.key, ask);

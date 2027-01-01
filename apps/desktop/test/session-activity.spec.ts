@@ -39,7 +39,7 @@ async function marks(page: Page, name: string, activity: 'running' | 'awaiting' 
   const inRow = rail(page).locator('.shell-session-item')
     .filter({ has: page.getByRole('button', { name: `${name} Pi`, exact: true }) }).locator('[data-activity]');
   const inTab = page.locator('.pane-tab').filter({ has: tab(page, name) }).locator('[data-activity]');
-  const words = { running: '运行中', awaiting: '等待答复', unread: '有新消息' };
+  const words = { running: '运行中', awaiting: '待答复', unread: '有新消息' };
   if (activity) {
     await expect(inRow).toHaveAttribute('data-activity', activity, { timeout: 12_000 });
     await expect(inTab).toHaveAttribute('data-activity', activity);
@@ -129,7 +129,7 @@ test('a sub-agent\'s box stays once the main turn ends, is stopped, or the page 
   const waits = async (text: string) => {
     await expect(selected(page).locator('.session-state')).toHaveText('待你确认');
     await expect(selected(page).getByRole('region', { name: '会话历史' })).toContainText(`${text}的回复`);
-    await expect(card.locator('.session-dialog-source')).toHaveText('子 agent「跑页面测试」');
+    await expect(card.locator('.session-dialog-source')).toHaveText('子代理「跑页面测试」');
     await marks(page, '活动丁', 'awaiting');
   };
   const allow = async () => {

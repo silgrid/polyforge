@@ -76,7 +76,7 @@ export function ContextUsageDetail({ usage, harness, titleId, age, handover, clo
     </section>}
     {categories && <Categories rows={categories} contextWindow={contextWindow} titleId={`${titleId}-categories`} />}
     {totals && <section className="session-context-section" aria-labelledby={`${titleId}-totals`}>
-      <h3 id={`${titleId}-totals`}>{harness === 'claude' ? '本会话累计（含子 agent）' : '本会话累计'}</h3>
+      <h3 id={`${titleId}-totals`}>{harness === 'claude' ? '本会话累计（含子代理）' : '本会话累计'}</h3>
       <dl className="session-context-totals">
         <div><dt>输入</dt><dd>{tokenCount.format(totals.input)}</dd></div>
         <div><dt>输出</dt><dd>{tokenCount.format(totals.output)}</dd></div>

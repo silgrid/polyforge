@@ -29,7 +29,7 @@ export function SettingsProblem({ problems: { unknown, invalid, rest }, file, st
   }
   return <section className="pf-project-problem" aria-label="项目设置有问题">
     <div><p>{unknown.length > 0 && <>不认识的设置：{unknown.map((key, index) => <Fragment key={key}>{index > 0 && '、'}<code>{key}</code></Fragment>)}。</>}
-      {invalid !== undefined && <>没有写或值不合法：<code>{invalid}</code>{unknown.length > 0 && '，改好它才能清掉不认识的'}。</>}修好之前，这个项目的工单不会开跑。</p>
+      {invalid !== undefined && <>没有写或值不合法：<code>{invalid}</code>{unknown.length > 0 && '，改好它才能清掉不认识的'}。</>}修好之前，这个项目的工单不会启动。</p>
       <p>文件：{file}</p></div>
     {rest && <Button size="small" disabled={state.saving} onClick={() => void clear()}>清掉</Button>}
     {error && <ErrorDetail className="pf-settings-error">{error}</ErrorDetail>}

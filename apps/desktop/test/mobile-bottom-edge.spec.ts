@@ -31,9 +31,9 @@ test('in the Android app the page lies over the navigation bar: the strip under 
   expect(bar.y + bar.height).toBeLessThanOrEqual(height - 48);
   expect(await page.locator('.session-dock').evaluate(element => getComputedStyle(element.closest('.conversation-pane')!).backgroundColor)).toBe(surface);
   await page.screenshot({ path: test.info().outputPath(`android-session-${page.viewportSize()!.width}.png`) });
-  await tool(page, '在跑的工作流').click();
+  await tool(page, '运行中的工作流').click();
   expect((await strip(page)).background).toBe(surface);
-  await tool(page, '在跑的工作流').click();
+  await tool(page, '运行中的工作流').click();
   await fromDrawer(page, '工单入口');
   expect((await strip(page)).background).toBe(await colour(page, '--canvas'));
   await page.getByRole('button', { name: '会话导航', exact: true }).click();

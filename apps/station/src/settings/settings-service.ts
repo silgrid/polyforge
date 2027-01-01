@@ -233,15 +233,21 @@ export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude,
             const read = readCandidate(candidate, { strict: false });
             return read.ok && read.harness === 'pi' && (read.model === `${provider}/${id}` || read.model === id);
           });
-          const references = new Set<string>();
-          if (names(chain)) references.add('主机默认回退链');
+          const references = new Map<string, { kind: 'chain' | 'workflow'; label: string }>();
+          if (names(chain)) references.set('chain:主机默认回退链', { kind: 'chain', label: '主机默认回退链' });
           for (const { name, header, agent } of installed) {
-            if (names(agent.models) || projects.some(p => names(p.workflows?.[name]?.agent?.models))) references.add(`Workflow ${name} · 启动智能体`);
+            if (names(agent.models) || projects.some(p => names(p.workflows?.[name]?.agent?.models))) {
+              const label = `Workflow ${name} · 启动智能体`;
+              references.set(`wf:${label}`, { kind: 'workflow', label });
+            }
             for (const step of header.steps) {
-              if (projects.some(p => names(p.workflows?.[name]?.step?.[step.id]?.models))) references.add(`Workflow ${name} · 步骤 ${step.id}`);
+              if (projects.some(p => names(p.workflows?.[name]?.step?.[step.id]?.models))) {
+                const label = `Workflow ${name} · 步骤 ${step.id}`;
+                references.set(`wf:${label}`, { kind: 'workflow', label });
+              }
             }
           }
-          return [id, [...references]] as const;
+          return [id, [...references.values()]] as const;
         }));
       } catch { return undefined; }
     },

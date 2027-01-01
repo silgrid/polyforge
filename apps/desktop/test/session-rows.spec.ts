@@ -124,9 +124,9 @@ test('a running, background, waiting or unread session keeps its Harness icon on
   const states = [
     { title: '在跑会话', harness: 'claude', label: 'Claude Code', activity: 'running', text: '运行中' },
     { title: '后台会话', harness: 'codex', label: 'Codex', activity: 'background', text: '后台运行中' },
-    { title: '等答复会话', harness: 'antigravity', label: 'Antigravity', activity: 'awaiting', text: '等待答复' },
+    { title: '等答复会话', harness: 'antigravity', label: 'Antigravity', activity: 'awaiting', text: '待答复' },
     { title: '有新消息会话', harness: 'pi', label: 'Pi', activity: 'unread', text: '有新消息' },
-    { title: '自己跑子会话等答复', harness: 'codex', label: 'Codex', activity: 'awaiting', text: '等待答复' },
+    { title: '自己跑子会话等答复', harness: 'codex', label: 'Codex', activity: 'awaiting', text: '待答复' },
   ] as const;
 
   for (const theme of ['light', 'dark'] as const) {

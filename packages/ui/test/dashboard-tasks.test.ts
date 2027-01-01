@@ -220,8 +220,11 @@ test('buildTasksModel separates failures from reworks, sorts reasons by count, m
   assert.equal(model.goodCount, 5);
   assert.equal(model.unprojectedCount, 0);
 
-  assert.equal(model.series.length, 4);
-  assert.deepEqual(model.series.map(item => item.name), ['做完', '没做成', '还没结束', '被停下']);
+  assert.equal(model.series.length, 5);
+  assert.deepEqual(model.series.map(item => item.name), ['已完成', '失败', '还没结束', '已停止', '已中断']);
+  const sumOf = (name: string) => model.series.find(item => item.name === name)!.values.reduce<number>((acc, value) => acc + (value ?? 0), 0);
+  assert.equal(sumOf('已停止'), 1);
+  assert.equal(sumOf('已中断'), 1);
   assert.equal(model.series[0]!.values[0], null);
   assert.notEqual(model.series[0]!.values[1], null);
   assert.notEqual(model.series[0]!.values.at(-1), null);

@@ -18,7 +18,7 @@ test('the fixed lines of a refused completion read as what is missing and what i
   for (const output of [fixed, claude, pi]) {
     const check = parseCheck(output)!;
     assert.deepEqual(check.missing.map(item => [item.key, item.label, item.text]), [
-      ['idle', '还有步骤或工具在跑', '步骤 build 还在跑'],
+      ['idle', '还有步骤或工具运行中', '步骤 build 还在跑'],
       ['evidence:plan-light', 'plan-light 的证据', '最后一次跑在 3f2a91c，现在是 8c07d5e'],
       ['file:artifacts/verify/report.md', '文件 artifacts/verify/report.md', '没有这个文件'],
       ['merge:polyforge', 'polyforge 合入的提交', '合入的提交 3f2a91c 没有验证过'],

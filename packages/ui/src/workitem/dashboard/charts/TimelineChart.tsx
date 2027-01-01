@@ -108,8 +108,8 @@ function TimelineAgentRow({ group, packed, y, high, layout, onSelectGroup, onSel
   const tip = {
     title: group.name,
     rows: [
-      { tone: 'c1' as const, label: '今天跑了', value: `${count} 次` },
-      { tone: 'c1' as const, label: '正在跑', value: `${live} 个` },
+      { tone: 'c1' as const, label: '今日运行', value: `${count} 次` },
+      { tone: 'c1' as const, label: '运行中', value: `${live} 个` },
     ],
   };
   const onClick = onSelectGroup ? () => onSelectGroup(group) : undefined;
@@ -180,7 +180,7 @@ export function TimelineChart({
         <HourAxis from={from} to={to} every={every} left={left} right={right} labelY={bottom + 17}
           gridTop={74} gridBottom={bottom} x={x} />
         <line className="base" x1={0} x2={round1(right)} y1={88} y2={88} />
-        <text className="name" x={0} y={46}>{phone ? '同时在跑' : '同时在跑几个'}</text>
+        <text className="name" x={0} y={46}>{phone ? '同时运行' : '同时运行数'}</text>
         <StepArea spans={spans} from={from} now={now} x={x} top={8} bottom={74} />
         <SlotZones spans={spans} from={from} to={to} now={now} x={x} top={6} bottom={74}
           crossBottom={bottom} onSelect={onSlot} />

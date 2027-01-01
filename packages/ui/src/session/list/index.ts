@@ -158,9 +158,9 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     const timers = tasks.filter(task => task.kind === 'cron').length;
     const others = tasks.length - agents - timers;
     const stops = [
-      (awaiting || connection.list.running.includes(row.id)) && '正在跑的这一轮',
+      (awaiting || connection.list.running.includes(row.id)) && '正在运行的这一轮',
       awaiting && '待答的提问',
-      agents > 0 && `${agents} 个子 agent`,
+      agents > 0 && `${agents} 个子代理`,
       others > 0 && `${others} 个后台任务`,
       timers > 0 && `${timers} 个定时任务`,
     ].filter(item => item !== false);

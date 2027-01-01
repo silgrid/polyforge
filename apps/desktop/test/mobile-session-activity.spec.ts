@@ -22,7 +22,7 @@ async function open(page: Page, title: string) {
 
 async function shows(page: Page, info: TestInfo, name: string, activity: 'running' | 'awaiting' | 'unread') {
   await expect(mark(page, name)).toHaveAttribute('data-activity', activity, { timeout: 12_000 });
-  await expect(tab(page, name)).toHaveAccessibleDescription({ running: '运行中', awaiting: '等待答复', unread: '有新消息' }[activity]);
+  await expect(tab(page, name)).toHaveAccessibleDescription({ running: '运行中', awaiting: '待答复', unread: '有新消息' }[activity]);
   const bar = (await page.locator('.pane-tabbar').boundingBox())!;
   const dot = (await mark(page, name).boundingBox())!;
   const title = (await tab(page, name).locator('.pane-tab-title').boundingBox())!;
@@ -75,7 +75,7 @@ test('on a phone a sub-agent\'s box and its amber mark stay after the turn ends,
   await page.clock.runFor(5_000);
   await shows(page, info, 'Claude 历史', 'awaiting');
   const card = page.locator('fieldset.session-dialog');
-  await expect(card.locator('.session-dialog-source')).toHaveText('子 agent「跑页面测试」');
+  await expect(card.locator('.session-dialog-source')).toHaveText('子代理「跑页面测试」');
 
   await fixture(request, 'release', { id: 'seed-claude' });
   await expect(page.getByText('流式回答完成', { exact: true })).toBeVisible();

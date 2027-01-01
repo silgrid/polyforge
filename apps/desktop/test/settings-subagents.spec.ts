@@ -71,7 +71,7 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   await expect(section(page).locator('.pf-settings-scope-tag')).toHaveCount(0);
   expect(gets).toBe(1);
   const enabled = section(page).getByRole('switch', { name: '启用', exact: true });
-  const limit = section(page).getByRole('textbox', { name: '同时跑几个', exact: true });
+  const limit = section(page).getByRole('textbox', { name: '同时运行数', exact: true });
   const model = section(page).getByRole('combobox', { name: '模型', exact: true });
   await expect(enabled).toBeChecked();
   await expect(limit).toHaveValue('20');
@@ -133,7 +133,7 @@ test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty f
   await openHarness(page, 'Claude Code');
   const claudeSection = section(page);
   const enabled = claudeSection.getByRole('switch', { name: '启用', exact: true });
-  const limit = claudeSection.getByRole('textbox', { name: '同时跑几个', exact: true });
+  const limit = claudeSection.getByRole('textbox', { name: '同时运行数', exact: true });
   const model = claudeSection.getByRole('combobox', { name: '模型', exact: true });
   await expect(enabled).toBeChecked();
   await expect(limit).toHaveValue('');
@@ -199,10 +199,10 @@ test('openSettings(\'models\', { harness, section: \'subagents\' }) shows that H
     return route.fulfill({ json: snapshot({ enabled: true, limit: 12, model: 'parent' }, { enabled: false, limit: 4, model: 'parent' }) });
   });
   await openHarness(page);
-  await expect(section(page).getByRole('textbox', { name: '同时跑几个', exact: true })).toHaveValue('12');
+  await expect(section(page).getByRole('textbox', { name: '同时运行数', exact: true })).toHaveValue('12');
   await pickSettings(page, 'Harness', 'Claude Code');
   await expect(detail(page).getByRole('tab', { name: '子代理', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(section(page).getByRole('textbox', { name: '同时跑几个', exact: true })).toHaveValue('4');
+  await expect(section(page).getByRole('textbox', { name: '同时运行数', exact: true })).toHaveValue('4');
   await expect(section(page).getByRole('switch', { name: '启用', exact: true })).not.toBeChecked();
   expect(gets).toBe(1);
   await expect(settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '子代理', exact: true })).toHaveCount(0);

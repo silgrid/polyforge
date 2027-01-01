@@ -39,7 +39,7 @@ test('the rows, an open ⋯, a name being changed and a sign-in fit the width, e
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: '取消', exact: true }).tap();
   await menu(long, '改名');
-  await expect(row(long).getByRole('textbox', { name: '名字', exact: true })).toBeVisible();
+  await expect(row(long).getByRole('textbox', { name: '名称', exact: true })).toBeVisible();
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   await row(long).getByRole('button', { name: '取消', exact: true }).tap();
   await row(long).getByRole('button', { name: '开始登录', exact: true }).tap();

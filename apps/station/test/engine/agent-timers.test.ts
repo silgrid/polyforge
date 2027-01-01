@@ -307,7 +307,7 @@ test('deregistered workspace, disabled workspace, unbound project and unavailabl
   let due = timersOf(agent)!.timers[0]!.next!;
   await sessions().checkTimers(due + 1_000);
   assert.equal(sessions().rows(owner).sessions.length, 0);
-  assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '跳过了：工作空间已注销', skipped: true });
+  assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '跳过了：工作空间已移除', skipped: true });
   delete w.gone.at;
 
   w.gone.disabled = true;

@@ -25,7 +25,7 @@ async function open(page: Page, scene?: Parameters<typeof handoverWorld>[0], nam
 test('on a phone the facts are whole and the way to hand over can be tapped @phone-390-only', async ({ page }) => {
   await open(page, { more: [started({ running: true })] });
   await ring(page).tap();
-  await expect(age(page).locator('dl > div')).toHaveText(['跑了3 小时 20 分', '对话46 轮', '记录12 MB']);
+  await expect(age(page).locator('dl > div')).toHaveText(['运行3 小时 20 分', '对话46 轮', '记录12 MB']);
   for (const name of ['交接给新会话', '自己写说明']) await tappable(age(page).getByRole('button', { name }));
   await whole(age(page));
   await fits(page);

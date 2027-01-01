@@ -156,23 +156,23 @@ test('admin sees machines, slots, running models, plain-text counts and model na
   await expect(settingsTab(page, '执行池')).toHaveAttribute('aria-selected', 'true');
 
   const panel = settingsPage(page);
-  await expect(panel).toContainText('5 台机器 · 失联 2 · 心跳超过 5 分钟 算失联 · 槽位 39/72 · 已暂停接活 1');
+  await expect(panel).toContainText('5 台机器 · 离线 2 · 心跳超过 5 分钟 算离线 · 槽位 39/72 · 已暂停接活 1');
   const machines = panel.getByRole('table', { name: '机器', exact: true });
   await expect(machines.locator('tbody tr')).toHaveCount(5);
   await expect(machines.getByRole('row', { name: /^dev-1/ }).locator('td[data-label="角色"]')).toContainText('收消息');
   await expect(machines.getByRole('row', { name: /^dev-1/ }).locator('td[data-label="角色"]')).toContainText('workstation');
   await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="槽位"]')).toHaveText('28/28 · 等待 2');
   await expect(machines.getByRole('row', { name: /^gcp-a/ }).locator('td[data-label="状态"]')).toHaveText('已暂停接活');
-  await expect(machines.getByRole('row', { name: /^mac-test/ })).toContainText('失联 18 分钟');
-  await expect(machines.getByRole('row', { name: /^dev-1/ }).locator('td[data-label="正在执行"]')).toHaveText('1 张');
-  await expect(machines.locator('td[data-label="正在执行"] button')).toHaveCount(0);
+  await expect(machines.getByRole('row', { name: /^mac-test/ })).toContainText('离线 18 分钟');
+  await expect(machines.getByRole('row', { name: /^dev-1/ }).locator('td[data-label="运行中"]')).toHaveText('1 张');
+  await expect(machines.locator('td[data-label="运行中"] button')).toHaveCount(0);
 
   const card = panel.locator('.pf-pools-table-card').first();
   const staleRow = machines.getByRole('row', { name: /^mac-test/ });
   const [cardBox, stateBox, runningBox, removeBox] = await Promise.all([
     card,
     staleRow.locator('td[data-label="状态"]'),
-    staleRow.locator('td[data-label="正在执行"]'),
+    staleRow.locator('td[data-label="运行中"]'),
     staleRow.getByRole('button', { name: '移除 mac-test', exact: true }),
   ].map(locator => locator.boundingBox()));
   expect(cardBox && stateBox && runningBox && removeBox).toBeTruthy();
@@ -184,8 +184,8 @@ test('admin sees machines, slots, running models, plain-text counts and model na
   expect(right(stateBox!)).toBeLessThanOrEqual(removeBox!.x + 1);
   expect(right(runningBox!)).toBeLessThanOrEqual(removeBox!.x + 1);
 
-  const models = panel.getByRole('region', { name: '现在在跑', exact: true });
-  const modelTable = models.getByRole('table', { name: '现在在跑', exact: true });
+  const models = panel.getByRole('region', { name: '当前运行中', exact: true });
+  const modelTable = models.getByRole('table', { name: '当前运行中', exact: true });
   await expect(modelTable.locator('tbody tr')).toHaveCount(2);
   await expect(modelTable.getByRole('row', { name: /^Pi · glm-5\.3/ }).locator('td')).toHaveText(['2', '1']);
   await expect(modelTable.getByRole('row', { name: /^Claude Code · claude-opus-5-5/ }).locator('td')).toHaveText(['1', '0']);
@@ -207,9 +207,9 @@ test('admin removes a stale machine after confirmation; a refusal keeps it and s
   await row.getByRole('button', { name: '移除 old-box', exact: true }).click();
   const asked = page.getByRole('dialog', { name: '移除 old-box？' });
   await expect(asked.locator('li')).toHaveText([
-    '从执行池的列表和失联计数里去掉。',
-    '它跑过的工单和历史都留着。',
-    '它再上线，会自己回到列表。',
+    '从执行池的列表和离线计数中移除。',
+    '它执行过的工单和历史都保留。',
+    '它再次上线后会自动回到列表。',
   ]);
   await asked.getByRole('button', { name: '取消', exact: true }).click();
   await expect(asked).toHaveCount(0);
@@ -221,7 +221,7 @@ test('admin removes a stale machine after confirmation; a refusal keeps it and s
   await expect(asked).toHaveCount(0);
   await expect.poll(() => requests.filter(call => call.path === '/api/dashboard/machines').length).toBe(readsBefore + 1);
   await expect(row).toHaveCount(0);
-  await expect(panel).toContainText('4 台机器 · 失联 1');
+  await expect(panel).toContainText('4 台机器 · 离线 1');
   expect(requests.filter(call => call.method === 'POST').map(call => call.body)).toEqual([
     { action: 'machine-remove', profile: 'team', machine: 'old-box' },
   ]);
@@ -245,12 +245,12 @@ test('member sees holders with plain-text ticket slugs, capped note, no remove b
   await expect(panel.getByText('执行池、心跳与槽位仅 AIHub 管理员可见；这里列出正在执行你可见工单的机器。')).toBeVisible();
   const machines = panel.getByRole('table', { name: '机器', exact: true });
   await expect(machines.locator('tbody tr')).toHaveCount(2);
-  await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="正在执行"]')).toContainText('2 张');
-  await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="正在执行"]')).toContainText('web#301、web#302');
+  await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="运行中"]')).toContainText('2 张');
+  await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="运行中"]')).toContainText('web#301、web#302');
   await expect(machines.locator('button')).toHaveCount(0);
-  await expect(panel.getByText('运行中、暂停各只读了前 200 张，可能还有别的机器。')).toBeVisible();
+  await expect(panel.getByText('运行中、暂停各只读了前 200 张，可能还有其他机器。')).toBeVisible();
 
-  const models = panel.getByRole('region', { name: '现在在跑', exact: true });
+  const models = panel.getByRole('region', { name: '当前运行中', exact: true });
   await expect(models.getByRole('row', { name: /^Pi · glm-5\.3/ }).locator('td')).toHaveText(['1', '0']);
   await expect(models.locator('button')).toHaveCount(0);
 });

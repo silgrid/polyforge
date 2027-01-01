@@ -136,7 +136,7 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
               {Object.hasOwn(shown, row.name) && <SettingBlock><code className="pf-settings-env-value">{shown[row.name]}</code></SettingBlock>}
             </>}
           </li>)}
-        </ul></ScrollList> : <SettingBlock><Empty>还没有环境变量。</Empty></SettingBlock>)}
+        </ul></ScrollList> : <SettingBlock><Empty>暂无环境变量。</Empty></SettingBlock>)}
         {revealError && <SettingBlock><p className="pf-settings-error" role="alert">{revealError}</p></SettingBlock>}
         {editable && (full ? <SettingBlock><p className="pf-settings-muted" role="note">每个 Harness 最多 {maxEntries} 个环境变量。</p></SettingBlock>
           : <AddRow<{ name: string; value: string }> label="添加变量" groupLabel="新环境变量" values={{ name: '', value: '' }}

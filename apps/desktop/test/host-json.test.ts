@@ -26,7 +26,7 @@ test('a 502/503/504 without the host\'s JSON reads as the host service out of re
     const { send } = answering(() => new Response('<html>Bad Gateway</html>', { status, headers: { 'content-type': 'text/html' } }));
     const error = await failure(hostJsonFrom(send)('/api/memory'));
     assert.ok(error instanceof HostError);
-    assert.equal(error.message, `主机服务暂时连不上（HTTP ${status}，网络波动或主机正在重启），请稍后重试。`);
+    assert.equal(error.message, `主机服务暂时无法连接（HTTP ${status}，网络波动或主机正在重启），请稍后重试。`);
     assert.deepEqual([error.status, error.outcome], [status, undefined]);
   }
   const { send } = answering(() => Response.json({ error: 'Polyforge 服务未运行。' }, { status: 503 }));

@@ -93,6 +93,7 @@ export function buildTimelineData(
   let earliest = now - 2 * HOUR_MS;
   let hasFailed = false;
   let hasStopped = false;
+  let hasBroken = false;
 
   (turnsReply?.turns ?? []).forEach((turn, index) => {
     const run = runsBySession.get(turn.session);
@@ -103,7 +104,8 @@ export function buildTimelineData(
     const state: TimelineState = turn.state === 'background' ? 'running' : turn.state;
     const awaitingNow = run.state === 'awaiting' && turn.state === 'awaiting';
     if (state === 'failed') hasFailed = true;
-    if (state === 'stopped' || state === 'broken') hasStopped = true;
+    if (state === 'stopped') hasStopped = true;
+    if (state === 'broken') hasBroken = true;
     earliest = Math.min(earliest, Math.max(midnight, turn.at));
 
     const waitAt = awaitingNow ? waitingAt.get(turn.session) : undefined;
@@ -122,7 +124,7 @@ export function buildTimelineData(
     .map(({ id, name, items, sessions }) => ({ id, name, count: sessions.size, items }))
     .sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || byName(a.name, b.name));
   const from = Math.min(now, Math.max(midnight, earliest - HOUR_MS));
-  return { from, groups, todayStarted: todayIds.size, hasFailed, hasStopped, sessionByItemId };
+  return { from, groups, todayStarted: todayIds.size, hasFailed, hasStopped, hasBroken, sessionByItemId };
 }
 
 export function filterAgentRuns(input: {

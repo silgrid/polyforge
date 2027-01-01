@@ -43,7 +43,7 @@ test('on a phone an idle session with two background tasks shows 空闲 and 后�
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await expect(runningButton(page)).toHaveText('后台 2');
-  await expect(page.getByRole('button', { name: '后台：2 个子 agent、任务或工作流在运行', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '后台：2 个子代理、任务或工作流在运行', exact: true })).toBeVisible();
   await expect.poll(() => pressArea(page)).toEqual([true, true]);
   const list = await popoverFits(page);
   await expect(list.getByRole('listitem')).toHaveCount(2);
@@ -104,7 +104,7 @@ test('on a phone the list is as wide as the message box, one row a line; a detai
 });
 
 const details = [
-  { name: '子 agent 详情', task: { taskId: 'helper', kind: 'agent', label: '核对交接记录', detail: 'transcript', steerable: true },
+  { name: '子代理详情', task: { taskId: 'helper', kind: 'agent', label: '核对交接记录', detail: 'transcript', steerable: true },
     transcript: { messages: [{ role: 'user', content: '核对三处说明' }, { role: 'assistant', content: '看完第一处。' }] } },
   { name: '后台任务详情', task: { taskId: 'build', kind: 'bash', label: 'npm run build', detail: 'output' }, log: 'line\n'.repeat(200) },
 ];
@@ -160,7 +160,7 @@ const raiseKeyboard = (page: Page, cover: number) => page.evaluate(cover => {
 for (const tag of ['', ' @phone-390-only']) test(`over the keyboard the detail ends above it with its message box in sight${tag}`, async ({ page, request }) => {
   await openDetails(page, request);
   await (await runningList(page)).getByRole('button', { name: '核对交接记录' }).tap();
-  const drawer = page.getByRole('dialog', { name: '子 agent 详情' });
+  const drawer = page.getByRole('dialog', { name: '子代理详情' });
   const field = drawer.getByRole('textbox', { name: '插话内容' });
   await field.tap();
   const { height } = page.viewportSize()!, top = await below(page);
@@ -177,7 +177,7 @@ for (const tag of ['', ' @phone-390-only']) test(`a question stays in reach belo
   await openDetails(page, request);
   const row = async () => (await runningList(page)).getByRole('button', { name: '核对交接记录' });
   await (await row()).tap();
-  const drawer = page.getByRole('dialog', { name: '子 agent 详情' }), question = page.locator('.session-dialog');
+  const drawer = page.getByRole('dialog', { name: '子代理详情' }), question = page.locator('.session-dialog');
   const allow = question.getByRole('button', { name: '允许一次', exact: true });
   await asks(request);
   await expect(question).toBeVisible();
@@ -206,7 +206,7 @@ test('in the app the detail makes room as the keyboard starts to rise, its messa
   }));
   await openDetails(page, request);
   await (await runningList(page)).getByRole('button', { name: '核对交接记录' }).tap();
-  const drawer = page.getByRole('dialog', { name: '子 agent 详情' });
+  const drawer = page.getByRole('dialog', { name: '子代理详情' });
   const field = drawer.getByRole('textbox', { name: '插话内容' });
   await field.tap();
   const { height } = page.viewportSize()!;
@@ -226,7 +226,7 @@ test('above the bar at the foot of the screen the detail ends where the message 
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: 34, bottomMax: 34 } });
   await openDetails(page, request);
   await (await runningList(page)).getByRole('button', { name: '核对交接记录' }).tap();
-  const drawer = page.getByRole('dialog', { name: '子 agent 详情' });
+  const drawer = page.getByRole('dialog', { name: '子代理详情' });
   await expect.poll(async () => (await edges(drawer)).bottom).toBe(page.viewportSize()!.height - 34);
   const bar = await page.locator('.app-shell').evaluate(shell => getComputedStyle(shell, '::after').backgroundColor);
   await expect(drawer).toHaveCSS('background-color', bar);
@@ -256,7 +256,7 @@ for (const tag of ['', ' @phone-390-only']) test(`the phone detail fits the mode
   await expect(runningButton(page)).toHaveText('后台 4');
   for (const { label, kind } of cases) {
     await (await runningList(page)).getByRole('button', { name: label }).tap();
-    const drawer = page.getByRole('dialog', { name: kind === 'agent' ? '子 agent 详情' : '后台任务详情' });
+    const drawer = page.getByRole('dialog', { name: kind === 'agent' ? '子代理详情' : '后台任务详情' });
     const head = drawer.locator('.session-running-detail-head');
     const [name, close, jump] = [head.getByRole('heading', { level: 2 }), head.getByRole('button', { name: '关闭详情' }), head.getByRole('button', { name: '定位' })];
     const stop = head.getByRole('button', { name: '停止' });

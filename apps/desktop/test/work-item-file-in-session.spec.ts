@@ -73,7 +73,7 @@ test('该项目在这台主机上一个工作空间都没绑定时提示先去�
   const sessions: string[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/agent/new') sessions.push(request.url()); });
   await dialog.getByRole('button', { name: '在会话里建', exact: true }).click();
-  await expect(dialog.getByRole('alert').filter({ hasText: '项目 polyforge' })).toHaveText('项目 polyforge 还没有绑定到这台主机的工作空间，请先在「设置 › 工作空间」里绑定，再在会话里建。');
+  await expect(dialog.getByRole('alert').filter({ hasText: '项目 polyforge' })).toHaveText('项目 polyforge 尚未绑定到此主机的工作空间，请先在「设置 › 工作空间」里绑定，再在会话里建。');
   await expect(dialog).toBeVisible();
   expect(sessions).toEqual([]);
 });

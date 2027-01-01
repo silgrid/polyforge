@@ -76,7 +76,7 @@ test('on a phone an agent lists its sessions, which stop, open and archive from 
   await kind(page, '派来的').tap();
   await expect(lines(page)).toHaveText([/由「修登录超时」派来$/]);
   const facts = lines(page).locator('.shell-session-meta');
-  await expect(facts).toContainText('跑了 6 分钟 · 2 轮');
+  await expect(facts).toContainText('运行 6 分钟 · 2 轮');
   expect(await facts.evaluate(element => [element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight])).toEqual([0, 0]);
   expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
   await stop('看登录超时的改动');

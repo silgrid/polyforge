@@ -196,7 +196,7 @@ test('a sign-in finished in the browser takes a refused address\'s words away; a
   expect(posts.at(-1)).toEqual({ action: 'cancel', id: 'codex-login-2' });
 });
 
-const switched = '正在跑的这一轮用原来的账号跑完，各会话从下一条消息起用新账号。';
+const switched = '当前这一轮用原来的账号完成，各会话从下一条消息起用新账号。';
 const row = (page: Page, name: string) => settingsPage(page).getByRole('region', { name, exact: true });
 
 for (const [width, phone] of [['电脑', false], ['手机', true]] as const) test.describe(`${width}，几个账号`, () => {
@@ -214,7 +214,7 @@ for (const [width, phone] of [['电脑', false], ['手机', true]] as const) tes
     await expect(row(page, 'Codex 登录').getByRole('button', { name: '退出登录', exact: true })).toBeVisible();
     await look(page, '一个账号', 'Codex 登录');
     await auth(page).getByRole('button', { name: '添加账号', exact: true }).click();
-    const name = auth(page).getByRole('textbox', { name: '名字', exact: true });
+    const name = auth(page).getByRole('textbox', { name: '名称', exact: true });
     await name.fill('工作账号');
     await name.press('Enter');
     const work = row(page, '工作账号'), first = row(page, '默认账号');

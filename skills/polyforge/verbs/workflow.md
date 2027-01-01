@@ -59,7 +59,7 @@ When the user wants a workflow to run every morning, on set weekdays, or every f
 agent's 「定时启动」 instead:
 
 - Pick the agent that carries the timer first: one the user has (`pf agent start` without arguments
-  lists them), not the 联络员, and not one whose access is 「每件事先问」, which would stop and wait at
+  lists them), not the 联络员, and not one whose access is 「按需确认」, which would stop and wait at
   the set time. None fits: make one with the `agent-authoring` skill.
 - The page offers every day, chosen weekdays, and every 1, 2, 3, 4, 6, 8 or 12 hours. A shorter
   interval, a day of the month or a single run is not there: tell the user so.

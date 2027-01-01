@@ -38,9 +38,9 @@ test('an agent: its settings, its handover lines and the sharing change on its p
   await expect(detail(page).getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
   await expect(models(page)).toContainText(hosts);
   await expect(models(page).getByRole('combobox')).toHaveCount(0);
-  await expect(picked(page, '权限')).toHaveText('只看');
+  await expect(picked(page, '权限')).toHaveText('只读');
   await expect(detail(page).getByText(lookNote)).toBeVisible();
-  await expect(select(page, '权限').locator('option')).toHaveText([follow, '只看', '全部放行', '按需确认', '防误操作']);
+  await expect(select(page, '权限').locator('option')).toHaveText([follow, '只读', '全部放行', '按需确认', '防误操作']);
   await expect(select(page, '权限').locator('option:disabled')).toHaveCount(0);
 
   await select(page, '权限').selectOption('按需确认');
@@ -629,9 +629,9 @@ test('the settings stand beside the sessions, below them where there is no room,
   const prompt = ['# 规矩', '- 先读改动', '- 工单写成 polyforge#<编号>', ...Array.from({ length: 20 }, (_, at) => `第 ${at + 1} 段。`), '最后一段。'].join('\n\n');
   await open(page, { ...seed, agents: [...presetAgents, { ...notes, prompt, opening: '看一下当前分支。\n\n先看测试。', openings: { 'default/polyforge': '重点看 Go。' } }, logs],
     sessions: [...seed.sessions, ...['甲', '乙'].map(name => ({ id: name, name, harness: 'claude', cwd: '/fixture/work', agent, running: true }))] });
-  await expect(row(page, '代码审查').getByText('1 个待确认')).toBeVisible();
-  await expect(row(page, '整理发布说明').getByText('2 个在跑')).toBeVisible();
-  await expect(row(page, '写文档')).not.toContainText('在跑');
+  await expect(row(page, '代码审查').getByText('1 个待答复')).toBeVisible();
+  await expect(row(page, '整理发布说明').getByText('2 个运行中')).toBeVisible();
+  await expect(row(page, '写文档')).not.toContainText('运行中');
   await row(page, '查线上日志').click();
   await expect(detail(page).getByText('看线上日志。')).toBeVisible();
   await expect(detail(page).getByRole('button', { name: '展开全文' })).toHaveCount(0);
@@ -658,7 +658,7 @@ test('the settings stand beside the sessions, below them where there is no room,
 
   await page.reload();
   await page.setViewportSize({ width: 1100, height: 900 });
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '在跑的工作流', exact: true }).click();
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true }).click();
   await expect(detail(page)).toHaveCount(0);
   await row(page, '整理发布说明').click();
   await expect(list(page)).toBeHidden();
@@ -666,8 +666,8 @@ test('the settings stand beside the sessions, below them where there is no room,
   await button(page, '开始会话').click();
   await expect(page.getByRole('menu', { name: '在哪个项目干活？' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await select(page, '权限').selectOption('只看');
-  await expect(picked(page, '权限')).toHaveText('只看');
+  await select(page, '权限').selectOption('只读');
+  await expect(picked(page, '权限')).toHaveText('只读');
   expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
   await button(page, '返回列表').click();
   await expect(detail(page)).toHaveCount(0);
@@ -822,7 +822,7 @@ test.describe('on a phone', () => {
       polyforgeAndroid.onmessage({ data: JSON.stringify({ t: 'back', id: 'back-1' }) });
     });
     const panel = page.getByRole('complementary', { name: '在跑的工作流', exact: true });
-    await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '在跑的工作流', exact: true }).click();
+    await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true }).click();
     await expect(panel).toBeVisible();
     await back();
     await expect(panel).toBeHidden();

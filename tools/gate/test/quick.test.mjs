@@ -10,7 +10,7 @@ const items = groupsTsv.split('\n').map(line => line.split('\t')).filter(f => f[
 test('quick.sh picks the same checks for each kind of change', () => {
   const picked = (...paths) => execFileSync('bash', [join(gateDir, 'quick.sh'), '--list', ...paths], { encoding: 'utf8' }).split('\n').filter(Boolean);
   for (const [path, want] of Object.entries({
-    'packages/ui/src/kit/format.ts': ['arch-lint', 'code-shape', 'knob-audit', 'comment-lint-all', 'diff-check'],
+    'packages/ui/src/kit/format.ts': ['arch-lint', 'word-lint', 'word-test', 'code-shape', 'knob-audit', 'comment-lint-all', 'diff-check'],
     'apps/desktop/package.json': ['arch-lint', 'code-shape', 'knob-audit', 'comment-lint-all', 'diff-check', 'gate-selftest', 'repo-checks'],
     'apps/desktop/test/launcher-row-actions.spec.ts': ['arch-lint', 'code-shape', 'knob-audit', 'comment-lint-all', 'diff-check', 'repo-checks'],
     'internal/aihub/server.go': ['arch-lint', 'comment-lint-all', 'diff-check'],
@@ -24,12 +24,13 @@ test('quick.sh picks the same checks for each kind of change', () => {
     'tools/release/dev-release.sh': ['arch-lint', 'comment-lint-all', 'diff-check', 'repo-checks'],
     'tools/gate/groups.tsv': ['arch-lint', 'comment-lint-all', 'diff-check', 'gate-selftest'],
     '.polyforge/arch.tsv': ['arch-lint', 'arch-test', 'comment-lint-all', 'diff-check', 'gate-selftest'],
+    '.polyforge/ui-words.tsv': ['word-lint', 'word-test', 'comment-lint-all', 'diff-check'],
     'docs/install.md': ['docs-pins', 'diff-check'],
     LICENSE: ['diff-check'],
   })) {
     assert.deepEqual(picked(path).map(line => line.split('\t')[0].slice(2)), want, path);
   }
-  assert.deepEqual(picked('.polyforge/arch.tsv', 'packages/ui/src/kit/format.ts', 'deploy/sql/v0.9.0/upgrade.sql', 'tools/release/lib/knobs.tsv', 'docs/install.md'),
+  assert.deepEqual(picked('.polyforge/arch.tsv', '.polyforge/ui-words.tsv', 'packages/ui/src/kit/format.ts', 'deploy/sql/v0.9.0/upgrade.sql', 'tools/release/lib/knobs.tsv', 'docs/install.md'),
     items.map(f => `Q.${f[2]}\t${f[5]}`));
 });
 

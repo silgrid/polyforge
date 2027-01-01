@@ -365,10 +365,10 @@ test('a page that starts at a wake folds it under the line alone; one that start
 });
 
 test('the wakes\' line names what woke the turn and how it ended, apart from what it only started', () => {
-  const agent = { title: '开发版频道', kind: '子 agent ', state: '已完成' };
+  const agent = { title: '开发版频道', kind: '子代理', state: '已完成' };
   const task = (title: string | undefined, state: string) => ({ title, kind: '后台任务', state });
   const line = (causes: Parameters<typeof wakeLabel>[0]['causes'], started: string[] = [], tools = 0) => wakeLabel({ causes, started, tools });
-  assert.deepEqual(line([agent], ['合入检查'], 3), { title: '开发版频道', state: ' · 子 agent 已完成', rest: ' · 合入检查 已启动 · 3 次工具调用' });
+  assert.deepEqual(line([agent], ['合入检查'], 3), { title: '开发版频道', state: ' · 子代理已完成', rest: ' · 合入检查 已启动 · 3 次工具调用' });
   assert.equal(line([task('合入检查', '失败（退出码 1）')]).state, ' · 后台任务失败（退出码 1）');
   assert.deepEqual(line([task(undefined, '已停止')], [], 1), { title: '', state: '后台任务已停止', rest: ' · 1 次工具调用' });
   assert.deepEqual(line([agent, task('合入检查', '已完成')], ['a', 'b']), { title: '合入检查', state: ' 等 2 项 · 已完成', rest: ' · 2 个后台任务已启动' });

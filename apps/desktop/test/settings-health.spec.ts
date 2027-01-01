@@ -89,7 +89,7 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   await expect(row(page, '新建文件的权限')).toContainText('新建的文件是 644、文件夹是 755（umask 0022）。');
   await expect(row(page, 'Polyforge 版本')).toHaveText('Polyforge 版本正常');
   await open1(page, 'npm 源');
-  await expect(row(page, 'npm 源')).toContainText('连得上 registry.npmmirror.com。');
+  await expect(row(page, 'npm 源')).toContainText('可连接 registry.npmmirror.com。');
   await expect(row(page, '主机配置文件')).toBeVisible();
   const tools = row(page, '项目要求的主机工具');
   await expect(tools).toContainText('有 3 个工具没装好，逐项见下。');

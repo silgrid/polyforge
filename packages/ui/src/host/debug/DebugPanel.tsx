@@ -323,7 +323,7 @@ function SessionRow({ row, hostTime, name, mine }: { row: DebugSessionRow; hostT
       {busy.map(label => <span key={label} className="pf-tag" data-tone="amber">{label}</span>)}
     </div>
     <div>{joinParts([`运行时 ${runtime}`, `本轮 ${turn}`, row.abortRequested && '已请求中止'])}</div>
-    <div>{joinParts([`排队 ${row.queued}`, `工具 ${row.tools}`, `等待输入 ${row.awaitingInput}`, `后台 ${row.background}`,
+    <div>{joinParts([`排队中 ${row.queued}`, `工具 ${row.tools}`, `等待输入 ${row.awaitingInput}`, `后台 ${row.background}`,
       `观看者 ${row.watchers}${mine ? '（其中本页 1）' : ''}`])}</div>
     <small>{joinParts([`日志 seq ${row.journal.head} · 保留 ${row.journal.kept}/2000 条 · ${formatBytes(row.journal.bytes)}/2 MB`,
       row.lastEvent && `上次事件 ${row.lastEvent.type} · ${ago(hostTime - row.lastEvent.at)}`,

@@ -155,12 +155,12 @@ test('a notice the host did not mark read stays unread, and a failed read shows 
   await expect(bell(page)).toHaveAccessibleName('系统通知，1 条没读');
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await backToList(page).click();
-  await expect(popover(page)).toContainText('没读到系统通知。');
+  await expect(popover(page)).toContainText('无法读取系统通知。');
   await expect(popover(page)).toContainText('主机正在重启');
   await expect(popover(page).getByRole('listitem')).toHaveCount(2);
   host.fails = undefined;
   await popover(page).getByRole('button', { name: '重试', exact: true }).click();
-  await expect(popover(page)).not.toContainText('没读到系统通知。');
+  await expect(popover(page)).not.toContainText('无法读取系统通知。');
   await expect(popover(page).getByRole('listitem')).toHaveCount(2);
 });
 
@@ -229,7 +229,7 @@ test('without a notice it says so; a failed read says why, and 重试 reads agai
   host.fails = '信箱读不出来。';
   await page.reload();
   await bell(page).click();
-  await expect(popover(page)).toContainText('没读到系统通知。');
+  await expect(popover(page)).toContainText('无法读取系统通知。');
   await expect(popover(page)).toContainText('信箱读不出来。');
   host.fails = undefined;
   host.notices = [waiting()];

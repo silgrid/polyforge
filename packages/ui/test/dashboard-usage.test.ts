@@ -165,7 +165,7 @@ test('buildUsageModel builds stacked harness series, matching four-column table 
   assert.equal(claudeSeries.values[6], 385_800);
 
   assert.deepEqual(model.table.headers, ['时间', '输入', '输出', '读缓存', '写缓存', '合计']);
-  assert.deepEqual(model.table.rows[0]!.slice(1), ['没记', '没记', '没记', '没记', '没记']);
+  assert.deepEqual(model.table.rows[0]!.slice(1), ['无记录', '无记录', '无记录', '无记录', '无记录']);
   assert.deepEqual(model.table.rows[6]!.slice(1), ['7.6 万', '1.7 万', '46.7 万', '3.7 万', '59.7 万']);
 
   const tip = model.tipOf(6);
@@ -408,7 +408,7 @@ test('quotaAgeText and quotaReason match Settings wording across ok, unavailable
   assert.equal(quotaReason({ status: 'failed', checkedAt, dataAt, meters: [] }), '上次查询失败，暂无额度数据。');
 
   assert.deepEqual(quotaAgeText(undefined, NOW), { text: '额度未知', stale: false });
-  assert.equal(quotaReason(undefined), '还没有查到额度。');
+  assert.equal(quotaReason(undefined), '暂未查到额度。');
 });
 
 test('Usage page renders the five cards, required notes, silent turns, and delegated quota meters', () => {

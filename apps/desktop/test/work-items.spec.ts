@@ -811,7 +811,7 @@ test('工单页与在跑的工作流显示模型名称：目录列出的模型�
   await subpage(page, '任务').click();
   await list(page, '任务').getByRole('button', { name: /收集首次启动/ }).click();
   await expect(detail(page, '任务').locator('.work-fields')).toContainText('模型GPT 6.1 Sol · gateway · 思考 高');
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '在跑的工作流', exact: true }).click();
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true }).click();
   const jobs = page.getByRole('complementary', { name: '在跑的工作流', exact: true });
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
   await stepCell(page, '审查').click();
@@ -875,12 +875,12 @@ test('the built-in AIHub goes by one name in a ticket, a task and a new ticket; 
   await page.getByRole('button', { name: '工单入口' }).click();
   const hub = (label: string) => detail(page, label).locator('.work-fields div').filter({ hasText: /^AIHub/ }).locator('dd');
   await list(page).getByRole('button', { name: /#10/ }).click();
-  await expect(hub('工单')).toHaveText('内置 AIHub');
+  await expect(hub('工单')).toHaveText('内置');
   await subpage(page, '任务').click();
   const row = list(page, '任务').getByRole('button', { name: /收集日志/ });
-  await expect(row).toContainText('polyforge · 内置 AIHub · 1 分 9 秒');
+  await expect(row).toContainText('polyforge · 内置 · 1 分 9 秒');
   await row.click();
-  await expect(hub('任务')).toHaveText('内置 AIHub');
+  await expect(hub('任务')).toHaveText('内置');
   await subpage(page, '工单').click();
   await page.getByRole('button', { name: '建工单', exact: true }).click();
   await page.getByRole('dialog', { name: '建工单' }).getByRole('button', { name: '在会话里建', exact: true }).click();
@@ -2658,7 +2658,7 @@ test('桌面工单详情在右边详情栏：列表留在左边，切换只换�
   await page.setViewportSize({ width: 1280, height: 840 });
   await page.goto(url + '?app=1');
   await page.getByRole('button', { name: '工单入口' }).click();
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '在跑的工作流', exact: true }).click();
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true }).click();
   const jobs = page.getByRole('complementary', { name: '在跑的工作流', exact: true });
   await expect(jobs).toBeVisible();
   expect((await box(page, '.work-workspace')).width).toBeLessThan(560);
@@ -2914,7 +2914,7 @@ test('工单评论按时间排、按 Markdown 显示，回复先引出所回的�
   await page.screenshot({ path: testInfo.outputPath('client-work-comments-1440x980.png') });
   await rows.nth(0).getByRole('button', { name: '#286', exact: true }).click();
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
-  await expect(comments(page).getByText('还没有评论', { exact: true })).toBeVisible();
+  await expect(comments(page).getByText('暂无评论', { exact: true })).toBeVisible();
   await expect(comments(page).getByRole('listitem')).toHaveCount(0);
 });
 
@@ -2928,7 +2928,7 @@ for (const phone of [false, true]) test(`票下面能写评论、回复，自动
   const row = (id: string) => list(page).getByRole('button', { name: new RegExp(`#${id}`) });
   const leave = async () => { if (phone) await detail(page).getByRole('button', { name: '返回列表' }).click(); };
   await row('285').click();
-  await expect(comments(page).getByText('还没有评论', { exact: true })).toBeVisible();
+  await expect(comments(page).getByText('暂无评论', { exact: true })).toBeVisible();
   await expect(sendComment(page)).toBeDisabled();
   await expect(autoRecords(page)).toHaveCount(0);
   await commentBox(page).fill('先看一眼现在的样子。');
@@ -3083,12 +3083,13 @@ test('票在跑时说明它看不到评论，点「在跑的工作流」打开�
   await mock(page);
   await page.goto(url);
   await list(page).getByRole('button', { name: /#286/ }).click();
-  await expect(comments(page).locator('.comment-send p')).toHaveText('这张工单正在跑，它看不到评论。要对它说话，去「在跑的工作流」里的对话。');
-  await comments(page).getByRole('button', { name: '在跑的工作流', exact: true }).click();
+  await expect(comments(page).locator('.comment-send p')).toHaveText('这张工单正在运行，看不到评论。要对它说话，请前往「运行中的工作流」里的对话。');
+  await comments(page).getByRole('button', { name: '运行中的工作流', exact: true }).click();
   await expect(page.getByRole('status', { name: '打开的运行工单' })).toHaveText('wi_286');
   await list(page).getByRole('button', { name: /#285/ }).click();
   await expect(sendComment(page)).toBeVisible();
-  await expect(comments(page)).not.toContainText('它看不到评论');
+  await expect(comments(page)).not.toContainText('看不到评论');
+  await expect(comments(page).getByRole('button', { name: '运行中的工作流', exact: true })).toHaveCount(0);
 });
 
 test('工单详情列出运行记录：类型、状态、步骤与时间、正文与证据、收尾；没有就不显示，读不到写原因', async ({ page }, testInfo) => {
@@ -3174,7 +3175,7 @@ test('工单状态徽标只有一套配色：工单页 done 绿色，在跑的�
   const done = list(page).getByRole('button', { name: /#285/ }).locator('[data-status="done"]');
   await expect(done).toHaveText('已完成');
   expect(await color(done)).toBe(await tone('--green'));
-  const jobsTool = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '在跑的工作流', exact: true });
+  const jobsTool = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true });
   if (await jobsTool.getAttribute('aria-expanded') !== 'true') await jobsTool.click();
   const card = jobs.getByRole('button', { name: /polyforge#286/ });
   await expect(card.locator('[data-status="running"]')).toHaveText('运行中');

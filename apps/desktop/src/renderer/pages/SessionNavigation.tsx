@@ -26,16 +26,16 @@ const agentTotal = (group: AgentGroup) => group.duty.length + group.live.length 
 function agentSummaryText(group: AgentGroup) {
   const parts = [
     group.duty.length > 0 && `${group.duty.length} 个值守`,
-    group.live.length > 0 && `${group.live.length} 在跑`,
-    group.recentTotal > 0 && `${group.recentTotal} 做完`,
+    group.live.length > 0 && `${group.live.length} 运行中`,
+    group.recentTotal > 0 && `${group.recentTotal} 已完成`,
   ].filter(Boolean);
   return parts.join(' · ') || `${agentTotal(group)} 个会话`;
 }
 
 function startedSummaryText(group: StartedGroup) {
   const parts = [
-    group.live.length > 0 && `${group.live.length} 在跑`,
-    group.done.length > 0 && `${group.done.length} 做完`,
+    group.live.length > 0 && `${group.live.length} 运行中`,
+    group.done.length > 0 && `${group.done.length} 已完成`,
   ].filter(Boolean);
   return parts.join(' · ');
 }
@@ -81,7 +81,7 @@ function RailSessionPopup({
       }
       sections={[
         { label: '值守', rows: agentGroup.duty },
-        { label: '在跑', rows: agentGroup.live },
+        { label: '运行中', rows: agentGroup.live },
         { label: '最近', rows: agentGroup.recent, separatePins: true },
       ]}
       more={agentGroup.recentTotal > agentGroup.recent.length ? {
@@ -104,11 +104,11 @@ function RailSessionPopup({
     return <AgentSessions
       key={`started:${startedGroup.id}`}
       title={startedParent.title}
-      ariaLabel={`${startedParent.title}的子 agent`}
+      ariaLabel={`${startedParent.title}的子代理`}
       summary={startedSummaryText(startedGroup)}
       sections={[
-        { label: '在跑', rows: startedGroup.live },
-        { label: '做完', rows: startedGroup.done, limit: startedDoneLimit },
+        { label: '运行中', rows: startedGroup.live },
+        { label: '已完成', rows: startedGroup.done, limit: startedDoneLimit },
       ]}
       anchor={popup.anchor}
       phone={phone}
@@ -199,7 +199,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: {
         <span className="rail-agent-name">{group.name}</span>
         {group.onDuty && <span className="pf-tag rail-agent-duty" data-tone="blue">值守</span>}
         {group.awaiting && <span className="rail-agent-dot" title="有会话等你答复" aria-label="有会话等你答复" />}
-        {group.running > 0 && <small className="rail-agent-running">{group.running} 在跑</small>}
+        {group.running > 0 && <small className="rail-agent-running">{group.running} 运行中</small>}
       </button>
     </div>;
   }
@@ -231,7 +231,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: {
   const agentsBadge = !term && !agentsExpanded && (totalAgentRunning > 0 || anyAgentAwaiting)
     ? <span className="rail-group-live">
       {anyAgentAwaiting && <span className="rail-agent-dot" title="有会话等你答复" aria-label="有会话等你答复" />}
-      {totalAgentRunning > 0 && <small className="rail-agent-running">{totalAgentRunning} 在跑</small>}
+      {totalAgentRunning > 0 && <small className="rail-agent-running">{totalAgentRunning} 运行中</small>}
     </span>
     : <small className="shell-group-count">{term ? agentRows.length + dutyRows.length : agentGroups.length}</small>;
   const workspaceGroupsView = (flyout?: FlyoutHost) => <section className="shell-workspace-groups" aria-label="工作空间">

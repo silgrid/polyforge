@@ -19,7 +19,7 @@ export type StartedWork = StartedCard & { since?: number };
 
 export function workSummary(rows: readonly Session[], activity: ActivityOf) {
   const states = rows.map(row => workText(activity(row.id)));
-  const most = (['待确认', '在跑'] as const).find(state => states.includes(state));
+  const most = (['待答复', '运行中'] as const).find(state => states.includes(state));
   return most && `${states.filter(state => state === most).length} 个${most}`;
 }
 
@@ -43,7 +43,7 @@ export function StartedAgentCard({ card, onOpen }: { card: StartedCard; onOpen?:
     <div className="session-tool-body">
       {onOpen && <p><button type="button" className="session-tool-detail" onClick={onOpen}><HarnessMark harness={row.harness} />查看详情</button></p>}
       <p>{kindOf(row)} · {harnessLabel(row.harness)}</p>
-      {conclusion ? <><p>结论</p><SafeSessionMarkdown text={conclusion} /></> : atWork(card) && <p>{state === 'awaiting' ? '它在等你答复，在输入框上面。' : '还没有结论。'}</p>}
+      {conclusion ? <><p>结论</p><SafeSessionMarkdown text={conclusion} /></> : atWork(card) && <p>{state === 'awaiting' ? '它在等你答复，在输入框上面。' : '暂无结论。'}</p>}
     </div>
   </details>;
 }

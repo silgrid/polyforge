@@ -128,12 +128,12 @@ export function NewSessionMenu({ workspaces, disabled, onCreate, onAddWorkspace,
       onClick={event => setOpen(current => current === 'hover' ? 'click' : current ? undefined : event.detail === 0 ? 'keys' : 'click')}>
       新建会话</Button>
     <div ref={menu} id={menuId} popover="manual" className="pane-new-session-menu" role="menu"
-      aria-label={workspaces?.length ? '选择工作空间新建会话' : '还没有工作空间'}>
+      aria-label={workspaces?.length ? '选择工作空间新建会话' : '暂无工作空间'}>
       {workspaces?.length ? workspaces.map(item => <button key={item.path} type="button" role="menuitem" tabIndex={-1} className="shell-button"
         title={item.path} onClick={() => choose(() => onCreate(item.path))}>
         <Icon name="workspace" /><span><strong>{item.name}</strong><small>{item.projects}</small></span>
       </button>) : <>
-        <p className="pane-new-session-note">这台主机还没有工作空间，添加后才能在工作空间里新建会话。</p>
+        <p className="pane-new-session-note">此主机暂无工作空间，添加后才能在工作空间里新建会话。</p>
         <button type="button" role="menuitem" tabIndex={-1} className="shell-button" onClick={() => choose(onAddWorkspace)}>
           <Icon name="plus" /><span><strong>去设置添加工作空间</strong></span></button>
       </>}

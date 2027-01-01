@@ -10,13 +10,13 @@ import './settings-pools.css';
 
 const roles: Readonly<Record<string, string>> = { interactive: '收消息', runner: 'runner' };
 const drains: Readonly<Record<string, string>> = { upgrade: '已暂停接活', connection: '正在换 AIHub 地址，暂不领新工单' };
-const machineColumns = ['机器', '操作者', '角色', '版本', '心跳', '槽位', '状态', '正在执行'] as const;
+const machineColumns = ['机器', '操作者', '角色', '版本', '心跳', '槽位', '状态', '运行中'] as const;
 
 const readMachines = async (path: string, signal: AbortSignal) => await readDashboard(path, signal) as DashboardMachines;
 const readLive = async (path: string, signal: AbortSignal) => await readDashboard(path, signal) as DashboardLive;
 
 function machineState(machine: DashboardMachine) {
-  if (machine.stale) return <span className="pf-pools-bad">失联</span>;
+  if (machine.stale) return <span className="pf-pools-bad">离线</span>;
   if (machine.live?.drain) return <span className="pf-pools-warn">{drains[machine.live.drain] ?? machine.live.drain}</span>;
   return machine.live ? '正常' : '—';
 }
@@ -77,7 +77,7 @@ function AdminMachines({ profile, answer, onUsers, onRemoved }: {
             <td data-label="心跳"><span className={machine.stale ? 'pf-pools-bad' : undefined}>{heartbeatText(machine)}</span></td>
             <td data-label="槽位">{slotsText(machine)}</td>
             <td data-label="状态">{machineState(machine)}</td>
-            <td data-label="正在执行">{machine.items.length ? `${machine.items.length} 张` : '—'}</td>
+            <td data-label="运行中">{machine.items.length ? `${machine.items.length} 张` : '—'}</td>
             <td className={machine.stale ? 'pf-pools-row-act' : undefined}>
               {machine.stale && <Button size="small" aria-label={`移除 ${machine.id}`} onClick={() => removal.ask(machine.id)}>移除</Button>}
             </td>
@@ -89,7 +89,7 @@ function AdminMachines({ profile, answer, onUsers, onRemoved }: {
       用户与机器用户的密钥在设置里管理 <button type="button" className="pf-set-link" onClick={onUsers}>用户 ›</button>
     </p>}
     <ConfirmActionDialog action={removal} title={`移除 ${removal.subject}？`} confirmLabel="移除" danger={false}
-      points={['从执行池的列表和失联计数里去掉。', '它跑过的工单和历史都留着。', '它再上线，会自己回到列表。']}
+      points={['从执行池的列表和离线计数中移除。', '它执行过的工单和历史都保留。', '它再次上线后会自动回到列表。']}
       onConfirm={async machine => {
         await removeMachine(profile, machine);
         onRemoved();
@@ -105,40 +105,40 @@ function MemberMachines({ answer }: { answer: Extract<DashboardMachines, { admin
         <thead>
           <tr>
             <th scope="col">机器</th>
-            <th scope="col">正在执行</th>
+            <th scope="col">运行中</th>
           </tr>
         </thead>
         <tbody>
           {answer.holders.map(holder => <tr key={holder.machine}>
             <th scope="row" data-label="机器">{holder.machine}</th>
-            <td data-label="正在执行">{holder.items.length} 张 <small>{holder.items.join('、')}</small></td>
+            <td data-label="运行中">{holder.items.length} 张 <small>{holder.items.join('、')}</small></td>
           </tr>)}
         </tbody>
       </table> : <SettingBlock><Empty>目前没有机器在执行你可见的工单。</Empty></SettingBlock>}
     </SettingsCard>
-    {answer.capped && <p className="pf-pools-foot">运行中、暂停各只读了前 200 张，可能还有别的机器。</p>}
+    {answer.capped && <p className="pf-pools-foot">运行中、暂停各只读了前 200 张，可能还有其他机器。</p>}
   </>;
 }
 
 function ModelsCard({ read }: { read: ReturnType<typeof usePolledRead<DashboardLive>> }) {
-  return <SettingsSection title="现在在跑" className="pf-pools-models">
+  return <SettingsSection title="当前运行中" className="pf-pools-models">
     <PolledBody read={read} what="实时数据">
       {answer => {
         const rows = byModel(answer.jobs);
         return <>
           {rows.length ? <div className="pf-pools-table-card">
-            <table className="pf-pools-table" aria-label="现在在跑">
+            <table className="pf-pools-table" aria-label="当前运行中">
               <thead>
                 <tr>
                   <th scope="col">harness · 模型</th>
-                  <th scope="col">在跑</th>
+                  <th scope="col">运行中</th>
                   <th scope="col">限流中</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map(row => <tr key={row.model}>
                   <th scope="row" data-label="harness · 模型">{row.model}</th>
-                  <td data-label="在跑">{row.running}</td>
+                  <td data-label="运行中">{row.running}</td>
                   <td data-label="限流中"><span className={row.throttled ? 'pf-pools-bad' : undefined}>{row.throttled}</span></td>
                 </tr>)}
               </tbody>

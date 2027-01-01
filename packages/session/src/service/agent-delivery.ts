@@ -42,7 +42,7 @@ export function createAgentDeliveryHooks({
     event?: string;
   }): Promise<{ sessionId: string; onDuty: boolean }> {
     if (registry && (!registry.of(input.workspace) || registry.deletedAt(input.workspace))) {
-      throw refused(409, '工作空间已注销');
+      throw refused(409, '工作空间已移除');
     }
     const onDuty = agent(input.agent)?.onDuty === true;
     const bound = !onDuty && input.project !== undefined

@@ -20,7 +20,7 @@ import { ProjectHandbook, projectTabs, ProjectSettingsTab, SettingsProblem } fro
 import { useProjectSettings } from '../kit/project-settings.ts';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
-import { cellLabel, cellName } from '../kit/aihub-label.ts';
+import { aihubName, cellName } from '../kit/aihub-label.ts';
 import type { SettingsProps } from '../models/settings-types.ts';
 
 const roleText: Record<ProjectRole, string> = { maintainer: '维护者', writer: '可写', viewer: '只读' };
@@ -124,7 +124,7 @@ function PlaceSelect({ props, profile, project, onMove }: { props: SettingsProps
   return <InlineSelect layout="bare" label={`${project} 的工作空间`} value={index && at} placeholder="未知"
     options={[{ value: '', label: '不用' }, ...spaces.map(space => {
       const taken = placeTaken(space, profile, project);
-      return { value: space.path, disabled: !!taken, label: taken ? `${space.name}（已有 ${cellLabel(index?.cells, taken)} 的同名项目）` : space.name };
+      return { value: space.path, disabled: !!taken, label: taken ? `${space.name}（已有 ${aihubName(index?.cells, taken)} 的同名项目）` : space.name };
     }), ...at && !spaces.some(space => space.path === at) ? [{ value: at, label: at }] : []]}
     onChange={index && props.onBindWorkspace && !placeProblem(index, profile) ? to => onMove(profile, project, to) : undefined} />;
 }
@@ -172,7 +172,7 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
         onChange={event => setTerm(event.target.value)} />}
     </div>}
     {all && rest.length > 0 && <ScrollList>{rest.filter(row => row.name.includes(term.trim())).map(line)}</ScrollList>}
-    {cell.projects?.length === 0 && <SettingBlock><Empty>还没有项目</Empty></SettingBlock>}
+    {cell.projects?.length === 0 && <SettingBlock><Empty>暂无项目</Empty></SettingBlock>}
     <AddRow label="新建项目" groupLabel={`在 ${cellName(cell)} 新建项目`} disabled={!cell.canCreate}
       values={{ name: '', description: '' }} onSave={create}>
       <span ref={form} style={{ position: 'absolute' }} />
@@ -185,7 +185,7 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
   </SettingsCard>;
 }
 
-const scopes = { host: ['仅此主机', '别的主机各设各的'], shared: ['项目共用', '改了对所有成员和主机生效'] } as const;
+const scopes = { host: ['仅此主机', '其他主机各设各的'], shared: ['项目共用', '改了对所有成员和主机生效'] } as const;
 
 function ScopeGroup({ scope, readOnly, children }: { scope: keyof typeof scopes; readOnly?: boolean; children: ReactNode }) {
   const id = useId();
@@ -227,8 +227,8 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
       </ScopeGroup>
       <ScopeGroup scope="shared" readOnly={readOnly}>
         <SettingsSection>
-          <SettingRow label="同时跑的工单">
-            <InlineField label="同时跑的工单" layout="bare" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
+          <SettingRow label="同时运行的工单">
+            <InlineField label="同时运行的工单" layout="bare" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
               placeholder={maxRunning === undefined ? '未知' : '默认 8'}
               onSave={canManage ? async value => {
                 if (Number(value) !== maxRunning) await onWrite({ action: 'max-running', profile: data.profile, project: project.name, maxRunning: Number(value) });
@@ -290,7 +290,7 @@ function RepoSection({ data, onWrite }: {
         onRemove={() => write({ action: 'repo-remove', ...target, name: repo.name, was: repo.url })} />)}
     </ul></ScrollList>}
     {project.canManage && reposBlock && <SettingBlock><p className="pf-set-value" role="note">{reposBlock}</p></SettingBlock>}
-    {!repos.length && !editable && <SettingBlock><Empty>还没有仓库</Empty></SettingBlock>}
+    {!repos.length && !editable && <SettingBlock><Empty>暂无仓库</Empty></SettingBlock>}
     {editable && <AddRow label="添加仓库" groupLabel={`添加仓库到 ${project.name}`}
       values={{ name: '', url: '', description: '' }} onSave={draft => write({ action: 'repo-add', ...target, name: draft.name,
         url: draft.url, ...(draft.description ? { description: draft.description } : {}) })}>
@@ -377,7 +377,7 @@ function UserPicker({ profile, members }: { profile: string; members: readonly P
   const counts = new Map<string, number>();
   for (const user of users) counts.set(user.displayName, (counts.get(user.displayName) ?? 0) + 1);
   return <>
-    <span className="pf-inline-control"><input className="pf-inline-input" aria-label="用户" value={draft.query} placeholder="名字" spellCheck={false}
+    <span className="pf-inline-control"><input className="pf-inline-input" aria-label="用户" value={draft.query} placeholder="名称" spellCheck={false}
       autoComplete="off" readOnly={saving} onChange={event => { set('query', event.target.value); set('user', ''); }} /></span>
     <div className="pf-projects-picker">
     {searching && <p className="pf-settings-muted" role="status">正在搜索…</p>}

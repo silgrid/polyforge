@@ -69,8 +69,8 @@ test('long titles: two lines at most, no row over another, wide and narrow; sear
   expect(long.cut).toBe(true);
   expect(rows.map(row => row.text)).toEqual(['请帮我把 App.tsx 里的窗格空状态改一下。', '你好，帮我查下天气', longName, 'Claude 历史',
     'Pi 历史', '未知会话', '已删除工作空间里的旧会话']);
-  const deleted = dialog.getByRole('region', { name: '已注销的工作空间' });
-  await expect(deleted.getByRole('button')).toHaveText([/已删除工作空间里的旧会话old（已注销） · Pi/]);
+  const deleted = dialog.getByRole('region', { name: '已移除的工作空间' });
+  await expect(deleted.getByRole('button')).toHaveText([/已删除工作空间里的旧会话old（已移除） · Pi/]);
   await page.screenshot({ path: testInfo.outputPath('pane-picker-1440.png') });
 
   await search.fill('天气');

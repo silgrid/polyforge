@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { errorText } from '@polyforge/contract';
 import { dateMinute } from '../../kit/format.ts';
+import { HostError } from '../../kit/host-login.ts';
 import { Button, ConfirmDialog, ErrorDetail, toast, useClosed } from '../../kit/ui/index.ts';
 import { piKeyProviders, protocolLabels, protocols, providerLabel } from '../../models/connection-types.ts';
 import type { ConnectionUse, ConnectionDraft, ConnectionEdit, ConnectionHarness, ConnectionModelPick, ConnectionProtocol, EditableConnection, ModelProbe,
@@ -15,6 +16,20 @@ import type { ProbeState } from '../../models/model-picker.tsx';
 import type { SettingsPiAuthorization } from '../../models/settings-types.ts';
 import { SettingBlock, SettingRow } from '@polyforge/ui/kit/components';
 import './connections.css';
+
+function referenceJumps(failure: unknown) {
+  const kinds = failure instanceof HostError && Array.isArray(failure.body.referenceKinds) ? failure.body.referenceKinds : [];
+  return { defaults: kinds.includes('defaults'), chain: kinds.includes('chain') };
+}
+
+export function ReferenceLinks({ failure, onDefaults, onChain }: { failure?: unknown; onDefaults: () => void; onChain: () => void }) {
+  const jumps = failure ? referenceJumps(failure) : undefined;
+  if (!jumps?.defaults && !jumps?.chain) return null;
+  return <p className="pf-settings-jumps">
+    {jumps.defaults && <button type="button" className="pf-settings-jump" onClick={onDefaults}>去默认值 ›</button>}
+    {jumps.chain && <button type="button" className="pf-settings-jump" onClick={onChain}>去主机默认回退链 ›</button>}
+  </p>;
+}
 
 const protocolOptions = protocols.map(value => ({ value, label: protocolLabels[value] }));
 const nameCheck = (value: string) => !value ? '请输入显示名称。' : value.length > 60 ? '显示名称最多 60 个字符。' : undefined;
@@ -46,26 +61,27 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
   test: ConnectionTest;
   badge?: ReactNode;
   use?: ConnectionUse;
-  links?: (message?: string) => ReactNode;
+  links?: (failure?: unknown) => ReactNode;
   fold?: { open: boolean; onToggle: () => void };
 }) {
   const { id, version, name, protocol, address = '', hasApiKey } = connection;
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [removeError, setRemoveError] = useState('');
+  const [removeFailure, setRemoveFailure] = useState<unknown>();
+  const removeError = removeFailure ? errorText(removeFailure) : '';
   const shown = useRef(false);
   shown.current = confirming;
   const closed = useClosed();
   function remove() {
     if (!onRemove || removing) return;
     setRemoving(true);
-    setRemoveError('');
+    setRemoveFailure(undefined);
     onRemove().then(() => { if (!closed.current) setConfirming(false); }, failure => {
       if (closed.current || !shown.current) toast(`删除连接 ${name} 出错：${errorText(failure)}`, { tone: 'error' });
-      else setRemoveError(errorText(failure));
+      else setRemoveFailure(failure);
     }).finally(() => { if (!closed.current) setRemoving(false); });
   }
-  const ask = () => { setRemoveError(''); setConfirming(true); };
+  const ask = () => { setRemoveFailure(undefined); setConfirming(true); };
   const check = <Button size="small" disabled={!test.run || disabled || test.pending} onClick={test.run}>
     {test.pending ? '正在测试…' : '测试连接'}</Button>;
   const note = <div className="pf-settings-connection-note">{use?.note}</div>;
@@ -109,7 +125,7 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
           ? <><li>连接和它的模型都会删除。</li><li>仍被默认值、主机默认回退链或步骤使用时会被拒绝。</li></>
           : <><li>网关会从 Claude Code 的配置里删除。</li><li>正在用它的话，之后改用默认账号。</li></>}</ul>
         {removeError && <ErrorDetail className="pf-settings-error">{removeError}</ErrorDetail>}
-        {removeError && <div onClick={() => setConfirming(false)}>{links?.(removeError)}</div>}
+        {Boolean(removeFailure) && <div onClick={() => setConfirming(false)}>{links?.(removeFailure)}</div>}
       </>}
       onConfirm={remove} onCancel={() => setConfirming(false)} />}
   </section>;
@@ -257,12 +273,13 @@ export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSave
   onSetModels?: (input: SetModelsInput) => void | Promise<void>;
   onSaved: () => void;
   disabled: boolean;
-  links?: (message?: string) => ReactNode;
+  links?: (failure?: unknown) => ReactNode;
 }) {
   const [state, setState] = useState<ProbeState>(onProbe ? { status: 'loading' } : { status: 'failed', reason: '主机不支持读取模型列表。' });
   const [desired, setDesired] = useState<ReadonlySet<string>>();
   const [phase, setPhase] = useState<InlinePhase>('idle');
-  const [error, setError] = useState('');
+  const [errorFailure, setErrorFailure] = useState<unknown>();
+  const error = errorFailure ? errorText(errorFailure) : '';
   const sentAt = useRef<string>(undefined);
   const live = useRef(true);
   useEffect(() => {
@@ -291,7 +308,7 @@ export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSave
     if (sentAt.current === connection.version) return;
     sentAt.current = connection.version;
     setPhase('saving');
-    setError('');
+    setErrorFailure(undefined);
     Promise.resolve().then(() => onSetModels({ id: connection.id, version: connection.version, ...(add.length ? { add: add.map(id => pickOf(id, listed)) } : {}),
       ...(remove.length ? { remove } : {}) })).then(() => {
       if (!live.current) return;
@@ -303,7 +320,7 @@ export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSave
       sentAt.current = undefined;
       setPhase('idle');
       setDesired(undefined);
-      setError(errorText(failure));
+      setErrorFailure(failure);
     });
   }, [desired, phase, connection.version, savedKey]);
 
@@ -312,13 +329,13 @@ export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSave
     <ModelPicker label={`${connection.name} · 选择模型`} state={state} selected={selected} disabled={disabled || !onSetModels}
       phase={phase} error={error} onProbe={onProbe && probe}
       onToggle={(id, checked) => {
-        setError('');
+        setErrorFailure(undefined);
         setDesired(previous => {
           const next = new Set(previous ?? saved);
           if (checked) next.add(id); else next.delete(id);
           return next;
         });
       }} />
-    {error && links?.(error)}
+    {Boolean(errorFailure) && links?.(errorFailure)}
   </>;
 }

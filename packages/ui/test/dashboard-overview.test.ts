@@ -134,7 +134,7 @@ test('timer alerts appear after 3 consecutive failed runs and stay silent at 2 o
   };
   const alerts3 = collectAlerts(undefined, threeFails, NOW);
   assert.equal(alerts3.length, 1);
-  assert.equal(alerts3[0]!.head, '值班汇总连着 3 次没做成');
+  assert.equal(alerts3[0]!.head, '值班汇总连着 3 次失败');
   assert.match(alerts3[0]!.sub, /没登录/);
   assert.equal(alerts3[0]!.def, 'duty');
 
@@ -333,11 +333,11 @@ test('missed hubs mark partial or complete ticket outage according to project fi
 
   const all = buildOverviewModel({ filter: makeFilter('7d', ''), now: NOW, hubs, reads, waitingAsks: [], waitingSessions: [] });
   assert.equal(all.ticketsGone, false);
-  assert.deepEqual(all.missedHubs.map(h => [h.profile, h.reason]), [['out', '还没升级']]);
+  assert.deepEqual(all.missedHubs.map(h => [h.profile, h.reason]), [['out', '版本过低']]);
 
   const outOnly = buildOverviewModel({ filter: makeFilter('7d', 'out/会员小程序'), now: NOW, hubs, reads, waitingAsks: [], waitingSessions: [] });
   assert.equal(outOnly.ticketsGone, true);
-  assert.deepEqual(outOnly.missedHubs.map(h => [h.profile, h.reason]), [['out', '还没升级']]);
+  assert.deepEqual(outOnly.missedHubs.map(h => [h.profile, h.reason]), [['out', '版本过低']]);
 });
 
 test('activeBefore counts tickets open at filter.from, waiting tickets with work.wait are not sorted as idle, and pending reads are flagged', () => {

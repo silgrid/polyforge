@@ -64,7 +64,7 @@ async function walk(page: Page, size: string, phone: boolean) {
   for (const [n, count] of [[711, 0], [713, 0], [714, 1]] as const) await expect(start(n)).toHaveCount(count);
   await shot(page, `${size}-在跑的工作流队列-就绪`);
 
-  await tool(page, '票队列').click();
+  await tool(page, '工单队列').click();
   await expect(pane(page)).toBeHidden();
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('button', { name: '工单入口', exact: true }).click();
@@ -87,18 +87,18 @@ async function walk(page: Page, size: string, phone: boolean) {
   await expect(field(page, '当前步骤')).toHaveText('会话在做');
   await expect(starts(page)).toHaveCount(0);
   await expect(detail(page).getByRole('button', { name: '打开运行工单' })).toHaveCount(0);
-  await expect(detail(page).getByRole('button', { name: '在跑的工作流' })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '运行中的工作流' })).toHaveCount(0);
   await expect(detail(page).locator('.work-run-note-meta')).toHaveText([/^会话记的 · /, /^步骤 build · 第 2 轮 · /]);
   await shot(page, `${size}-详情-会话在做`);
   await back();
   await row(page, 717).click();
   await expect(field(page, '当前步骤')).toHaveText('会话在做');
   await expect(detail(page).getByRole('button', { name: '打开运行工单' })).toHaveCount(0);
-  await expect(detail(page).getByRole('button', { name: '在跑的工作流' })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '运行中的工作流' })).toHaveCount(0);
   await back();
   await row(page, 716).click();
   await expect(detail(page).getByRole('button', { name: '打开运行工单' })).toBeVisible();
-  await expect(detail(page).getByRole('button', { name: '在跑的工作流' })).toBeVisible();
+  await expect(detail(page).getByRole('button', { name: '运行中的工作流' })).toBeVisible();
   await back();
   await row(page, 713).click();
   await expect(detail(page).locator('.work-prep-decision')).toContainText(reason);

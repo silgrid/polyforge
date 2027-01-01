@@ -28,7 +28,7 @@ test('Antigravity accounts, the first switch, its note and a new account fit the
   await expectFits(row('工作账号'));
   await expectInUse(auth, '工作账号');
   await auth.getByRole('button', { name: '添加账号', exact: true }).tap();
-  const name = auth.getByRole('textbox', { name: '名字', exact: true });
+  const name = auth.getByRole('textbox', { name: '名称', exact: true });
   await expect(name).toBeVisible();
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   expect(await missed(auth)).toEqual([]);

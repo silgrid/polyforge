@@ -131,7 +131,7 @@ test('a hide rule typed is kept while the focus is elsewhere; one the host does 
   await sent;
   await expect(remove).toBeVisible();
   answer();
-  await expect(rules.getByRole('alert')).toHaveText('没有保存：主机答复 HTTP 500，请再试一次。');
+  await expect(rules.getByRole('alert')).toHaveText('保存失败：主机答复 HTTP 500，请重试。');
   await expect(remove).toBeVisible();
   await page.unroute('**/api/client-state');
   await rules.getByRole('switch', { name: '显示已隐藏的会话' }).check();
