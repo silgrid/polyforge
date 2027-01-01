@@ -523,6 +523,7 @@ test('a clone that fails after the claim shows why and opens on a retry without 
 test('a clone cut off by a host stop is made again after the restart, on the same claim', T, async t => {
   const hub = await ticketHub(t, ['wi_clone']);
   const first = await world(true, hub.url);
+  t.after(() => dispose(first));
   remotes(first.dir, hub.tickets);
   const source = join(first.dir, 'app'), bare = join(first.dir, 'app.git');
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=f@example.invalid', ...args], { cwd: first.dir, stdio: 'pipe' });
@@ -860,6 +861,7 @@ test('a workspace disabled while a ticket is in line keeps its place, and it sta
 test('a submission behind a predecessor names it and starts once unblocked; a host paused meanwhile starts nothing', T, async t => {
   const hub = await ticketHub(t, ['wi_next']);
   const first = await world(true, hub.url);
+  t.after(() => dispose(first));
   remotes(first.dir, hub.tickets);
   first.services.slots.setMax('job', 0);
   await (first.services.hub('default') as Connection).submit('wi_next');
