@@ -76,6 +76,8 @@ function useCommit() {
   return { phase, refusal, error: refusal?.message ?? '', setError, commit, busy: () => running.current };
 }
 
+const InlineHint = ({ text }: { text?: string }) => (text ? <small className="pf-inline-hint">{text}</small> : null);
+
 export function InlineStatus({ phase, dirty, onRevert, hint, label }: {
   phase: InlinePhase; dirty?: boolean; onRevert?: () => void; hint?: string; label?: string;
 }) {
@@ -83,7 +85,7 @@ export function InlineStatus({ phase, dirty, onRevert, hint, label }: {
   return <span className="pf-inline-status">
     {phase === 'saving' && <span className="pf-inline-spin" role="status" aria-label="正在保存" />}
     {phase === 'saved' && !dirty && <span className="pf-inline-saved" role="status" aria-label="已保存"><Icon name="check" /></span>}
-    {dirty && phase !== 'saving' && hint && <small className="pf-inline-hint">{hint}</small>}
+    <InlineHint text={hint} />
     {dirty && phase !== 'saving' && onRevert && <button type="button" className="pf-inline-revert" data-tap="wide"
       aria-label={label ? `撤销「${label}」的修改` : '撤销修改'} title="撤销（Esc）"
       // Keeps the caret where it is, so the click is not a focus leaving the field.
@@ -248,12 +250,13 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
     return () => { if (fields.current.get(name) === entry) fields.current.delete(name); };
   }).current;
   const showStatus = phase !== 'idle' || (dirty && !readOnly);
-  const status = <InlineStatus phase={phase} dirty={dirty && !readOnly} onRevert={() => revert()} label={single ? label : undefined}
-    hint={single ? undefined : hint ?? (adding ? 'Enter 添加 · Esc 取消' : 'Enter 保存 · Esc 撤销')} />;
+  const activeHint = dirty && !readOnly && phase !== 'saving' ? (hint ?? (adding ? 'Enter 添加 · Esc 取消' : 'Enter 保存 · Esc 撤销')) : '';
+  const status = <InlineStatus phase={phase} dirty={dirty && !readOnly} onRevert={() => revert()}
+    label={single ? label : undefined} hint={single ? undefined : activeHint} />;
   const context: GroupContextValue = {
     draft: current, set, register, fieldError: name => fieldErrors[name] ?? (name === hostField ? error : undefined),
     saving: phase === 'saving', readOnly, adding, save: () => { void save(); },
-    single: single ? { status, error, layout, hint: dirty && !readOnly && phase !== 'saving' ? hint : undefined } : undefined,
+    single: single ? { status, error, layout, hint: error || Object.keys(fieldErrors).length ? undefined : activeHint } : undefined,
   };
   const classes = ['pf-inline', single ? 'pf-inline-single' : 'pf-inline-group', single && layout === 'row' ? 'pf-settings-row pf-inline-row' : '', className]
     .filter(Boolean).join(' ');
@@ -291,7 +294,7 @@ function FieldShell({ id, label, description, layout, control, error, status, hi
   error?: string; status?: ReactNode; hint?: string;
 }) {
   const errorId = `${id}-error`;
-  const box = <><span className="pf-inline-control">{control}{status}</span>{hint && <small className="pf-inline-hint">{hint}</small>}</>;
+  const box = <span className="pf-inline-control">{control}{status}<InlineHint text={hint} /></span>;
   if (layout === 'bare') return <>{box}<InlineError id={errorId} message={error} /></>;
   if (layout === 'row') {
     const parts = <>
@@ -333,7 +336,8 @@ export function GroupField({ id: ownId, name, validate, label, description, plac
     className: mono ? 'pf-inline-input pf-inline-mono' : 'pf-inline-input',
   };
   const control = multiline
-    ? <textarea {...common} rows={Math.min(8, Math.max(2, value.split('\n').length))} onChange={event => group.set(name, event.target.value)} />
+    ? <textarea {...common} rows={Math.min(8, Math.max(2, value.split('\n').length))}
+      onChange={event => group.set(name, event.target.value)} />
     : <input {...common} type={type} inputMode={inputMode} onChange={event => group.set(name, event.target.value)} />;
   return <FieldShell id={id} label={label} description={description} layout={layout} control={control}
     error={error} status={status} hint={hint} />;
@@ -377,7 +381,7 @@ export function InlineField({ value, onSave, validate, layout = 'row', className
   adding?: boolean; onCancel?: (left: boolean) => void; autoFocus?: boolean;
 }) {
   return <InlineGroup single label={options.label} layout={layout} className={className} values={{ value }}
-    adding={adding} onCancel={onCancel} autoFocus={autoFocus} hint={adding ? undefined : 'Enter 保存 · Esc 撤销'}
+    adding={adding} onCancel={onCancel} autoFocus={autoFocus} hint={adding ? '' : undefined}
     onSave={onSave && (draft => onSave(String(draft.value)))}>
     <GroupField name="value" validate={validate} {...options} layout={layout} />
   </InlineGroup>;
@@ -387,7 +391,7 @@ export function InlineSecret({ id, configured, onSave, validate, label, descript
   id?: string; configured: boolean; onSave?: (value: string) => Work; validate?: InlineCheck; label: string; description?: ReactNode;
   placeholder?: string; layout?: InlineLayout; className?: string; trim?: boolean;
 }) {
-  return <InlineGroup single label={label} layout={layout} className={className} values={{ value: '' }}
+  return <InlineGroup single label={label} layout={layout} className={className} values={{ value: '' }} hint=""
     onSave={onSave && (draft => onSave(String(draft.value)))}>
     <GroupSecret id={id} name="value" configured={configured} validate={validate} label={label} description={description}
       placeholder={placeholder} layout={layout} trim={trim} />
