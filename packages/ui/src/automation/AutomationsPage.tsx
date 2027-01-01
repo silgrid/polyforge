@@ -96,6 +96,25 @@ function AutomationRow({
   </button>;
 }
 
+function AutomationDraftRow({
+  row,
+  automations,
+  onContinue,
+  onDrop,
+}: {
+  row: AutomationDraft;
+  automations: readonly Automation[];
+  onContinue: (id: string) => void;
+  onDrop: (row: AutomationDraft) => void;
+}) {
+  const label = automationDraftName(row, automations);
+  return <div className="agents-draft" role="group" aria-label={label}>
+    <span className="agents-row-name"><strong>{label}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>
+    <Button size="small" onClick={() => onContinue(row.id)}>继续编辑</Button>
+    <Button size="small" kind="danger-outline" onClick={() => onDrop(row)}>丢弃</Button>
+  </div>;
+}
+
 function MissingAutomationView({
   id,
   showBack,
@@ -273,14 +292,10 @@ export function AutomationsPage({
     ? undefined
     : pickLibraryItem({ selected, keyOf: row => row.id, all: automations, visible, installed: allInstalled });
 
-  const draftRows = unsaved.length > 0 ? unsaved.map(row => {
-    const label = automationDraftName(row, automations);
-    return <div key={row.id} className="agents-draft" role="group" aria-label={label}>
-      <span className="agents-row-name"><strong>{label}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>
-      <Button size="small" onClick={() => setEditing(row.id)}>继续编辑</Button>
-      <Button size="small" kind="danger-outline" onClick={() => dropping.ask(row)}>丢弃</Button>
-    </div>;
-  }) : undefined;
+  const draftRows = unsaved.length > 0
+    ? unsaved.map(row => <AutomationDraftRow key={row.id} row={row} automations={automations}
+      onContinue={setEditing} onDrop={item => dropping.ask(item)} />)
+    : undefined;
 
   const missingView = missingAsked && <MissingAutomationView
     id={missingAsked}
