@@ -27,6 +27,7 @@ ui-host	packages/ui/src/host/**	6	ui-kit
 ui-hub	packages/ui/src/hub/**	6	ui-kit ui-models
 ui-files	packages/ui/src/files/**	6	ui-kit
 ui-messaging	packages/ui/src/messaging/**	6	ui-kit
+ui-automation	packages/ui/src/automation/**	6	ui-kit
 ui-execution	packages/ui/src/execution/**	6	ui-kit ui-models ui-session ui-workflow execution/model
 ui	packages/ui/**	6	ui-*
 apps	apps/**	7	*

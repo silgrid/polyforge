@@ -19,7 +19,7 @@ NOT this fragment: a change whose outcome is still open
 already spelled out (「把 X 的超时改成 30 秒」) stays here. Machine
 setup or upgrading Polyforge itself → the Polyforge app and the host's own
 page; cutting a release /
-deploying a version → the release route (`verbs/file.md`, `file release`);
+deploying a version → use the project's own release workflow if it has one, else ask the owner (`SKILL.md`);
 "run it / submit it" of an existing work item → `verbs/submit.md`.
 
 ## The routing action

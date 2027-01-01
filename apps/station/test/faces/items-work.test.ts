@@ -350,7 +350,7 @@ test('cards carry submitted rows with their marker, dedupe ids and read submitte
   ]);
 });
 
-test('cards derive host statuses, list background tasks and skip version and old runs; work rows agree with cards', async t => {
+test('cards derive host statuses, list background tasks and skip finished and elsewhere runs; work rows agree with cards', async t => {
   const p = 'polyforge';
   const run = (id: string, over: Record<string, unknown>) => ({ wi: id, project: p, slug: `polyforge#${id.length}`, status: 'active' as const,
     awaiting: 'session' as const, returnedToDraft: false, claimed: true, ownerPaused: false, ...over });
@@ -390,11 +390,11 @@ test('cards derive host statuses, list background tasks and skip version and old
     wi_answer: ['awaiting_answer', 'waiting', ''], wi_manual: ['running', 'running', ''],
     wi_manual_p: ['paused', 'running', ''], wi_sub: ['queued', 'queue', ''], wi_needs: ['awaiting_analysis', 'queue', ''],
     wi_parked: ['parked', 'waiting', ''], wi_stuck: ['stuck', 'waiting', ''], wi_failed: ['start_failed', 'queue', 'clone failed'],
-    wi_ready: ['ready', 'queue', ''], wi_draft: ['draft', 'queue', ''],
+    wi_ready: ['ready', 'queue', ''], wi_draft: ['draft', 'queue', ''], wi_version: ['awaiting_analysis', 'queue', ''],
   });
-  assert.deepEqual([byWi.get('wi_sub').waiting, byWi.has('wi_version'), byWi.has('wi_done')], ['waiting', false, false]);
+  assert.deepEqual([byWi.get('wi_sub').waiting, byWi.has('wi_version'), byWi.has('wi_done')], ['waiting', true, false]);
   assert.equal(byWi.size, cards.filter((entry: any) => entry.wi).length);
-  assert.deepEqual(items.map(entry => entry.id).filter(id => !byWi.has(id)), ['wi_done', 'wi_version', 'wi_elsewhere']);
+  assert.deepEqual(items.map(entry => entry.id).filter(id => !byWi.has(id)), ['wi_done', 'wi_elsewhere']);
   assert.deepEqual(cards.filter((entry: any) => entry.taskId), [{
     key: 'task:fixture-cell:task_2222222222222222', taskId: 'task_2222222222222222', profile: 'fixture-cell',
     workspace: f.a, project: p, goal: '后台任务', status: 'running', group: 'running', model: 'pi:m',
@@ -402,7 +402,7 @@ test('cards derive host statuses, list background tasks and skip version and old
   const listedRows = (await f.raw(`${prefix}/work-items?project=${p}`)).body.items;
   const listStatus = new Map(listedRows.map((entry: any) => [entry.id, entry.displayStatus]));
   for (const entry of byWi.values() as Iterable<any>) assert.equal(listStatus.get(entry.wi), entry.status, entry.wi);
-  assert.equal(listStatus.get('wi_version'), 'awaiting_release');
+  assert.equal(listStatus.get('wi_version'), 'awaiting_analysis');
   assert.equal(listStatus.get('wi_draft'), 'draft');
   await f.replies({ 'file show': { json: item('wi_done', 'done') } });
   assert.equal((await f.raw(`${prefix}/work-items/wi_done?profile=fixture-cell`)).body.item.displayStatus, 'done');
@@ -1621,7 +1621,7 @@ test('a submit of a ticket this host already claimed opens its run again: no che
   await f.replies({ 'file show': { json: { ...waiting, status: 'running' } }, claim: { json: { accepted: true, state: 'claimed' } } });
   assert.deepEqual((await send('submit')).body, { ok: true, action: 'submit', state: 'queued', queuedReason: 'starting on this host' });
   assert.deepEqual([asked, written(f)], [[['fixture-cell', wi]], []]);
-  await send('confirm');
+  assert.equal((await send('close')).status, 409);
   assert.equal(asked.length, 1, 'only a submit opens a run');
   held = false;
   await f.replies({ 'file show': { json: { ...waiting, status: 'ready' } }, claim: { json: { accepted: true, state: 'claimed' } } });
@@ -1658,14 +1658,13 @@ test('a refused submit says whether the ticket was ready by then; an answer that
   }
 });
 
-test('confirm makes a waiting ticket ready and submits nothing; it takes no lane', async t => {
+test('prep refuses confirm as an invalid action and writes nothing', async t => {
   const f = await fixture(t);
-  await f.replies({ 'file show': { json: waiting }, door: { json: { ...waiting, status: 'ready' } } });
-  const confirm = (extra = {}) => f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm', ...extra } });
-  assert.equal((await confirm({ bundle: 'develop' })).status, 400);
-  assert.deepEqual((await confirm()).body, { ok: true, action: 'confirm' });
-  assert.equal(written(f).length, 1);
-  assert.match(written(f)[0]!, /PATCH /);
+  await f.replies({ 'file show': { json: waiting } });
+  const reply = await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm' } });
+  assert.equal(reply.status, 400);
+  assert.equal(reply.body.outcome, 'refused');
+  assert.equal(written(f).length, 0);
 });
 
 test('「核对通过，关票」 closes a ticket that waits for the check with its note; any other is refused in Chinese and stays as it is', async t => {
@@ -1731,35 +1730,14 @@ test('a row names its parked dependency blockers (前置被搁置)', async t => 
   assert.deepEqual(listed.body.items[0].blockerParked, ['polyforge#9']);
 });
 
-test('confirming a version ticket is the release confirmation: the gate judged again, then the release lane bound and ready in one PATCH; a failing gate writes nothing', async t => {
+test('tickets carrying legacy attrs.release display as ordinary tickets with no version field', async t => {
   const f = await fixture(t);
-  const version = { ...row, status: 'needs_owner', bundle_name: null, milestone: 'v2', attrs: { release: { milestone: 'v2' } }, updated_at: at, content: '## 已定\n' };
-  const done = { ...row, id: 'wi_done1', slug: 'polyforge#2', status: 'done', milestone: 'v2', content: '' };
-  const running = { ...done, status: 'running' };
-  const batch = { ...row, id: 'wi_batch1', slug: 'polyforge#3', status: 'done', attrs: { integration_batch: { branch: 'main', result: 'green',
-    closed_at: '2026-12-07T10:00:00Z', main: { app: 'a'.repeat(40) }, landings: [] } } };
-  const replies = (milestone: unknown[]) => ({
-    'file show': { json: version },
-    'list/v2': { json: { items: [version, ...milestone], next_cursor: '' } },
-    'list/integration_batch.branch:main': { json: { items: [batch], next_cursor: '' } },
-    'list/known_red.branch:main': { json: { items: [], next_cursor: '' } },
-    notes: { json: { notes: [], tickets: [] } },
-    door: { json: { ...version, status: 'ready', bundle_name: 'release' } },
-  });
-  await f.replies(replies([running]));
-  f.station.reset();
-  const held = await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm' } });
-  assert.equal(held.status, 409, JSON.stringify(held.body));
-  assert.match(JSON.stringify(held.body), /发版门禁/);
-  assert.equal(f.station.seen.filter(line => line.includes('PATCH ')).length, 0, 'a failing gate writes nothing');
-  await f.replies(replies([done]));
-  f.station.reset();
-  const confirmed = await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm' } });
-  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
-  const patches = f.station.seen.filter(line => line.includes(`PATCH /aihub/api/v1/work-items/${wi}`));
-  assert.equal(patches.length, 1);
-  const body = JSON.parse(patches[0]!.slice(patches[0]!.indexOf(' {') + 1));
-  assert.deepEqual(body, { bundle_name: 'release', transition: { from: 'needs_owner', to: 'ready', note: '维护者确认发版' } });
-  const detail = await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
-  assert.equal(detail.body.item.version, 'v2');
+  for (const [status, displayStatus] of [['draft', 'draft'], ['needs_owner', 'awaiting_analysis'], ['done', 'done']] as const) {
+    const legacy = { ...row, status, bundle_name: null, milestone: 'v2', attrs: { release: { milestone: 'v2' } }, updated_at: at, content: '## 已定\n' };
+    await f.replies({ 'file show': { json: legacy }, notes: { json: { notes: [], tickets: [] } } });
+    const detail = await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.item.displayStatus, displayStatus);
+    assert.equal(Object.hasOwn(detail.body.item, 'version'), false);
+  }
 });

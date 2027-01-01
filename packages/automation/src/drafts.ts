@@ -58,16 +58,27 @@ function parseTimeout(raw: unknown): number | undefined {
   return raw;
 }
 
-function checkedContent(draft: AutomationDraft): AutomationText {
-  const timeoutMinutes = parseTimeout(draft.timeoutMinutes);
+export function checkedAutomationContent(raw: {
+  name?: unknown;
+  note?: unknown;
+  script?: unknown;
+  schedule?: unknown;
+  topics?: unknown;
+  timeoutMinutes?: unknown;
+}): AutomationText {
+  const timeoutMinutes = parseTimeout(raw.timeoutMinutes);
   return {
-    name: checkedLine('名称', draft.name, 60),
-    note: checkedLine('说明', draft.note, 200, true),
-    script: checkedText('脚本', draft.script),
-    schedule: parseSchedule(draft.schedule),
-    topics: parseTopics(draft.topics),
+    name: checkedLine('名称', raw.name, 60),
+    note: checkedLine('说明', raw.note ?? '', 200, true),
+    script: checkedText('脚本', raw.script),
+    schedule: parseSchedule(raw.schedule),
+    topics: parseTopics(raw.topics),
     ...(timeoutMinutes !== undefined && { timeoutMinutes }),
   };
+}
+
+function checkedContent(draft: AutomationDraft): AutomationText {
+  return checkedAutomationContent(draft);
 }
 
 function parseMeta(raw: string | undefined, fresh: boolean): Meta {

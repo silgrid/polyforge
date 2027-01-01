@@ -15,7 +15,7 @@ var c5IntegratRoots = []string{
 	"apps/station/src",
 	"packages/session/src",
 	"packages/execution/src",
-	"packages/contract/src/contract/releasegate.ts",
+	"packages/contract/src/contract/landing-record.ts",
 	"apps/pf/src",
 	"packages/workflow/src",
 	"packages/settings/src",
@@ -33,9 +33,8 @@ var c5IntegratAllowed = map[string][]c5Allowed{
 	"packages/execution/src/step/keyedfile.ts": {
 		{`'integration-ticket-key: '`, "fileKeyed's ticket-key line: it is a data format already written into the content of existing tickets, and renaming it would make the next batch re-file duplicate fix tickets"},
 	},
-	"packages/contract/src/contract/releasegate.ts": {
-		{`export const BatchAttr = 'integration_batch'`, "the hub attrs key a batch's record lives under: the release gate reads the record by its data-format name (written by the batch lane's close), never by the lane"},
-		{`export const LandingRecordAttr = 'integration'`, "the hub attrs key a ticket's landing record lives under (written by the merge step's wrap-attrs): the release gate reads it by its data-format name to know the ticket landed"},
+	"packages/contract/src/contract/landing-record.ts": {
+		{`export const LandingRecordAttr = 'integration'`, "the hub attrs key a ticket's landing record lives under (written by the merge step's wrap-attrs): a parent ticket reads it by its data-format name to know the child landed"},
 	},
 }
 

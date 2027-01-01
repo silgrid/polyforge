@@ -6,7 +6,7 @@ import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { MemoryView } from '@polyforge/ui/memory';
 import { WorkItemsView, type WorkItemFocus } from '@polyforge/ui/workitem';
 import { SessionPanel } from '@polyforge/ui/session/pane';
-import { PrepDecision, ReleaseDecision, type ButlerSessionSlots } from '@polyforge/ui/execution';
+import { PrepDecision, type ButlerSessionSlots } from '@polyforge/ui/execution';
 import { availableLanes, projectSettings } from '../src/renderer/lanes.ts';
 import type { Connection, Session as ContractSession } from '@polyforge/contract';
 import { useDispatchModels, WorkExecution } from '../src/renderer/pages/work-execution.tsx';
@@ -36,10 +36,8 @@ const scoped = new URLSearchParams(location.search).get('scope') ?? '/workspace/
 const cardProjects = [{ profile: 'public', project: 'polyforge' }, { profile: 'lab', project: 'sandbox' }];
 const scope = { workspace: scoped === 'none' ? undefined : scoped };
 
-const decide: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) => !item.version
-  ? <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />
-  : item.status === 'needs_owner'
-    ? <ReleaseDecision wi={item.id} profile={item.profile} workspace={workspace} version={item.version} onDecided={onDecided} /> : undefined;
+const decide: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) =>
+  <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />;
 
 function PaneFixture({ transport, connection }: { transport: ReturnType<typeof workstationTransport>; connection: Connection }) {
   const connectionKey = connection.key;

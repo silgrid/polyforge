@@ -435,7 +435,7 @@ CREATE TABLE IF NOT EXISTS jira_comments (
 );
 
 CREATE TABLE IF NOT EXISTS shared_items (
-  kind      TEXT NOT NULL CHECK (kind IN ('agent','skill','workflow')),
+  kind      TEXT NOT NULL CHECK (kind IN ('agent','skill','workflow','automation')),
   user_id   TEXT NOT NULL REFERENCES users(id),
   item      TEXT NOT NULL,
   name      TEXT NOT NULL,

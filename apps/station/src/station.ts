@@ -333,13 +333,9 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     'GET /api/version': ({ res }) => json(res, 200, config.native!.release),
     ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices, removals.add),
     ...sharesPages({
-      pf,
-      cwd: workspace,
-      builtin: aihub.defaultHub,
-      agents: services.sessions.agents.shares,
-      skills: services.sessions.skills.shares,
-      workflows: workflowShares,
-      settled,
+      pf, cwd: workspace, builtin: aihub.defaultHub, settled,
+      agents: services.sessions.agents.shares, skills: services.sessions.skills.shares,
+      workflows: workflowShares, automations: services.automations.shares,
     }),
     ...dashboardPages({
       pf,

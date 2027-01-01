@@ -376,15 +376,7 @@ that declares no group runs exactly as before. A delivery can be landed even tho
 batch has not yet passed. When the whole gate is green and the batch's commit
 of a repository carries `.polyforge/release-dev.md`, the `dev-release` step
 publishes a dev version of that commit as the file says; without the file the
-batch ends at its checks. Release examines the latest finished batch with
-`pf run release-object`; it must not substitute an older green batch or the
-current branch tip.
-
-### Release
-
-`release` releases the pinned commits, verifies independently, deploys only
-verified artifacts, and the ticket butler closes the run.
-See [release](reference/release.md).
+batch ends at its checks.
 
 ### Claim
 

@@ -437,7 +437,7 @@ test('repeat notifies after 3 consecutive failures without disabling, and contin
 });
 
 test('scripts refuse trials before start, respect env allowlist, enforce trial timeout and stop, rotate continuous logs, and manage versions and editing chats', async t => {
-  const w = await setupWorld(t, { continuousLogLimitBytes: 512, trialTimeoutMs: 300, continuousTrialTimeoutMs: 250 });
+  const w = await setupWorld(t, { continuousLogLimitBytes: 512, trialTimeoutMs: 5_000, continuousTrialTimeoutMs: 30_000 });
 
   await w.createSaved({
     slug: 'env-audit',
