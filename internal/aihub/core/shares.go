@@ -23,10 +23,10 @@ func NewSharedManager(db *DB) *SharedManager { return &SharedManager{db: db} }
 
 func validShareKind(kind string) error {
 	switch kind {
-	case api.ShareKindAgent, api.ShareKindSkill, api.ShareKindWorkflow:
+	case api.ShareKindAgent, api.ShareKindSkill, api.ShareKindWorkflow, api.ShareKindAutomation:
 		return nil
 	default:
-		return Fail(api.ErrCoreBadInput, "", "kind %q is not one of agent, skill, workflow", kind)
+		return Fail(api.ErrCoreBadInput, "", "kind %q is not one of agent, skill, workflow, automation", kind)
 	}
 }
 
