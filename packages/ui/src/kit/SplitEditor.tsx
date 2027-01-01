@@ -7,13 +7,19 @@ import './split-editor.css';
 const columnMin = 360;
 const dividerWidth = 17;
 
-export function SplitEditor({ session, main, share = .4, onShare, tabs, className }: {
+export function SplitEditor({ session, main, share = .4, onShare, tabs, side: controlledSide, onSide, className }: {
   session: ReactNode; main: ReactNode; share?: number; onShare?: (share: number) => void; className?: string;
+  side?: 'session' | 'main'; onSide?: (side: 'session' | 'main') => void;
   tabs?: { label: string; session: string; main: string; leaveMain: () => Promise<boolean> };
 }) {
   const body = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0);
-  const [side, setSide] = useState<'session' | 'main'>('session');
+  const [ownSide, setOwnSide] = useState<'session' | 'main'>('session');
+  const side = controlledSide ?? ownSide;
+  const changeSide = (next: 'session' | 'main') => {
+    setOwnSide(next);
+    onSide?.(next);
+  };
   useLayoutEffect(() => {
     const measure = () => { const width = body.current!.clientWidth; if (width > 0) setRoom(width - dividerWidth); };
     measure();
@@ -26,7 +32,7 @@ export function SplitEditor({ session, main, share = .4, onShare, tabs, classNam
   const sessionWidth = clampWidth(room * share);
   return <>
     {stacked && tabs && <PageTabs label={tabs.label} tabs={[{ id: 'session', label: tabs.session }, { id: 'main', label: tabs.main }]} value={side}
-      onChange={async next => { if (next === 'main' || await tabs.leaveMain()) setSide(next); }} />}
+      onChange={async next => { if (next === 'main' || await tabs.leaveMain()) changeSide(next); }} />}
     <div ref={body} className={className ? `split-editor ${className}` : 'split-editor'} data-stacked={stacked || undefined}
       data-side={stacked && tabs ? side : undefined}
       style={stacked ? undefined : { gridTemplateColumns: `${sessionWidth}px ${dividerWidth}px minmax(0, 1fr)` }}>

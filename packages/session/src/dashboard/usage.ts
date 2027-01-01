@@ -1,8 +1,8 @@
 import { harnessLabel, RunsScope, type Harness, type UsageReply, type UsageRow } from '@polyforge/contract';
-import { editsDraft } from '../agent-drafts.ts';
+import { internalAgentIds, isInternalSession } from '../internal-session.ts';
 import type { SessionStore } from '../store.ts';
 import { chainProject, parsePair, type SessionProjectContext } from './project.ts';
-import { draftAgents, readSessionSnapshot, withSince, type RecordedTurn, type SessionChain, type SessionSnapshot } from './records.ts';
+import { readSessionSnapshot, withSince, type RecordedTurn, type SessionChain, type SessionSnapshot } from './records.ts';
 import { resolveAgent, sessionLabel } from './runs.ts';
 
 export type DashboardUsageSource = SessionProjectContext & {
@@ -34,8 +34,8 @@ function resolveKind(chain: SessionChain): UsageRow['kind'] {
   if (session?.kind === 'butler' || session?.butler || (!session && chain.turns.some(turn => turn.butler))) {
     return 'butler';
   }
-  if (session?.kind === 'workflow' || (session && editsDraft(session))) return 'main';
-  if (!session && chain.turns.some(turn => turn.workflow || (turn.agent !== undefined && draftAgents.has(turn.agent)))) {
+  if (session?.kind === 'workflow' || (session && isInternalSession(session))) return 'main';
+  if (!session && chain.turns.some(turn => turn.workflow || (turn.agent !== undefined && internalAgentIds.has(turn.agent)))) {
     return 'main';
   }
   const isAgent = Boolean(

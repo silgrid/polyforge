@@ -13,6 +13,7 @@ import type {
   BackgroundOutput, BackgroundTranscript, SubagentWorktreeState, BindingResult, ProjectCandidates, WorkspaceBinding,
   AgentChange, AgentsReply, LastReply,
 } from '@polyforge/contract';
+import { tryoutEnsureBody, tryoutSessionFrom, type TryoutEnsureResponse } from './tryout-request.ts';
 
 const string = (value: unknown) => typeof value === 'string' ? value : '';
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -328,14 +329,13 @@ export class PageClient {
   }
 
   agentDraftSession(draft: string): Promise<Session> { return this.editingSession({ draft }); }
-
   skillDraftSession(skill: string): Promise<Session> { return this.editingSession({ skill }); }
-
-  private async editingSession(subject: { draft: string } | { skill: string }): Promise<Session> {
-    try {
-      const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', ...subject } }) as { sessionId: string; harness: Harness; cwd: string };
-      return { id: response.sessionId, harness: response.harness, cwd: response.cwd, title: '', archived: false, workspace: null, general: false };
-    } catch (error) { throw workspaceRefusal(error); }
+  tryoutSession(tryout: { kind: 'agent' | 'skill'; id: string }, cwd: string, opts?: { project?: string; harness?: Harness }) {
+    return this.editingSession(tryoutEnsureBody(tryout, cwd, opts));
+  }
+  private async editingSession(subject: Record<string, unknown>): Promise<Session & { opening?: string }> {
+    try { return tryoutSessionFrom(await this.json(pageAgent.create, { body: { type: 'ensure_session', ...subject } }) as TryoutEnsureResponse); }
+    catch (error) { throw workspaceRefusal(error); }
   }
 
   async butlerSession(cell: string, project: string, wi: string): Promise<Session> {

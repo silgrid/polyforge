@@ -303,6 +303,12 @@ export function createSkills(options = {}, putAway) {
     write,
     sharePort,
     editing: id => drafts.has(id),
+    draftForTryout(id) {
+      const draft = drafts.get(id);
+      if (!draft) return null;
+      const built = officialEntry(id);
+      return { id, name: built?.name ?? (draft.name?.trim() || '未命名'), text: draft.text, problem: draft.problem };
+    },
     route(method, pathname, input) {
       if (pathname === '/api/settings/skills') return method === 'GET' ? reply() : change(input);
       const id = /^\/api\/settings\/skills\/([^/]+)\/versions$/.exec(pathname)?.[1];

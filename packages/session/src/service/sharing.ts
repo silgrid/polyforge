@@ -1,11 +1,12 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isInternalSession } from '../internal-session.ts';
 import type { ButlerSessionKey, Session, SessionStore } from '../store.ts';
 import type { SessionOptions } from './turns.ts';
 
 type Ticket = Pick<ButlerSessionKey, 'cell' | 'project' | 'wi'>;
 
-export const mayBePublic = ({ kind, dispatch }: Session) => !dispatch && kind !== 'workflow';
+export const mayBePublic = (session: Session) => !session.dispatch && session.kind !== 'workflow' && !isInternalSession(session);
 
 export function createSharing(options: SessionOptions, store: SessionStore) {
   // Older hosts made a started session as public as its starter: these are closed once. Delete when no such host is left.

@@ -51,6 +51,18 @@
 .agents-editor h2 { margin: 6px 0; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .agents-detail.pf-inline-scope textarea.agents-prompt { min-height: 7lh; padding: 10px 12px; max-height: 60dvh; font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.65; field-sizing: content; }
 
+.split-editor > aside.draft-tryout { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: var(--hair) solid var(--line); border-radius: var(--r12); background: var(--surface); overflow: hidden; }
+.split-editor[data-side='main'] > aside.draft-tryout { display: none; }
+.draft-tryout-bar { display: flex; flex-direction: column; gap: 6px; flex: none; padding: 8px 12px; border-bottom: var(--hair) solid var(--line); background: var(--amber-bg); }
+.draft-tryout-warn { margin: 0; color: var(--text); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); line-height: 1.45; }
+.draft-tryout-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.draft-tryout-place { margin-inline-end: auto; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+select.pf-inline-select.draft-tryout-harness { width: auto; min-width: 72px; max-width: 156px; flex: none; height: calc(28px * var(--pf-ui-scale, 1)); min-height: 0; padding-block: 0; padding-inline: 8px 24px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.draft-tryout-controls > .desktop-button { flex: none; }
+.draft-tryout-stale { flex: none; border-radius: 0; border-inline: 0; border-top: 0; }
+.draft-tryout-body { display: grid; grid-template-rows: minmax(0, 1fr); flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.draft-tryout-body > :is(.desktop-form-error, .agents-empty) { margin: 12px; align-self: start; }
+
 .agents-card { flex: none; min-width: 0; border: var(--hair) solid var(--line); border-radius: var(--r12); background: color-mix(in srgb, var(--surface) 60%, var(--canvas)); overflow: hidden; }
 .agents-card > header { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: calc(48px * var(--pf-ui-scale, 1)); padding: 0 14px; border-bottom: var(--hair) solid var(--line); }
 .agents-card > header h2 { margin: 0; color: var(--text); font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }

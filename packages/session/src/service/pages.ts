@@ -2,14 +2,14 @@ import { existsSync, unlinkSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { failure as refused, PfError } from '@polyforge/kernel';
 import { candidateHarnesses, candidatePicksOf, harnessEfforts, harnessLabel, matchWorkspace, readPicks, sameModel, taskDeleted, type Agent, type AgentModel, type SessionAgents } from '@polyforge/contract';
-import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
+import { claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { sessionProject } from '../dashboard/project.ts';
 import { recordTurnLink } from '../turn-record.ts';
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
-import { createAgentDrafts, editsDraft, settingsOf } from '../agent-drafts.ts';
+import { settingsOf } from '../agent-drafts.ts';
 import { createAgents, liaisonAgent, promptOf } from '../agents.ts';
-import { createSkills } from '../skills.ts';
+import { isInternalSession, isTryout } from '../internal-session.ts';
 import { readCatalog } from '../session-defaults.ts';
 import { startRefusal, workflowRefusal } from '../refusals.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
@@ -26,6 +26,7 @@ import { lines, modelChain, modelName, same, type Choice, type Place } from './m
 import { mayBePublic, type Sharing } from './sharing.ts';
 import { createStarted } from './started.ts';
 import { createTimers } from './timers.ts';
+import { createLibraryDrafts, resolveSessionCwd } from './tryout.ts';
 import { requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
@@ -36,22 +37,19 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const registry = options.workspaces;
   const agents = createAgents(options.state, adopt);
   try { agents.settleVersions(); } catch { /* the page of the agents says why */ }
-  const drafts = {
-    archive: (principal: Principal, id: string) => patch(principal, { id, archived: true }),
-    async restore(principal: Principal, id: string) {
-      await patch(principal, { id, archived: false });
-      await hostFor(store.sessions.get(id)!).resume();
-    },
-    erase: (principal: Principal, id: string) => erase(principal, { id, removeWorktrees: false }),
-  };
-  const agentDrafts = createAgentDrafts<Principal>({ state: options.state, agents, store, start: agentStart, ...drafts });
-  const skills = createSkills<Principal>({ state: options.state, skill: options.skill, home: options.home, store, start: agentStart, ...drafts });
+  const { agentDrafts, skills, tryouts } = createLibraryDrafts({
+    options, store, agents, agentStart, firstHarness, harnessAvailable, patch, hostFor, erase, named: s => named(s),
+    resolveCwd: raw => resolveSessionCwd(raw, workspaceRoot(), registry),
+    setPlace: (id, place) => chain.places.set(id, place),
+  });
   const codexBinary = async () => (await options.adapters.codex?.taskLaunch?.())?.binary;
   const worktreeRoots = () => registry?.roots?.() ?? workspaceRoot();
   const removedText = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
 
   function busyHolds(path: string): string[] {
-    const lines = [...store.sessions.values()].filter(session => matchWorkspace([{ path }], session.cwd) !== undefined).flatMap(session => {
+    const inside = [...store.sessions.values()]
+      .filter(session => !isTryout(session) && matchWorkspace([{ path }], session.cwd) !== undefined);
+    const lines = inside.flatMap(session => {
       const host = hostOf(session.id);
       const status = host?.status();
       const title = Array.from(session.firstMessage ?? '新会话').slice(0, 40).join('');
@@ -73,8 +71,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   async function stopInside(path: string): Promise<void> {
-    await Promise.all([...store.sessions.values()].filter(session => matchWorkspace([{ path }], session.cwd) !== undefined)
-      .map(session => stopFor(session.id, '注销')));
+    const inside = [...store.sessions.values()].filter(session => matchWorkspace([{ path }], session.cwd) !== undefined);
+    await Promise.all(inside.map(session => (isTryout(session)
+      ? erase({ kind: 'user' }, { id: session.id, removeWorktrees: false }).catch(() => undefined)
+      : stopFor(session.id, '注销'))));
   }
 
   const calledOf = ({ title, firstMessage, agent }: Session) => title ?? firstMessage ?? agent?.name ?? '新会话';
@@ -123,7 +123,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const awaitingSessionIds: string[] = [];
     const backgroundSessionIds: string[] = [];
     const workingSince: Record<string, number> = {};
-    const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step' && !session.taking && !editsDraft(session)).sort((a, b) => b.createdAt - a.createdAt).map(session => {
+    const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step' && !session.taking && !isInternalSession(session)).sort((a, b) => b.createdAt - a.createdAt).map(session => {
       const host = hostOf(session.id);
       const status = host?.status();
       const since = host?.workingSince;
@@ -229,17 +229,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   async function ensure(_principal: Principal, input: Record<string, unknown>, timer?: string) {
+    if (input.tryout !== undefined) return await tryouts.ensure(_principal, input);
     if (input.skill !== undefined) return await skills.ensure(_principal, input.skill);
     if (input.draft !== undefined) return await agentDrafts.ensure(_principal, input.draft);
     if (store.sessions.get(input.replaces as string)?.agent?.id === liaisonAgent) throw refused(409, '联络员只有一个，不能另开一个来替它。');
     if (input.agent === undefined && !isHarness(input.harness)) throw refused(400, 'Expected ensure_session and a supported harness.');
-    const cwd = input.agent === liaisonAgent ? workspaceRoot() : authorizedCwd('/', input.cwd);
-    if (!cwd) throw refused(403, 'Working directory must resolve inside the workstation workspace.');
-    const root = workspaceRoot();
-    if (cwd !== root && (!registry?.of(cwd) || registry.protectedPath(cwd))) {
-      throw refused(403, '会话只能建在工作空间或主机根目录。');
-    }
-    if (registry?.disabledAt(cwd)) throw refused(409, '工作空间已停用，请先在「设置 → 工作空间」启用。');
+    const cwd = input.agent === liaisonAgent ? workspaceRoot() : resolveSessionCwd(input.cwd, workspaceRoot(), registry);
     const agent = input.agent === undefined ? undefined : agents.read().find(row => row.id === input.agent), where = placeOf(cwd);
     const found = () => agent && present(postOf({ agent, cwd }));
     const begun = found() ? undefined : input.agent === undefined ? { ...await harnessStart(input.harness as Harness, input.replaces), place: undefined } : await agentStart(agent, input.project as string | undefined);
@@ -344,7 +339,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   /** The agents a session may start by itself; a file that does not read is told on the page of the agents. */
   function agentsFor(session: Session): Agent[] {
-    if (session.kind || session.dispatch || session.startedBy || editsDraft(session) || session.agent?.id === liaisonAgent) return [];
+    if (session.kind || session.dispatch || session.startedBy
+      || isInternalSession(session) || session.agent?.id === liaisonAgent) return [];
     try { return agents.read().filter(agent => settingsOf(agent).callable && agent.id !== session.agent?.id); }
     catch { return []; }
   }
@@ -459,7 +455,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
     } else if (key === 'public') {
       if (typeof input.public !== 'boolean') throw refused(400, '公开状态无效。', { ok: false, outcome: 'refused' });
       if (item.agent?.id === liaisonAgent) throw refused(409, '联络员一直公开给队友，不能改。', { ok: false, outcome: 'refused' });
-      if (!mayBePublic(item)) throw refused(409, '步骤会话和工作流会话不能公开。', { ok: false, outcome: 'refused' });
+      if (!mayBePublic(item)) {
+        const msg = isInternalSession(item) ? '内部会话不能公开。' : '步骤会话和工作流会话不能公开。';
+        throw refused(409, msg, { ok: false, outcome: 'refused' });
+      }
       const next = input.public === publicByDefault() ? 'host' : input.public;
       if (next !== item.public) store.update(item, { public: next });
     } else if (key === 'pinned') {
@@ -523,7 +522,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       }
       if (item.handedTo) recordTurnLink(options.state, id, item.handedTo, at);
       drop(id);
-      if (item.harness === 'pi') await removePiBackground(id).catch(() => undefined);
+      if (item.harness === 'pi') await removePiBackground(id, options.home).catch(() => undefined);
       // Codex keeps a thread that a fork still reads from.
       const binary = thread && await codexBinary();
       if (binary) await deleteCodexThread(binary, thread).catch(() => undefined);
@@ -567,7 +566,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const liaison = () => present(postOf({ agent: { id: liaisonAgent, name: '', prompt: '' }, cwd: workspaceRoot() }));
   function reader(id: string): Session | undefined {
     const session = store.sessions.get(store.heir(id));
-    if (!session || session.kind || session.dispatch || session.archived || editsDraft(session) || session.agent?.id === liaisonAgent) return undefined;
+    if (!session || session.kind || session.dispatch || session.archived || isInternalSession(session) || session.agent?.id === liaisonAgent) return undefined;
     return registry?.disabledAt(session.cwd) || registry?.deletedAt(session.cwd) ? undefined : session;
   }
 
@@ -588,5 +587,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     agentsFor, agentsToName, archiveStarted, firstHarness, childAtWork: handOver.childAtWork,
     forgetSeen: (id: string) => { seenSince.delete(id); }, isOnDuty: (id: string) => onDuty().has(id),
     startTimers: agentTimers.start, stopTimers: agentTimers.stop, checkTimers: agentTimers.tick,
+    cleanupTryouts: tryouts.cleanup, closeTryouts: tryouts.closeAll,
   };
 }

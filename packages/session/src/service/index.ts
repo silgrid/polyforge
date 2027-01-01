@@ -101,6 +101,7 @@ export function sessions(options: SessionOptions) {
     startedNamed: pages.startedNamed, stopStarted: pages.stopStarted, waited: pages.waited,
     removeUnused: pages.removeUnused, tooLong: (id: string) => pages.handovers.due(session(id)),
     stopTimers: pages.stopTimers, checkTimers: pages.checkTimers,
+    cleanupTryouts: pages.cleanupTryouts, closeTryouts: pages.closeTryouts,
     running: pages.running,
     hasAccess: (id: string, access: PresetId = 'allow-all') => sameAccess(session(id).access ?? allowAll, presets[access]),
     patch: pages.patch, erase: pages.erase, background: pages.background, worktrees: pages.worktrees, command: pages.command,

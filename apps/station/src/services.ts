@@ -8,7 +8,7 @@ import {
 import { createDirectory, createMailbox, type Project } from '@polyforge/messaging';
 import { createAgentIndex, createDrafts, createHandBack, createLiaison, createOverviews, createPostOffice, createProgress, type Liaison, type SessionNow } from '@polyforge/messaging/host';
 import {
-  agentStartMeta, askSession, editsDraft, liaisonAgent, sessions, useRefusal,
+  agentStartMeta, askSession, isInternalSession, isTryout, liaisonAgent, sessions, useRefusal,
   type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits,
 } from '@polyforge/session/host';
 import type { HarnessUse } from '@polyforge/contract';
@@ -224,7 +224,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return eachPlaceOnce(dir => byRoot.get(options.workspaces?.of(dir) ?? dir) ?? []);
   }
   function projectsFor(profile: string, session: Session, stateOf = workspaceState): string[] {
-    if (session.kind || session.dispatch || service.store.blank(session)) return [];
+    if (session.kind || session.dispatch || isInternalSession(session) || service.store.blank(session)) return [];
     if (session.agent?.id === liaisonAgent) return liaison.registers(profile, session.id) ? roots().flatMap(root => projectsAt(profile, root)) : [];
     return service.store.sessions.get(service.store.heir(session.id))!.archived || stateOf(session.cwd) !== 'active' ? [] : projectsAt(profile, session.cwd);
   }
@@ -268,7 +268,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   const drafts = createDrafts({ state: options.state, log,
     session(id) {
       const session = service.store.sessions.get(id);
-      if (!session || session.kind || session.dispatch || session.archived || workspaceState(session.cwd) !== 'active') return undefined;
+      if (!session || session.kind || session.dispatch || session.archived
+        || isInternalSession(session) || workspaceState(session.cwd) !== 'active') return undefined;
       const { name, auto } = calledBy(session);
       return name ?? auto ?? '新会话';
     },
@@ -296,7 +297,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     } });
   const directory = createDirectory(() => {
     const placeOf = eachPlaceOnce(cwd => ({ workspace: options.workspaces?.of(cwd), state: workspaceState(cwd) }));
-    const sessionRows = [...service.store.sessions.values()].filter(session => !service.store.blank(session) && !editsDraft(session)).map(session => {
+    const sessionRows = [...service.store.sessions.values()].filter(session => !service.store.blank(session) && !isInternalSession(session)).map(session => {
       const { workspace, state } = placeOf(session.cwd);
       const model = session.requested?.model;
       return {
@@ -336,9 +337,10 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   /** Called before the engine stops. A held letter is stored and not delivered; the next start delivers it. */
   function leaveGoOn() {
     for (const [id, host] of service.hosts) {
-      const { dispatch, butler } = service.store.sessions.get(id)!;
+      const session = service.store.sessions.get(id)!;
+      const { dispatch, butler } = session;
       const undelivered = mailbox.pending([`session:${id}`]).some(({ message }) => message.id.startsWith('go-on:'));
-      if ((!host.cutShort && !undelivered) || dispatch || (butler && runForWi({ hub: butler.cell, project: butler.project }, butler.wi)?.run.status === 'active')) continue;
+      if ((!host.cutShort && !undelivered) || dispatch || isTryout(session) || (butler && runForWi({ hub: butler.cell, project: butler.project }, butler.wi)?.run.status === 'active')) continue;
       void mailbox.hold(id);
       mailbox.accept({ id: `go-on:${crypto.randomUUID()}`, from: 'user:owner@localhost', to: `session:${id}`, text: goOnText,
         at: new Date().toISOString(), source: 'system' });

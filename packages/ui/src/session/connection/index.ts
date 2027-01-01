@@ -115,6 +115,25 @@ export class Workstation {
     if (unsupported) throw new Error(unsupported);
   }
 
+  private async openInternalSession(
+    state: Active,
+    action: 'agentDraftSession' | 'skillDraftSession' | 'tryoutSession',
+    input: Record<string, unknown>,
+  ) {
+    const session = action === 'skillDraftSession'
+      ? await state.api.skillDraftSession(input.skill as string)
+      : action === 'agentDraftSession'
+        ? await state.api.agentDraftSession(input.draft as string)
+        : await state.api.tryoutSession(
+          (input as Input<'tryoutSession'>).tryout,
+          (input as Input<'tryoutSession'>).cwd.trim(),
+          { project: (input as Input<'tryoutSession'>).project, harness: (input as Input<'tryoutSession'>).harness },
+        );
+    if (this.active !== state) throw hostSwitched();
+    state.sessions.set(session.id, session);
+    return session;
+  }
+
   private async perform(action: Action, input: Record<string, unknown>) {
     if (action === 'disconnect') return this.close();
     if (action === 'connect') return this.connection.connect(input as Config);
@@ -157,12 +176,8 @@ export class Workstation {
       state.sessions.set(session.id, session);
       return session;
     }
-    if (action === 'agentDraftSession' || action === 'skillDraftSession') {
-      const session = action === 'skillDraftSession' ? await state.api.skillDraftSession(input.skill as string)
-        : await state.api.agentDraftSession(input.draft as string);
-      if (this.active !== state) throw hostSwitched();
-      state.sessions.set(session.id, session);
-      return session;
+    if (action === 'agentDraftSession' || action === 'skillDraftSession' || action === 'tryoutSession') {
+      return this.openInternalSession(state, action, input);
     }
     if (action === 'butlerSession') {
       const session = await state.api.butlerSession(input.cell as string, input.project as string, input.wi as string);

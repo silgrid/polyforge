@@ -77,3 +77,37 @@ test('the editing session of an agent draft or a skill is asked for by its id, a
   const refusing = new PageClient(async () => { throw new HttpError('主机请求失败（HTTP 409）：没有可用的 Harness', 409, { error: '没有可用的 Harness' }); });
   await assert.rejects(refusing.agentDraftSession('d1'), { message: '没有可用的 Harness' });
 });
+
+test('a tryout session sends draft kind, id, cwd, optional project and harness, and preserves its opening message', async () => {
+  const bodies: unknown[] = [];
+  const client = new PageClient(async ({ path, body }) => {
+    bodies.push([path, body]);
+    return Response.json({
+      success: true,
+      sessionId: 'try-1',
+      harness: 'codex',
+      cwd: '/ws/work',
+      agent: { id: 'tryout', name: '代审', project: 'default/polyforge' },
+      opening: '先看改动。',
+    });
+  });
+  assert.deepEqual(
+    await client.tryoutSession({ kind: 'agent', id: 'd1' }, '/ws/work', { project: 'default/polyforge' }),
+    {
+      id: 'try-1',
+      harness: 'codex',
+      cwd: '/ws/work',
+      title: '',
+      archived: false,
+      workspace: null,
+      general: false,
+      agent: { id: 'tryout', name: '代审', project: 'default/polyforge' },
+      opening: '先看改动。',
+    },
+  );
+  await client.tryoutSession({ kind: 'skill', id: 'ticket-talk' }, '/ws/work', { harness: 'claude' });
+  assert.deepEqual(bodies, [
+    ['/api/agent/new', { type: 'ensure_session', tryout: { kind: 'agent', id: 'd1' }, cwd: '/ws/work', project: 'default/polyforge' }],
+    ['/api/agent/new', { type: 'ensure_session', tryout: { kind: 'skill', id: 'ticket-talk' }, cwd: '/ws/work', harness: 'claude' }],
+  ]);
+});

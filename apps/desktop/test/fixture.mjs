@@ -1846,7 +1846,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             row.lastMessageAt = Date.now();
           }
           return json(response, {
-            sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
+            sessions: [...rows.values()].filter(row => !row.kind && !row.draft && !row.tryout)
               .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, fromStep, handedTo, handover, modelOut, running, age, createdAt, timed }) => ({ id, createdAt, cwd, harness, agent, startedBy, fromStep, handedTo, handover, age,
                 ...(timed && { timed: true }),
                 ...(latestStretchOf(id) !== id && { continued: true }),
@@ -1859,8 +1859,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
                 workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
                 ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),
             defaultCwd: workspaceRoot,
-            runningSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && (row.running || row.switching)).map(row => row.id),
-            awaitingSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && row.awaiting).map(row => row.id),
+            runningSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && !row.tryout && (row.running || row.switching)).map(row => row.id),
+            awaitingSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && !row.tryout && row.awaiting).map(row => row.id),
             workingSince: Object.fromEntries([...rows.values()].flatMap(row => {
               const tasks = [...background].filter(([slot, { task }]) => slot.startsWith(`${row.id}:`) && task.status === 'running' && task.kind !== 'cron');
               const since = row.running ? row.since : Math.min(...tasks.map(([, { task }]) => task.startedAt));
@@ -1954,6 +1954,38 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           rows.set(id, { id, harness, cwd, context: [user('工作流问题'), assistant('工作流历史回答')], running: false,
             lastMessageAt: Date.now(), counted: 2, seenAt: Date.now(), archived: false, kind: 'workflow', workflowId: copyId });
           return json(response, { success: true, sessionId: id, harness, cwd });
+        }
+        if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && input.tryout !== undefined) {
+          const { kind, id } = input.tryout ?? {};
+          if ((kind !== 'agent' && kind !== 'skill') || typeof id !== 'string') return json(response, { error: '试用请求无效。' }, 400);
+          if (disabledAt(input.cwd)) return json(response, { error: '工作空间已停用，请先在「设置 → 工作空间」启用。' }, 409);
+          for (const [sid, item] of rows) {
+            if (item.tryout?.kind === kind && item.tryout.id === id) rows.delete(sid);
+          }
+          if (kind === 'agent') {
+            if (id === 'liaison') return json(response, { error: '联络员不能试用。' }, 409);
+            const draft = agentDrafts.find(row => row.id === id);
+            if (!draft) return json(response, { error: '这份草稿已经不在了。' }, 404);
+            if (draft.problem) return json(response, { error: `设置读不出来：${draft.problem}。` }, 400);
+            if (!draft.prompt?.trim()) return json(response, { error: '提示词还是空的，写好以后再试用。' }, 400);
+            const harness = draft.models?.[0]?.harness ?? candidateHarnesses.find(isReady);
+            if (!harness || !isReady(harness)) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
+            const opening = (input.project && draft.openings?.[input.project]) || draft.opening || undefined;
+            const sid = `tryout-${++next}`, now = Date.now();
+            const agent = { id: 'tryout', name: draft.name?.trim() || '未命名', ...(input.project && { project: input.project }) };
+            rows.set(sid, { id: sid, harness, cwd: input.cwd, tryout: { kind, id }, agent, context: [], running: false, createdAt: now, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
+            return json(response, { success: true, sessionId: sid, harness, cwd: input.cwd, agent, ...(opening && { opening }) });
+          }
+          const skill = skills.draftForTryout(id);
+          if (!skill) return json(response, { error: '这份草稿已经不在了。' }, 404);
+          if (skill.problem) return json(response, { error: `设置读不出来：${skill.problem}。` }, 400);
+          if (!skill.text?.trim()) return json(response, { error: '技能正文还是空的，写好以后再试用。' }, 400);
+          const harness = input.harness ?? candidateHarnesses.find(isReady);
+          if (!harness || !isReady(harness)) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
+          const sid = `tryout-${++next}`, now = Date.now();
+          const agent = { id: 'tryout', name: skill.name, ...(input.project && { project: input.project }) };
+          rows.set(sid, { id: sid, harness, cwd: input.cwd, tryout: { kind, id }, agent, context: [], running: false, createdAt: now, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
+          return json(response, { success: true, sessionId: sid, harness, cwd: input.cwd, agent });
         }
         if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && (input.draft !== undefined || input.skill !== undefined)) {
           const draft = input.draft ?? `skill/${input.skill}`;

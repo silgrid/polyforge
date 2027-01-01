@@ -35,11 +35,20 @@ export function SkillEditor({ skill, draft, change, reload, latestDraft, onSaved
   const readVersionShared = skill?.version
     ? () => readVersions(id).then(reply => Boolean(reply.versions.find(row => row.version === skill.version)?.shared?.length))
     : undefined;
+  const tryoutSignature = JSON.stringify(builtin
+    ? { text: textOf('text') }
+    : { name: textOf('name'), slug: fresh ? textOf('slug') : id, when: textOf('when'), text: textOf('text') });
+  const tryout = {
+    ready: !problem && Boolean(textOf('text').trim()),
+    chooseHarness: true,
+    signature: tryoutSignature,
+  };
 
   return <DraftEditor {...session} draft={draft} builtin={builtin} origin={skill?.origin} currentVersion={skill?.version} readVersionShared={readVersionShared} kind="技能"
     title={fresh ? '新建技能' : `编辑「${titleName}」`}
     untouchedLabel={fresh ? '还是空的' : '还没改动'}
     dropLabel={skillDropLabel(draft)}
+    tryout={tryout}
     editing={editing} ready={ready} reload={reload} latestDraft={latestDraft}
     onSave={save} onDrop={onDrop} onRestart={onRestart} onBack={onBack}>
     {problem ? <ErrorDetail className="desktop-form-error">{`设置读不出来：${problem}。让 AI 改好，或者放弃这份草稿。`}</ErrorDetail>
