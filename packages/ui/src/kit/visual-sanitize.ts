@@ -1,7 +1,5 @@
 import { dataImage } from './image-zoom.ts';
-import {
-  applyStyles, cleanDeclarations, extractSheet, externalUrl, maxSvgBytes, mountShadow, purify, urlAttributes,
-} from './svg-sanitize.ts';
+import { applyStyles, cleanElements, extractSheet, maxSvgBytes, mountShadow, purify } from './svg-sanitize.ts';
 
 export type VisualFailure = 'oversized' | 'empty';
 
@@ -23,31 +21,11 @@ const forbidAttrs = [
   'formaction', 'action', 'ping', 'poster', 'background', 'srcdoc',
 ];
 
-function cleanAttributes(fragment: DocumentFragment) {
-  for (const element of Array.from(fragment.querySelectorAll('*'))) {
-    if (!element.parentNode) continue;
-    const tag = element.localName.toLowerCase();
-    if (tag === 'img') {
-      element.removeAttribute('srcset');
-      const src = element.getAttribute('src')?.trim() ?? '';
-      if (!dataImage(src)) {
-        element.remove();
-        continue;
-      }
-    }
-    for (const attribute of Array.from(element.attributes)) {
-      const name = attribute.name.toLowerCase();
-      const value = attribute.value;
-      if (name === 'href' || name === 'xlink:href') {
-        const keepData = tag === 'image' && Boolean(dataImage(value.trim()));
-        const keepLocal = tag !== 'a' && value.trim().startsWith('#');
-        if (!keepData && !keepLocal) element.removeAttributeNode(attribute);
-      } else if (name === 'src' || name === 'srcset') {
-        if (tag !== 'img' || name !== 'src') element.removeAttributeNode(attribute);
-      } else if (name !== 'style' && (externalUrl(value) || (urlAttributes.has(name) && value.includes('\\')))) {
-        element.removeAttributeNode(attribute);
-      }
-    }
+function stripExternalImages(fragment: DocumentFragment) {
+  for (const img of Array.from(fragment.querySelectorAll('img'))) {
+    img.removeAttribute('srcset');
+    const src = img.getAttribute('src')?.trim() ?? '';
+    if (!dataImage(src)) img.remove();
   }
 }
 
@@ -60,20 +38,6 @@ function wrapTables(fragment: DocumentFragment) {
     table.before(wrapper);
     wrapper.append(table);
   }
-}
-
-function collectInlineStyles(fragment: DocumentFragment): [number, string][] {
-  const styles: [number, string][] = [];
-  const scratch = document.createElement('span').style;
-  Array.from(fragment.querySelectorAll('*')).forEach((element, index) => {
-    const value = element.getAttribute('style');
-    if (value === null) return;
-    scratch.cssText = value;
-    cleanDeclarations(scratch);
-    if (scratch.cssText) styles.push([index, scratch.cssText]);
-    element.removeAttribute('style');
-  });
-  return styles;
 }
 
 export function sanitizeVisual(code: string): VisualPicture | VisualFailure {
@@ -89,10 +53,10 @@ export function sanitizeVisual(code: string): VisualPicture | VisualFailure {
   });
   if (!fragment) return 'empty';
   const sheet = extractSheet(fragment);
-  cleanAttributes(fragment);
+  stripExternalImages(fragment);
   wrapTables(fragment);
   if (!fragment.querySelector('*') && !fragment.textContent?.trim()) return 'empty';
-  const styles = collectInlineStyles(fragment);
+  const styles = cleanElements(Array.from(fragment.querySelectorAll('*')), dataImage);
   return { template: fragment, sheet, styles };
 }
 

@@ -86,16 +86,17 @@ system, an architecture, a flow, a comparison or data, draw it.
   `mermaid` diagrams still render for history only; never draw a new one in `mermaid`.
 - **Draw proactively.** Add a diagram unasked when the discussion involves ≥3
   subjects/components, a multi-stage flow, a responsibility or data handoff, a state
-  transition, or **有趋势或对比的数据**. Being asked "why no diagram?" counts as a miss.
+  transition, or data with a trend or comparison. Being asked "why no diagram?" counts as a
+  miss.
 - **Follow theme variables and frameless layout.**
   - Use theme CSS variables, never hard-coded colors: `--text`, `--muted`, `--surface`,
     `--sub`, `--line-solid`, `--r8`, semantic tones `--blue`/`--green`/`--amber`/`--red`
     with matching `-bg`, and chart tones `--chart-0` (grey) through `--chart-4`.
-  - Do not write `html`, `body`, or outer **底色、边框和左右留白**; let the outer wrapper
-    sit flush with the reply. Inner cards that need their own background take padding and
-    `var(--r8)` corners.
-  - Give charts a **固定像素** height (never viewport height units). Make layouts readable down
-    to **360** px wide using `@container` or responsive grids (stack cards vertically on
+  - Do not write `html`, `body`, or an outer background, border or side padding; let the
+    outer wrapper sit flush with the reply. Inner cards that need their own background take
+    padding and `var(--r8)` corners.
+  - Give charts a fixed pixel height (never viewport height units). Make layouts readable
+    down to 360 px wide using `@container` or responsive grids (stack cards vertically on
     narrow screens) and keep text from clipping or overflowing.
   - Keep one structure per diagram; details stay in prose.
 
@@ -126,14 +127,15 @@ system, an architecture, a flow, a comparison or data, draw it.
 <style>
 .c{font-size:13px}.p{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end;height:140px;border-bottom:1px solid var(--line-solid)}
 .b{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px}
-.b i{width:100%;max-width:40px;border-radius:4px 4px 0 0}.l{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding-top:4px;text-align:center;color:var(--muted);font-size:12px}
+.b span{font-size:12px;line-height:1.2}.b i{width:100%;max-width:40px;border-radius:4px 4px 0 0}
+.l{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding-top:4px;text-align:center;color:var(--muted);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
 </style>
 <div class="c">
   <div class="p">
-    <div class="b"><span>120</span><i style="height:36px;background:var(--chart-1)"></i></div>
-    <div class="b"><span>198</span><i style="height:60px;background:var(--chart-3)"></i></div>
-    <div class="b"><span>264</span><i style="height:80px;background:var(--chart-4)"></i></div>
-    <div class="b"><span>436</span><i style="height:122px;background:var(--chart-2)"></i></div>
+    <div class="b"><span>120</span><i style="height:32px;background:var(--chart-1)"></i></div>
+    <div class="b"><span>198</span><i style="height:52px;background:var(--chart-3)"></i></div>
+    <div class="b"><span>264</span><i style="height:70px;background:var(--chart-4)"></i></div>
+    <div class="b"><span>436</span><i style="height:112px;background:var(--chart-2)"></i></div>
   </div>
   <div class="l"><span>/sessions</span><span>/files</span><span>/search</span><span>/tickets</span></div>
 </div>

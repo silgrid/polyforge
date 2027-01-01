@@ -144,24 +144,33 @@ test('a visual diagram enlarges in a wide reflowing dialog where details open an
   expect(zoomedSize.height).toBeGreaterThan(40);
   expect(await zoomedHost.evaluate(host => host.shadowRoot!.querySelectorAll('marker, linearGradient').length)).toBe(2);
 
-  await zoomedHost.evaluate(host => {
-    host.shadowRoot!.querySelector('summary')!.click();
-  });
-  expect(await zoomedHost.evaluate(host => host.shadowRoot!.querySelector('details')!.open)).toBe(true);
+  await zoomedHost.locator('summary').click();
+  await expect(zoomedHost.locator('details')).toHaveAttribute('open', '');
 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(enlarge).toBeFocused();
 
   const second = history.locator('.session-diagram[data-language="visual"]').last();
+  const chatTable = await second.locator('.visual-picture-host').evaluate(host => {
+    const wrap = host.shadowRoot!.querySelector('.pf-visual-table')!;
+    wrap.scrollLeft = 100;
+    return { client: wrap.clientWidth, scroll: wrap.scrollWidth, left: wrap.scrollLeft };
+  });
+  expect(chatTable.scroll).toBeGreaterThan(chatTable.client);
+  expect(chatTable.left).toBeGreaterThan(0);
+
   await second.locator('.visual-picture').hover();
   await second.getByRole('button', { name: '放大', exact: true }).click();
   await expect(dialog).toBeVisible();
-  const tableBox = await dialog.locator('.visual-zoom-host').evaluate(host => {
+  const dialogTable = await dialog.locator('.visual-zoom-host').evaluate(host => {
     const wrap = host.shadowRoot!.querySelector('.pf-visual-table')!;
-    return { client: wrap.clientWidth, scroll: wrap.scrollWidth };
+    wrap.scrollLeft = 100;
+    return { client: wrap.clientWidth, scroll: wrap.scrollWidth, left: wrap.scrollLeft };
   });
-  expect(tableBox.client).toBeGreaterThan(600);
+  expect(dialogTable.client).toBeGreaterThan(600);
+  expect(dialogTable.scroll).toBeGreaterThan(dialogTable.client);
+  expect(dialogTable.left).toBeGreaterThan(0);
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(dialog).toBeHidden();
 });

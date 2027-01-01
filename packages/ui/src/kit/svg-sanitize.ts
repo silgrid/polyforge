@@ -20,21 +20,21 @@ let purifier: ReturnType<typeof DOMPurify> | undefined;
 export const purify = () => purifier ??= DOMPurify(window);
 
 const fragmentUrl = /url\(\s*(["']?)#[^"'()\s]*\1\s*\)/gi;
-export const externalUrl = (value: string) => /(?:url|image-set)\s*\(/i.test(value.replace(fragmentUrl, ''));
+const externalUrl = (value: string) => /(?:url|image-set)\s*\(/i.test(value.replace(fragmentUrl, ''));
 
 // A backslash there could spell url( in a CSS escape.
-export const urlAttributes = new Set([
+const urlAttributes = new Set([
   'fill', 'stroke', 'filter', 'clip-path', 'mask', 'marker-start', 'marker-mid', 'marker-end', 'cursor',
 ]);
 
-export function cleanDeclarations(style: CSSStyleDeclaration) {
+function cleanDeclarations(style: CSSStyleDeclaration) {
   for (let index = style.length - 1; index >= 0; index--) {
     const property = style.item(index);
     if (externalUrl(style.getPropertyValue(property))) style.removeProperty(property);
   }
 }
 
-export function cleanRules(owner: CSSStyleSheet | CSSGroupingRule) {
+function cleanRules(owner: CSSStyleSheet | CSSGroupingRule) {
   for (let index = owner.cssRules.length - 1; index >= 0; index--) {
     const rule = owner.cssRules[index];
     if (rule instanceof CSSStyleRule) {
@@ -66,6 +66,33 @@ export function extractSheet(root: Element | DocumentFragment): CSSStyleSheet | 
   sheet.replaceSync(css);
   cleanRules(sheet);
   return sheet;
+}
+
+export function cleanElements(elements: Element[], allowDataImage?: (value: string) => unknown): [number, string][] {
+  const styles: [number, string][] = [];
+  const scratch = document.createElement('span').style;
+  elements.forEach((element, index) => {
+    const tag = element.localName.toLowerCase();
+    for (const attribute of Array.from(element.attributes)) {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value;
+      if (name === 'href' || name === 'xlink:href') {
+        const keepData = tag === 'image' && Boolean(allowDataImage?.(value.trim()));
+        // A link would navigate the app; any other reference must stay inside the picture.
+        if (!keepData && (tag === 'a' || !value.trim().startsWith('#'))) element.removeAttributeNode(attribute);
+      } else if (name === 'src' || name === 'srcset') {
+        if (tag !== 'img' || name !== 'src') element.removeAttributeNode(attribute);
+      } else if (name === 'style') {
+        scratch.cssText = value;
+        cleanDeclarations(scratch);
+        if (scratch.cssText) styles.push([index, scratch.cssText]);
+        element.removeAttributeNode(attribute);
+      } else if (externalUrl(value) || (urlAttributes.has(name) && value.includes('\\'))) {
+        element.removeAttributeNode(attribute);
+      }
+    }
+  });
+  return styles;
 }
 
 export function applyStyles(elements: Element[], styles: [number, string][]) {
@@ -109,27 +136,7 @@ export function sanitizeSvg(code: string, { xml }: { xml: boolean }): SvgPicture
   if (!template) return 'empty';
 
   const sheet = extractSheet(template);
-
-  const styles: [number, string][] = [];
-  const scratch = document.createElement('span').style;
-  const elements = [template, ...Array.from(template.querySelectorAll('*'))];
-  elements.forEach((element, index) => {
-    for (const attribute of Array.from(element.attributes)) {
-      const name = attribute.name.toLowerCase();
-      const value = attribute.value;
-      if (name === 'href' || name === 'xlink:href') {
-        // A link would navigate the app; any other reference must stay inside the picture.
-        if (element.localName === 'a' || !value.trim().startsWith('#')) element.removeAttributeNode(attribute);
-      } else if (name === 'style') {
-        scratch.cssText = value;
-        cleanDeclarations(scratch);
-        if (scratch.cssText) styles.push([index, scratch.cssText]);
-        element.removeAttributeNode(attribute);
-      } else if (externalUrl(value) || (urlAttributes.has(name) && value.includes('\\'))) {
-        element.removeAttributeNode(attribute);
-      }
-    }
-  });
+  const styles = cleanElements([template, ...Array.from(template.querySelectorAll('*'))]);
   const title = Array.from(template.children).find(child => child.localName === 'title')?.textContent?.trim() || undefined;
   return { template, sheet, styles, title };
 }

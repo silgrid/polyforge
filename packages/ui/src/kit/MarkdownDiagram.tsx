@@ -4,17 +4,16 @@ import { createPortal } from 'react-dom';
 import { createPictureCache, pictureKey } from './diagram-stream.ts';
 import { PictureZoom } from './ImageZoom.tsx';
 import { saveFile } from './save-file.ts';
-import type { SvgFailure, SvgPicture } from './svg-sanitize.ts';
+import type { SvgFailure } from './svg-sanitize.ts';
+import { Button } from './ui/Button.tsx';
 import { Dialog } from './ui/Dialog.tsx';
-import type { VisualFailure, VisualPicture } from './visual-sanitize.ts';
+import type { VisualFailure } from './visual-sanitize.ts';
 import './markdown-diagram.css';
 
 export type DiagramLanguage = 'svg' | 'mermaid' | 'visual';
-
-export type SvgReady = { kind: 'svg'; mount: (host: HTMLElement) => void; title?: string; file: () => string };
-export type VisualReady = { kind: 'visual'; mount: (host: HTMLElement) => void };
+export type ReadyPicture = { mount: (host: HTMLElement) => void; title?: string; file?: () => string };
 export type PictureError = { failure: string; detail?: string };
-export type Picture = SvgReady | VisualReady | PictureError;
+export type Picture = ReadyPicture | PictureError;
 
 const loadSanitizer = () => import('./svg-sanitize.ts');
 const loadVisualSanitizer = () => import('./visual-sanitize.ts');
@@ -31,6 +30,8 @@ const visualFailures: Record<VisualFailure, string> = {
   empty: '图表净化后没有可显示的内容，显示源码。',
 };
 
+const errorPrefix: Record<DiagramLanguage, string> = { svg: 'SVG', mermaid: 'mermaid', visual: '图表' };
+
 function oneLine(error: unknown) {
   const text = error instanceof Error ? error.message : String(error);
   const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
@@ -38,50 +39,31 @@ function oneLine(error: unknown) {
   return { line: line.length > 200 ? `${line.slice(0, 199)}…` : line, detail: text };
 }
 
-function readySvg(sanitizer: typeof import('./svg-sanitize.ts'), picture: SvgPicture): SvgReady {
-  return { kind: 'svg', mount: host => sanitizer.mountSvg(host, picture), title: picture.title, file: () => sanitizer.svgFile(picture) };
-}
-
-function readyVisual(sanitizer: typeof import('./visual-sanitize.ts'), picture: VisualPicture): VisualReady {
-  return { kind: 'visual', mount: host => sanitizer.mountVisual(host, picture) };
-}
-
-async function svgPicture(code: string): Promise<SvgReady | PictureError> {
+async function renderPicture(code: string, language: DiagramLanguage, dark: boolean, width: number | undefined): Promise<Picture> {
   try {
-    const sanitizer = await loadSanitizer();
-    const picture = sanitizer.sanitizeSvg(code, { xml: true });
-    return typeof picture === 'string' ? { failure: svgFailures[picture] } : readySvg(sanitizer, picture);
+    if (language === 'visual') {
+      const sanitizer = await loadVisualSanitizer();
+      const picture = sanitizer.sanitizeVisual(code);
+      return typeof picture === 'string'
+        ? { failure: visualFailures[picture] }
+        : { mount: host => sanitizer.mountVisual(host, picture) };
+    }
+    const sanitizerPromise = loadSanitizer();
+    const markup = language === 'mermaid' ? await (await loadMermaid()).renderMermaid(code, dark, width) : code;
+    const sanitizer = await sanitizerPromise;
+    const picture = sanitizer.sanitizeSvg(markup, { xml: language === 'svg' });
+    if (typeof picture === 'string') {
+      const failure = svgFailures[picture];
+      return language === 'mermaid' ? { failure: `mermaid 渲染失败：${failure}` } : { failure };
+    }
+    return { mount: host => sanitizer.mountSvg(host, picture), title: picture.title, file: () => sanitizer.svgFile(picture) };
   } catch (error) {
     const { line, detail } = oneLine(error);
-    return { failure: `SVG 渲染失败：${line}`, detail };
-  }
-}
-
-async function visualPicture(code: string): Promise<VisualReady | PictureError> {
-  try {
-    const sanitizer = await loadVisualSanitizer();
-    const picture = sanitizer.sanitizeVisual(code);
-    return typeof picture === 'string' ? { failure: visualFailures[picture] } : readyVisual(sanitizer, picture);
-  } catch (error) {
-    const { line, detail } = oneLine(error);
-    return { failure: `图表渲染失败：${line}`, detail };
-  }
-}
-
-async function mermaidPicture(code: string, dark: boolean, width: number | undefined): Promise<SvgReady | PictureError> {
-  try {
-    const [{ renderMermaid }, sanitizer] = await Promise.all([loadMermaid(), loadSanitizer()]);
-    const picture = sanitizer.sanitizeSvg(await renderMermaid(code, dark, width), { xml: false });
-    if (typeof picture === 'string') throw new Error(svgFailures[picture]);
-    return readySvg(sanitizer, picture);
-  } catch (error) {
-    const { line, detail } = oneLine(error);
-    return { failure: `mermaid 渲染失败：${line}`, detail };
+    return { failure: `${errorPrefix[language]} 渲染失败：${line}`, detail };
   }
 }
 
 const pictureCache = createPictureCache<Picture>();
-
 const readDark = (element: Element) => getComputedStyle(element).colorScheme.split(' ').includes('dark');
 
 function useDarkScope(ref: RefObject<HTMLElement | null>, wanted: boolean) {
@@ -104,12 +86,6 @@ function contentWidth(frame: HTMLElement | null) {
   return frame.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
 }
 
-function makePicture(code: string, language: DiagramLanguage, theme: boolean, width: number | undefined): Promise<Picture> {
-  if (language === 'svg') return svgPicture(code);
-  if (language === 'visual') return visualPicture(code);
-  return mermaidPicture(code, theme, width);
-}
-
 function usePicture(code: string, language: DiagramLanguage, dark: boolean | undefined, frame?: RefObject<HTMLElement | null>) {
   const theme = language === 'mermaid' ? dark : false;
   const key = theme === undefined ? undefined : pictureKey(language, theme, code);
@@ -118,8 +94,7 @@ function usePicture(code: string, language: DiagramLanguage, dark: boolean | und
   useEffect(() => {
     if (!key || theme === undefined || pictureCache.get(key)) return;
     let live = true;
-    const making = makePicture(code, language, theme, contentWidth(frame?.current ?? null));
-    void making.then(picture => {
+    void renderPicture(code, language, theme, contentWidth(frame?.current ?? null)).then(picture => {
       pictureCache.set(key, picture);
       if (live) setMade({ key, picture });
     });
@@ -128,41 +103,39 @@ function usePicture(code: string, language: DiagramLanguage, dark: boolean | und
   return cached ?? (made && made.key === key ? made.picture : undefined);
 }
 
-export const useSvgPicture = (code: string) => usePicture(code, 'svg', false) as SvgReady | PictureError | undefined;
+export const useSvgPicture = (code: string) => usePicture(code, 'svg', false);
 
-/** In a shadow root of its own, so the picture's rules and ids cannot reach the page. */
-export function PictureView({ picture, label }: { picture: SvgReady; label: string }) {
+function ShadowHost({ picture, className, role, label }: {
+  picture: ReadyPicture; className: string; role?: 'img'; label?: string;
+}) {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (host.current) picture.mount(host.current);
   }, [picture]);
+  return <div ref={host} className={className} role={role} aria-label={label} />;
+}
+
+/** In a shadow root of its own, so the picture's rules and ids cannot reach the page. */
+export function PictureView({ picture, label }: { picture: ReadyPicture; label: string }) {
   const name = picture.title || label;
   return <div className="svg-picture">
     <PictureZoom picture={picture} label={name} className="svg-picture-zoom">
-      <div ref={host} className="svg-picture-host" role="img" aria-label={name} />
+      <ShadowHost picture={picture} className="svg-picture-host" role="img" label={name} />
     </PictureZoom>
   </div>;
 }
 
-function VisualHost({ picture, className }: { picture: VisualReady; className: string }) {
-  const host = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (host.current) picture.mount(host.current);
-  }, [picture]);
-  return <div ref={host} className={className} />;
-}
-
-function VisualView({ picture, onSource }: { picture: VisualReady; onSource: () => void }) {
+function VisualView({ picture, onSource }: { picture: ReadyPicture; onSource: () => void }) {
   const [open, setOpen] = useState(false);
   return <div className="visual-picture">
-    <VisualHost picture={picture} className="visual-picture-host" />
+    <ShadowHost picture={picture} className="visual-picture-host" />
     <div className="visual-picture-actions" role="group" aria-label="图表操作">
-      <button type="button" className="visual-picture-action" title="放大查看" onClick={() => setOpen(true)}>放大</button>
-      <button type="button" className="visual-picture-action" title="显示图表源码" onClick={onSource}>源代码</button>
+      <Button size="small" title="放大查看" onClick={() => setOpen(true)}>放大</Button>
+      <Button size="small" title="显示图表源码" onClick={onSource}>源代码</Button>
     </div>
     {open && createPortal(
       <Dialog title="放大查看" className="visual-zoom-dialog" onClose={() => setOpen(false)}>
-        <VisualHost picture={picture} className="visual-zoom-host" />
+        <ShadowHost picture={picture} className="visual-zoom-host" />
       </Dialog>,
       document.body,
     )}
@@ -211,29 +184,28 @@ function DiagramCard({ code, language, source }: { code: string; language: Diagr
   const [showSource, setShowSource] = useState(false);
   const [saveFailure, setSaveFailure] = useState('');
   const picture = usePicture(code, language, useDarkScope(root, language === 'mermaid'), frame);
+  const ready = picture && !('failure' in picture) ? picture : undefined;
   const name = language === 'svg' ? 'SVG' : 'mermaid';
   const toggle = <PreviewToggle language={language} picture={!showSource} onToggle={() => setShowSource(shown => !shown)} />;
   let card: ReactNode;
   if (picture && 'failure' in picture) card = source({ note: <PictureFailure picture={picture} className="session-diagram-note" /> });
   else if (showSource) card = source({ actions: toggle });
   else if (language === 'visual') {
-    card = picture && picture.kind === 'visual'
-      ? <VisualView picture={picture} onSource={() => setShowSource(true)} />
+    card = ready ? <VisualView picture={ready} onSource={() => setShowSource(true)} />
       : <p className="session-diagram-pending" role="status">正在画图…</p>;
   } else {
-    const svgReady = picture && picture.kind === 'svg' ? picture : undefined;
     card = <div className="session-code">
       <div className="session-code-head">
         <span className="session-code-language">{language}</span>
         <span className="session-code-actions">
-          {svgReady && <button type="button" className="session-code-action" title="下载文件 (SVG)" aria-label="下载文件 (SVG)"
-            onClick={() => { setSaveFailure(''); void saveSvg(svgReady.file(), files[language]).then(failure => setSaveFailure(failure ?? '')); }}>SVG</button>}
+          {ready?.file && <button type="button" className="session-code-action" title="下载文件 (SVG)" aria-label="下载文件 (SVG)"
+            onClick={() => { setSaveFailure(''); void saveSvg(ready.file!(), files[language]).then(failure => setSaveFailure(failure ?? '')); }}>SVG</button>}
           {toggle}
         </span>
       </div>
       {saveFailure && <p className="session-diagram-note" role="alert">无法保存 SVG：{saveFailure}</p>}
       <div ref={frame} className="session-diagram-frame">
-        {svgReady ? <PictureView picture={svgReady} label={`${name} 图`} />
+        {ready ? <PictureView picture={ready} label={`${name} 图`} />
           : <p className="session-diagram-pending" role="status">正在渲染 {name} 图…</p>}
       </div>
     </div>;

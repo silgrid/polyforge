@@ -4,7 +4,31 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
-import { barChartVisual, compareVisual, flowVisual, hostileVisual, wideTableVisual } from './visual-fixtures.ts';
+import { flowVisual, skillVisualExamples, wideTableVisual } from './visual-fixtures.ts';
+
+const compareVisual = `<style>
+.cmp{container-type:inline-size;font-size:13px;line-height:1.45}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.card{padding:10px 12px;border:1px solid var(--line-solid);border-radius:var(--r8);background:var(--surface)}
+.card.pick{border-color:var(--blue);background:var(--blue-bg)}
+.card h4{margin:0 0 4px;font-size:14px}.card p{margin:0;color:var(--muted);font-size:12px}
+@container (max-width:420px){.cols{grid-template-columns:minmax(0,1fr)}}
+</style><div class="cmp"><div class="cols">
+  <div class="card"><h4>纯 SVG</h4><p>沿用矢量代码</p></div>
+  <div class="card pick"><h4>网页片段 visual</h4><p>自动换行与主题跟随</p></div>
+  <div class="card"><h4>独立小窗</h4><p>需额外隔离源</p></div>
+</div></div>`;
+
+const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const hostileVisual = `<style>:host{position:fixed;inset:0;background:red}.leak{background:url(https://example.test/bg.png)}.pin{position:fixed;inset:0;z-index:99999;padding:6px;background:var(--red-bg);color:var(--red)}</style>
+<script>window.__visualRan=1</script>
+<div class="pin leak" onclick="window.__visualRan=2" style="background-image:url(https://example.test/i.png);padding-left:12px">受限块</div>
+<div popover="auto">浮层</div><dialog open>弹窗</dialog>
+<form action="https://example.test/p"><input><textarea>y</textarea><select><option>z</option></select><button>提交</button></form>
+<iframe src="https://example.test/f" srcdoc="<script>parent.__visualRan=3</script>"></iframe>
+<a href="https://example.test/n">链接</a><img src="https://example.test/x.png" onerror="window.__visualRan=4">
+<img src="${tinyPng}" width="16" height="16"><video src="https://example.test/v.mp4"></video><canvas></canvas>
+<svg viewBox="0 0 20 20" onload="window.__visualRan=5"><foreignObject width="20" height="20"><div>外来</div></foreignObject><rect width="20" height="20" fill="var(--chart-1)"/></svg>`;
 
 const fence = (language: string, code: string) => ['```' + language, code, '```'].join('\n');
 
@@ -380,10 +404,11 @@ const cardSvg = '<svg viewBox="0 0 420 120"><rect x="10" y="20" width="120" heig
 const cards = ['结构如下：', '', fence('svg', cardSvg), '', '流程：', '', fence('mermaid', 'graph LR\n  A[提交] --> B[集成分支] --> C[可发版]'), '', '坏的：', '', fence('mermaid', 'graph TD\n  A -->')].join('\n');
 
 test('a visual fence renders frameless, follows light/dark/mist themes, keeps SVG arrows/gradients, details and wide-table scroll, and toggles source', async ({ page }) => {
+  const [, barVisual] = skillVisualExamples();
   const four = [
     '流程：', '', fence('visual', flowVisual), '',
     '方案对比：', '', fence('visual', compareVisual), '',
-    '接口耗时：', '', fence('visual', barChartVisual), '',
+    '接口耗时：', '', fence('visual', barVisual!), '',
     '明细：', '', fence('visual', wideTableVisual),
   ].join('\n');
   const markdown = await reply(page, four);
@@ -403,32 +428,26 @@ test('a visual fence renders frameless, follows light/dark/mist themes, keeps SV
       gradient: root.querySelectorAll('linearGradient').length,
       use: root.querySelectorAll('use').length,
       hasDetails: Boolean(root.querySelector('details')),
-      cardBg: getComputedStyle(root.querySelector('.step.now')!).backgroundColor,
     };
   });
-  expect(flowInfo.text).toBe(true);
-  expect(flowInfo.marker).toBe(1);
-  expect(flowInfo.gradient).toBe(1);
-  expect(flowInfo.use).toBe(2);
-  expect(flowInfo.hasDetails).toBe(true);
+  expect(flowInfo).toEqual({ text: true, marker: 1, gradient: 1, use: 2, hasDetails: true });
 
-  await first.locator('.visual-picture-host').evaluate(host => {
-    host.shadowRoot!.querySelector('summary')!.click();
-  });
-  expect(await first.locator('.visual-picture-host').evaluate(host => host.shadowRoot!.querySelector('details')!.open)).toBe(true);
+  await first.locator('.visual-picture-host summary').click();
+  await expect(first.locator('.visual-picture-host details')).toHaveAttribute('open', '');
 
   const tableScroll = await visuals.nth(3).locator('.visual-picture-host').evaluate(host => {
     const box = host.shadowRoot!.querySelector('.pf-visual-table')!;
-    return { client: box.clientWidth, scroll: box.scrollWidth };
+    box.scrollLeft = 80;
+    return { client: box.clientWidth, scroll: box.scrollWidth, left: box.scrollLeft };
   });
   expect(tableScroll.scroll).toBeGreaterThan(tableScroll.client);
+  expect(tableScroll.left).toBeGreaterThan(0);
 
   const barColors = () => visuals.nth(2).locator('.visual-picture-host').evaluate(host => {
     const root = host.shadowRoot!;
     return {
-      bar: getComputedStyle(root.querySelector('.bar')!).backgroundColor,
-      text: getComputedStyle(root.querySelector('.bars')!).color,
-      surface: getComputedStyle(root.querySelector('.summary')!).backgroundColor,
+      bar: getComputedStyle(root.querySelector('.b i')!).backgroundColor,
+      text: getComputedStyle(root.querySelector('.c')!).color,
     };
   });
   const lightColors = await barColors();
@@ -457,6 +476,42 @@ test('a visual fence renders frameless, follows light/dark/mist themes, keeps SV
   await expect(first.locator('.session-code-head').getByRole('button')).toHaveText(['预览', '复制']);
   await first.getByRole('button', { name: '预览', exact: true }).click();
   await expect(first.locator('.visual-picture-host')).toBeVisible();
+});
+
+test('SKILL.md visual examples fit cleanly inside their own boxes at desktop and 360px widths', async ({ page }) => {
+  const examples = skillVisualExamples();
+  expect(examples).toHaveLength(2);
+  const checkBounds = async (markdown: Locator) => {
+    const hosts = markdown.locator('.session-diagram[data-language="visual"] .visual-picture-host');
+    await expect(hosts).toHaveCount(2);
+    for (let i = 0; i < 2; i++) {
+      const bounds = await hosts.nth(i).evaluate(host => {
+        const root = host.shadowRoot!;
+        const box = host.getBoundingClientRect();
+        const overX = [...root.querySelectorAll('*')].some(el => {
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && (rect.left < box.left - 0.5 || rect.right > box.right + 0.5);
+        });
+        const plot = root.querySelector('.p');
+        const plotRect = plot?.getBoundingClientRect();
+        const overPlot = plot && plotRect
+          ? [...plot.querySelectorAll('*')].some(el => {
+            const rect = el.getBoundingClientRect();
+            return rect.height > 0 && (rect.top < plotRect.top - 0.5 || rect.bottom > plotRect.bottom + 0.5);
+          })
+          : false;
+        const labels = [...root.querySelectorAll('.l > span')].map(el => el.getBoundingClientRect());
+        const overlap = labels.some((rect, idx) => idx > 0 && rect.left < labels[idx - 1]!.right - 0.5);
+        return { overX, overPlot, overlap };
+      });
+      expect(bounds, `example ${i}`).toEqual({ overX: false, overPlot: false, overlap: false });
+    }
+  };
+  const markdown = await reply(page, examples.map(code => fence('visual', code)).join('\n\n'));
+  await checkBounds(markdown);
+  await page.setViewportSize({ width: 360, height: 900 });
+  await checkBounds(markdown);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
 test('a hostile visual fragment runs no script, makes no external request, drops forms/popovers/dialog, and traps fixed positioning', async ({ page }) => {
@@ -523,7 +578,8 @@ test.describe('phone 390', () => {
     userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36',
   });
   test('phone 390: visual cards stack vertically, wide table scrolls in its own box, actions stay visible below', async ({ page }) => {
-    const four = [fence('visual', flowVisual), '', fence('visual', compareVisual), '', fence('visual', barChartVisual), '', fence('visual', wideTableVisual)].join('\n');
+    const [, barVisual] = skillVisualExamples();
+    const four = [fence('visual', flowVisual), '', fence('visual', compareVisual), '', fence('visual', barVisual!), '', fence('visual', wideTableVisual)].join('\n');
     const markdown = await reply(page, four);
     const visuals = markdown.locator('.session-diagram[data-language="visual"]');
     await expect(visuals).toHaveCount(4);

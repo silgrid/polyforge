@@ -411,14 +411,14 @@ test('output-format diagram guidance names visual blocks, theme variables, narro
   for (const expected of [
     '```visual',
     '```svg',
-    '有趋势或对比的数据',
+    'data with a trend or comparison',
     '--chart-0',
     '--chart-4',
     '--text',
     '--surface',
     '360',
-    '固定像素',
-    '底色、边框和左右留白',
+    'fixed pixel height',
+    'outer background, border or side padding',
   ]) {
     assert.ok(section.includes(expected), `diagram section missing ${expected}`);
   }
