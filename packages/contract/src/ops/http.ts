@@ -101,6 +101,10 @@ export const pageNotices = {
   list: op('http', 'GET /api/notices', login),
   read: op('http', 'POST /api/notices/{id}/read', login),
 };
+export const pageEvents = {
+  list: op('http', 'GET /api/events', login),
+  retry: op('http', 'POST /api/events/{id}/deliveries/{listener}/retry', login),
+};
 export const pageDrafts = {
   list: op('http', 'GET /api/message-drafts', user),
   start: op('http', 'POST /api/message-drafts', user),
@@ -239,6 +243,7 @@ export const httpOps = [
   pageLocal.show,
   ...Object.values(pageRounds),
   ...Object.values(pageNotices),
+  ...Object.values(pageEvents),
   ...Object.values(pageDrafts),
   op('http', 'GET /api/team-messages', login),
   op('http', 'POST /api/team-messages', login),

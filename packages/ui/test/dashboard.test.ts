@@ -12,7 +12,7 @@ import {
 } from '../src/workitem/dashboard/board.ts';
 import { timeBuckets, timeRange } from '../src/workitem/dashboard/charts/buckets.ts';
 import { bucketEdges, dashApi } from '../src/workitem/dashboard/reads.ts';
-import { idleDays } from '../src/workitem/dashboard/words.ts';
+import { idleDays, starterLabel } from '../src/workitem/dashboard/words.ts';
 
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const HOUR = 60 * 60_000;
@@ -38,6 +38,7 @@ test('the seven pages are in order; team is always team, usage is local only, an
   assert.equal(pageScope('tickets', 'team'), 'team');
   assert.equal(pageScope('links', 'team'), 'team');
   assert.equal(pageScope('tickets', 'mine'), 'mine');
+  assert.equal(starterLabel({ kind: 'event', listener: 'l1' }), '事件');
 });
 
 test('project keys and filters match all, a whole AIHub, or one project, keeping unprojected rows only under all', () => {

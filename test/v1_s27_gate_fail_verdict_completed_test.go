@@ -58,9 +58,6 @@ func checkReviewRework(t *testing.T, entries []gateEntry, review, fix gateHandof
 
 func newWIWithBundle(t *testing.T, inst *v1Install, goal, bundle string, actions []map[string]any) string {
 	t.Helper()
-	if bundle == "release" {
-		return newConfirmedRelease(t, inst, goal, actions)
-	}
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
 		Project:    v1Project,
 		Goal:       goal,
@@ -76,20 +73,6 @@ func newWIWithBundle(t *testing.T, inst *v1Install, goal, bundle string, actions
 	}
 	if err := json.Unmarshal(raw, &wi); err != nil {
 		t.Fatalf("create work item answer: %v (%s)", err, raw)
-	}
-	inst.setPlanFull(t, wi.ID, actions, nil)
-	inst.trackWI(wi.ID)
-	return wi.ID
-}
-
-func newConfirmedRelease(t *testing.T, inst *v1Install, goal string, actions []map[string]any) string {
-	t.Helper()
-	raw := confirmRelease(t, inst.client, aihubclient.CreateWorkItemRequest{Project: v1Project, Goal: goal, Content: strPtr("## 分析\n\n- fixture\n")})
-	var wi struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &wi); err != nil || wi.ID == "" {
-		t.Fatalf("confirm answer: %v (%s)", err, raw)
 	}
 	inst.setPlanFull(t, wi.ID, actions, nil)
 	inst.trackWI(wi.ID)

@@ -76,7 +76,7 @@ type FailRow = {
   notifiedFailed?: true;
   clearSession?: true;
 };
-type RetryRow = { op: 'retry'; eventId: string; listenerId: string; at: number };
+type RetryRow = { op: 'retry'; eventId: string; listenerId: string; at: number; retryRound?: number };
 type JournalRow = EventRow | SeenRow | AssignRow | ConsumeRow | FailRow | RetryRow;
 
 const dedupKey = (topic: string, id: string) => `${topic}\0${id}`;
@@ -177,6 +177,7 @@ function applyRow(
     return;
   }
   delivery.attempts = 0;
+  delivery.retryRound = row.retryRound ?? (delivery.retryRound ?? 0) + 1;
   delete delivery.lastError;
   delete delivery.nextRetryAt;
   delete delivery.notifiedFailed;
@@ -359,8 +360,9 @@ export function createEventStore(state: string, hooks: EventStoreHooks = {}) {
   }
 
   function retryDelivery(eventId: string, listenerId: string, at = nowOf()): boolean {
-    if (!findPendingDelivery(eventId, listenerId)) return false;
-    record({ op: 'retry', eventId, listenerId, at });
+    const delivery = findPendingDelivery(eventId, listenerId);
+    if (!delivery || !delivery.notifiedFailed) return false;
+    record({ op: 'retry', eventId, listenerId, at, retryRound: (delivery.retryRound ?? 0) + 1 });
     return true;
   }
 

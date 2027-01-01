@@ -125,11 +125,15 @@ said below for an agent that writes project code.
 - A workflow step may start one while it is its turn, and cannot hand off before each has answered; the refusal
   names those still open. One that it stops counts as answered, and its waiting letters are not kept.
 - From a session that is public to teammates the other one changes things without asking when the
-  user's own words, an agent's scheduled timer (「定时启动」), a local own session's letter (not
-  working for a teammate), or the answer to an authorized task opened this turn. Turns opened by
-  in-session timers, background work, handover, restart continuation, or model failover keep the
-  previous turn's standing. In a turn opened by a teammate's letter, by another host's letter, or
-  before anyone has spoken, the task is an ordinary letter: it asks the user before it changes anything.
+  user's own words, an agent's scheduled timer (「定时启动」), an event listener turn with
+  「允许直接派发」 enabled, a local own session's letter (not working for a teammate), or the answer
+  to an authorized task opened this turn. Turns opened by in-session timers, background work,
+  handover, restart continuation, or model failover keep the previous turn's standing — except an
+  event turn, whose dispatch authorization is revoked as soon as that event turn ends so a later
+  harness-started turn (such as an in-session timer) never carries it. In an event turn whose
+  「允许直接派发」 is off (public or private), in a turn opened by a teammate's letter, by another
+  host's letter, or before anyone has spoken, the task is an ordinary letter: it asks the user
+  before it changes anything.
 
 | Refusal | What to do |
 |---|---|

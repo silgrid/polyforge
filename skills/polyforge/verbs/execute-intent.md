@@ -32,13 +32,12 @@ deploying a version → use the project's own release workflow if it has one, el
      veto or re-route. Apply the filing skill's `Size and risk` section first:
      when the project carries lanes of its own or you cannot tell which lane
      fits, compare them there and recommend one. Never choose a lane whose step table carries no step for the acceptance criteria.
-     Shipped lanes: `develop` — **the default** for
+     Shipped lane: `develop` — **the default** for
      development work (build → review → sync → verify → publish → merge: one build session
      plans against the ticket's `## Acceptance`, writes each unit's test red before
      its implementation and sends finished units to review; review blocks only on its five classes;
-     a ticket without `## Acceptance` stops at build for the owner's list); `integrate`
-     and `release` are in the lane table (`verbs/file.md`), and `epic` is bound
-     only after the owner confirms splitting the work into children.
+     a ticket without `## Acceptance` stops at build for the owner's list). Custom lanes on this host
+     appear in `pf workflow list`, and splitting work into sub-tickets follows `verbs/file.md`.
      Every delivery lane can merge unattended, so
      work of these kinds, which must never merge unattended, is filed `develop`
      with the content line `confirm_plan: true` (build stops for the owner after

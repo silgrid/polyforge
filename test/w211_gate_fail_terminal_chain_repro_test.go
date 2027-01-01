@@ -4,23 +4,54 @@ package test
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
+const terminalGateLaneMD = `---
+format: 1
+lane: gate-check
+summary: test terminal gate failure
+acceptance: none
+steps:
+  - id: fix
+    run: session
+    brief: steps/fix.md
+---
+# gate-check
+
+Run fix and fail on gate error.
+`
+
+func writeTerminalGateLane(t *testing.T, d *v1Daemon) {
+	t.Helper()
+	dir := filepath.Join(customWorkflows(d), "gate-check")
+	if err := os.MkdirAll(filepath.Join(dir, "steps"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "LANE.md"), []byte(terminalGateLaneMD), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "steps", "fix.md"), []byte("Run fix.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestGateFailStraightToTerminalLandsFinalStateOnChain(t *testing.T) {
 	inst := newV1Install(t)
-	const reason = "Release precondition failed: default branch has no release procedure."
+	const reason = "Gate precondition failed: required script missing."
 	checkTerminalChain(t, inst, reason, []map[string]any{
-		{"do": "envelope", "id": "release", "outcome": "gate_failed", "output": map[string]string{"fail_reason": reason}},
-	}, "release:fail")
+		{"do": "envelope", "id": "fix", "outcome": "gate_failed", "output": map[string]string{"fail_reason": reason}},
+	}, "fix:fail")
 }
 
 func checkTerminalChain(t *testing.T, inst *v1Install, reason string, plan []map[string]any, want ...string) {
 	t.Helper()
-	wi := newConfirmedRelease(t, inst, "Audit a terminal gate failure", plan)
 	d := gateProject(t, inst)
+	writeTerminalGateLane(t, d)
+	wi := newWIWithBundle(t, inst, "Audit a terminal gate failure", "gate-check", plan)
 	dir := submitGatePlan(t, d, wi)
 	inst.waitWIStatus(t, wi, "failed", 90*time.Second)
 	d.settleClose(wi)

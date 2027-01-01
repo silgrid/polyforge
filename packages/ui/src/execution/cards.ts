@@ -21,7 +21,7 @@ export const unreadIn = (failures: readonly CardFailure[], { profile, project }:
 
 export type CardProject = { profile: string; project: string };
 
-export type TicketChatTarget = Pick<CardRow, 'profile' | 'project' | 'workspace'> & { wi: string; slug: string };
+export type TicketChatTarget = Pick<CardRow, 'profile' | 'project' | 'workspace'> & { wi: string; slug: string; reason?: string };
 export type OpenTicketChat = (ticket: TicketChatTarget) => void;
 
 export function useCards(transport: Transport, connectionKey: string | undefined, open: boolean,

@@ -177,12 +177,10 @@ test('a create on a declared exclusive lane gains exclusive; everything else is 
   assert.equal(Buffer.from(await laneBind(bare, 'POST', '/api/v1/work-items', Buffer.from(body))).toString('utf8'), body);
 });
 
-test('none of the five development lanes declares exclusive: true', T, async (t) => {
+test('the shipped develop lane does not declare exclusive: true', T, async (t) => {
   const shipped = fileURLToPath(new URL('../../../../workflows', import.meta.url));
   const { core } = testHubContext({ dataDir: tempDir(t), workflowsDir: shipped });
-  for (const name of ['develop', 'epic', 'integrate', 'release']) {
-    assert.equal(await core.ports.laneExclusive('p', name), false, `the shipped lane ${name} declares exclusive`);
-  }
+  assert.equal(await core.ports.laneExclusive('p', 'develop'), false, 'the shipped lane develop declares exclusive');
 });
 
 test('Go TestC5ProxyForwardsTheCreateExclusive: through the proxy the Hub gets the exclusive lane\'s create with "exclusive": true, another lane\'s with the source stamp alone; its refusal comes back unchanged', T, async (t) => {

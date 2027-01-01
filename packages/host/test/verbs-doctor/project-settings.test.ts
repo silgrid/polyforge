@@ -28,6 +28,16 @@ test('a valid step model and host default pass', T, async () => {
   assert.ok(!detail.includes('retired'), detail);
 });
 
+test('doctor warns when a project default workflow is not on this host', T, async () => {
+  const m = await settingsEnv('default_models = ["pi:covered"]', { default_workflow: 'epic' }, 'steps:\n  - { id: fix }\n');
+  let row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
+  assert.equal(row.status, 'warn', row.detail);
+  assert.ok(row.detail.includes('default workflow') && row.detail.includes('polyforge (epic)'), row.detail);
+  settle(m, { default_workflow: 'autopilot' });
+  row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
+  assert.equal(row.status, 'pass', row.detail);
+});
+
 test('TestW78DoctorNamesAnUndeclaredParam', T, async () => {
   const m = await settingsEnv('', { workflows: { autopilot: { step: { fix: { params: { nope: 'x' } }, gate: { models: ['pi:c'] } } } } }, 'steps:\n  - { id: fix }\n');
   const { status, detail } = find((await doctorJSON(m.env)).doc, 'workspace yaml');

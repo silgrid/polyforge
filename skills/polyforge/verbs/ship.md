@@ -1,8 +1,8 @@
 # Delivery — the workflow's publish and merge tools
 
 The chat session does not push or merge. Inspect the ticket and the
-frozen `LANE.md`. Develop verifies the synchronized head; `epic` and
-`integrate` run their own steps. The butler checks evidence before publish
+frozen `LANE.md`. Develop verifies the synchronized head; custom lanes run
+their own steps. The butler checks evidence before publish
 and merge, repeating sync and verification if the target moves.
 
 1. Publish pushes the verified branch (fast-forward only) and opens or
@@ -14,10 +14,9 @@ and merge, repeating sync and verification if the target moves.
    `workflows.<lane>.step.merge.by = "human"`,
    the tool returns `waiting` until a person merges. Use **Create a merge
    commit**, not **Rebase and merge** or **Squash and merge**. The verified
-   head must be the second parent on the target. Both confirmed routes
-   enter the next integration batch.
+   head must be the second parent on the target.
 3. With `workflows.<lane>.step.merge.skip = true`, go from publish to wrap. Report `published`,
-   not `landed`. The open PR does not enter an integration batch.
+   not `landed`.
 4. A sync, publish or merge whose remote stops answering fails by itself, mostly
    after about a minute. The error names the repository, the command and how long it
    waited; once the network is back, call the tool again.
