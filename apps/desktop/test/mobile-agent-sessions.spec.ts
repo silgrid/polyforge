@@ -79,3 +79,21 @@ test('at 390 px width the agent sessions sheet fits the viewport and lives outsi
   await expect(dialog).toBeVisible();
   expect(await dialog.evaluate(node => node.closest('.shell-session-list'))).toBeNull();
 });
+
+test('the agent sessions scrim stays translucent on hover and closes the sheet when clicked @phone-390-only', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seed(page, request);
+  await navButton(page).click();
+  await rail(page).locator('[data-rail-agent="review"]').click();
+
+  const dialog = page.getByRole('dialog', { name: '代码审查的会话' });
+  const scrim = dialog.getByRole('button', { name: '收起会话列表', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(scrim).toHaveCSS('background-color', 'rgba(0, 0, 0, 0.22)');
+
+  await scrim.hover({ position: { x: 100, y: 40 } });
+  await expect(scrim).toHaveCSS('background-color', 'rgba(0, 0, 0, 0.22)');
+
+  await scrim.click({ position: { x: 100, y: 40 } });
+  await expect(dialog).toHaveCount(0);
+});

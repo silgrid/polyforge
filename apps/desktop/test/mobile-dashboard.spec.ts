@@ -195,3 +195,20 @@ test('Android back steps back one drawer layer, closes the drawer, then leaves t
   expect(await pressBack(page)).toBe(true);
   await expect(board(page)).toHaveCount(0);
 });
+
+test('drawer scrim stays translucent on hover and closes the drawer when tapped @phone-390-only', async ({ page }, info) => {
+  await realHeight(page, info);
+  await openPhoneDashboard(page, { dashboardTab: 'overview' });
+  await board(page).getByRole('button', { name: /手上的工单/ }).click();
+
+  const dialog = page.getByRole('dialog', { name: '手上的工单', exact: true });
+  const scrim = page.getByRole('button', { name: '关闭小窗', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(scrim).toHaveCSS('background-color', 'rgba(0, 0, 0, 0.22)');
+
+  await scrim.hover({ position: { x: 100, y: 60 } });
+  await expect(scrim).toHaveCSS('background-color', 'rgba(0, 0, 0, 0.22)');
+
+  await scrim.click({ position: { x: 100, y: 60 } });
+  await expect(dialog).toHaveCount(0);
+});
