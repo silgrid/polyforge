@@ -9,7 +9,7 @@ import { append, checkHandoff, freezeHeader, handoff, oweKey, parseTrial, type T
 import { Guard, Slots, type Run, type ScriptEnd, type Tool } from '../guard/index.ts';
 import { git } from '../taskrepo/index.ts';
 import { check, planFor } from '../tools/check.ts';
-import { checkDone, checkMerge, ticketCheckFields } from '../tools/done.ts';
+import { checkDone, checkMerge, ticketCheckFields, ticketFieldPass } from '../tools/done.ts';
 import type { ToolOptions } from '../tools/index.ts';
 import { stampOf } from '../tools/snapshot.ts';
 
@@ -18,7 +18,9 @@ const identity = ['-c', 'user.name=trial', '-c', 'user.email=trial@localhost', '
 const conf = 'check=quick|fast|true\ncheck=all|full|true\n';
 function defaultField(step: LaneStep, name: string): string {
   const rule = step.fields?.[name];
-  return rule?.pass?.[0] ?? rule?.in?.[0] ?? (name === 'verdict' ? 'merge' : 'trial');
+  if (rule?.pass?.[0]) return rule.pass[0];
+  if (rule?.in?.length) return rule.in.find(value => !ticketFieldPass(name, value, step)) ?? rule.in[0]!;
+  return name === 'verdict' ? 'merge' : 'trial';
 }
 
 function failing(step: LaneStep, { status, red, handoff }: TrialSays): boolean {

@@ -124,7 +124,7 @@ function readHeader(md: string, name: string | undefined, copy: boolean, fields?
     if ('access' in s) check(record(s.access) && (!('files' in s.access) || text(s.access.files))
       && (!('network' in s.access) || text(s.access.network)) && (!('deny' in s.access) || strings(s.access.deny)), `${s.id}.access`);
     for (const [key, spec] of stepFields) {
-      if (key in s) check(spec.check((s as Record<string, unknown>)[key]), `${s.id}.${key}`);
+      if (key in s) check(spec.check((s as Record<string, unknown>)[key], s), `${s.id}.${key}`);
     }
   }
   for (const s of h.steps) {

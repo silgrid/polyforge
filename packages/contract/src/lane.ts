@@ -70,7 +70,7 @@ export type LaneHeader = CoreLaneHeader & TicketLaneHeaderFields;
 
 export type LaneHeaderField = (value: unknown) => string | undefined;
 export type LaneStepField = {
-  check: (value: unknown) => boolean;
+  check: (value: unknown, step?: LaneStep) => boolean;
   forbidOnScript?: true;
 };
 export type LaneFields = {
@@ -89,7 +89,16 @@ export const TICKET_LANE_FIELDS = {
     fits: value => plainObject(value) && nonEmptyText(value.conf_paths) ? undefined : 'fits.conf_paths',
   } satisfies Record<keyof TicketLaneHeaderFields, LaneHeaderField>,
   step: {
-    metric: { check: value => value === 'review' || value === 'fixup' || value === 'verification' },
+    metric: {
+      check: (value, step) => {
+        if (value !== 'review' && value !== 'fixup' && value !== 'verification') return false;
+        if (value !== 'review') return true;
+        const rule = step?.fields?.verdict;
+        if (!rule) return true;
+        const allowed = LANE_VERDICTS as readonly string[];
+        return [...(rule.in ?? []), ...(rule.pass ?? [])].every(v => allowed.includes(v));
+      },
+    },
     hub: {
       forbidOnScript: true,
       check: value => plainObject(value) && textList(value.verbs) && (!('attrs' in value) || textList(value.attrs)),

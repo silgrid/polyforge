@@ -152,3 +152,11 @@ test('a trial defaults owed fields from pass then in, and counts a non-passing d
   assert.equal(ok, true, JSON.stringify(paths));
   assert.deepEqual(paths.map(p => [p.path, p.status]), [['normal', 'pass'], ['rework', 'pass'], ['failed', 'pass'], ['empty', 'pass']]);
 });
+
+test('a trial without pass picks the first in value that passes the ticket default rule', async () => {
+  const reversed = step('review', { metric: 'review', back: ['build'], owes: [{ handoff: 'verdict' }], fields: { verdict: { in: ['redo', 'merge'] } } });
+  const custom = lane([build, reversed, sync, verify, merge]);
+  const { ok, paths } = await run(custom);
+  assert.equal(ok, true, JSON.stringify(paths));
+  assert.equal(paths.find(p => p.path === 'normal')?.status, 'pass');
+});
