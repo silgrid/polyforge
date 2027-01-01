@@ -43,13 +43,15 @@ import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/brows
 import { hostBackground, UnsentDraftContext, unsentKinds } from '@polyforge/ui/kit/browser';
 import type { UnsentKind } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
-import { SystemNotices, TeamMessages } from '@polyforge/ui/messaging';
+import { TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { Button, ConfirmActionDialog, Dialog, EmptyState, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
 import { ThemeMenu } from './ThemeMenu.tsx';
 import './app-shell.css';
 import { ListedSession } from './pages/ListedSession.tsx';
+import { AppNotices } from './pages/AppNotices.tsx';
+import { AutomationCenterPage } from './pages/AutomationCenterPage.tsx';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
@@ -391,10 +393,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             {(which === 'jobs' || which === 'queue') && attention[which] ? <span className="shell-tool-attention-count" title={jobLabels[which]} aria-hidden="true">
               {attention[which] > 99 ? '99+' : attention[which]}</span> : null}
           </button>)}
-        <SystemNotices key={connection?.key} icon={Icon} blocked={dataBlocked}
-          findWorkItem={async place => { const found = await findTicket(place); return () => showWorkItem(found); }}
-          findSession={id => { const heir = heirOf(all, id); return all.find(row => row.id === heir); }}
-          onOpenSession={(row, letter) => { openSession(row); setLetterAt(letter === undefined ? undefined : { session: row.id, goTo: { letter } }); foldPanel(); }} />
+        <AppNotices state={state} onFoldPanel={foldPanel} />
         <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />
       </div>
     </header>
@@ -507,6 +506,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
               {dataBlocked}</EmptyState>}
         </div>}
+        <AutomationCenterPage state={state} />
         {aihubOpen && <div className="shell-center-page">
           <DashboardView
             key={connection?.key}

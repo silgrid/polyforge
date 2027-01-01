@@ -55,6 +55,7 @@ test('only known, valid saved values are taken', () => {
   assert.deepEqual(decodeClientState({ conversationPanel: 'debug', memoryPanel: 'debug' }), { conversationPanel: 'debug', memoryPanel: 'debug' });
   assert.deepEqual(decodeClientState({ agentsPanel: 'files' }), { agentsPanel: 'files' });
   assert.deepEqual(decodeClientState({ skillsPanel: 'files' }), { skillsPanel: 'files' });
+  assert.deepEqual(decodeClientState({ automationsPanel: 'files' }), { automationsPanel: 'files' });
   assert.deepEqual(decodeClientState({ dataWorkspace: 'relative', sessionRecentDays: 400, showFilteredSessions: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 1.5 }), {});
   assert.deepEqual(decodeClientState({ fileTreeWidth: 240, fileTreeHidden: true }), { fileTreeWidth: 240, fileTreeHidden: true });
