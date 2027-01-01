@@ -985,3 +985,69 @@ test('workflow editor session can steer and queue messages while replying when n
   expect((await request.post('/__fixture/release', { data: { id: sessionId } })).ok()).toBe(true);
   await expect(state).toHaveText('空闲');
 });
+
+test('an unsaved project note warns on reload from the work items page, stays on return, and clears after saving or reverting', async ({ page }) => {
+  const rail = page.getByRole('complementary', { name: '会话导航' });
+  const workItems = () => rail.getByRole('button', { name: '工单入口', exact: true });
+  const workHeading = () => page.locator('.shell-center-page').getByRole('heading', { level: 1, name: '工单', exact: true });
+  const reloadBlocked = () => page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  const asked: string[] = [];
+  page.on('dialog', dialog => {
+    asked.push(dialog.type());
+    void dialog.dismiss();
+  });
+
+  await openOwn(page);
+  await workItems().click();
+  await expect(workHeading()).toBeVisible();
+  expect(await reloadBlocked()).toBe(false);
+  await page.reload();
+  await expect(workHeading()).toBeVisible();
+  expect(asked).toEqual([]);
+
+  await showFlow(page);
+  await addProject(page);
+  await note(page).click();
+  await note(page).fill('写一半的补充说明');
+  await workItems().click();
+  await expect(workHeading()).toBeVisible();
+  expect(await reloadBlocked()).toBe(true);
+  await page.reload({ timeout: 3000 }).catch(() => undefined);
+  expect(asked).toEqual(['beforeunload']);
+
+  await showFlow(page);
+  await expect(foldOf(page)).toContainText('补充说明未保存');
+  await foldOf(page).click();
+  await expect(note(page)).toHaveValue('写一半的补充说明');
+
+  await saveNote(page).click();
+  await expect(saveNote(page)).toBeDisabled();
+  await workItems().click();
+  await expect(workHeading()).toBeVisible();
+  expect(await reloadBlocked()).toBe(false);
+  await page.reload();
+  await expect(workHeading()).toBeVisible();
+  expect(asked).toEqual(['beforeunload']);
+
+  await showFlow(page);
+  await foldOf(page).click();
+  await note(page).fill('写一半的补充说明，再加一句');
+  await workItems().click();
+  await expect(workHeading()).toBeVisible();
+  expect(await reloadBlocked()).toBe(true);
+
+  await showFlow(page);
+  await foldOf(page).click();
+  await note(page).fill('写一半的补充说明');
+  await expect(saveNote(page)).toBeDisabled();
+  await workItems().click();
+  await expect(workHeading()).toBeVisible();
+  expect(await reloadBlocked()).toBe(false);
+  await page.reload();
+  await expect(workHeading()).toBeVisible();
+  expect(asked).toEqual(['beforeunload']);
+});
