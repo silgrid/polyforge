@@ -23,6 +23,7 @@ import type * as PartsModule from '../src/workitem/dashboard/parts/index.ts';
 import type * as TicketDrawerModule from '../src/workitem/dashboard/TicketDrawer.tsx';
 import {
   beforeWord,
+  closedTicketSpanMs,
   DAY_MS,
   everyWord,
   HOUR_MS,
@@ -33,6 +34,7 @@ import {
   sinceText,
   starterLabel,
   thenWord,
+  ticketSpanText,
   unprojectedText,
 } from '../src/workitem/dashboard/words.ts';
 
@@ -99,6 +101,24 @@ test('words.ts provides consistent time units, range phrases, starter names, med
   assert.equal(sinceText(undefined, dec29 - DAY_MS), undefined);
   assert.equal(unprojectedText(0), undefined);
   assert.equal(unprojectedText(3), '另有 3 次没有项目');
+});
+
+test('closedTicketSpanMs and ticketSpanText treat closed tickets under 10s or without a start as 没记开工 while keeping open tickets separate', () => {
+  const now = new Date(2026, 11, 31, 14, 0, 0, 0).getTime();
+  assert.equal(closedTicketSpanMs({ started: now - 10_000, closed: now - 9_900 }), undefined);
+  assert.equal(closedTicketSpanMs({ started: now - 20_000, closed: now - 10_001 }), undefined);
+  assert.equal(closedTicketSpanMs({ started: now - 20_000, closed: now - 10_000 }), 10_000);
+  assert.equal(closedTicketSpanMs({ started: now - 3 * HOUR_MS, closed: now - HOUR_MS }), 2 * HOUR_MS);
+  assert.equal(closedTicketSpanMs({ closed: now - HOUR_MS }), undefined);
+  assert.equal(closedTicketSpanMs({ started: now - 3_000 }), undefined);
+
+  assert.equal(ticketSpanText({ started: now - 10_000, closed: now - 9_900 }, now), '没记开工');
+  assert.equal(ticketSpanText({ started: now - 20_000, closed: now - 10_001 }, now), '没记开工');
+  assert.equal(ticketSpanText({ started: now - 20_000, closed: now - 10_000 }, now), '10 秒');
+  assert.equal(ticketSpanText({ started: now - 3 * HOUR_MS, closed: now - HOUR_MS }, now), '2 小时 0 分');
+  assert.equal(ticketSpanText({ closed: now - HOUR_MS }, now), '没记开工');
+  assert.equal(ticketSpanText({}, now), '还没开工');
+  assert.equal(ticketSpanText({ started: now - 3_000 }, now), '3 秒');
 });
 
 test('board.ts shares failReasonOrder, runStatusText, uniqueAgents, hub problem detection, and ticket entry joining', () => {
