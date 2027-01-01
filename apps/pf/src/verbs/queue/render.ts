@@ -1,7 +1,6 @@
 import type { api, cli } from '@polyforge/contract/host';
-import { requiresAcceptance } from '@polyforge/workflow/host';
 import type { LaneHeader as Lane } from '@polyforge/contract';
-import { contentFacts, markNeedsInteraction as markRows } from '@polyforge/workitem';
+import { contentFacts, markNeedsInteraction as markRows, requiresAcceptance } from '@polyforge/workitem';
 import type { Writer } from '../../kernel/flag.ts';
 import { type MemorySearchHit, nullable, orDash, printTable, renderMemories, truncate } from '../../render/index.ts';
 import { leaseProjectionLine, waitingText } from '../../shared/wi.ts';

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead, type LaneVersionContentView, type LaneVersionView } from '@polyforge/contract';
-import { contentDiff, diffContent, laneBody, laneVersionName, runText, shortHash } from '../index.ts';
+import { contentDiff, diffContent, isTicketLane, laneBody, laneVersionName, runText, shortHash } from '../index.ts';
 import { dateMinute, failedText, isLaneBuiltin, publishableHubs, shareAuthor, shareHistoryNote, type SharesState } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown, useShareVersionDialogs } from '@polyforge/ui/kit/components';
 import { LaneFileList } from './lane-files.tsx';
@@ -162,7 +162,7 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
       <h3>版本 {displayLabel(selected.label)} 内容 {versionContent.savedAt && <small className="wf-muted">{versionContent.savedAt.slice(0, 10)}</small>}</h3>
       <p className="wf-summary">{versionContent.header.summary}</p>
       {versionContent.header.steps.length > 0 && <ol className="wf-version-steps">{versionContent.header.steps.map(step =>
-        <li key={step.id}><code>{step.id}</code> · {runText(step)}{step.budget ? ` · ${step.budget}` : ''}{step.back?.length ? ` · 返工到 ${step.back.join('、')}` : ''}</li>)}</ol>}
+        <li key={step.id}><code>{step.id}</code> · {runText(step)}{step.budget ? ` · ${step.budget}` : ''}{step.back?.length ? ` · ${isTicketLane(versionContent.header, entry.ticketOnly) ? '返工到' : '退回到'} ${step.back.join('、')}` : ''}</li>)}</ol>}
       <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(versionContent.files)}/></div>
       <LaneFileList files={versionContent.files} />
       <WorkflowAgent md={versionContent.files[LANE_AGENT_FILE]} settings={settings} />

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { isRunID, RunsScope } from '@polyforge/contract';
+import { isRunID, RunsScope, TICKET_LANE_FIELDS } from '@polyforge/contract';
 import { answerJSON, type Identity, type RouteHandler } from '@polyforge/contract/host';
 import { topics } from '@polyforge/events';
 import { butlerPick, directoryButler, directoryExecution, memberMailboxPort, namedCandidate, programOf, runAddressBook, sessionStepParts, stepCandidate,
@@ -27,7 +27,7 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
   const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = supervision;
   const root = join(hostDataDir, 'runs'), daemonID = `${hub}:${hostDataDir}`, file = configFile(configPath), live = () => cell().live;
   const programs = { base: env, commandPath: () => cell().core.commandPath, secrets: () => [cell().core.effectiveKey], daemonID };
-  const { lanes, runHandbook, stepHeader } = workflow({ factory: workflowsDir, custom: customWorkflowsDir(hostDataDir) });
+  const { lanes, runHandbook, stepHeader } = workflow({ factory: workflowsDir, custom: customWorkflowsDir(hostDataDir), fields: TICKET_LANE_FIELDS });
   function boundSettings(workflow: string, key?: string): ProjectSettings {
     const [cell, name] = key?.split('/') ?? [];
     return cell && name ? projectSettings(configPath, cell, name, [workflow]) : {};

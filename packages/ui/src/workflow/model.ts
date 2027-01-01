@@ -1,4 +1,7 @@
-import { LANE_AGENT_FILE, errorText, scriptOf, type LaneAgent, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
+import {
+  LANE_AGENT_FILE, TICKET_ACTIONS, errorText, scriptOf,
+  type LaneActionMeta, type LaneAgent, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep,
+} from '@polyforge/contract';
 import { parseAgent, splitHead } from '@polyforge/workflow/model';
 import { HttpError } from '../kit/requests/index.ts';
 export function versionText(value: string | undefined) {
@@ -52,10 +55,26 @@ export function pendingSave(error: unknown): boolean {
   }
   return false;
 }
-const runNames: Record<string, string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
-export function runText(step: LaneStep): string {
+const actionNameOf = (run: string) => run.startsWith('tool:') ? run.slice('tool:'.length) : undefined;
+export function runText(step: LaneStep, actions: Readonly<Record<string, LaneActionMeta>> = TICKET_ACTIONS): string {
   const script = scriptOf(step);
-  return script ? `脚本 · ${script.slice('scripts/'.length)}` : runNames[step.run]!;
+  if (script) return `脚本 · ${script.slice('scripts/'.length)}`;
+  if (step.run === 'session') return '会话';
+  const name = actionNameOf(step.run);
+  return name ? `工具 · ${actions[name]?.label ?? name}` : step.run;
+}
+export function stepBriefNote(step: LaneStep, actions: Readonly<Record<string, LaneActionMeta>> = TICKET_ACTIONS): string | undefined {
+  const name = actionNameOf(step.run);
+  return name && step.brief ? actions[name]?.briefNote ?? '需要时开会话' : undefined;
+}
+export function stepHumanLabel(step?: LaneStep, actions: Readonly<Record<string, LaneActionMeta>> = TICKET_ACTIONS): string | undefined {
+  const name = step ? actionNameOf(step.run) : undefined;
+  return name ? actions[name]?.humanOption : undefined;
+}
+export function isTicketLane(header: LaneHeader, ticketOnly?: boolean): boolean {
+  if (ticketOnly) return true;
+  if (header.acceptance !== undefined || header.branch !== undefined || header.fits !== undefined) return true;
+  return header.steps.some(step => step.metric !== undefined || step.hub !== undefined || (step.run.startsWith('tool:') && !scriptOf(step)));
 }
 export { stepUsesSession } from '@polyforge/contract';
 export type ContentDiff = { name?: string; summary?: string; header: LaneHeader; body?: string; agent?: string; files: LaneFiles };

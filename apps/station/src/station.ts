@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { matchWorkspace, nameProviders, workflowIdPattern } from '@polyforge/contract';
+import { matchWorkspace, nameProviders, TICKET_LANE_FIELDS, workflowIdPattern } from '@polyforge/contract';
 import { createGitHub, createHarnesses, createHostHealth, createHostUpdate, minimumHarnessVersions, savedRegistry, startDailyCleaning, startResourceSampler, watchHostMemory, type DebugSources } from '@polyforge/host/host';
 import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/host';
@@ -35,7 +35,7 @@ import { createEventStreams } from './event-stream.ts';
 import { serveApp } from './static.ts';
 import { validId, type Harness, type Session } from '@polyforge/session/host';
 import { executionPages } from './faces/execution.ts';
-import { butlerPf, laneCopyCwd, laneSessionPort } from '@polyforge/execution';
+import { butlerHandbookParts, butlerPf, laneCopyCwd, laneSessionPort } from '@polyforge/execution';
 import { butlerPages } from './faces/butler.ts';
 import { createLaneAnalysis } from './faces/lane-analysis.ts';
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
@@ -210,7 +210,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     onFork: fork => { forks.add(fork); void fork.finally(() => forks.delete(fork)).catch(() => {}); },
   }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);
   const { store, hosts, hostFor } = services.sessions;
-  const { lanes, shares: workflowShares, handbook } = workflow({ factory, custom, sessions: laneSessionPort(services.sessions) });
+  const { lanes, shares: workflowShares, handbook } = workflow({ factory, custom, sessions: laneSessionPort(services.sessions), fields: TICKET_LANE_FIELDS, handbookParts: butlerHandbookParts });
   const settled = lanes.reconcile()
     .catch(error => runtime?.log?.(`workflows ${custom}: ${errorText(error)}`));
   const catalogsChanged = <T>(result: T): T => {

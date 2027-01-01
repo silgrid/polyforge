@@ -6,7 +6,7 @@ import { projectLabel, usePhone, useProjectSettings, useScopedRead, withoutEmpty
 import { AddRow, Button, ConfirmDialog, Dotted, ErrorDetail, FoldRow, GroupSelect, InlineField, InlineSwitch, ReadState, RemoveButton,
   SettingBlock, SettingRow } from '@polyforge/ui/kit/components';
 import { ChainField, chainText, type SettingsModelProps } from '@polyforge/ui/models';
-import { StepStrip, piDefault, stepUsesSession } from '../index.ts';
+import { StepStrip, piDefault, stepHumanLabel, stepUsesSession } from '../index.ts';
 
 export type OwnSettings = {
   readProjects: (signal: AbortSignal) => Promise<ProjectsList>; settingsOpen?: boolean;
@@ -104,7 +104,9 @@ function StepCard({ id, stepDef, laneParams, step, catalogs, saving, hostModels,
     catch (failure) { setParamErrors(previous => ({ ...previous, [name]: errorText(failure) })); }
   };
   const showModels = Boolean(stepDef && stepUsesSession(stepDef)) || step.models !== undefined;
-  const showHuman = stepDef?.run === 'tool:merge' || step.by !== undefined;
+  const humanLabel = stepHumanLabel(stepDef);
+  const showHuman = humanLabel !== undefined || step.by !== undefined;
+  const humanName = humanLabel ?? '人工合并';
   return <div role="region" aria-label={`步骤 ${id}`} className="pf-project-step">
     {showModels ? <FollowChain label="模型" own={step.models} source={{ label: '主机', ...(hostModels !== undefined ? { models: hostModels } : {}) }}
       catalogs={catalogs} pending={saving} addLabel="添加模型" removeTitle={`从步骤 ${id} 删除模型？`}
@@ -121,8 +123,8 @@ function StepCard({ id, stepDef, laneParams, step, catalogs, saving, hostModels,
         {hasStored && <RemoveButton label={`删除 ${name}`} disabled={saving} onClick={() => { void deleteParam(name); }} />}
       </SettingRow>;
     })}
-    {showHuman && <SettingRow label="人工合并">
-      <InlineSwitch label="人工合并" layout="bare" disabled={saving} checked={step.by === 'human'}
+    {showHuman && <SettingRow label={humanName}>
+      <InlineSwitch label={humanName} layout="bare" disabled={saving} checked={step.by === 'human'}
         onChange={async human => change({ by: human ? 'human' : undefined, ...(human ? { skip: undefined } : {}) })} />
     </SettingRow>}
     <SettingRow label="跳过">

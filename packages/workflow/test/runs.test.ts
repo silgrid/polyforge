@@ -250,7 +250,7 @@ test('a question holds the run until it goes on with the answer, which can let o
   await e.dispatch(id, 'write', { resume: true });
   await e.handoff(id, 'write', 'done', '写了。');
   await e.turn('step.handed_off', () => e.decide(id, 'rework', '还要改', { target: 'write' }));
-  assert.match(e.it.find(id).question!, /返工已经到上限（1 次），还想退回 write：还要改/);
+  assert.match(e.it.find(id).question!, /退回已经到上限（1 次），还想退回 write：还要改/);
   await e.it.goOn(id, { note: '再改一次' });
   const again = await e.turn('run.resumed', async () => {}), perOwner = /answer:run_1:\d+/.exec(again.text)![0];
   await assert.rejects(e.decide(id, 'done', '放行', { perOwner: 'answer:run_1:1' }), /不是用户对这次运行的正式答复/);

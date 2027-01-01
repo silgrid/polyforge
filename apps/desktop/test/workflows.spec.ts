@@ -783,12 +783,15 @@ test('workflow rules render as one line of effective values without unset cards'
   expect(lines).toBe(1);
 });
 
-test('a lane without rework limit or acceptance shows the effective defaults', async ({ page }) => {
+test('a lane without ticket fields shows standalone rules without acceptance or rework wording', async ({ page }) => {
   await fakeHost(page, { bareLane: true }); await page.goto(url);
   await list(page).getByRole('button', { name: /^bare/ }).click();
   const rules = detail(page).locator('.wf-rules');
-  await expect(rules).toHaveText('最多返工 2 次 · 需要验收 · 同项目可同时跑多张工单');
+  await expect(rules).toHaveText('最多退回 2 次 · 同一工作空间可同时跑多个');
   await expect(detail(page)).not.toContainText('未设置');
+  await expect(detail(page)).not.toContainText('需要验收');
+  await expect(detail(page)).not.toContainText('返工');
+  await expect(detail(page).getByRole('img', { name: '主路径与退回' })).toBeVisible();
 });
 
 test('a lane with acceptance none says it needs no acceptance', async ({ page }) => {

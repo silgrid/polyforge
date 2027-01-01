@@ -1,6 +1,6 @@
 import { basename, join, resolve } from 'node:path';
 import { statSync } from 'node:fs';
-import { LANE_FORMAT, LANE_TRIAL_PATHS, LANE_TRIAL_UNCHECKED } from '@polyforge/contract';
+import { LANE_FORMAT, LANE_TRIAL_PATHS, LANE_TRIAL_UNCHECKED, TICKET_LANE_FIELDS } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
 import { authoringErrors, inspectLanes, readLaneDirectory, workflow } from '@polyforge/workflow/host';
@@ -23,14 +23,14 @@ function shownLane(row: LaneRead) {
 }
 
 function authoring(dir: string, header: LaneHeader) {
-  return authoringErrors(header).map(error => `${join(dir, 'LANE.md')}: ${error}`);
+  return authoringErrors(header, TICKET_LANE_FIELDS).map(error => `${join(dir, 'LANE.md')}: ${error}`);
 }
 
 async function validate(cli: CliContext, paths: string[]) {
   const lanes: { name: string; dir: string; errors: string[]; ok: boolean }[] = [];
   if (!paths.length) {
     const roots = await rootsOf(cli, 'workflow validate');
-    for (const { name, dir, header, errors: unreadable } of await inspectLanes(roots)) {
+    for (const { name, dir, header, errors: unreadable } of await inspectLanes(roots, TICKET_LANE_FIELDS)) {
       const errors = header ? [...unreadable, ...authoring(dir, header)] : unreadable;
       lanes.push({ name, dir, errors, ok: !errors.length });
     }
@@ -41,7 +41,7 @@ async function validate(cli: CliContext, paths: string[]) {
     const errors: string[] = [];
     let laneName = basename(dir);
     try {
-      const { header } = await readLaneDirectory(dir);
+      const { header } = await readLaneDirectory(dir, TICKET_LANE_FIELDS);
       laneName = header.lane;
       errors.push(...authoring(dir, header));
     } catch (e) { errors.push(`${join(dir, 'LANE.md')}: ${errorText(e)}`); }
@@ -59,10 +59,10 @@ async function validate(cli: CliContext, paths: string[]) {
 async function readLane(cli: CliContext, verb: string, args: string[]) {
   if (args.length !== 1) throw new Error(`${verb}: name one lane (a lane name or a lane directory), got ${args.length} argument(s)`);
   const lane = args[0]!;
-  if (!lane.includes('/') && !lane.startsWith('.')) return workflow(await rootsOf(cli, verb)).lanes.read(lane);
+  if (!lane.includes('/') && !lane.startsWith('.')) return workflow({ ...await rootsOf(cli, verb), fields: TICKET_LANE_FIELDS }).lanes.read(lane);
   const dir = resolve(cli.cwd, lane);
   if (!isDirectory(dir)) throw new Error(`${verb}: ${lane} is not a lane directory`);
-  return readLaneDirectory(dir);
+  return readLaneDirectory(dir, TICKET_LANE_FIELDS);
 }
 
 async function trial(cli: CliContext, args: string[]) {
@@ -105,7 +105,7 @@ const workflowVerb: Verb = {
         "the daemon is not reachable, so its installed workflows dir is unknown; start the station (open the Polyforge app and connect to this host)";
       return emit({ format: LANE_FORMAT, lanes: [], daemon_reachable: reachable, reason });
     }
-    const rows = await inspectLanes(laneRoots);
+    const rows = await inspectLanes(laneRoots, TICKET_LANE_FIELDS);
     emit({ format: LANE_FORMAT, custom_dir: laneRoots.custom, lanes: rows.map(({ name, source, dir, header, errors }) => ({ name, source, dir, header, errors })) });
   },
 };

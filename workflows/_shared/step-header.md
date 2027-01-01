@@ -1,6 +1,6 @@
 # 步骤会话速查
 
-开场给出本票冻结的 LANE.md、当前步骤说明、交接路径和启动智能体附言。只做本步。先读已有交接、本票 `work-item.md` 与已定、所涉仓库的 AGENTS.md（没有就看 CLAUDE.md）。有冲突就指出，不自行放宽要求。
+开场给出本票冻结的 LANE.md、当前步骤说明、交接路径和启动智能体附言。只做本步。先读已有交接、本票 `work-item.md` 与已定、所涉仓库的 `repos/<仓>/AGENTS.md`（没有就看 `CLAUDE.md`）：仓库规则同样生效，有冲突以它为准并记入产物，不自行放宽要求。
 
 - 从胶囊根看 `repos/<仓>`、`artifacts/` 和 `handoff.md`。改动只在任务仓，证据放胶囊，不提交日志。重入时核对实际 head、未提交改动和前次结果，原样保留现场和用户的全部工作。
 - `pf step plan --tier light --repo <仓>` 只列计划；档位另有 fast 和 full。`pf step plan --check-carries` 检查覆盖声明。按计划的 cwd、argv 原样运行；在子目录先切换到该目录，不加会把 cwd 设回仓根的 `--repo`。

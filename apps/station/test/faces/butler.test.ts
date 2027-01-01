@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { candidatePicks } from '@polyforge/contract';
+import { candidatePicks, TICKET_LANE_FIELDS } from '@polyforge/contract';
+import { butlerHandbookParts } from '@polyforge/execution';
 import { butlerAddress } from '@polyforge/messaging';
 import { readConfig, readHandoverSettings } from '@polyforge/settings/host';
 import { parseEngineArgs } from '../../src/engine/index.ts';
@@ -95,7 +96,7 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.deepEqual([...a.projects.rows.keys()].sort(), ['alpha', 'beta']);
   assert.deepEqual([...b.projects.rows.keys()], ['alpha']);
   const custom = join(root, 'data/custom-workflows');
-  const { lanes, handbook } = workflow({ factory, custom });
+  const { lanes, handbook } = workflow({ factory, custom, fields: TICKET_LANE_FIELDS, handbookParts: butlerHandbookParts });
   const route = signedIn({ ...butlerPages(services, state, handbook), ...executionPages(services, { lanes }) });
   const call = caller(route);
   const scope = { hub: 'default', project: 'alpha' }, address = butlerAddress(scope);
