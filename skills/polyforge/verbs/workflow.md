@@ -106,8 +106,9 @@ A name selects a lane of the host through the station; validation does not run
 steps or call the registry.
 
 `pf workflow trial` walks the lane's `trial.yaml` (four paths: normal, rework,
-a step failing, nothing to do) in a few seconds with a throwaway repository,
-through the merge, completion and rework checks a real ticket meets. No
+a step failing, nothing to do) in a few seconds through the engine's completion
+and rework checks (with a throwaway repository and merge checks for ticket-only
+lanes, and no Git repository for non-ticket lanes). No
 session or model runs and no real repository or ticket is touched; a directory,
 an edit copy's included, needs no station. It prints one line per path, where a
 failed one stopped, and why: 「真票的检查」 is what the engine refuses,

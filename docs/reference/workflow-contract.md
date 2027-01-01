@@ -691,9 +691,11 @@ records on the normal path and a checked note in the work item.
 ## Trial data
 
 `trial.yaml` beside `LANE.md` is optional. `pf workflow trial <lane|lane-dir>`
-and the page's 「试跑」 walk it with a throwaway repository and the engine's own
-merge, completion and rework checks. It is not part of the lane's content hash:
-changing it alone saves without a new version, and no ticket receives it.
+and the page's 「试跑」 walk it through the engine's completion and rework
+checks; ticket-only lanes also create a throwaway Git repository and run their
+merge checks, while non-ticket lanes create no Git repository. It is not part of
+the lane's content hash: changing it alone saves without a new version, and no
+ticket receives it.
 
 ```yaml trial.yaml
 normal: [draft, check]
@@ -708,7 +710,7 @@ everything it owes is there and passed; a mapping states what differs:
 
 | Key | For | Meaning |
 | --- | --- | --- |
-| `code` | session, `tool:sync` | On a session, `true` commits a code change. A sync brings in new commits of the target by default; `true` means it brings in the code to merge, `false` that it brings in nothing. |
+| `code` | session, `tool:sync` (ticket lanes) | On a session, `true` commits a code change. A sync brings in new commits of the target by default; `true` means it brings in the code to merge, `false` that it brings in nothing. |
 | `handoff` | session, script | Handoff fields to replace, such as `{verdict: redo}`. |
 | `red` | session | Evidence labels that ran and failed. |
 | `missing` | session | Entries of the step's `owes` not delivered, such as `file:artifacts/a.md`. |

@@ -136,8 +136,10 @@ choose a next step without guessing?
 ### Trial run
 
 A trial run walks the lane on paper in a few seconds: no session, no model,
-no real repository or ticket. It uses the merge, completion and rework checks
-a real ticket meets, so it finds what a format check cannot: a file one of the
+no real repository or ticket. Ticket lanes use a throwaway Git repository and
+the merge, completion and rework checks a real ticket meets; non-ticket lanes
+run the engine's completion and rework checks without creating a Git repository.
+It finds what a format check cannot: a file one of the
 paths never delivers, or a verification that ran before the last sync. Press
 **试跑** on the Workflows page or run `pf workflow trial`; the page draws each
 path on the flow chart and says where it stopped and why.

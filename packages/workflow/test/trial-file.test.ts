@@ -135,7 +135,7 @@ steps:
 ---
 `);
 
-const parseTrial = (text: string, lane: typeof header) => parse(text, lane, { 'tool:sync': ['code'] });
+const parseTrial = (text: string, lane: typeof header) => parse(text, lane, { session: ['code'], 'tool:sync': ['code'] });
 
 test('trial data reads into steps with what each one pretends to deliver', () => {
   const { paths, problems } = parseTrial(`
@@ -147,7 +147,9 @@ empty: [work, fail]
   assert.deepEqual(problems, []);
   assert.deepEqual(paths, {
     normal: { items: [
-      { step: 'work', says: { code: true, handoff: { verdict: 'redo', count: '2' } } }, { step: 'sync', says: { code: false } }, { step: 'merge', says: {} },
+      { step: 'work', says: { flags: { code: true }, handoff: { verdict: 'redo', count: '2' } } },
+      { step: 'sync', says: { flags: { code: false } } },
+      { step: 'merge', says: {} },
     ], end: 'done' },
     rework: { reason: '没有返工' },
     failed: { items: [
@@ -155,6 +157,20 @@ empty: [work, fail]
     ], end: 'ask' },
     empty: { items: [{ step: 'work', says: {} }], end: 'fail' },
   });
+});
+
+test('plain trial data without business flags refuses code on session steps', () => {
+  const plain = parseHeader(`---
+format: 1
+lane: digest
+summary: digest
+steps:
+  - {id: summarize, run: session, brief: summarize.md}
+---
+`);
+  const path = parse('normal: [{summarize: {code: true}}]', plain).paths.normal!;
+  assert.ok('error' in path);
+  assert.deepEqual([path.at, path.error], ['summarize', 'summarize 有不认识的写法 code；可用的：handoff、red、missing、status']);
 });
 
 test('trial data names the wrong key, step or item and lists what may be written', () => {

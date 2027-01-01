@@ -139,3 +139,36 @@ test('an unknown step or a handoff the engine refuses fails its own path at that
   assert.match(renamed.extra.join(), /试跑数据里的 reviews 在工作流里没有了/);
   assert.match((await failure(good, 'normal', '[{review: {handoff: {verdict: maybe}}}]')).extra.join(), /review 的交接不合格式.*verdict: maybe/);
 });
+
+test('a non-code workflow trial runs without creating a git repository or invoking git', async t => {
+  const fetchStep: LaneStep = { id: 'fetch', run: 'scripts/fetch.ts', budget: '5m', owes: [{ file: 'artifacts/raw.json' }, { handoff: 'count' }] };
+  const summarize = step('summarize', { owes: [{ file: 'artifacts/summary.md' }] });
+  const deliver: LaneStep = { id: 'deliver', run: 'scripts/deliver.ts', budget: '5m', back: ['summarize'], owes: [{ handoff: 'sent' }] };
+  const digest: LaneHeader = {
+    format: 1,
+    lane: 'digest',
+    summary: '拉数据、写摘要、脚本收尾',
+    done: [{ file: 'artifacts/summary.md' }, { handoff: 'sent' }],
+    steps: [fetchStep, summarize, deliver],
+  };
+  const savedPath = process.env.PATH;
+  t.after(() => { process.env.PATH = savedPath; });
+  process.env.PATH = '';
+
+  const { ok, missing, paths, problems } = await runTrial({
+    header: digest,
+    trial: [
+      'normal: [fetch, summarize, deliver]',
+      'rework: [fetch, summarize, {deliver: {status: fail}}, summarize, deliver]',
+      'failed: [fetch, summarize, {deliver: {status: fail}}, ask]',
+      'empty: [{fetch: {handoff: {count: 0}}}, ask]',
+    ].join('\n'),
+  });
+  assert.deepEqual({ ok, missing, problems }, { ok: true, missing: false, problems: [] });
+  assert.deepEqual(paths.map(p => [p.path, p.status, p.end, p.mergeChecks]), [
+    ['normal', 'pass', 'done', 0],
+    ['rework', 'pass', 'done', 0],
+    ['failed', 'pass', 'ask', 0],
+    ['empty', 'pass', 'ask', 0],
+  ]);
+});
