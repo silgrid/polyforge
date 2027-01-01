@@ -16,12 +16,8 @@ import { checkedText, createVersions, linesBetween, type Versions } from './vers
 
 /** `handoverSince`: when `handover` last changed. `duty`: the session on duty in each workspace; there while 长期值守 is on. */
 export type AgentSettings = {
-  picks?: AgentPicks;
-  callable?: boolean;
-  public?: boolean;
-  duty?: Record<string, string>;
-  handover?: AgentHandover;
-  handoverSince?: number;
+  picks?: AgentPicks; callable?: boolean; public?: boolean;
+  duty?: Record<string, string>; handover?: AgentHandover; handoverSince?: number;
 };
 type Settings = AgentSettings;
 export type OwnAgent = Pick<Agent, 'id' | 'name'> & AgentText & Settings & { origin?: ShareOrigin };
@@ -59,7 +55,9 @@ const agentVersions = createVersions<AgentText>({ pick: textOf, changes: changes
 export const sameText = agentVersions.sameText;
 export const agentSaveChoice = agentVersions.saveChoice;
 export const requireAgentOverwrite = agentVersions.requireOverwrite;
-const { savedAs, addVersion, replaceVersion, markShared, sharedMarks, versionText, withPresent, withOfficial, versionsReply } = agentVersions;
+const {
+  savedAs, namesOf, addVersion, replaceVersion, markShared, sharedMarks, versionText, withPresent, withOfficial, versionsReply,
+} = agentVersions;
 
 const reusableAgentId = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 
@@ -283,7 +281,10 @@ export function createAgents(
       const { builtin, own, versions } = fileData;
       const { moved, nextVersions } = migrateRetiredBuiltins(builtin, own, versions, versionText);
       const settled = hydrate({ builtin, own: [...moved, ...own], versions: nextVersions, migrated });
-      for (const agent of moved) copyRetiredDraft(state, agent.id, agent, settled.versions[agent.id]?.using);
+      for (const agent of moved) {
+        const kept = settled.versions[agent.id];
+        copyRetiredDraft(state, agent.id, agent, { version: kept?.using, known: namesOf(kept?.versions ?? []) });
+      }
       if (store) moveRetiredDraftChats(state, store, moved.map(({ id }) => id));
       write(settled);
       return settled;

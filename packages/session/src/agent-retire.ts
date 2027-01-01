@@ -201,41 +201,37 @@ function readBase(basePath: string): Record<string, unknown> | undefined {
   catch { return undefined; }
 }
 
-function syncBaseVersion(
-  dir: string,
-  agent: AgentText,
-  version: string | undefined,
-  writeAtomic: (path: string, text: string) => void,
-): void {
+type BaseSync = {
+  version?: string;
+  known?: readonly string[];
+  writeAtomic?: (path: string, text: string) => void;
+};
+
+function syncBaseVersion(dir: string, agent: AgentText, { version, known = [], writeAtomic = writeFileAtomic }: BaseSync): void {
   if (!version) return;
   const basePath = join(dir, 'base.json');
   const base = readBase(basePath);
   const matches = base && typeof base.prompt === 'string' && typeof base.note === 'string';
-  if (matches && base.version !== version && sameText(base as AgentText, agent)) {
+  const listed = typeof base?.version === 'string' && known.includes(base.version);
+  if (matches && !listed && base.version !== version && sameText(base as AgentText, agent)) {
     writeAtomic(basePath, `${JSON.stringify({ ...base, version }, null, 2)}\n`);
   }
 }
 
-export function copyRetiredDraft(
-  state: string,
-  id: string,
-  agent: AgentText,
-  version: string | undefined,
-  writeAtomic: (path: string, text: string) => void = writeFileAtomic,
-): void {
+export function copyRetiredDraft(state: string, id: string, agent: AgentText, target: BaseSync = {}): void {
   const src = join(state, 'builtin-drafts', id);
   const ownRoot = join(state, 'agent-drafts');
   const dst = join(ownRoot, id);
   if (!existsSync(src)) return;
   if (existsSync(dst)) {
-    syncBaseVersion(dst, agent, version, writeAtomic);
+    syncBaseVersion(dst, agent, target);
     return;
   }
   mkdirSync(ownRoot, { recursive: true, mode: 0o700 });
   const tmp = join(ownRoot, `.retire-${id}.tmp`);
   rmSync(tmp, { recursive: true, force: true });
   cpSync(src, tmp, { recursive: true });
-  syncBaseVersion(tmp, agent, version, writeAtomic);
+  syncBaseVersion(tmp, agent, target);
   renameSync(tmp, dst);
 }
 

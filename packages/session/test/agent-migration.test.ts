@@ -60,7 +60,7 @@ function oldHostAgentsFile() {
               prompt: '我改过的审查提示词',
               shared: [{ hub: 'team', hash: 'h-rev-1' }],
             },
-          ],
+          ] as { at: string; note: string; prompt: string; shared?: { hub: string; hash: string }[] }[],
           official: { at: '2026-12-20 09:00', note: '官方审查说明', prompt: '官方审查提示词' },
           seen: { note: '更早官方审查说明', prompt: '更早官方审查提示词' },
         },
@@ -405,8 +405,7 @@ test('draft copy uses a temp dir then renames, recovers from a half-copied temp 
       state,
       'coder',
       { note: '官方写代码说明', prompt: '官方写代码提示词' },
-      '20270101.1',
-      () => { throw new Error('disk full'); },
+      { version: '20270101.1', writeAtomic: () => { throw new Error('disk full'); } },
     ),
     /disk full/,
   );
@@ -587,4 +586,35 @@ test('retrying migration on the next day after draft copy succeeded resyncs base
 
   await host.agents.change(user, { action: 'draft-save', id: 'coder' });
   assert.equal(host.agents.read().agents.find(agent => agent.id === 'coder')?.prompt, '跨日草稿改过的写代码提示词');
+});
+
+test('a draft whose base.json version is still in the migrated version list keeps that version even when another version has the same text', async t => {
+  const { state, file, open } = setup(t);
+  const old = oldHostAgentsFile();
+  old.builtin.versions.review.using = '20261230.1';
+  old.builtin.versions.review.versions = [
+    { at: '2026-12-28 11:00', note: '我改过的审查说明', prompt: '我改过的审查提示词' },
+    { at: '2026-12-30 09:00', note: '我改过的审查说明', prompt: '我改过的审查提示词' },
+  ];
+  writeFileSync(file, `${JSON.stringify(old, null, 2)}\n`);
+
+  const reviewOldDir = join(state, 'builtin-drafts', 'review');
+  mkdirSync(reviewOldDir, { recursive: true });
+  writeFileSync(join(reviewOldDir, 'prompt.md'), '基于旧版本改的审查草稿');
+  writeFileSync(join(reviewOldDir, 'agent.json'), JSON.stringify({ name: '代码审查', note: '我改过的审查说明' }));
+  writeFileSync(join(reviewOldDir, 'base.json'), JSON.stringify({
+    id: 'review',
+    name: '代码审查',
+    note: '我改过的审查说明',
+    prompt: '我改过的审查提示词',
+    version: '20261228.1',
+  }));
+
+  const host = open();
+  const review = host.agents.read().agents.find(agent => agent.id === 'review')!;
+  const draft = host.agents.read().drafts.find(item => item.id === 'review')!;
+  assert.equal(review.version, '20261230.1');
+  assert.equal(JSON.parse(readFileSync(join(state, 'agent-drafts', 'review', 'base.json'), 'utf8')).version, '20261228.1');
+  assert.equal(draft.moved, true);
+  await assert.rejects(host.agents.change(user, { action: 'draft-save', id: 'review' }), { httpStatus: 409 });
 });
