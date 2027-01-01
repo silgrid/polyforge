@@ -57,7 +57,10 @@ export function runs(options: RunOptions, parts: RunParts) {
       const last = handoffs(dir(runId)).at(-1);
       const extra = await parts.show?.(present(current));
       const show = {
-        ...run, lane: lane.header.lane, quota: options.quota?.(current), ...extra,
+        ...run,
+        lane: lane.header.lane,
+        quota: options.quota?.(current),
+        ...extra,
         handoff: last && { ...last, body: last.body.slice(0, 2000) },
         evidence: evidence(dir(runId)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
         questions: [...await options.questions?.(runId) ?? []],

@@ -50,11 +50,11 @@ export function createOverviews({ state, mailbox, bound, session, open, log, now
       tending = turn.catch(() => {});
       return turn;
     },
-    async row(id: string, { type, message, aborted }: Record<string, unknown>): Promise<void> {
+    async row(id: string, { type, message, aborted, truncated }: Record<string, unknown>): Promise<void> {
       if (type === 'prompt_error') failing.add(id);
       if (type === 'agent_start' || (message as { role?: string } | undefined)?.role === 'assistant') failing.delete(id);
       if (type !== 'agent_settled' && type !== 'prompt_done') return;
-      const at = !failing.delete(id) && !aborted ? session() : undefined;
+      const at = !failing.delete(id) && !aborted && !truncated ? session() : undefined;
       if (at?.id !== id || !at.opener?.startsWith('learn:')) return;
       const { opener } = at, last = at.answers(opener).findLast(row => row.opener === opener);
       if (last && !last.aside) await keep(opener, last.text).catch(error => log(`联络员：${errorText(error)}`));

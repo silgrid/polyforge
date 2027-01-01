@@ -36,8 +36,8 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
     { action: 'change', id: 'review', change: { public: false } }]);
 
   await button(page, '编辑').click();
-  await expect(content(page).getByRole('heading', { name: '名字' })).toBeVisible();
-  await expect(box(page, '名字')).toHaveCount(0);
+  await expect(content(page).getByRole('heading', { name: '名称' })).toBeVisible();
+  await expect(box(page, '名称')).toHaveCount(0);
   await expect(box(page, '提示词')).toHaveValue(/^你负责审查代码，只看不改。/);
   await expect(content(page).getByRole('combobox', { name: '权限' }).locator('option:checked')).toHaveText('按需确认');
   await expect(content(page).getByRole('switch', { name: /^公开给队友/ })).not.toBeChecked();

@@ -44,7 +44,7 @@ function roundEvidence(
 }
 
 async function declared(
-  parts: Pick<RunParts, 'judge' | 'rowVersion' | 'where' | 'stale' | 'words'>,
+  parts: Pick<RunParts, 'judge' | 'fieldPass' | 'rowVersion' | 'where' | 'stale' | 'words'>,
   facts: Facts, key: string, steps: readonly LaneStep[],
 ): Promise<Item[]> {
   const { run, dir } = facts;
@@ -60,12 +60,16 @@ async function declared(
   const ids = new Set(taken.map(s => s.id));
   if (kind === 'handoff') {
     const programs = new Set(taken.filter(scriptOf).map(s => s.id));
-    const last = handoffs(dir).findLast(h => ids.has(h.step) && (!programs.has(h.step) || h.round === lastRound(run.wi, facts.ledger, id => id === h.step)));
-    const pass = last ? taken.find(s => s.id === last.step)?.fields?.[name]?.pass : undefined;
+    const last = handoffs(dir).findLast(h =>
+      ids.has(h.step) && (!programs.has(h.step) || h.round === lastRound(run.wi, facts.ledger, id => id === h.step)));
+    const spec = last ? taken.find(s => s.id === last.step) : undefined;
+    const pass = spec?.fields?.[name]?.pass;
     const value = last?.header[name];
-    const why = !last ? `步骤 ${step} 没有交接` : last.status !== 'done' ? `步骤 ${last.step} 最后一次交接是 ${last.status}`
+    const why = !last ? `步骤 ${step} 没有交接`
+      : last.status !== 'done' ? `步骤 ${last.step} 最后一次交接是 ${last.status}`
       : !value ? `步骤 ${last.step} 最后一次交接没写 ${name}`
-      : pass && !pass.includes(value) ? `${name} 是 ${value}，不算通过` : undefined;
+      : pass ? (!pass.includes(value) ? `${name} 是 ${value}，不算通过` : undefined)
+      : parts.fieldPass?.(name, value, spec);
     return [{ key, why }];
   }
   return [roundEvidence(parts, facts, key, step, ids)];
@@ -87,7 +91,8 @@ export async function factsOf(
 }
 
 export async function laneItems(
-  parts: Pick<RunParts, 'judge' | 'rowVersion' | 'where' | 'stale' | 'words'>, facts: Facts, keys: string[], steps: readonly LaneStep[],
+  parts: Pick<RunParts, 'judge' | 'fieldPass' | 'rowVersion' | 'where' | 'stale' | 'words'>,
+  facts: Facts, keys: string[], steps: readonly LaneStep[],
 ): Promise<Item[]> {
   const items: Item[] = [];
   for (const key of keys) items.push(...(await declared(parts, facts, key, steps)).map(item => ({ ...item, waivable: true })));
@@ -105,7 +110,7 @@ export function settle(items: Item[], perOwner: string | undefined) {
 
 export async function checkDone(
   options: RunOptions,
-  parts: Pick<RunParts, 'dir' | 'stamp' | 'rowVersion' | 'judge' | 'where' | 'stale' | 'owed' | 'words'>,
+  parts: Pick<RunParts, 'dir' | 'stamp' | 'rowVersion' | 'judge' | 'fieldPass' | 'where' | 'stale' | 'owed' | 'words'>,
   { wi: runId, why, perOwner }: { wi: string; why: string; perOwner?: string },
 ) {
   const { guard } = options;

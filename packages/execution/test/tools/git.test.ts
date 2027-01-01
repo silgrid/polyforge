@@ -443,3 +443,39 @@ test('a configured repository with a doc-only change merges directly without che
   assert.equal(result.status, 'merged');
   assert.equal(x.merges(), 1);
 });
+
+test('in a multi-repository ticket, an unconfigured repository does not hide missing or failing checks in another repository', async t => {
+  const x = await published(t, owed({ evidence: 'plan-light' }), ['r', 's']);
+  x.options.mailbox!.ownerMessage = async (_, id) => id === 'mine' ? { ref: { wi: x.wi } } : undefined;
+  const dirS = join(x.dir, 'repos/s');
+  save(x.repo, 'go.mod', 'module example.invalid/r\n');
+  save(x.repo, 'package.json', '{}');
+  save(x.repo, 'src/a.go', 'package r\n');
+  const headR = commit(x.repo);
+  save(dirS, '.polyforge/verify-scope.conf', 'stack=none\ncheck=quick|fast|make fast\n');
+  const headS = commit(dirS);
+  x.heads.r = headR;
+  x.heads.s = headS;
+  await x.ready();
+  proven(x.w, { r: headR, s: headS });
+  await x.refused([
+    '- 缺 evidence:plan-light：这个仓库没有检查配置（仓 r）；步骤 prove 没有跑过',
+    '- 有 merge:r',
+    '- 有 merge:s',
+  ]);
+  proven(x.w, { r: headR, s: headS }, { step: 'prove', label: 'plan-light', cwd: dirS, argv: FAST, id: 'bad-s', exit: 2 });
+  await x.refused([
+    '- 缺 evidence:plan-light：这个仓库没有检查配置（仓 r）；make fast 没通过（仓 s，退出码 2，证据 bad-s）',
+    '- 有 merge:r',
+    '- 有 merge:s',
+  ]);
+  proven(x.w, { r: headR, s: headS }, { step: 'prove', label: 'plan-light', cwd: dirS, argv: FAST, id: 'ok-s', exit: 0 });
+  await x.refused([
+    '- 缺 evidence:plan-light：这个仓库没有检查配置（仓 r）',
+    '- 有 merge:r',
+    '- 有 merge:s',
+  ]);
+  const result = await x.merge({ heads: x.heads, perOwner: 'mine' });
+  assert.deepEqual([result.status, result.waived], ['merged', ['evidence:plan-light']]);
+  assert.equal(x.merges(), 2);
+});

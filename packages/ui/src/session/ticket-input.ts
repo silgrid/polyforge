@@ -87,6 +87,7 @@ const causes: Record<string, string> = {
   model_error: '模型报错', model_hung: '模型一直没有回应', harness_silent: '一直没有动静', tool_hung: '工具卡住了',
   step_timeout_long_task: '超过了时长上限', step_timeout_slow_model: '模型太慢，超过了时长上限',
   'step.overtime': '超过了时长上限', no_result: '没交结果就退出了', script_error: '脚本报错了', 'step.stalled': '太久没有动静',
+  output_truncated: '输出到上限被截断',
 };
 export const causeWords = (cause: string) => causes[cause] ?? (/^exit_\d+$/.test(cause) ? causes.exit! : cause);
 type EventData = { step?: string; round?: number; cause?: string; reason?: string; result?: string };

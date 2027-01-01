@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/shares/*, packages/ui/src/session/versions/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/skills/page/*, packages/ui/src/workflow/page/*
+// carries: packages/ui/src/kit/library/*, packages/ui/src/kit/shares/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/skills/page/*, packages/ui/src/workflow/page/*
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { notes, world as agentWorld } from './agents-fixture.ts';

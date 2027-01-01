@@ -39,9 +39,10 @@
 用得到才加的车道选项：
 
 - `max_rework: 2`：最多返工几次，非负整数，默认 2。
-- `acceptance: required`（默认）；确实无需验收和方案审查才写 `none`。
-- `exclusive: true`：同项目同时只跑一张，第二张会先占住再显示「没跑起来」，前一张结束后点「重试」；`branch: "epic/{seq}"` 指定子票分支模板。
-- `fits: {conf_paths: "docs_path"}`：适用范围，方案审查时核对。
+- `acceptance: required`（工单工作流专用，默认）；确实无需验收和方案审查才写 `none`。
+- `exclusive: true`：工单工作流下同项目同时只跑一张，第二张会先占住再显示「没跑起来」，前一张结束后点「重试」；无票工作流（`pf workflow start`）下同一工作空间同时只跑一个，已有在跑时直接拒绝并清理目录，不占位。
+- `branch: "epic/{seq}"`（工单工作流专用）：指定子票分支模板。
+- `fits: {conf_paths: "docs_path"}`（工单工作流专用）：适用范围，方案审查时核对。
 - `params: {audit: "on"}`：参数默认值都用字符串，派发时供 `PF_PARAM_*` 使用。
 - `done`：完成时必须有的东西，和 `steps` 并列，写法同下面的 `owes`，如
   `done: [{handoff: verdict}, {evidence: plan-light}]`。启动智能体执行 `pf run decide --done` 时引擎逐项核对，
@@ -64,9 +65,9 @@
   不写用主机默认，脚本步骤必须写；超时不是交接成功。
 - `interrupt: never`：只有脚本步骤能写，主机更新时等它跑完，最多等到 `budget`。不写就直接打断。
 - `access`：`files`、`network` 是字符串，`deny` 是字符串列表。只写任务需要的权限。
-- `hub`：允许步骤通过 `pf step hub` 写入时才列 `verbs`，如 `{verbs: [file]}`；
+- `hub`（工单工作流专用）：允许步骤通过 `pf step hub` 写入时才列 `verbs`，如 `{verbs: [file]}`；
   可选 `attrs` 也是字符串列表。不要把账户凭据写进车道。
-- `metric`：步骤轮次填进摘要的栏目，选 `review`、`fixup` 或 `verification`。不写就没有对应统计；
+- `metric`（工单工作流专用）：步骤轮次填进摘要的栏目，选 `review`、`fixup` 或 `verification`。不写就没有对应统计；
   `review` 步骤的 `verdict` 只取三个判决值，其他步骤不限。
 - `owes`：每项只写一个键和非空值，也可写成 `"evidence:fast"` 这样的字符串。
   `file` 指胶囊中的相对产物路径，`evidence` 指命令标签，`handoff` 指交接头字段名。

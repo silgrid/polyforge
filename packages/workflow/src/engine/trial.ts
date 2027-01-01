@@ -14,7 +14,7 @@ import { parseTrial, type TrialData, type TrialFlags, type TrialItem, type Trial
 import { check } from './check.ts';
 import { checkDone } from './done.ts';
 import { Guard } from './guard.ts';
-import { append, checkHandoff, handoff, type HandoffInput } from './records.ts';
+import { append, checkHandoff, handoff, stamp, type HandoffInput } from './records.ts';
 import { freezeHeader } from './snapshot.ts';
 import { Slots } from './slots.ts';
 import type { RunParts } from './step.ts';
@@ -27,26 +27,23 @@ const session = 'trial';
 export type TrialStop = (kind: 'engine' | 'extra', ...why: string[]) => false;
 export type TrialPasses = (action: () => Promise<unknown>) => Promise<boolean>;
 
-type TrialRunHooks = Pick<
+export type TrialSession = Partial<Pick<
   RunParts,
-  'stamp' | 'rowVersion' | 'checkFields' | 'checkOwe' | 'judge' | 'stale' | 'where' | 'owed' | 'words'
->;
-
-export type TrialSession = Partial<TrialRunHooks> & {
+  'stamp' | 'rowVersion' | 'checkOwe' | 'judge' | 'stale' | 'where' | 'owed' | 'words'
+>> & {
   lane?: Record<string, unknown>;
   cwd?: string;
   evidenceExtra?: Record<string, unknown>;
-  commands?(run: Run, dir: string, step: string, label: string): Promise<{ argv: string[]; cwd: string }[] | undefined>;
+  evidenceCommands?(run: Run, dir: string, step: string, label: string): Promise<{ argv: string[]; cwd: string }[] | undefined>;
   beforeWork?(step: LaneStep, says: TrialSays): Promise<void>;
   use?(step: LaneStep, says: TrialSays, tools: { row: LaneTrialRow; stop: TrialStop; passes: TrialPasses }): Promise<boolean>;
   readable?(line: string): string;
 };
 
-export type TrialParts = {
+export type TrialParts = Pick<RunParts, 'checkFields' | 'fieldPass'> & {
   flags?: TrialFlags;
   words?: LaneTrialWords;
   reworkWord?: string;
-  checkFields?: RunParts['checkFields'];
   defaultField?(step: LaneStep, name: string): string;
   failing?(step: LaneStep, says: TrialSays): boolean;
   noFailWhy?: string;
@@ -61,8 +58,18 @@ type WalkContext = {
   stop: TrialStop;
 };
 
-const defaultFieldValue = () => 'trial';
-const defaultFailing = (_step: LaneStep, { status, red }: TrialSays) => status === 'fail' || !!red?.length;
+function defaultFieldValue(step: LaneStep, name: string): string {
+  const rule = step.fields?.[name];
+  return rule?.pass?.[0] ?? rule?.in?.[0] ?? 'trial';
+}
+
+function defaultFailing(step: LaneStep, { status, red, handoff }: TrialSays): boolean {
+  if (status === 'fail' || !!red?.length) return true;
+  return Object.entries(handoff ?? {}).some(([name, value]) => {
+    const pass = step.fields?.[name]?.pass;
+    return !!pass && !pass.includes(value);
+  });
+}
 
 function putFile(root: string, path: string, text: string) {
   const file = join(root, path);
@@ -110,17 +117,14 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
   for (const file of names('file')) putFile(dir, file, file.endsWith('.json') ? '{}' : 'trial\n');
   const red = script && says.status ? [step.id] : says.red ?? [];
   for (const label of new Set([...script ? [step.id] : names('evidence'), ...red])) {
-    const planned = await state.commands?.(run, dir, step.id, label);
+    const planned = await state.evidenceCommands?.(run, dir, step.id, label);
     const commands = planned?.length ? planned : [{ argv: ['true'], cwd: state.cwd ?? dir }];
     for (const { argv, cwd } of commands) {
       const failed = red.includes(label);
       append(join(dir, 'evidence.jsonl'), {
         id: `${step.id}@${run.round}`,
-        step: step.id,
-        round: run.round,
+        ...stamp(run, now),
         ...(!script && { session }),
-        ...now.extra,
-        ...(now.version !== undefined && { version: now.version }),
         label,
         ...state.evidenceExtra,
         argv,
@@ -136,7 +140,7 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
   let read: Record<string, string>;
   try {
     read = checkHandoff(input, fields, step.fields);
-    (state.checkFields ?? parts.checkFields)?.(step, read);
+    parts.checkFields?.(step, read);
   } catch (error) {
     if (!(error instanceof PfError)) throw error;
     const shown = Object.entries(fields).map(([key, value]) => `${key}: ${value}`).join('，');
@@ -205,8 +209,9 @@ async function walk(
         stamp: state.stamp,
         rowVersion: state.rowVersion,
         judge: state.judge,
-        stale: state.stale,
+        fieldPass: parts.fieldPass,
         where: state.where,
+        stale: state.stale,
         owed: state.owed,
         words: state.words ?? runWords,
       };

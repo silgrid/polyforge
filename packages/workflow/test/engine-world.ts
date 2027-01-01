@@ -33,6 +33,10 @@ export function engine(on: World, more: Partial<Pick<RunParts, 'stamp' | 'prepar
     dispatch: () => ({ env: {}, revoke() {} }), mailbox: { async resume(session) { note(`letters ${session}`); }, async expireDispatch() { await expire?.(); } },
   };
   const parts: RunParts = { dir: on.place, words: runWords,
+    place: (_run, { repo }) => {
+      if (repo) throw new Error(`Unknown repository: ${repo}`);
+      return undefined;
+    },
     ask: async (_, question) => { note(`ask ${question}`); }, candidate: () => ({ harness: 'pi' }), prepare: () => ({}),
     opening: () => 'Be brief.', background: async (_, step) => [`Known to ${step}.`], cleanup() {},
     program: async () => ({ workspace: on.root, env: {} }), ...given };

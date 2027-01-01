@@ -9,7 +9,10 @@ const edge = 24;
 const edgeStep = 16;
 
 function placeAt(x: number, y: number, tab: Element): TabPlace | undefined {
-  const pane = document.elementFromPoint(x, y)?.closest('.conversation-pane');
+  const hit = document.elementFromPoint(x, y);
+  const collapsed = hit?.closest<HTMLElement>('.pane-collapsed');
+  if (collapsed) return { pane: Number(collapsed.id.slice('session-pane-'.length)), index: Number(collapsed.dataset.tabs) };
+  const pane = hit?.closest('.conversation-pane');
   if (!pane) return undefined;
   const tabs = [...pane.querySelectorAll('.pane-tab')];
   const from = tabs.indexOf(tab);

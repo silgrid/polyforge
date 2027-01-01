@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { mkdir, writeFile, readFile, rename, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { TICKET_LANE_FIELDS } from '@polyforge/contract';
 import {
   contentHash, customWorkflowsDir, inspectLanes, LaneError, laneFor, laneOf, readLaneDirectory, shortHash, workflow,
   type LaneFiles, type LaneRegistry,
@@ -123,12 +124,15 @@ test('a custom lane with the same name as a shipped built-in acts as its local v
 });
 
 test('a handbook part edited on this host earlier is read before the shipped one', async t => {
-  const { factory, custom, handbook } = await setup(t);
+  const { factory, custom } = await setup(t);
+  const { handbook: plain } = workflow({ factory, custom });
+  const { handbook } = workflow({ factory, custom, handbookParts: ['common', 'guide'] });
   for (const dir of [factory, custom]) await mkdir(join(dir, '_butler'), { recursive: true });
-  for (const part of ['common', 'ticket']) await writeFile(join(factory, `_butler/${part}.md`), `factory ${part}`);
-  await writeFile(join(custom, '_butler/ticket.md'), 'custom ticket');
-  assert.deepEqual([await handbook.read('common'), await handbook.read('ticket')], ['factory common', 'custom ticket']);
-  await assert.rejects(handbook.read('other' as never), /未知的启动智能体手册部分/);
+  for (const part of ['common', 'guide']) await writeFile(join(factory, `_butler/${part}.md`), `factory ${part}`);
+  await writeFile(join(custom, '_butler/guide.md'), 'custom guide');
+  assert.deepEqual([await handbook.read('common'), await handbook.read('guide')], ['factory common', 'custom guide']);
+  await assert.rejects(plain.read('guide'), /未知的启动智能体手册部分/);
+  await assert.rejects(handbook.read('other'), /未知的启动智能体手册部分/);
 });
 
 test('registry pins read the archive by version; workspace pins survive edits and removal', async t => {
@@ -342,7 +346,17 @@ test('writes and removals check the opened content and refuse stale or missing i
 test('a step opens with the shipped working principles under their heading, then the step checklist, both word for word', async t => {
   const { stepHeader } = workflow({ factory: realFactory, custom: await temp(t, 'custom-') });
   const read = (name: string) => readFile(join(realFactory, '_shared', name), 'utf8');
-  assert.equal(await stepHeader(), `## 工作原则\n\n${await read('principles.md')}\n\n${await read('step-header.md')}`);
+  const ticket = await stepHeader();
+  assert.equal(ticket, `## 工作原则\n\n${await read('principles.md')}\n\n${await read('step-header.md')}`);
+  assert.ok(ticket.includes('所涉仓库的 AGENTS.md（没有就看 CLAUDE.md）'));
+  const plain = await stepHeader('run-step.md');
+  assert.equal(plain, `## 工作原则\n\n${await read('principles.md')}\n\n${await read('run-step.md')}`);
+  assert.ok(plain.startsWith('## 工作原则\n\n1. **Simple.**'));
+  assert.doesNotMatch(plain, /repos\/<repo>|AGENTS\.md|CLAUDE\.md/);
+  const led = await stepHeader('step-header.md', 'Lead rule.');
+  assert.equal(led, `## 工作原则\n\nLead rule.\n\n${await read('principles.md')}\n\n${await read('step-header.md')}`);
+  assert.ok(led.startsWith('## 工作原则\n\nLead rule.\n\n1. **Simple.**'));
+  assert.ok(led.includes('所涉仓库的 AGENTS.md（没有就看 CLAUDE.md）'));
 });
 
 test('built-in local versions support overwrite, switching, returning to official, restart persistence and official update notices', async t => {
@@ -411,7 +425,8 @@ test('built-in local versions support overwrite, switching, returning to officia
 });
 
 test('removing acceptance: none from a built-in that declares it is refused on save', async t => {
-  const { factory, lanes } = await setup(t, ['alpha']);
+  const { factory, custom } = await setup(t, ['alpha']);
+  const { lanes } = workflow({ factory, custom, fields: TICKET_LANE_FIELDS });
   const integrateFiles = laneFiles('integrate', false);
   integrateFiles['LANE.md'] = integrateFiles['LANE.md']!.replace('summary:', 'acceptance: none\nsummary:');
   for (const [path, body] of Object.entries(integrateFiles)) {

@@ -20,10 +20,10 @@ export async function planFor(run: Run, dir: string, step: string, label: string
 export async function ticketCheckOwe({ run, dir, step, name, selected, valid }: CheckRow): Promise<CheckOutcome | undefined> {
   const planned = await planFor(run, dir, step, name);
   if (!planned) return undefined;
-  const { commands, deferred, unconfigured } = planned;
+  const { commands, unconfigured } = planned;
   if (unconfigured.length) return { status: 'missing', why: noChecksWhy(run, unconfigured) };
+  if (!commands.length) return { status: 'ok' };
   const ran = new Set(valid.map(checkKey));
-  if (!commands.length && deferred.length) return { status: 'ok' };
   if (valid.length && !commands.every(c => ran.has(checkKey(c)))) return { status: 'missing' };
   return { status: selected.length ? (valid.length ? 'ok' : 'stale') : 'missing' };
 }

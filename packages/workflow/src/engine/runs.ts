@@ -116,7 +116,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     const { run, decision } = found;
     return decision.question !== undefined
       ? said(run, decision.question, decision.options)
-      : `返工已经到上限（${run.rework} 次），还想退回 ${decision.target}：${decision.why}\n再退回一次、换个做法，还是就此结束？`;
+      : `退回已经到上限（${run.rework} 次），还想退回 ${decision.target}：${decision.why}\n再退回一次、换个做法，还是就此结束？`;
   }
   function said(run: Run, question: string, choices: Choice[] = []) {
     const last = handoffs(dir(run.wi)).at(-1);

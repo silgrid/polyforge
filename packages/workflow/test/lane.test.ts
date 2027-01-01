@@ -4,6 +4,7 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { TICKET_LANE_FIELDS, type LaneFields } from '@polyforge/contract';
 import { authoringErrors, parseHeader, validateHeader, workflow } from '../index.ts';
 
 const text = `---
@@ -30,10 +31,6 @@ test('header checks format and references, not the path chosen by the author', (
   assert.throws(() => validate(text.replace('align', 'session')), /reserved/);
   assert.throws(() => validate(text.replace('align', 'butler')), /reserved/);
   assert.doesNotThrow(() => validate(text.replace('align', 'sessions')));
-  for (const metric of ['review', 'fixup', 'verification']) {
-    assert.equal(validate(text.replace('run: session', `run: session\n    metric: ${metric}`)).steps[0].metric, metric);
-  }
-  for (const bad of ['verify', 'schema', '']) assert.throws(() => validate(text.replace('run: session', `run: session\n    metric: ${bad}`)), Error, bad);
   assert.doesNotThrow(() => validate(text.replace('[prepare]', '[align]')));
   assert.doesNotThrow(() => validate(text.replace('sync\n    brief: steps/a.md', 'sync')));
   for (const good of [
@@ -54,9 +51,49 @@ test('header checks format and references, not the path chosen by the author', (
     ['steps:', 'steps: ['], ['align', 'prepare'], ['align', 'A'], ['tool:sync', 'tool:unknown'],
     ['[prepare]', '[missing]'], ['brief: steps/a.md', ''], ['steps/a.md', 'steps/z.md'],
     ['1h5m', '0s'], ['1h5m', '1day'], ['evidence:green', 'note:abc'], ['file: notes.md', 'file: x, evidence: y'],
-    ['steps:', 'exclusive: 1\nsteps:'], ['steps:', 'branch: 0\nsteps:'], ['steps:', 'fits: {}\nsteps:'],
+    ['steps:', 'exclusive: 1\nsteps:'],
     ['steps:', 'done: {file: notes.md}\nsteps:'], ['steps:', 'done: [note:abc]\nsteps:'],
   ] as const) assert.throws(() => validate(text.replace(key, bad)), Error, bad);
+});
+
+test('business header and step fields are rejected unless registered via fields', () => {
+  const ticketMd = text
+    .replace('steps:', 'acceptance: required\nbranch: work/{seq}\nfits: {conf_paths: docs}\nsteps:')
+    .replace('budget: 1h5m', 'budget: 1h5m\n    metric: review\n    hub: {verbs: [file]}');
+  const bare = parseHeader(ticketMd, 'sample');
+  const bareErrors = authoringErrors(bare).join('\n');
+  for (const key of ['acceptance', 'branch', 'fits', 'metric', 'hub']) {
+    assert.match(bareErrors, new RegExp(key), `unregistered ${key} should be rejected`);
+  }
+  const ticket = validateHeader(ticketMd, ['steps/a.md'], 'sample', parseHeader, TICKET_LANE_FIELDS);
+  assert.deepEqual(authoringErrors(ticket, TICKET_LANE_FIELDS), []);
+  for (const metric of ['review', 'fixup', 'verification']) {
+    assert.equal(validateHeader(text.replace('run: session', `run: session\n    metric: ${metric}`), ['steps/a.md'], 'sample', parseHeader, TICKET_LANE_FIELDS).steps[0].metric, metric);
+  }
+  for (const bad of ['verify', 'schema', '']) {
+    assert.throws(() => validateHeader(text.replace('run: session', `run: session\n    metric: ${bad}`), ['steps/a.md'], 'sample', parseHeader, TICKET_LANE_FIELDS), Error, bad);
+  }
+  const reviewWithSubset = text.replace('owes:', 'metric: review\n    fields: {verdict: {in: [merge, redo], pass: [merge]}}\n    owes:');
+  assert.ok(validateHeader(reviewWithSubset, ['steps/a.md'], 'sample', parseHeader, TICKET_LANE_FIELDS).steps[0].fields?.verdict);
+  for (const bad of ['{verdict: {in: [ship, hold], pass: [ship]}}', '{verdict: {pass: [ship]}}']) {
+    assert.throws(
+      () => validateHeader(text.replace('owes:', `metric: review\n    fields: ${bad}\n    owes:`), ['steps/a.md'], 'sample', parseHeader, TICKET_LANE_FIELDS),
+      Error,
+      bad,
+    );
+  }
+  for (const [key, bad] of [['steps:', 'branch: 0\nsteps:'], ['steps:', 'fits: {}\nsteps:'], ['steps:', 'acceptance: maybe\nsteps:']] as const) {
+    assert.throws(() => validateHeader(text.replace(key, bad), ['steps/a.md'], 'sample', parseHeader, TICKET_LANE_FIELDS), Error, bad);
+  }
+  const customFields: LaneFields = {
+    header: { schedule: value => typeof value === 'string' && value.length > 0 ? undefined : 'schedule' },
+    step: { notify: { check: value => typeof value === 'boolean', forbidOnScript: true } },
+  };
+  const customMd = text.replace('steps:', 'schedule: weekly\nsteps:').replace('budget: 1h5m', 'budget: 1h5m\n    notify: true');
+  const custom = validateHeader(customMd, ['steps/a.md'], 'sample', parseHeader, customFields);
+  assert.deepEqual(authoringErrors(custom, customFields), []);
+  assert.throws(() => parseHeader(text.replace('steps:', 'schedule: 1\nsteps:'), 'sample', customFields), /schedule/);
+  assert.throws(() => parseHeader(text.replace('budget: 1h5m', 'budget: 1h5m\n    notify: yes'), 'sample', customFields), /prepare\.notify/);
 });
 
 test('claim freezes the exact lane and optional conflict brief; pinned reclaims ignore newer overrides', async t => {
@@ -121,9 +158,9 @@ test('shipped lanes name what a finished run must have, and a step owes each of 
     release: [{ evidence: 'release' }, { evidence: 'release-verify' }],
   };
   for (const [lane, done] of Object.entries(expected)) {
-    const header = parseHeader(await readFile(new URL(`${lane}/LANE.md`, root), 'utf8'), lane);
+    const header = parseHeader(await readFile(new URL(`${lane}/LANE.md`, root), 'utf8'), lane, TICKET_LANE_FIELDS);
     assert.deepEqual(header.done, done, lane);
-    assert.deepEqual(authoringErrors(header), [], lane);
+    assert.deepEqual(authoringErrors(header, TICKET_LANE_FIELDS), [], lane);
   }
 });
 

@@ -115,7 +115,13 @@ function main() {
       .map(block => block.text).join('');
     const trimmed = text.trim();
     if (trimmed.startsWith('permission-run ') || trimmed.startsWith('agents ')) return trimmed;
-    if (['rich', 'cancel', 'cancel-late', 'cancel-error', 'ignore-cancel', 'permission', 'permission-allow', 'permission-child', 'permission-persistent', 'permission-persistent-deny', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image', 'model-config'].includes(trimmed)) return trimmed;
+    const knownScenarios = [
+      'rich', 'cancel', 'cancel-late', 'cancel-error', 'ignore-cancel', 'permission', 'permission-allow',
+      'permission-child', 'permission-persistent', 'permission-persistent-deny', 'unknown-request', 'chunked',
+      'batch', 'exit', 'refusal', 'max-tokens', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay',
+      'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image', 'model-config',
+    ];
+    if (knownScenarios.includes(trimmed)) return trimmed;
     return config.scenario || 'normal';
   }
 
@@ -125,7 +131,9 @@ function main() {
     if (activePrompt?.scenario === 'ignore-cancel' || deaf) return;
     if (activePrompt?.scenario.startsWith('agents ')) {
       for (const [step, ...args] of afterCancel.splice(0)) agentSteps[step](...args);
-      for (const [id, name] of open) send(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: id, name: 'run_command', status: 'failed', title: name }));
+      for (const [id, name] of open) {
+        send(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: id, name: 'run_command', status: 'failed', title: name }));
+      }
     }
     if (activePrompt?.scenario === 'cancel-late') {
       setTimeout(() => {
@@ -143,9 +151,15 @@ function main() {
   }
 
   const brain = (...at) => join(homedir(), '.gemini', 'antigravity-cli', 'brain', at[0], '.system_generated', ...at.slice(1));
-  const put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); appendFileSync(path, text); };
-  const open = new Map(), afterCancel = [];
-  let deaf = false, letters = 0, answered;
+  const put = (path, text) => {
+    mkdirSync(dirname(path), { recursive: true });
+    appendFileSync(path, text);
+  };
+  const open = new Map();
+  const afterCancel = [];
+  let deaf = false;
+  let letters = 0;
+  let answered;
 
   function letter(to, sender, content, tool, age = 0) {
     const id = `${process.pid}-${String(1000 - ++letters)}`;
@@ -206,11 +220,16 @@ function main() {
 
   async function play(prompt) {
     for (const id of open.keys()) agentSteps.ran(...id.split(':'), 'failed');
+    let stopReason = 'end_turn';
     for (const [step, ...args] of JSON.parse(prompt.scenario.slice(7))) {
+      if (step === 'stopReason') {
+        stopReason = args[0];
+        continue;
+      }
       await agentSteps[step](...args);
       if (activePrompt !== prompt) return;
     }
-    finishPrompt({ stopReason: 'end_turn' });
+    finishPrompt({ stopReason });
   }
 
   function runPrompt(id, params) {
@@ -233,6 +252,11 @@ function main() {
     }
     if (scenario === 'refusal') {
       finishPrompt({ stopReason: 'refusal' });
+      return;
+    }
+    if (scenario === 'max-tokens') {
+      send(update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thought too long' } }));
+      finishPrompt({ stopReason: 'max_tokens' });
       return;
     }
     if (scenario === 'cancel' || scenario === 'cancel-late' || scenario === 'cancel-error') {

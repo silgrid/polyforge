@@ -1,7 +1,5 @@
 import type { SkillChange, SkillDraft, SkillsReply, SkillText, Versions } from '@polyforge/contract';
-import { hostJson } from '@polyforge/ui/kit/browser';
-import { createDraftStore, useDraftStore } from '../versions/draft-store.ts';
-import { createHeldTexts } from '../versions/held-texts.ts';
+import { createDraftStore, createHeldTexts, hostJson, useDraftStore } from '@polyforge/ui/kit/browser';
 
 export type { SkillText };
 export type SkillDraftField = 'name' | 'slug' | 'when' | 'text';

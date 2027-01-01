@@ -19,17 +19,35 @@ work in a workflow step or a task too. `pf help here` reads this host's station.
   only their flags, and `--full` says there is no such page. An unknown name
   exits 2; a missing page exits 1. `pf <verb> --help` and `-h` are the same as
   `pf help <verb>`.
-- `pf help here` — what this host has now: the projects bound in this workspace,
-  the saved agents (marked `[callable]` when 「会话可以自己派它」 is on), the
-  installed Harnesses and the workflow lanes with their one-line description.
-  The agent list is this host's setting; which agents this session may start is
-  rule 7 of the host's session rules. It reads only the local station's existing
-  reads (`/profiles`, `/agent/templates`, `/status?harnesses=1`), not AIHub, and
-  shows no keys, addresses or other hosts. In a workflow step a section the
-  station refuses says a workflow step has no permission to read it, and the
-  rest are still given; one section that fails names only its reason. When the
-  station is not running it says so and exits 1. `--json` carries the same
-  sections and reasons as the text.
+- `pf help here` — this host's live capability map, computed on the fly from the
+  station's `GET /host/here` (no AIHub call): bound projects (in this workspace,
+  or across all enabled workspaces when outside a workspace; a workflow step or
+  task agent sees only its own AIHub's projects), installed Harnesses, agents
+  (source: 内置 / 自定义 / AIHub, and status: 可派, 值守), skills (with source),
+  workflows (name and source; edited built-ins stay 内置, unsaved drafts are
+  omitted, no internal id), automations (source and 启用 / 停用), and topics
+  (emitters and listeners, including topics with only listeners). Each overview
+  item fits on one line (long text is truncated); when a kind has more than 10
+  items, the overview shows the first 10 and `pf help here <kind>` prints all of
+  them. The agent list is this host's setting; which agents this session may
+  start is rule 7 of the host's session rules. `pf help here <kind> <name-or-id>`
+  shows one item's details (`kind` is `agent`, `skill`, `workflow`, `automation`
+  or `topic`): models (with model and effort kept distinct), access, timers,
+  listening topics and dispatch command (omitted for liaison); skill slug, when,
+  source and read-only flag; workflow params, steps, done requirements and start
+  commands (`pf submit <wi>` for a ready bound ticket, or `pf workflow start`
+  when allowed; a broken workflow shows its masked error and no start commands);
+  automation schedule, status, topics and last run; topic emitters, listeners,
+  latest live event's top-level `data` keys or non-object type (never title or
+  values; trials excluded) and emit command. Returned values pass through the
+  host's secret masker; no prompts, openings, timer or listener text, skill
+  bodies, scripts, run logs, keys or other hosts are shown.
+  An unknown kind exits 2; an unknown name lists similar or same-kind names and
+  exits 1; a duplicate name lists ids to disambiguate and exits 1. Readable to
+  local users, sessions, workflow steps, task agents and ticket butlers. One
+  section that fails reports only its reason without hiding the rest. When the
+  station is not running it says so and exits 1. `--json` prints the structured
+  report (or the matched item) as JSON.
 
 `pf help extensions` lists every user extension point and where it is documented
 (`docs/extending.md`).

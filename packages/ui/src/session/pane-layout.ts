@@ -1,9 +1,13 @@
 import type { Session } from '@polyforge/contract';
 import { baseName, basePort, previewTarget } from '../kit/preview-link.ts';
+import {
+  collapsedPaneWidth, dividerSize, minPaneHeight, minSize, placePanes, resizeColumns, syncShownColumns,
+} from './pane-geometry.ts';
+import type { DividerPlacement, Placement } from './pane-geometry.ts';
 
 export const maxPanes = 4;
-export const dividerSize = 1;
-export const minPaneHeight = 230;
+export { collapsedPaneWidth, dividerSize, minPaneHeight, minSize, placePanes };
+export type { DividerPlacement, Placement };
 
 export type Axis = 'columns' | 'rows';
 export type WebTab = { kind: 'web'; id: string; base: string; path: string; title: string; loads: number };
@@ -18,7 +22,7 @@ export function webTab(address: string): WebTab | undefined {
   const target = previewTarget(address);
   return target && { kind: 'web', id: `web:${basePort(target.base) ?? target.base}`, ...target, title: baseName(target.base), loads: 0 };
 }
-export type Pane = { kind: 'pane'; id: number; tabs: Tab[]; active?: string };
+export type Pane = { kind: 'pane'; id: number; tabs: Tab[]; active?: string; collapsed?: boolean };
 export type Split = { kind: 'split'; id: number; axis: Axis; ratio: number; even: boolean; first: PaneNode; second: PaneNode };
 export type PaneNode = Pane | Split;
 export type PaneLayout = { tree: PaneNode; selected: number; nextId: number; reveal: number };
@@ -27,6 +31,8 @@ export type PaneAction =
   | { type: 'reset' }
   | { type: 'restore'; layout: PaneLayout }
   | { type: 'select'; pane: number }
+  | { type: 'collapse'; pane: number; width?: number; minPaneWidth?: number }
+  | { type: 'expand'; pane: number }
   | { type: 'open'; row: Tab; pane?: number; fallbackToSelected?: boolean; after?: string }
   | { type: 'web-page'; id: string; path: string; title?: string; reload?: boolean }
   | { type: 'replace'; id: string; row: Session; pane: number }
@@ -34,7 +40,7 @@ export type PaneAction =
   | { type: 'move'; id: string } & TabPlace
   | { type: 'split'; pane: number; axis: Axis }
   | { type: 'merge'; pane: number }
-  | { type: 'resize'; split: number; ratio: number }
+  | { type: 'resize'; split: number; ratio: number; width?: number; minPaneWidth?: number }
   | { type: 'refresh'; rows: Map<string, Session> };
 
 const emptyPane = (id: number): Pane => ({ kind: 'pane', id, tabs: [] });
@@ -42,6 +48,49 @@ export const initialPaneLayout: PaneLayout = { tree: emptyPane(0), selected: 0, 
 
 export function listPanes(node: PaneNode): Pane[] {
   return node.kind === 'pane' ? [node] : [...listPanes(node.first), ...listPanes(node.second)];
+}
+
+export function collapsiblePanes(tree: PaneNode): Set<number> {
+  const ids = new Set<number>();
+  function visit(node: PaneNode) {
+    if (node.kind === 'pane') {
+      ids.add(node.id);
+      return;
+    }
+    if (node.axis !== 'columns') return;
+    visit(node.first);
+    visit(node.second);
+  }
+  visit(tree);
+  return ids;
+}
+
+export function rightmostPaneId(tree: PaneNode): number | undefined {
+  if (tree.kind === 'pane') return tree.id;
+  if (tree.axis !== 'columns') return undefined;
+  return rightmostPaneId(tree.second);
+}
+
+function uncollapsePane(pane: Pane): Pane {
+  if (!pane.collapsed) return pane;
+  const { collapsed: _, ...open } = pane;
+  return open;
+}
+
+function clearCollapsed(node: PaneNode, ids: ReadonlySet<number>): PaneNode {
+  if (node.kind === 'pane') return ids.has(node.id) ? uncollapsePane(node) : node;
+  const first = clearCollapsed(node.first, ids);
+  const second = clearCollapsed(node.second, ids);
+  return first === node.first && second === node.second ? node : { ...node, first, second };
+}
+
+function normalizeCollapsed(tree: PaneNode): PaneNode {
+  const panes = listPanes(tree);
+  const allowed = panes.length > 1 ? collapsiblePanes(tree) : new Set<number>();
+  const invalid = new Set(panes.filter(pane => pane.collapsed && !allowed.has(pane.id)).map(pane => pane.id));
+  const cleaned = invalid.size ? clearCollapsed(tree, invalid) : tree;
+  const after = listPanes(cleaned);
+  return after.some(pane => !pane.collapsed) ? cleaned : clearCollapsed(cleaned, new Set([after[0].id]));
 }
 
 export function tabStep(panes: Pane[], pane: number, index: number, step: -1 | 1): TabPlace | undefined {
@@ -107,6 +156,34 @@ function updateWebTab(node: PaneNode, action: Extract<PaneAction, { type: 'web-p
   return { ...node, tabs: node.tabs.with(index, { ...tab, path, title: title ?? tab.title, loads: tab.loads + (reload ? 1 : 0) }) };
 }
 
+function collapsePane(layout: PaneLayout, panes: Pane[], pane: Pane, width?: number, minPaneWidth?: number): PaneLayout {
+  if (pane.collapsed || panes.length <= 1 || !collapsiblePanes(layout.tree).has(pane.id)) return layout;
+  if (panes.filter(item => !item.collapsed).length <= 1) return layout;
+  const index = panes.indexOf(pane);
+  const nextSelected = layout.selected === pane.id
+    ? (panes.slice(index + 1).find(item => !item.collapsed) ?? panes.slice(0, index).findLast(item => !item.collapsed))!.id
+    : layout.selected;
+  const base = width !== undefined && minPaneWidth !== undefined ? syncShownColumns(layout.tree, width, minPaneWidth) : layout.tree;
+  return { ...layout, tree: updateNode(base, pane.id, () => ({ ...pane, collapsed: true })), selected: nextSelected };
+}
+
+function expandPane(layout: PaneLayout, pane: Pane): PaneLayout {
+  if (!pane.collapsed) return layout.selected === pane.id ? layout : { ...layout, selected: pane.id };
+  return { ...layout, tree: updateNode(layout.tree, pane.id, () => uncollapsePane(pane)), selected: pane.id, reveal: layout.reveal + 1 };
+}
+
+function mergePane(layout: PaneLayout, panes: Pane[], pane: Pane): PaneLayout {
+  const index = panes.indexOf(pane);
+  if (index === 0) return layout;
+  const neighbor = panes[index + 1] ?? panes[index - 1];
+  const merged = updateNode(layout.tree, neighbor.id, () => ({
+    ...uncollapsePane(neighbor),
+    tabs: [...neighbor.tabs, ...pane.tabs],
+    active: neighbor.active ?? pane.active,
+  }));
+  return { ...layout, selected: neighbor.id, reveal: layout.reveal + 1, tree: dropPane(merged, pane.id)! };
+}
+
 export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout {
   const { tree, selected, nextId, reveal } = layout;
   if (action.type === 'reset') return initialPaneLayout;
@@ -121,7 +198,8 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
   if (action.type === 'replace') {
     const owner = listPanes(tree).find(item => item.tabs.some(row => row.id === action.id));
     if (!owner) return reducePanes(layout, { type: 'open', row: action.row, pane: action.pane, fallbackToSelected: true });
-    const shown = owner.active === action.id, there = listPanes(tree).find(item => item.tabs.some(row => row.id === action.row.id));
+    const shown = owner.active === action.id;
+    const there = listPanes(tree).find(item => item.tabs.some(row => row.id === action.row.id));
     if (there) {
       const closed = reducePanes(layout, { type: 'close-tab', pane: owner.id, id: action.id });
       const next = shown && (owner === there || owner.id === selected) ? reducePanes(closed, { type: 'open', row: action.row }) : closed;
@@ -132,6 +210,10 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
     return { ...layout, tree: updated, reveal: reveal + Number(shown) };
   }
   if (action.type === 'resize') {
+    if (action.width !== undefined && action.minPaneWidth !== undefined) {
+      const updated = resizeColumns(tree, action.split, action.ratio, action.width, action.minPaneWidth);
+      if (updated) return updated === tree ? layout : { ...layout, tree: updated };
+    }
     const ratio = Math.max(20, Math.min(80, Math.round(action.ratio)));
     const resized = updateNode(tree, action.split, node => node.kind === 'split' && node.ratio !== ratio
       ? { ...node, ratio, even: false } : node);
@@ -143,13 +225,17 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
     (action.type === 'open' && action.fallbackToSelected ? panes.find(item => item.id === selected) : undefined);
   if (!pane) return layout;
   switch (action.type) {
-    case 'select': return selected === pane.id ? layout : { ...layout, selected: pane.id };
+    case 'select':
+    case 'expand':
+      return expandPane(layout, pane);
+    case 'collapse':
+      return collapsePane(layout, panes, pane, action.width, action.minPaneWidth);
     case 'open': {
       const existing = panes.find(item => item.tabs.some(row => row.id === action.row.id));
       const owner = existing ?? pane;
       const after = action.after === undefined ? -1 : owner.tabs.findIndex(row => row.id === action.after);
       const tabs = existing ? owner.tabs : after < 0 ? [...owner.tabs, action.row] : owner.tabs.toSpliced(after + 1, 0, action.row);
-      const updated = updateNode(tree, owner.id, () => ({ ...owner, tabs, active: action.row.id }));
+      const updated = updateNode(tree, owner.id, () => ({ ...uncollapsePane(owner), tabs, active: action.row.id }));
       return { ...layout, tree: updated, selected: owner.id, reveal: reveal + 1 };
     }
     case 'close-tab': {
@@ -157,7 +243,11 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
       if (index < 0) return layout;
       const active = pane.active === action.id ? (pane.tabs[index + 1] ?? pane.tabs[index - 1])?.id : pane.active;
       const tabs = pane.tabs.filter(row => row.id !== action.id);
-      return { ...layout, selected: pane.id, tree: updateNode(tree, pane.id, () => ({ ...pane, tabs, active })) };
+      return {
+        ...layout,
+        selected: pane.collapsed ? selected : pane.id,
+        tree: updateNode(tree, pane.id, () => ({ ...pane, tabs, active })),
+      };
     }
     case 'move': {
       const from = panes.find(item => item.tabs.some(row => row.id === action.id));
@@ -165,8 +255,14 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
       const at = from.tabs.findIndex(row => row.id === action.id);
       const index = from === pane && at < action.index ? action.index - 1 : action.index;
       const closed = reducePanes(layout, { type: 'close-tab', pane: from.id, id: action.id });
-      return { ...closed, selected: pane.id, reveal: reveal + 1, tree: updateNode(closed.tree, pane.id, node => node.kind === 'pane'
-        ? { ...node, tabs: node.tabs.toSpliced(index, 0, from.tabs[at]), active: action.id } : node) };
+      return {
+        ...closed,
+        selected: pane.id,
+        reveal: reveal + 1,
+        tree: updateNode(closed.tree, pane.id, node => node.kind === 'pane'
+          ? { ...uncollapsePane(node), tabs: node.tabs.toSpliced(index, 0, from.tabs[at]), active: action.id }
+          : node),
+      };
     }
     case 'split': {
       if (panes.length >= maxPanes) return layout;
@@ -177,54 +273,26 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
       return { ...layout, selected: added.id, nextId: nextId + 2, reveal: reveal + 1,
         tree: group ? updateNode(updated, group.id, node => balance(node, action.axis)) : updated };
     }
-    case 'merge': {
-      const index = panes.indexOf(pane);
-      if (index === 0) return layout;
-      const neighbor = panes[index + 1] ?? panes[index - 1];
-      const merged = updateNode(tree, neighbor.id, () => ({ ...neighbor, tabs: [...neighbor.tabs, ...pane.tabs], active: neighbor.active ?? pane.active }));
-      return { ...layout, selected: neighbor.id, reveal: reveal + 1, tree: dropPane(merged, pane.id) ?? tree };
-    }
+    case 'merge':
+      return mergePane(layout, panes, pane);
   }
-}
-
-type Rect = { left: number; top: number; width: number; height: number };
-type Placement = { node: Pane; rect: Rect } | { node: Split; rect: Rect; length: number; origin: number };
-
-export function minSize(node: PaneNode, axis: Axis, paneWidth: number): number {
-  if (node.kind === 'pane') return axis === 'columns' ? paneWidth : minPaneHeight;
-  const first = minSize(node.first, axis, paneWidth);
-  const second = minSize(node.second, axis, paneWidth);
-  return axis === node.axis ? first + dividerSize + second : Math.max(first, second);
-}
-
-export function placePanes(tree: PaneNode, width: number, height: number, paneWidth: number): Placement[] {
-  const items: Placement[] = [];
-  function place(node: PaneNode, rect: Rect) {
-    if (node.kind === 'pane') {
-      items.push({ node, rect });
-      return;
-    }
-    const [position, size] = node.axis === 'columns' ? ['left', 'width'] as const : ['top', 'height'] as const;
-    const length = rect[size];
-    const available = length - dividerSize;
-    const requested = node.even ? (length + dividerSize) * node.ratio / 100 - dividerSize : available * node.ratio / 100;
-    const first = Math.max(minSize(node.first, node.axis, paneWidth), Math.min(requested, available - minSize(node.second, node.axis, paneWidth)));
-    place(node.first, { ...rect, [size]: first });
-    items.push({ node, rect: { ...rect, [position]: rect[position] + first, [size]: dividerSize }, length: available, origin: rect[position] });
-    place(node.second, { ...rect, [position]: rect[position] + first + dividerSize, [size]: available - first });
-  }
-  place(tree, { left: 0, top: 0, width, height });
-  return items;
 }
 
 export type SavedPaneNode =
-  | { kind: 'pane'; id: number; tabs: string[]; active?: string }
+  | { kind: 'pane'; id: number; tabs: string[]; active?: string; collapsed?: boolean }
   | { kind: 'split'; id: number; axis: Axis; ratio: number; even: boolean; first: SavedPaneNode; second: SavedPaneNode };
 export type SavedPaneLayout = { tree: SavedPaneNode; selected: number; nextId: number };
 
 function saveNode(node: PaneNode): SavedPaneNode {
-  if (node.kind === 'pane') return { kind: 'pane', id: node.id, tabs: node.tabs.map(row => isWebTab(row) ? `${row.id}${row.path}` : row.id),
-    ...(node.active ? { active: node.active } : {}) };
+  if (node.kind === 'pane') {
+    return {
+      kind: 'pane',
+      id: node.id,
+      tabs: node.tabs.map(row => isWebTab(row) ? `${row.id}${row.path}` : row.id),
+      ...(node.active ? { active: node.active } : {}),
+      ...(node.collapsed ? { collapsed: true } : {}),
+    };
+  }
   return { kind: 'split', id: node.id, axis: node.axis, ratio: node.ratio, even: node.even, first: saveNode(node.first), second: saveNode(node.second) };
 }
 
@@ -263,17 +331,28 @@ export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): P
       }
       const shown = rows.get(node.active as string)?.id ?? node.active;
       const active = tabs.find(row => row.id === shown)?.id ?? tabs[0]?.id;
-      return { kind: 'pane', id: node.id, tabs, ...(active ? { active } : {}) };
+      return {
+        kind: 'pane',
+        id: node.id,
+        tabs,
+        ...(active ? { active } : {}),
+        ...(node.collapsed === true ? { collapsed: true } : {}),
+      };
     }
     if (node.kind !== 'split' || (node.axis !== 'columns' && node.axis !== 'rows') || typeof node.even !== 'boolean' ||
-        typeof node.ratio !== 'number' || !(node.ratio >= 20 && node.ratio <= 80)) return undefined;
+        typeof node.ratio !== 'number' || !(node.ratio > 0 && node.ratio < 100)) return undefined;
     const first = restore(node.first, depth + 1);
     const second = first && restore(node.second, depth + 1);
     return second && { kind: 'split', id: node.id, axis: node.axis, ratio: node.ratio, even: node.even, first, second };
   }
   const root = restore(tree, 0);
   if (!root) return undefined;
-  const all = listPanes(root);
-  return { tree: root, selected: all.find(pane => pane.id === selected)?.id ?? all[0].id,
-    nextId: Math.max(validId(nextId) ? nextId : 0, Math.max(...ids) + 1), reveal: 0 };
+  const normalized = normalizeCollapsed(root);
+  const open = listPanes(normalized).filter(pane => !pane.collapsed);
+  return {
+    tree: normalized,
+    selected: open.find(pane => pane.id === selected)?.id ?? open[0].id,
+    nextId: Math.max(validId(nextId) ? nextId : 0, Math.max(...ids) + 1),
+    reveal: 0,
+  };
 }

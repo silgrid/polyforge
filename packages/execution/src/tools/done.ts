@@ -1,8 +1,8 @@
 import { PfError } from '@polyforge/kernel';
-import { LANE_VERDICTS, scriptOf, type LaneStep } from '@polyforge/contract';
+import { LANE_VERDICTS, type LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import {
-  checkDone as check, checkKey, commandText, factsOf, failedEvidence, handoffs, isFresh, laneItems, lastRound,
+  checkDone as check, checkKey, commandText, factsOf, failedEvidence, handoffs, isFresh, laneItems,
   oweKey, oweParts, ownerReply, passed, settle, type Evidence, type Facts, type Item, type RunParts,
 } from '@polyforge/workflow/host';
 import { ticketWords } from '../butler/words.ts';
@@ -30,38 +30,38 @@ export function staleHeads({ current }: Facts, last: Evidence): string {
 
 export function ticketCheckFields(step: LaneStep | undefined, header: Record<string, string>) {
   const allowed = LANE_VERDICTS as readonly string[];
-  if (step?.metric === 'review' && !step.fields?.verdict?.in && header.verdict && !allowed.includes(header.verdict)) {
+  if (step?.metric === 'review' && header.verdict && !allowed.includes(header.verdict)) {
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'Invalid verdict');
   }
 }
 
+export function ticketFieldPass(name: string, value: string, step: LaneStep | undefined): string | undefined {
+  if (name === 'verdict' && !step?.fields?.verdict?.pass && value === 'redo') return '评审结论是 redo';
+}
+
 function planEvidence(facts: Facts, key: string, step: string, planned: Planned): Item {
-  if (planned.unconfigured.length) return { key, why: noChecksWhy(facts.run, planned.unconfigured) };
-  if (!planned.commands.length) return { key, note: '当前计划里没有要跑的命令' };
+  const why: string[] = [];
+  if (planned.unconfigured.length) why.push(noChecksWhy(facts.run, planned.unconfigured));
+  if (!planned.commands.length) {
+    return why.length ? { key, why: why.join('；') } : { key, note: '当前计划里没有要跑的命令' };
+  }
   const ran = facts.rows.filter(e => e.label === oweParts(key).name);
   const fresh = ran.filter(e => isFresh(facts.current.version, rowVersion(e)));
-  if (!fresh.length) return { key, why: ran.length ? staleHeads(facts, ran.at(-1)!) : `步骤 ${step} 没有跑过` };
+  if (!fresh.length) {
+    why.push(ran.length ? staleHeads(facts, ran.at(-1)!) : `步骤 ${step} 没有跑过`);
+    return { key, why: why.join('；') };
+  }
   const last = new Map(fresh.map(e => [checkKey(e), e]));
-  const why = planned.commands.flatMap(c => {
+  for (const c of planned.commands) {
     const row = last.get(checkKey(c));
-    return !row ? [`${commandText(c.argv)} 没跑（仓 ${c.repo}）`] : passed(row) ? [] : [failedEvidence(facts, row, repoLabel)];
-  });
+    if (!row) why.push(`${commandText(c.argv)} 没跑（仓 ${c.repo}）`);
+    else if (!passed(row)) why.push(failedEvidence(facts, row, repoLabel));
+  }
   return { key, ...(why.length && { why: why.join('；') }) };
 }
 
 export async function ticketJudge(facts: Facts, key: string, taken: readonly LaneStep[]): Promise<Item | undefined> {
   const { kind, name } = oweParts(key);
-  if (kind === 'handoff' && name === 'verdict') {
-    const ids = new Set(taken.map(s => s.id));
-    const programs = new Set(taken.filter(scriptOf).map(s => s.id));
-    const last = handoffs(facts.dir).findLast(h =>
-      ids.has(h.step) && (!programs.has(h.step) || h.round === lastRound(facts.run.wi, facts.ledger, id => id === h.step)));
-    const spec = last ? taken.find(s => s.id === last.step) : undefined;
-    if (last?.status === 'done' && last.header.verdict === 'redo' && spec?.metric === 'review' && !spec.fields?.verdict?.pass) {
-      return { key, why: '评审结论是 redo' };
-    }
-    return undefined;
-  }
   if (kind !== 'evidence') return undefined;
   let planned: Planned | undefined;
   try { planned = await planFor(facts.run, facts.dir, taken[0]?.id ?? '', name); }
@@ -109,6 +109,7 @@ export function checkDone(options: ToolOptions, input: Parameters<typeof check>[
     stamp: stampOf,
     rowVersion,
     judge: ticketJudge,
+    fieldPass: ticketFieldPass,
     where: repoLabel,
     stale: staleHeads,
     owed: ticketOwes(options),
@@ -123,7 +124,9 @@ export async function checkMerge(options: ToolOptions, run: Run, { step, repos, 
   const before = steps.slice(0, steps.findIndex(s => s.id === step));
   const keys = done.map(oweKey).filter(key => before.some(s => owesOf(s).includes(key)));
   const currentHeads = headsOf(facts.current);
-  const planned = await laneItems({ judge: ticketJudge, rowVersion, where: repoLabel, stale: staleHeads, words: ticketWords }, facts, keys, before);
+  const planned = await laneItems({
+    judge: ticketJudge, fieldPass: ticketFieldPass, rowVersion, where: repoLabel, stale: staleHeads, words: ticketWords,
+  }, facts, keys, before);
   const proofs = repos.map(name => proof(facts, name, [currentHeads[name]!.head], '要合入的提交'));
   const items = [...planned, ...proofs];
   return settle(items, perOwner).waived;

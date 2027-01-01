@@ -122,10 +122,14 @@ test('every reason the host ends a step with reads in Chinese', () => {
     const source = readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
     return patterns.flatMap(pattern => { const found = [...source.matchAll(pattern)].map(match => match[1]!); assert.ok(found.length, `${file} ${pattern}`); return found; });
   };
+  const endCauses = written('packages/session/src/service/turns.ts', /const endCause = ([^;\n]+);/g)
+    .flatMap(expr => [...expr.matchAll(/'([^']+)'/g)].map(match => match[1]!));
+  assert.ok(endCauses.length >= 2);
   const causes = new Set([
     ...written('packages/session/src/supervise/contract.ts', /const Cause\w+ = '([^']+)'/g),
     ...written('packages/session/src/exit-cause.ts', /const Fail\w+ = '([^']+)'/g, /'(exit_\w+)'/g),
-    ...written('packages/session/src/service/turns.ts', /cause \?\? '([^']+)'/g, /\? '(aborted)'/g, /exitCause \?\? '([^']+)'/g),
+    ...endCauses,
+    ...written('packages/session/src/service/turns.ts', /\? '(aborted)'/g, /exitCause \?\? '([^']+)'/g),
     ...written('packages/workflow/src/engine/start.ts', /cause: '([^']+)'/g, /startupExit \?\? '([^']+)'/g),
     ...written('packages/workflow/src/engine/guard.ts', /cause: '([^']+)'/g),
     ...written('packages/workflow/src/engine/script.ts', /cause: '([^']+)'/g, /stopJob\(job, '([^']+)'\)/g),

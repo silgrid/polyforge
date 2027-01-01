@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { LANE_AGENT_FILE, LANE_TRIAL_FILE, scriptOf, type LaneFiles, type LaneHeader, type LaneVersionRecord, type ShareMark, type ShareOrigin } from '@polyforge/contract';
+import { LANE_AGENT_FILE, LANE_TRIAL_FILE, scriptOf, type LaneFields, type LaneFiles, type LaneHeader, type LaneVersionRecord, type ShareMark, type ShareOrigin } from '@polyforge/contract';
 import { errorText, writeAsync } from '@polyforge/kernel';
 import { parseAgent } from '../model/agent.ts';
 import { laneName, parseHeader, relativeFile, validateHeader } from '../model/header.ts';
@@ -62,9 +62,9 @@ export function contentHash(files: LaneFiles) {
   return 'sha256:' + hash.digest('hex');
 }
 
-export async function loadLane(dir: string, name: string, shared?: string): Promise<LaneFiles> {
+export async function loadLane(dir: string, name: string, shared?: string, fields?: LaneFields): Promise<LaneFiles> {
   const md = await readFile(join(dir, 'LANE.md'), 'utf8');
-  const header = parseHeader(md, name);
+  const header = parseHeader(md, name, fields);
   const files: LaneFiles = { 'LANE.md': md, ...(header.steps.some(scriptOf) && await readTreeFiles(join(dir, 'scripts'), 'scripts')) };
   for (const { brief } of header.steps) {
     if (!brief) continue;
@@ -92,14 +92,14 @@ export function withTrial(files: LaneFiles, trial: string | undefined): LaneFile
   return trial === undefined ? files : { ...files, [LANE_TRIAL_FILE]: trial };
 }
 
-export function validateLaneFiles(name: string, files: LaneFiles, read = parseHeader) {
+export function validateLaneFiles(name: string, files: LaneFiles, read = parseHeader, fields?: LaneFields) {
   if (!files || typeof files['LANE.md'] !== 'string') throw new Error('LANE.md is missing');
   for (const path of Object.keys(files)) {
     relativeFile(path);
     if (typeof files[path] !== 'string') throw new Error(`文件内容不是文本：${path}`);
   }
   parseAgent(files[LANE_AGENT_FILE]);
-  return validateHeader(files['LANE.md'], Object.keys(files), name, read);
+  return validateHeader(files['LANE.md'], Object.keys(files), name, read, fields);
 }
 
 const ORIGIN_FIELDS = ['hub', 'user', 'item', 'by', 'version', 'at', 'hash'] as const;
@@ -220,7 +220,7 @@ export function latestVersion(entry: LaneManifestEntry | undefined): LaneVersion
 }
 
 export function nextVersionLabel(versions: readonly LaneVersionRecord[], now = new Date()): string {
-  const day = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
+  const day = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
   const prefix = `${day}.`;
   let highest = 0;
   for (const version of versions) {
@@ -275,11 +275,11 @@ export async function writeContent(root: string, files: LaneFiles): Promise<stri
   return hash;
 }
 
-export async function readContent(root: string, hash: string, name: string): Promise<LaneFiles | null> {
+export async function readContent(root: string, hash: string, name: string, fields?: LaneFields): Promise<LaneFiles | null> {
   if (!/^sha256:[0-9a-f]{64}$/.test(hash)) return null;
   const dir = contentPath(root, hash);
   if (!existsSync(join(dir, 'LANE.md'))) return null;
-  return loadLane(dir, name);
+  return loadLane(dir, name, undefined, fields);
 }
 
 export async function readTreeFiles(dir: string, prefix = '', out: LaneFiles = {}): Promise<LaneFiles> {
@@ -318,14 +318,14 @@ export async function customDirNames(root: string) {
 }
 
 const PENDING_DIR = /^\.(.+)\.(\d+\.[0-9a-f]{8})\.(tmp|old|del)$/;
-async function validLaneDir(root: string, dir: string, name: string) {
+async function validLaneDir(root: string, dir: string, name: string, fields?: LaneFields) {
   try {
-    const files = await loadLane(dir, name, root);
-    validateHeader(files['LANE.md'], Object.keys(files), name);
+    const files = await loadLane(dir, name, root, fields);
+    validateHeader(files['LANE.md'], Object.keys(files), name, parseHeader, fields);
     return true;
   } catch { return false; }
 }
-export async function recoverCustomDirs(root: string) {
+export async function recoverCustomDirs(root: string, fields?: LaneFields) {
   if (!existsSync(root)) return;
   const groups = new Map<string, Map<string, { tmp?: string; old?: string }>>();
   for (const entry of await readdir(root, { withFileTypes: true })) {
@@ -351,14 +351,14 @@ export async function recoverCustomDirs(root: string) {
     let restored: string | undefined;
     const cleanup = async () => { for (const e of entries) if (e.path !== restored) await rm(e.path, { recursive: true, force: true }); };
     if (existsSync(target)) {
-      if (await validLaneDir(root, target, name)) await cleanup();
+      if (await validLaneDir(root, target, name, fields)) await cleanup();
       else errors.push(`lane ${name}: target is unreadable; pending replacement kept`);
       continue;
     }
     const olds = entries.filter(e => e.kind === 'old').sort((a, b) => b.suffix.localeCompare(a.suffix));
     if (!olds.length) {
       for (const tmpEntry of entries.filter(e => e.kind === 'tmp')) {
-        if (!await validLaneDir(root, tmpEntry.path, name)) continue;
+        if (!await validLaneDir(root, tmpEntry.path, name, fields)) continue;
         try { await rename(tmpEntry.path, target); restored = tmpEntry.path; break; } catch {}
       }
       await cleanup();
@@ -366,7 +366,7 @@ export async function recoverCustomDirs(root: string) {
     }
     let failure = '';
     for (const candidate of olds) {
-      if (!await validLaneDir(root, candidate.path, name)) { failure = `${candidate.path}: invalid lane content`; continue; }
+      if (!await validLaneDir(root, candidate.path, name, fields)) { failure = `${candidate.path}: invalid lane content`; continue; }
       try { await rename(candidate.path, target); restored = candidate.path; failure = ''; break; }
       catch (err) { failure = `${candidate.path}: ${errorText(err)}`; break; }
     }

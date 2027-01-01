@@ -171,14 +171,37 @@ test('a handoff field counts from the last done handoff, and a redo verdict does
   await w.closed(['- 有 handoff:verdict', wrapped]);
 });
 
-test('step fields on a ticket step override the default review verdict rules, and new rows keep heads beside version and passed', async t => {
+test('a custom lane step owing verdict without metric or fields still refuses redo', async t => {
   const customSteps: LaneHeader['steps'] = [
-    { id: 'judge', run: 'session', brief: 'judge.md', metric: 'review', owes: [{ handoff: 'verdict' }], fields: { verdict: { in: ['ship', 'hold'], pass: ['ship'] } } },
+    { id: 'judge', run: 'session', brief: 'judge.md', owes: [{ handoff: 'verdict' }] },
+  ];
+  const w = world(t, { format: 1, lane: 'demo', summary: 'example', done: [{ handoff: 'verdict' }], steps: customSteps },
+    { workItem: async () => ({ attrs: { wrap_report: { summary: 'ok' } } }) });
+  await w.start();
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'judge' });
+  await w.tools.call(w.worker, '/step/handoff', { status: 'done', body: '---\nverdict: redo\n---\nagain' });
+  await assert.rejects(
+    w.tools.call({ kind: 'butler', wi: w.wi }, '/run/decide', { wi: w.wi, action: 'done', why: 'try', expect: w.guard.get(w.wi) }),
+    /评审结论是 redo/,
+  );
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'judge' });
+  await w.tools.call(w.worker, '/step/handoff', { status: 'done', body: '---\nverdict: accept\n---\nok' });
+  const done = await w.tools.call({ kind: 'butler', wi: w.wi }, '/run/decide', { wi: w.wi, action: 'done', why: 'ok', expect: w.guard.get(w.wi) }) as { run: { status: string } };
+  assert.equal(done.run.status, 'done');
+});
+
+test('step fields on a regular step define custom values, review keeps the three verdicts, and new rows keep heads beside version and passed', async t => {
+  const customSteps: LaneHeader['steps'] = [
+    { id: 'judge', run: 'session', brief: 'judge.md', owes: [{ handoff: 'verdict' }], fields: { verdict: { in: ['ship', 'hold'], pass: ['ship'] } } },
+    { id: 'review', run: 'session', brief: 'review.md', metric: 'review', owes: [{ handoff: 'verdict' }] },
     { id: 'prove', run: 'session', brief: 'prove.md', owes: [{ evidence: 'suite' }] },
   ];
   const w = world(t, { format: 1, lane: 'demo', summary: 'example', done: [{ handoff: 'verdict' }, { evidence: 'suite' }], steps: customSteps },
     { workItem: async () => ({ attrs: { wrap_report: { summary: 'ok' } } }) });
   await w.start();
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'review' });
+  await assert.rejects(w.tools.call(w.worker, '/step/handoff', { status: 'done', body: '---\nverdict: ship\n---\nno' }), /Invalid verdict/);
+  await w.tools.call(w.worker, '/step/handoff', { status: 'done', body: '---\nverdict: merge\n---\nok' });
   await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'judge' });
   await assert.rejects(w.tools.call(w.worker, '/step/handoff', { status: 'done', body: '---\nverdict: merge\n---\nno' }), /Invalid verdict/);
   const handed = await w.tools.call(w.worker, '/step/handoff', { status: 'done', body: '---\nverdict: hold\n---\nwait' }) as unknown as { version?: string; heads: Record<string, { head: string }> };

@@ -13,6 +13,8 @@ export * from '../file-link.ts';
 export * from '../format.ts';
 export * from '../host-login.ts';
 export * from '../image-zoom.ts';
+export * from '../library/draft-store.ts';
+export * from '../library/held-texts.ts';
 export * from '../library/library.ts';
 export * from '../markdown-list-continuation.ts';
 export { roveFocus, useMenu } from '../menu.ts';

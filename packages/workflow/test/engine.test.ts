@@ -10,7 +10,7 @@ import { until } from './stand-ins.ts';
 const header = { lane: 'note', max_rework: 1,
   done: [{ file: 'artifacts/note.md' }, { handoff: 'verdict' }, { evidence: 'words' }],
   steps: [{ id: 'write', run: 'session', brief: 'write.md', owes: [{ file: 'artifacts/note.md' }, { evidence: 'words' }] },
-    { id: 'check', run: 'session', brief: 'check.md', owes: [{ handoff: 'verdict' }], fields: { verdict: { in: ['merge', 'redo'], pass: ['merge'] } } }] };
+    { id: 'check', run: 'session', brief: 'check.md', owes: [{ handoff: 'verdict' }] }] };
 const lane: LaneSnapshot = { project, repos: [], header };
 
 const verdict = (word: string) => `---\nverdict: ${word}\n---\nRead it.`;
@@ -37,7 +37,7 @@ test('a run goes from its first step to done with neither ticket nor AIHub, over
   assert.equal(on.calls.filter(call => call.startsWith('start ')).length, 2);
   await e.handoff('check', 'done', verdict('redo'));
   await e.turn('step.handed_off', async () => {
-    await assert.rejects(e.decide('done', 'try'), /缺 3 项/);
+    await assert.rejects(e.decide('done', 'try'), /缺 2 项/);
     await e.decide('rework', 'again', { target: 'write' });
     await e.dispatch('write', { resume: true });
   });
@@ -110,6 +110,21 @@ test('a run is read where its owner keeps it, not under the root', async t => {
   await e.die();
 });
 
+test('a run without repositories need not say so', async t => {
+  const on = stage(t), e = engine(on), butler = { kind: 'butler' } as const;
+  await e.guard.open(id, { project, header }, {});
+  await e.dispatch('write');
+  const shown = await e.call(butler, '/run/show', { wi: id }) as { step: string; heads?: object };
+  assert.deepEqual([shown.step, shown.heads], ['write', undefined]);
+  await assert.rejects(e.call({ kind: 'step', wi: id, session: 's1' }, '/step/run', { phase: 'begin', argv: ['wc'], repo: 'none' }), /Unknown repository: none/);
+  await e.counts(1);
+  await e.handoff('write', 'done', 'Written.');
+  await e.call(butler, '/run/check', { wi: id, step: 'write' });
+  await assert.rejects(e.decide('done', 'try'), /wc 没通过（退出码 1/);
+  await e.die();
+});
+
+
 test('a run resolves command cwd and display label through caller hooks', async t => {
   const on = stage(t);
   const e = engine(on, {
@@ -123,8 +138,7 @@ test('a run resolves command cwd and display label through caller hooks', async 
   const butler = { kind: 'butler' } as const;
   await e.guard.open(id, { project, header }, {});
   await e.dispatch('write');
-  const shown = await e.call(butler, '/run/show', { wi: id }) as { step: string; heads?: object };
-  assert.deepEqual([shown.step, shown.heads], ['write', undefined]);
+
   await assert.rejects(
     e.call({ kind: 'step', wi: id, session: 's1' }, '/step/run', { phase: 'begin', argv: ['wc'], repo: 'none' }),
     /Unknown target: none/,
