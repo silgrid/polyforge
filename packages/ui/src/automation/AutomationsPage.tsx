@@ -179,16 +179,16 @@ function AutomationConfirmDialogs({
     <ConfirmActionDialog action={dropping} title={dropTitle} points={dropPoints}
       confirmLabel={dropping.subject ? automationDropLabel(dropping.subject) : ''}
       onConfirm={async ({ id }) => {
-        automationDraftStore.clear(id);
         await change({ action: 'draft-drop', id });
+        automationDraftStore.clear(id);
       }} />
     <ConfirmActionDialog action={restarting}
       title={`重新编辑「${restarting.subject ? automationDraftName(restarting.subject, automations) : ''}」？`}
       confirmLabel="重新编辑" points={['未保存的修改会删除，从现在在用的内容开始。聊天留着。']}
       onConfirm={async ({ id, writesDone }) => {
         await writesDone();
-        automationDraftStore.clear(id);
         await change({ action: 'draft-drop', id });
+        automationDraftStore.clear(id);
       }}
       done={({ id }) => onRestarted(id)} />
   </>;

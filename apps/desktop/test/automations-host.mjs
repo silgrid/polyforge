@@ -742,6 +742,7 @@ export function createAutomationsFixture(options, onDropSession) {
     if (action === 'draft-drop') {
       if (!drafts.has(id)) return [{ error: '这份草稿已经不在了。' }, 404];
       drafts.delete(id);
+      trials.delete(id);
       onDropSession?.(id);
       return listReply();
     }
@@ -888,6 +889,7 @@ export function createAutomationsFixture(options, onDropSession) {
     if (action === 'delete') {
       entries.delete(id);
       drafts.delete(id);
+      trials.delete(id);
       onDropSession?.(id);
       return listReply();
     }

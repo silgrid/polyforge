@@ -67,6 +67,7 @@ function hasFields(fields: PendingAutomationFields): boolean {
 
 export function createAutomationDraftStore() {
   const entries = new Map<string, DraftEntry>();
+  const inFlight = new Map<string, PendingAutomationFields>();
   const chains = new Map<string, Promise<boolean>>();
   const listeners = new Set<() => void>();
   let version = 0;
@@ -93,11 +94,15 @@ export function createAutomationDraftStore() {
     const current = view(draft);
     const delta = patch(current);
     const existing = entries.get(draft.id);
+    const sending = inFlight.get(draft.id);
     const next: PendingAutomationFields = { ...(existing?.fields ?? {}) };
     for (const [rawKey, value] of Object.entries(delta)) {
       const key = rawKey as keyof PendingAutomationFields;
-      if (value === undefined || sameValue(value, savedValueOf(draft, key))) delete next[key];
-      else (next as Record<string, unknown>)[key] = value;
+      if (value === undefined || (sameValue(value, savedValueOf(draft, key)) && sending?.[key] === undefined)) {
+        delete next[key];
+      } else {
+        (next as Record<string, unknown>)[key] = value;
+      }
     }
     if (hasFields(next)) entries.set(draft.id, { fields: next });
     else entries.delete(draft.id);
@@ -155,6 +160,7 @@ export function createAutomationDraftStore() {
       for (const key of ['name', 'slug', 'note', 'script', 'schedule', 'topics'] as const) {
         if (snapshot[key] !== undefined) body[key] = snapshot[key];
       }
+      inFlight.set(id, snapshot);
       try {
         await send(body as AutomationChange);
       } catch (caught) {
@@ -162,6 +168,8 @@ export function createAutomationDraftStore() {
         if (latest) entries.set(id, { fields: latest.fields, error: errorText(caught) });
         notify();
         return false;
+      } finally {
+        if (inFlight.get(id) === snapshot) inFlight.delete(id);
       }
       const latest = entries.get(id);
       if (!latest) return true;
@@ -176,8 +184,8 @@ export function createAutomationDraftStore() {
   }
 
   function flush(id: string, send: SendChange): Promise<boolean> {
-    const prev = chains.get(id) ?? Promise.resolve(true);
-    const next = prev.catch(() => true).then(() => runFlush(id, send));
+    const prev = chains.get(id);
+    const next = prev ? prev.catch(() => true).then(() => runFlush(id, send)) : runFlush(id, send);
     const tracked = next.finally(() => {
       if (chains.get(id) === tracked) chains.delete(id);
     });
@@ -193,7 +201,9 @@ export function createAutomationDraftStore() {
     useSyncExternalStore(subscribe, () => version);
     const entry = entries.get(draft.id);
     const current = mergeView(draft, entry?.fields);
-    const timeoutCheck = parseTimeoutText(current.timeoutText);
+    const timeoutCheck = current.schedule?.kind === 'continuous'
+      ? { ok: true as const, value: null }
+      : parseTimeoutText(current.timeoutText);
     return {
       current,
       unsaved: hasPending(draft.id),

@@ -322,7 +322,13 @@ export function AutomationEditor({
           timeoutText={current.timeoutText}
           timeoutError={timeoutError}
           onUpdateSchedule={(transform: (s?: AutomationSchedule) => AutomationSchedule) =>
-            editField(view => ({ schedule: transform(view.schedule) }), true)}
+            editField(view => {
+              const nextSchedule = transform(view.schedule);
+              return {
+                schedule: nextSchedule,
+                ...(nextSchedule.kind === 'continuous' && { timeoutText: '' }),
+              };
+            }, true)}
           onTimeoutChange={next => editField(() => ({ timeoutText: next }))}
           onTimeoutCommit={() => void flush()}
         />

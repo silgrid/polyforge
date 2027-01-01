@@ -477,6 +477,27 @@ test('detail stabilizes /versions requests, blocks detail trial when draft diffe
   await expect(detail(page).getByRole('button', { name: '试跑', exact: true })).toBeDisabled();
   await detail(page).getByRole('button', { name: '去编辑页', exact: true }).click();
   await expect(editor).toBeVisible();
+
+  await editor.getByRole('button', { name: '试跑', exact: true }).click();
+  await expect(editor.getByRole('button', { name: '停止试跑', exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: '放弃修改', exact: true }).click();
+  await page.getByRole('dialog', { name: '放弃修改「发版前检查」？' })
+    .getByRole('button', { name: '放弃修改', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '停止试跑', exact: true })).toHaveCount(0);
+  await expect(enableSwitch).toBeEnabled();
+
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await editor.getByRole('textbox', { name: '脚本' }).fill('console.log("v2 release script");');
+  await editor.getByRole('textbox', { name: '脚本' }).blur();
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^新版本/ }).click();
+  await expect(editor).toHaveCount(0);
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await editor.getByRole('button', { name: '返回列表', exact: true }).click();
+  await detail(page).getByRole('region', { name: '历史版本' }).getByRole('button', { name: '用这个版本', exact: true }).first().click();
+  await expect(detail(page)).toContainText('有未保存的修改，到编辑页试跑');
+  await expect(detail(page).getByRole('button', { name: '试跑', exact: true })).toBeDisabled();
 });
 
 test('editor merges rapid schedule edits, keeps repeat mode, retains failed writes, and validates timeout', async ({ page }) => {
@@ -489,9 +510,14 @@ test('editor merges rapid schedule edits, keeps repeat mode, retains failed writ
   let holdFirst = true;
   let releaseFirst: (() => void) | undefined;
   let failNext = false;
+  let failDrop = false;
   await page.route('**/api/automations', async route => {
     if (route.request().method() !== 'POST') return route.fallback();
     const body = route.request().postDataJSON() as AutomationChange;
+    if (body.action === 'draft-drop' && failDrop) {
+      failDrop = false;
+      return route.fulfill({ status: 500, json: { error: '网络断开，放弃修改失败' } });
+    }
     if (body.action !== 'draft-change') return route.fallback();
     if (holdFirst) {
       holdFirst = false;
@@ -521,6 +547,13 @@ test('editor merges rapid schedule edits, keeps repeat mode, retains failed writ
   await expect(editor).toContainText('单次超时须为 1 到 1440 分钟的整数。');
   await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await expect(editor.getByRole('button', { name: '试跑', exact: true })).toBeDisabled();
+
+  await editor.getByRole('group', { name: '计划类型' }).getByRole('button', { name: '持续运行', exact: true }).click();
+  await expect(editor).not.toContainText('单次超时须为 1 到 1440 分钟的整数。');
+  await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
+  await expect(editor.getByRole('button', { name: '试跑', exact: true })).toBeEnabled();
+
+  await editor.getByRole('group', { name: '计划类型' }).getByRole('button', { name: '重复', exact: true }).click();
   await timeoutBox.fill('20');
   await timeoutBox.blur();
   await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
@@ -532,6 +565,15 @@ test('editor merges rapid schedule edits, keeps repeat mode, retains failed writ
   await expect(editor.locator('.automation-topic', { hasText: 'retry.topic' })).toBeVisible();
   await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await expect(editor.getByRole('button', { name: '试跑', exact: true })).toBeDisabled();
+
+  failDrop = true;
+  await editor.getByRole('button', { name: '放弃修改', exact: true }).click();
+  const dropDialog = page.getByRole('dialog', { name: '放弃修改「检查待审 PR」？' });
+  await dropDialog.getByRole('button', { name: '放弃修改', exact: true }).click();
+  await expect(dropDialog).toContainText('网络断开，放弃修改失败');
+  await dropDialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(editor.locator('.automation-topic', { hasText: 'retry.topic' })).toBeVisible();
+
   await editor.getByRole('button', { name: '重试', exact: true }).click();
   await expect(editor).not.toContainText('网络断开，保存草稿失败');
   await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
@@ -730,6 +772,31 @@ test('agent page configures listeners with topic picker/custom input, permission
   expect(listenerPayloads[1]?.listeners?.[0]?.paused).toBe(true);
   await page.unroute('**/api/settings/agents');
   await listenSwitch.click();
+
+  const resumePayloads: Array<{ listeners?: Array<{ topic: string; paused?: boolean }> }> = [];
+  let holdResume = true;
+  let releaseResume: (() => void) | undefined;
+  await page.route('**/api/settings/agents', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postDataJSON() as { action?: string; listeners?: Array<{ topic: string; paused?: boolean }> };
+    if (body.action !== 'listeners') return route.fallback();
+    resumePayloads.push(body);
+    if (holdResume) {
+      holdResume = false;
+      await new Promise<void>(resolve => { releaseResume = resolve; });
+    }
+    return route.fallback();
+  });
+  await listenerList.getByRole('button', { name: '恢复', exact: true }).click();
+  await listenerList.getByRole('button', { name: '修改', exact: true }).click();
+  const editDialog = page.getByRole('dialog', { name: '修改事件监听 · 写代码' });
+  await editDialog.getByRole('button', { name: '保存', exact: true }).click();
+  releaseResume?.();
+  await expect.poll(() => resumePayloads.length).toBe(2);
+  expect(resumePayloads[0]?.listeners?.[0]?.paused).toBeUndefined();
+  expect(resumePayloads[1]?.listeners?.[0]?.paused).toBeUndefined();
+  await expect(editDialog).toHaveCount(0);
+  await page.unroute('**/api/settings/agents');
 
   await agentDetail.getByRole('button', { name: '＋ 加一条监听', exact: true }).click();
   await dialog.getByRole('textbox', { name: '监听的 topic' }).fill('github.review');

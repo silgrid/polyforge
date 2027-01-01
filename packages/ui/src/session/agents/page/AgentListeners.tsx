@@ -38,7 +38,16 @@ function toSaved(rows: readonly AgentListenerRow[]): AgentListener[] {
 
 function mergeRows(base: readonly AgentListenerRow[], pending: readonly AgentListener[]): AgentListenerRow[] {
   const byId = new Map(base.map(row => [row.id, row]));
-  return pending.map(item => ({ ...byId.get(item.id), ...item }));
+  return pending.map(item => {
+    const prev = byId.get(item.id);
+    return {
+      ...item,
+      ...(prev?.pendingCount !== undefined && { pendingCount: prev.pendingCount }),
+      ...(prev?.pending !== undefined && { pending: prev.pending }),
+      ...(prev?.failedCount !== undefined && { failedCount: prev.failedCount }),
+      ...(prev?.lastError !== undefined && { lastError: prev.lastError }),
+    };
+  });
 }
 
 export function AgentListeners({

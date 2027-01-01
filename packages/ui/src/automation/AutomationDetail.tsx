@@ -165,6 +165,12 @@ function EnableDialogs({
     onConfirm={() => onEnable()} onClose={onClose} />;
 }
 
+function draftDiffersFromLive(draft: AutomationDraft, live: Automation): boolean {
+  if (draft.problem || automationDraftStore.hasPending(draft.id)) return true;
+  const view = automationDraftStore.view(draft);
+  return view.script !== live.script || JSON.stringify(view.schedule) !== JSON.stringify(live.schedule);
+}
+
 export function AutomationDetail({
   automation,
   draft,
@@ -218,7 +224,7 @@ export function AutomationDetail({
   const liveTrial = live.trial;
   const liveTrialRunning = liveTrial?.status === 'running';
   const anyTrialRunning = liveTrialRunning || draft?.trial?.status === 'running' || trialAction.isBusy('start');
-  const hasDifferentDraft = Boolean(draft && (!draft.untouched || automationDraftStore.hasPending(draft.id)));
+  const hasDifferentDraft = Boolean(draft && draftDiffersFromLive(draft, live));
   const enableBlockedByTrial = !live.enabled && anyTrialRunning;
 
   const versionSubject = useMemo(

@@ -277,4 +277,26 @@ test('createAutomationDraftStore merges rapid edits serially, retains failed wri
   assert.equal(await store.flush(aiUpdated.id, send), false);
   assert.equal(store.view(aiUpdated).timeoutText, '9999');
   assert.equal(store.anyUnsaved(), true);
+
+  store.clear(aiUpdated.id);
+  let scriptDraft: AutomationDraft = { ...aiUpdated, script: 'A' };
+  const scriptSent: string[] = [];
+  const holdB = Promise.withResolvers<void>();
+  const sendScript = async (input: AutomationChange) => {
+    if (input.action === 'draft-change' && input.script !== undefined) {
+      scriptSent.push(input.script);
+      if (scriptSent.length === 1) await holdB.promise;
+      scriptDraft = { ...scriptDraft, script: input.script };
+    }
+  };
+  store.update(scriptDraft, () => ({ script: 'B' }));
+  const flushingB = store.flush(scriptDraft.id, sendScript);
+  store.update(scriptDraft, () => ({ script: 'A' }));
+  assert.equal(store.anyUnsaved(), true);
+  assert.equal(store.view(scriptDraft).script, 'A');
+  holdB.resolve();
+  assert.equal(await flushingB, true);
+  assert.deepEqual(scriptSent, ['B', 'A']);
+  assert.equal(scriptDraft.script, 'A');
+  assert.equal(store.anyUnsaved(), false);
 });
