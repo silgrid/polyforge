@@ -17,6 +17,23 @@ import { AgentFace } from './AgentFace.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 import './agents-page.css';
 
+function AgentSharePreview({ content }: { content: { opening?: string; prompt: string } }) {
+  return <div className="share-preview-stack">
+    <p className="share-info-note">安装后，模型、权限和各项目的开场消息都在此主机单独设置。</p>
+    {content.opening && <section className="agents-card agents-said" aria-label="开场消息">
+      <header><h2>开场消息</h2></header>
+      <details open>
+        <summary className="pf-disclosure"><b>默认</b><span>{content.opening.split('\n', 1)}</span></summary>
+        <SafeSessionMarkdown text={content.opening} asWritten />
+      </details>
+    </section>}
+    <section className="agents-card" aria-label="提示词">
+      <header><h2>提示词</h2></header>
+      <FoldedMarkdown text={content.prompt} asWritten />
+    </section>
+  </div>;
+}
+
 function agentDeletePoints(
   subject: Agent | undefined,
   drafts: readonly AgentDraft[],
@@ -178,20 +195,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
           setInstalledFolded(false);
           setSelected(id);
         }}
-        renderContent={content => <div className="share-preview-stack">
-          <p className="share-info-note">安装后，模型、权限和各项目的开场消息都在此主机单独设置。</p>
-          {content.opening && <section className="agents-card agents-said" aria-label="开场消息">
-            <header><h2>开场消息</h2></header>
-            <details open>
-              <summary className="pf-disclosure"><b>默认</b><span>{content.opening.split('\n', 1)}</span></summary>
-              <SafeSessionMarkdown text={content.opening} asWritten />
-            </details>
-          </section>}
-          <section className="agents-card" aria-label="提示词">
-            <header><h2>提示词</h2></header>
-            <FoldedMarkdown text={content.prompt} asWritten />
-          </section>
-        </div>} /> : <>
+        renderContent={content => <AgentSharePreview content={content} />} /> : <>
       {opening.error && <ErrorDetail className="desktop-form-error">{opening.error}</ErrorDetail>}
       {error ? <div className="agents-error"><ErrorDetail className="desktop-form-error">{error}</ErrorDetail><Button onClick={reload}>重试</Button></div>
         : !agents.length && <p className="agents-empty" role="status">正在读取智能体…</p>}
