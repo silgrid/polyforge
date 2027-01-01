@@ -18,19 +18,7 @@ export type DividerPlacement = {
 };
 export type Placement = { node: Pane; rect: Rect } | DividerPlacement;
 
-export function openWeight(node: PaneNode): number {
-  if (node.kind === 'pane') return node.collapsed ? 0 : 1;
-  if (node.axis !== 'columns') return 1;
-  const share = node.ratio / 100;
-  return share * openWeight(node.first) + (1 - share) * openWeight(node.second);
-}
-
-export function ratioForShare(sharePercent: number, openFirst: number, openSecond: number): number {
-  const share = Math.max(0, Math.min(100, sharePercent)) / 100;
-  const numerator = share * openSecond;
-  const denominator = numerator + (1 - share) * openFirst;
-  return denominator > 0 ? 100 * numerator / denominator : sharePercent;
-}
+type ColumnEntry = { node: PaneNode; weight: number };
 
 function fixedColumnWidth(node: PaneNode): number {
   if (node.kind === 'pane') return node.collapsed ? collapsedPaneWidth : 0;
@@ -46,11 +34,9 @@ function rightmostPane(node: PaneNode): Pane {
   return node.kind === 'pane' ? node : rightmostPane(node.second);
 }
 
-function hasCollapsed(node: PaneNode): boolean {
-  return node.kind === 'pane' ? Boolean(node.collapsed) : hasCollapsed(node.first) || hasCollapsed(node.second);
-}
+const isCollapsed = (node: PaneNode) => node.kind === 'pane' && Boolean(node.collapsed);
 
-function collectColumns(node: PaneNode, weight: number, cols: { node: PaneNode; weight: number }[]) {
+function collectColumns(node: PaneNode, weight: number, cols: ColumnEntry[]) {
   if (node.kind === 'split' && node.axis === 'columns') {
     const share = node.ratio / 100;
     collectColumns(node.first, weight * share, cols);
@@ -60,40 +46,107 @@ function collectColumns(node: PaneNode, weight: number, cols: { node: PaneNode; 
   cols.push({ node, weight });
 }
 
-function distributeColumns(tree: PaneNode, width: number, paneWidth: number): Map<number, number> {
-  const cols: { node: PaneNode; weight: number }[] = [];
-  collectColumns(tree, 1, cols);
-  const widths = new Map<number, number>();
-  let remaining = width - (cols.length - 1) * dividerSize;
-  let pool: { node: PaneNode; weight: number }[] = [];
-  for (const col of cols) {
-    if (col.node.kind === 'pane' && col.node.collapsed) {
-      widths.set(col.node.id, collapsedPaneWidth);
-      remaining -= collapsedPaneWidth;
-    } else {
-      pool.push(col);
-    }
-  }
+function allocateOpen(open: ColumnEntry[], remaining: number, paneWidth: number, widths: Map<number, number>) {
+  let pool = open;
+  let room = remaining;
   while (pool.length) {
     const total = pool.reduce((sum, col) => sum + col.weight, 0);
-    const locked = pool.filter(col => remaining * col.weight / total < minSize(col.node, 'columns', paneWidth));
+    const locked = pool.filter(col => room * col.weight / total < minSize(col.node, 'columns', paneWidth));
     if (!locked.length) {
-      for (const col of pool) widths.set(col.node.id, remaining * col.weight / total);
+      for (const col of pool) widths.set(col.node.id, room * col.weight / total);
       break;
     }
     for (const col of locked) {
       const min = minSize(col.node, 'columns', paneWidth);
       widths.set(col.node.id, min);
-      remaining -= min;
+      room -= min;
     }
     pool = pool.filter(col => !locked.includes(col));
   }
+}
+
+function distributeColumns(tree: PaneNode, width: number, paneWidth: number): Map<number, number> {
+  const cols: ColumnEntry[] = [];
+  collectColumns(tree, 1, cols);
+  const widths = new Map<number, number>();
+  let remaining = width - (cols.length - 1) * dividerSize;
+  const open: ColumnEntry[] = [];
+  for (const col of cols) {
+    if (isCollapsed(col.node)) {
+      widths.set(col.node.id, collapsedPaneWidth);
+      remaining -= collapsedPaneWidth;
+    } else {
+      open.push(col);
+    }
+  }
+  allocateOpen(open, remaining, paneWidth, widths);
   return widths;
 }
 
 function columnSpan(node: PaneNode, widths: Map<number, number>): number {
   if (node.kind === 'pane' || node.axis !== 'columns') return widths.get(node.id) ?? 0;
   return columnSpan(node.first, widths) + dividerSize + columnSpan(node.second, widths);
+}
+
+function findTopColumnSplit(node: PaneNode, id: number): Split | undefined {
+  if (node.kind !== 'split' || node.axis !== 'columns') return undefined;
+  if (node.id === id) return node;
+  return findTopColumnSplit(node.first, id) ?? findTopColumnSplit(node.second, id);
+}
+
+function syncColumnRatios(tree: PaneNode, openWidths: Map<number, number>): PaneNode {
+  const cols: ColumnEntry[] = [];
+  collectColumns(tree, 1, cols);
+  const openWeightSum = cols.reduce((sum, col) => sum + (isCollapsed(col.node) ? 0 : col.weight), 0);
+  const openWidthSum = cols.reduce((sum, col) => sum + (isCollapsed(col.node) ? 0 : openWidths.get(col.node.id) ?? 0), 0);
+  const scale = openWeightSum > 0 ? openWidthSum / openWeightSum : 0;
+  const virtual = new Map<number, number>();
+  for (const col of cols) {
+    virtual.set(col.node.id, isCollapsed(col.node) ? col.weight * scale : openWidths.get(col.node.id) ?? 0);
+  }
+  function apply(node: PaneNode): { node: PaneNode; sum: number } {
+    if (node.kind !== 'split' || node.axis !== 'columns') return { node, sum: virtual.get(node.id) ?? 0 };
+    const left = apply(node.first);
+    const right = apply(node.second);
+    const sum = left.sum + right.sum;
+    const ratio = sum > 0 ? 100 * left.sum / sum : node.ratio;
+    const sameRatio = Math.abs(ratio - node.ratio) < 1e-9;
+    const next = left.node === node.first && right.node === node.second && sameRatio
+      ? node
+      : { ...node, first: left.node, second: right.node, ratio, even: sameRatio ? node.even : false };
+    return { node: next, sum };
+  }
+  return apply(tree).node;
+}
+
+export function syncShownColumns(tree: PaneNode, width: number, paneWidth: number): PaneNode {
+  if (tree.kind !== 'split' || tree.axis !== 'columns') return tree;
+  return syncColumnRatios(tree, distributeColumns(tree, width, paneWidth));
+}
+
+export function resizeColumns(tree: PaneNode, splitId: number, sharePercent: number, width: number, paneWidth: number): PaneNode | undefined {
+  const target = findTopColumnSplit(tree, splitId);
+  if (!target) return undefined;
+  const leftCols: ColumnEntry[] = [];
+  const rightCols: ColumnEntry[] = [];
+  collectColumns(target.first, 1, leftCols);
+  collectColumns(target.second, 1, rightCols);
+  const leftOpen = leftCols.filter(col => !isCollapsed(col.node));
+  const rightOpen = rightCols.filter(col => !isCollapsed(col.node));
+  if (!leftOpen.length || !rightOpen.length) return tree;
+  const current = distributeColumns(tree, width, paneWidth);
+  const curLeft = leftOpen.reduce((sum, col) => sum + (current.get(col.node.id) ?? 0), 0);
+  const curRight = rightOpen.reduce((sum, col) => sum + (current.get(col.node.id) ?? 0), 0);
+  const flex = curLeft + curRight;
+  const clamped = Math.max(20, Math.min(80, Math.round(sharePercent)));
+  const minLeft = leftOpen.reduce((sum, col) => sum + minSize(col.node, 'columns', paneWidth), 0);
+  const minRight = rightOpen.reduce((sum, col) => sum + minSize(col.node, 'columns', paneWidth), 0);
+  const nextLeft = Math.max(minLeft, Math.min(flex * clamped / 100, flex - minRight));
+  const nextRight = flex - nextLeft;
+  const nextWidths = new Map(current);
+  allocateOpen(leftOpen, nextLeft, paneWidth, nextWidths);
+  allocateOpen(rightOpen, nextRight, paneWidth, nextWidths);
+  return syncColumnRatios(tree, nextWidths);
 }
 
 function dividerHitSide(node: Split, resizable: boolean): 'left' | 'right' | 'none' {
@@ -113,7 +166,7 @@ export function minSize(node: PaneNode, axis: Axis, paneWidth: number): number {
 
 export function placePanes(tree: PaneNode, width: number, height: number, paneWidth: number): Placement[] {
   const items: Placement[] = [];
-  const topWidths = hasCollapsed(tree) ? distributeColumns(tree, width, paneWidth) : undefined;
+  const topWidths = tree.kind === 'split' && tree.axis === 'columns' ? distributeColumns(tree, width, paneWidth) : undefined;
   function place(node: PaneNode, rect: Rect, columnWidths?: Map<number, number>) {
     if (node.kind === 'pane') {
       items.push({ node, rect });

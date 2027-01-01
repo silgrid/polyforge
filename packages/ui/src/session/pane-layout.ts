@@ -1,6 +1,8 @@
 import type { Session } from '@polyforge/contract';
 import { baseName, basePort, previewTarget } from '../kit/preview-link.ts';
-import { collapsedPaneWidth, dividerSize, minPaneHeight, minSize, openWeight, placePanes, ratioForShare } from './pane-geometry.ts';
+import {
+  collapsedPaneWidth, dividerSize, minPaneHeight, minSize, placePanes, resizeColumns, syncShownColumns,
+} from './pane-geometry.ts';
 import type { DividerPlacement, Placement } from './pane-geometry.ts';
 
 export const maxPanes = 4;
@@ -29,7 +31,7 @@ export type PaneAction =
   | { type: 'reset' }
   | { type: 'restore'; layout: PaneLayout }
   | { type: 'select'; pane: number }
-  | { type: 'collapse'; pane: number }
+  | { type: 'collapse'; pane: number; width?: number; minPaneWidth?: number }
   | { type: 'expand'; pane: number }
   | { type: 'open'; row: Tab; pane?: number; fallbackToSelected?: boolean; after?: string }
   | { type: 'web-page'; id: string; path: string; title?: string; reload?: boolean }
@@ -38,7 +40,7 @@ export type PaneAction =
   | { type: 'move'; id: string } & TabPlace
   | { type: 'split'; pane: number; axis: Axis }
   | { type: 'merge'; pane: number }
-  | { type: 'resize'; split: number; ratio: number }
+  | { type: 'resize'; split: number; ratio: number; width?: number; minPaneWidth?: number }
   | { type: 'refresh'; rows: Map<string, Session> };
 
 const emptyPane = (id: number): Pane => ({ kind: 'pane', id, tabs: [] });
@@ -154,14 +156,15 @@ function updateWebTab(node: PaneNode, action: Extract<PaneAction, { type: 'web-p
   return { ...node, tabs: node.tabs.with(index, { ...tab, path, title: title ?? tab.title, loads: tab.loads + (reload ? 1 : 0) }) };
 }
 
-function collapsePane(layout: PaneLayout, panes: Pane[], pane: Pane): PaneLayout {
+function collapsePane(layout: PaneLayout, panes: Pane[], pane: Pane, width?: number, minPaneWidth?: number): PaneLayout {
   if (pane.collapsed || panes.length <= 1 || !collapsiblePanes(layout.tree).has(pane.id)) return layout;
   if (panes.filter(item => !item.collapsed).length <= 1) return layout;
   const index = panes.indexOf(pane);
   const nextSelected = layout.selected === pane.id
     ? (panes.slice(index + 1).find(item => !item.collapsed) ?? panes.slice(0, index).findLast(item => !item.collapsed))!.id
     : layout.selected;
-  return { ...layout, tree: updateNode(layout.tree, pane.id, () => ({ ...pane, collapsed: true })), selected: nextSelected };
+  const base = width !== undefined && minPaneWidth !== undefined ? syncShownColumns(layout.tree, width, minPaneWidth) : layout.tree;
+  return { ...layout, tree: updateNode(base, pane.id, () => ({ ...pane, collapsed: true })), selected: nextSelected };
 }
 
 function expandPane(layout: PaneLayout, pane: Pane): PaneLayout {
@@ -207,14 +210,13 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
     return { ...layout, tree: updated, reveal: reveal + Number(shown) };
   }
   if (action.type === 'resize') {
-    const share = Math.max(20, Math.min(80, Math.round(action.ratio)));
-    const resized = updateNode(tree, action.split, node => {
-      if (node.kind !== 'split') return node;
-      const ratio = node.axis === 'columns'
-        ? Math.max(5, Math.min(94, ratioForShare(share, openWeight(node.first), openWeight(node.second))))
-        : share;
-      return node.ratio !== ratio ? { ...node, ratio, even: false } : node;
-    });
+    if (action.width !== undefined && action.minPaneWidth !== undefined) {
+      const updated = resizeColumns(tree, action.split, action.ratio, action.width, action.minPaneWidth);
+      if (updated) return updated === tree ? layout : { ...layout, tree: updated };
+    }
+    const ratio = Math.max(20, Math.min(80, Math.round(action.ratio)));
+    const resized = updateNode(tree, action.split, node => node.kind === 'split' && node.ratio !== ratio
+      ? { ...node, ratio, even: false } : node);
     return resized === tree ? layout : { ...layout, tree: resized };
   }
 
@@ -227,7 +229,7 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
     case 'expand':
       return expandPane(layout, pane);
     case 'collapse':
-      return collapsePane(layout, panes, pane);
+      return collapsePane(layout, panes, pane, action.width, action.minPaneWidth);
     case 'open': {
       const existing = panes.find(item => item.tabs.some(row => row.id === action.row.id));
       const owner = existing ?? pane;

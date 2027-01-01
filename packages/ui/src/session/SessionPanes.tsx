@@ -54,11 +54,12 @@ type ConversationPaneProps = Props & {
   tabDrag: ReturnType<typeof useTabDrag>;
   collapseEdge?: 'left' | 'right';
   collapsed: boolean;
+  canvasWidth: number;
 };
 
 function ConversationPane({
-  pane, panes, layout, dispatch, connected, view, icon: Icon, activity, renderContent, onOpen, onAdd,
-  focusAfter, move, tabDrag, collapseEdge, collapsed,
+  pane, panes, layout, dispatch, connected, view, minPaneWidth, icon: Icon, activity, renderContent, onOpen, onAdd,
+  focusAfter, move, tabDrag, collapseEdge, collapsed, canvasWidth,
 }: ConversationPaneProps) {
   const strip = useRef<HTMLDivElement>(null);
   const add = useRef<HTMLButtonElement>(null);
@@ -111,7 +112,7 @@ function ConversationPane({
 
   function collapse() {
     focusAfter.current = { pane: pane.id, target: '.pane-collapsed-trigger' };
-    dispatch({ type: 'collapse', pane: pane.id });
+    dispatch({ type: 'collapse', pane: pane.id, width: canvasWidth, minPaneWidth });
   }
 
   const collapseButton = collapseEdge && <Button kind="icon" size="small" className="pane-collapse" data-edge={collapseEdge}
@@ -196,7 +197,9 @@ function ConversationPane({
   </section>;
 }
 
-function PaneDivider({ item, dispatch }: { item: DividerPlacement; dispatch: Dispatch<PaneAction> }) {
+function PaneDivider({ item, dispatch, canvasWidth, minPaneWidth }: {
+  item: DividerPlacement; dispatch: Dispatch<PaneAction>; canvasWidth: number; minPaneWidth: number;
+}) {
   const { node } = item;
   const drag = useRef<{ pointer: number; offset: number }>(undefined);
   const marked = useRef<HTMLElement | null>(null);
@@ -206,7 +209,7 @@ function PaneDivider({ item, dispatch }: { item: DividerPlacement; dispatch: Dis
   };
   useEffect(() => unmark, []);
   const columns = node.axis === 'columns';
-  const resize = (ratio: number) => dispatch({ type: 'resize', split: node.id, ratio });
+  const resize = (ratio: number) => dispatch({ type: 'resize', split: node.id, ratio, width: canvasWidth, minPaneWidth });
   return <div className="pane-divider" data-axis={node.axis} data-hit={item.hitSide} role="separator" aria-label="调整窗格大小"
     aria-orientation={columns ? 'vertical' : 'horizontal'} aria-valuemin={20} aria-valuemax={80}
     aria-valuenow={Math.round(item.share)} tabIndex={0}
@@ -332,7 +335,7 @@ export function SessionPanes(props: Props) {
         {items.map(item => <div key={item.node.id} className="pane-placement" style={item.rect}
           hidden={view !== 'split' && item.node.id !== layout.selected}>
           {'resizable' in item ? (
-            item.resizable ? <PaneDivider item={item} dispatch={dispatch} />
+            item.resizable ? <PaneDivider item={item} dispatch={dispatch} canvasWidth={width} minPaneWidth={minPaneWidth} />
               : <div className="pane-divider" data-axis={item.node.axis} data-static="true" aria-hidden="true" />
           ) : (() => {
             const collapsed = !single && Boolean(item.node.collapsed);
@@ -345,7 +348,8 @@ export function SessionPanes(props: Props) {
                   dispatch({ type: 'expand', pane: item.node.id });
                 }} />}
               <ConversationPane {...props} pane={item.node} panes={panes} focusAfter={focusAfter} move={move} tabDrag={tabDrag}
-                collapsed={collapsed} collapseEdge={!single && openCount > 1 && collapsible.has(item.node.id) ? edge : undefined} />
+                collapsed={collapsed} canvasWidth={width}
+                collapseEdge={!single && openCount > 1 && collapsible.has(item.node.id) ? edge : undefined} />
             </>;
           })()}
         </div>)}
