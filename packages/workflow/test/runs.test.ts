@@ -185,13 +185,13 @@ test('an exclusive workflow runs once at a time in a workspace, and one refused 
   const on = stage(t), e = await up(on);
   on.lane('alone', note.replace('lane: note', 'lane: alone\nexclusive: true'));
   const { id } = await begin(e, on, { name: 'alone' });
-  await assert.rejects(begin(e, on, { name: 'alone' }), /一次只能跑一个，run_1 还在跑/);
+  await assert.rejects(begin(e, on, { name: 'alone' }), /一次只能运行一个，run_1 还在运行/);
   assert.deepEqual(readdirSync(join(on.work, 'capsules')), [id]);
   const elsewhere = await begin(e, on, { name: 'alone', workspace: join(on.work, 'two') });
   assert.equal(elsewhere.id, 'run_2');
   await e.it.stop(id);
   await begin(e, on, { name: 'alone' });
-  await assert.rejects(e.it.goOn(id), /一次只能跑一个/);
+  await assert.rejects(e.it.goOn(id), /一次只能运行一个/);
   e.die();
 });
 

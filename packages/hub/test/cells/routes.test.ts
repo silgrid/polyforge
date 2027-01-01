@@ -63,7 +63,7 @@ test('X-PF-Profile reaches the second Cell; a token routes by claims.cell; unkno
   for (const mapping of [[{ workspace: '/ws/a', projects: ['q'] }], []]) {
     const refused = await h.call('POST', '/config/check', user('second'), { mapping });
     assert.equal(refused.status, 409);
-    assert.match(refused.text, /"web#3 正在跑，等跑完、停下或取消以后再改。"/);
+    assert.match(refused.text, /"web#3 正在运行，等完成、停止或取消以后再改。"/);
   }
   assert.deepEqual(JSON.parse((await h.call('POST', '/config/check', user(''), { mapping: [] })).text), { ok: true });
 

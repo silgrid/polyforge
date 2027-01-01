@@ -275,11 +275,11 @@ test('work in progress refuses, whoever asks', async t => {
   await w.refused(['- 缺 idle：步骤 judge 还醒着', wrapped]);
   await w.refused(['- 缺 idle：步骤 judge 还醒着', wrapped], { perOwner: 'm1' });
   await w.start('prove');
-  await w.refused(['- 缺 idle：步骤 prove 还在跑；步骤 judge 还醒着', wrapped]);
+  await w.refused(['- 缺 idle：步骤 prove 还在运行；步骤 judge 还醒着', wrapped]);
   await w.hand();
   await w.guard.stopAll(w.wi);
   await w.guard.apply(w.wi, { kind: 'tool.started', tool: 'publish' });
-  await w.refused(['- 缺 idle：工具 publish 还在跑', wrapped]);
+  await w.refused(['- 缺 idle：工具 publish 还在运行', wrapped]);
 });
 
 test('an unreachable AIHub asks to try again instead of naming a missing wrap report', async t => {

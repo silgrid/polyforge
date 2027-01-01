@@ -31,8 +31,8 @@ export function running(guard: Guard, runId: string): string[] {
   const { session, tool, step } = guard.get(runId);
   const action = tool ? guard.action(tool) : undefined;
   return [
-    ...(session ? [`步骤 ${step} 还在跑`] : []),
-    ...(tool ? [action?.mode === 'background' ? `${action.label} ${step} 还在跑` : `工具 ${tool} 还在跑`] : []),
+    ...(session ? [`步骤 ${step} 还在运行`] : []),
+    ...(tool ? [action?.mode === 'background' ? `${action.label} ${step} 还在运行` : `工具 ${tool} 还在运行`] : []),
     ...Object.entries(guard.members(runId).woken).filter(([, woken]) => woken.live).map(([id]) => `步骤 ${id} 还醒着`),
   ];
 }

@@ -546,8 +546,8 @@ test('the half-hour reminder says a submitted ticket waits for a slot or failed,
   x.world.open = wi => wi === 'bad' ? Promise.reject(new Error('no lane')) : new Promise(() => {});
   const b = await x.start();
   await tick(t, 31 * 60_000);
-  assert.deepEqual(x.reminded.slice().sort(), [['bad', '没跑起来：no lane'], ['lacks', 'this host lacks the capabilities gpu'],
-    ['slot', '还在等空位']]);
+  assert.deepEqual(x.reminded.slice().sort(), [['bad', '启动失败：no lane'], ['lacks', 'this host lacks the capabilities gpu'],
+    ['slot', '排队中']]);
   await b.refresh();
   assert.equal(x.reminded.length, 3);
 });

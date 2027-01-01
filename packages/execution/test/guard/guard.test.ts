@@ -268,7 +268,7 @@ test('project exclusivity arbitrates concurrent opens and resumes, not other pro
   await g.open('c', { ...exclusive, project: 'q' }, {});
   await g.apply('a', { kind: 'decision', action: 'park', why: 'hold' }, g.get('a'));
   await g.open('b', lane, {});
-  await assert.rejects(g.apply('a', { kind: 'run.resumed' }), /同项目有一张独占的工单在跑，等它跑完再答一次/);
+  await assert.rejects(g.apply('a', { kind: 'run.resumed' }), /同项目有一张独占的工单正在运行，等它结束再答一次/);
   await g.apply('b', { kind: 'decision', action: 'done', why: 'ok' }, g.get('b'));
   await g.apply('a', { kind: 'run.resumed' });
 });

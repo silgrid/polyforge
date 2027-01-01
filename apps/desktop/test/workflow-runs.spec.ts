@@ -246,7 +246,7 @@ test('结果信：点「看这次运行」各自打开对的那个，没能开�
   await page.route(/\/api\/polyforge\/work-items\/wi_b\?/, route => route.fulfill({ json: { item: { ...ended, id: ended.wi, project: 'sandbox', profile: 'default', status: 'done', displayStatus: 'done' } } }));
   await openPane(page, withRuns(open, { wi: 'run_7', title: '周报', more: { opener: 'boss', openerName: '主会话' } }), [], undefined,
     { sessions: [{ id: 'boss', name: '主会话', harness: 'claude', cwd: '/fixture/work', context: [text('result:run_7', 'system', 'note · run_7 做完了。'), text('result:wi_b:9', 'system', 'sandbox#600 做完了。'),
-      text('start:wi_a:2026-12-30T01:02:03Z', 'system', 'polyforge#500 没能开跑。'), text('result:letter-1', 'agent', '看完了，没有问题。')] }] });
+      text('start:wi_a:2026-12-30T01:02:03Z', 'system', 'polyforge#500 启动失败。'), text('result:letter-1', 'agent', '看完了，没有问题。')] }] });
   await rail(page).getByRole('button', { name: /^主会话/ }).click();
   const letters = session(page).getByRole('article');
   await expect(letters.filter({ hasText: '看完了，没有问题。' }).getByRole('button', { name: /看这次运行|打开工单/ })).toHaveCount(0);
@@ -259,7 +259,7 @@ test('结果信：点「看这次运行」各自打开对的那个，没能开�
   await expect(conversation(page).getByRole('heading', { name: '备份提醒' })).toBeVisible();
   await letters.filter({ hasText: 'run_7 做完了' }).getByRole('button', { name: '看这次运行' }).click();
   await expect(conversation(page).getByRole('heading', { name: '周报' })).toBeVisible();
-  await expect(letters.filter({ hasText: '没能开跑' }).getByRole('button', { name: '打开工单' })).toBeVisible();
+  await expect(letters.filter({ hasText: '启动失败' }).getByRole('button', { name: '打开工单' })).toBeVisible();
   const background = session(page).locator('.session-background');
   await expect(background).toHaveAccessibleName('后台：2 个子代理、任务或工作流在运行');
   await background.click();

@@ -951,7 +951,7 @@ test('a letter to butler sent through the station follows the ticket it names, a
   const res = { status: 0, writeHead(status: number) { res.status = status; return res; }, setHeader() {}, end() {} };
   await signedIn(pages)(req as never, res as never, new URL('https://host.test/api/inbox/ack'), { token: 't', verify() {}, origin: new URL('https://host.test') });
   assert.deepEqual([res.status, (await inbox()).some(message => message.id === report.id)], [200, false], 'the page marks a letter read');
-  await assert.rejects(send(person, {}, 'wi_ended'), { detail: '这张工单没在跑，请用「开聊」' });
+  await assert.rejects(send(person, {}, 'wi_ended'), { detail: '这张工单没有在运行，请用「开聊」' });
 
   const to = `agent:${w.guard.members('wi1').butler}@localhost`;
   await w.guard.apply('wi1', { kind: 'decision', action: 'fail', why: 'over' }, w.guard.get('wi1'));

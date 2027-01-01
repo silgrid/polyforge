@@ -291,7 +291,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal((await page(item.id, '再来')).status, 200, 'the words are kept whether or not the start succeeds');
   await t.waitFor(() => assert.throws(() => (station.services.hub('default') as Connection).guard.get(item.id), /not open/), { timeout: 20_000 });
   const between = await page(item.id, '再来');
-  assert.deepEqual([between.status, between.body], [409, { error: '这张工单正在重新开跑，这句没有发出' }]);
+  assert.deepEqual([between.status, between.body], [409, { error: '这张工单正在重新启动，这句没有发出' }]);
   failClaim = false;
   station.services.hub('default').retryClaimed!(item.id);
   await started();

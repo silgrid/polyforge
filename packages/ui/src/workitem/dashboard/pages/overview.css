@@ -34,6 +34,7 @@
   overflow: hidden;
 }
 .ov-figure {
+  container-type: inline-size;
   display: grid;
   align-content: space-between;
   gap: 4px;
@@ -54,9 +55,15 @@ button.ov-figure:hover { background: var(--sub); }
   letter-spacing: -.01em;
   font-variant-numeric: tabular-nums;
 }
-.ov-figure-row em { color: var(--muted); font-size: var(--s12); font-style: normal; line-height: 1.5; }
+.ov-figure-row em { color: var(--muted); font-size: var(--s12); font-style: normal; line-height: 1.5; white-space: nowrap; }
 .ov-figure[data-big] .ov-figure-row strong { font-size: calc(52px * var(--pf-ui-scale, 1)); line-height: .92; }
-.ov-figure .dash-plot { flex: 0 1 auto; margin-inline-start: auto; }
+.ov-figure .dash-plot { flex: 0 0 auto; margin-inline-start: auto; }
+@container (max-width: 150px) {
+  .ov-figure:not([data-big]) .dash-plot { display: none; }
+}
+@container (max-width: 260px) {
+  .ov-figure[data-big] .dash-plot { display: none; }
+}
 
 .ov-now-head {
   margin: 22px 0 2px;

@@ -122,7 +122,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     apart(run, other) {
       const { workspace, header } = laneOf(run), its = laneOf(other);
       return header.exclusive && its.workspace === workspace && its.header.lane === header.lane
-        ? `${header.lane} 同一工作空间一次只能跑一个，${other.wi} 还在跑` : undefined;
+        ? `${header.lane} 同一工作空间一次只能运行一个，${other.wi} 还在运行` : undefined;
     },
     broken: (runId, error) => log(`workflow ${runId}: ${errorText(error)}`) });
   const store = new Store(root, dir);

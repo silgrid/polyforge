@@ -243,7 +243,7 @@ test('a session says which account a message goes to in a small line before it, 
   expect((await page.request.post('/__fixture/reset')).ok()).toBe(true);
   const rows: Row[] = [
     ['u1', say('user', '先看一下登录页')], ['a0', say('assistant', '我先读代码。')], ['a1', say('assistant', '登录页已经看完。')],
-    ['n1', note('后台任务还在跑，这条先用原来的账号')], ['u2', say('user', '接着改')], ['a2', say('assistant', '改好了。')],
+    ['n1', note('后台任务还在运行，这条先用原来的账号')], ['u2', say('user', '接着改')], ['a2', say('assistant', '改好了。')],
     ['n2', note('已改用「工作账号」')], ['u3', say('user', '再跑一次测试')], ['a3', say('assistant', '测试都过了。')],
   ];
   await routeHistory(page, 'seed-claude', () => rows);
@@ -251,10 +251,10 @@ test('a session says which account a message goes to in a small line before it, 
   await expect(thread(page).getByText('测试都过了。')).toBeVisible();
   await expect(fold(page).first()).toBeVisible();
   const lines = thread(page).locator('.session-account-note');
-  await expect(lines).toHaveText(['后台任务还在跑，这条先用原来的账号', '已改用「工作账号」']);
+  await expect(lines).toHaveText(['后台任务还在运行，这条先用原来的账号', '已改用「工作账号」']);
   const top = async (text: string) => (await thread(page).getByText(text, { exact: true }).boundingBox())!.y;
-  expect(await top('登录页已经看完。')).toBeLessThan(await top('后台任务还在跑，这条先用原来的账号'));
-  expect(await top('后台任务还在跑，这条先用原来的账号')).toBeLessThan(await top('接着改'));
+  expect(await top('登录页已经看完。')).toBeLessThan(await top('后台任务还在运行，这条先用原来的账号'));
+  expect(await top('后台任务还在运行，这条先用原来的账号')).toBeLessThan(await top('接着改'));
   expect(await top('改好了。')).toBeLessThan(await top('已改用「工作账号」'));
   expect(await top('已改用「工作账号」')).toBeLessThan(await top('再跑一次测试'));
   await expect(page.locator('.session-state')).toHaveText('空闲');

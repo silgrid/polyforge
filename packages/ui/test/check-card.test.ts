@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { parseCheck } from '../src/session/check-card.ts';
 
 const fixed = `完成检查没过，缺 4 项
-- 缺 idle：步骤 build 还在跑
+- 缺 idle：步骤 build 还在运行
 - 缺 evidence:plan-light：最后一次跑在 3f2a91c，现在是 8c07d5e
 - 缺 file:artifacts/verify/report.md：没有这个文件
 - 缺 merge:polyforge：合入的提交 3f2a91c 没有验证过
@@ -18,7 +18,7 @@ test('the fixed lines of a refused completion read as what is missing and what i
   for (const output of [fixed, claude, pi]) {
     const check = parseCheck(output)!;
     assert.deepEqual(check.missing.map(item => [item.key, item.label, item.text]), [
-      ['idle', '还有步骤或工具运行中', '步骤 build 还在跑'],
+      ['idle', '还有步骤或工具运行中', '步骤 build 还在运行'],
       ['evidence:plan-light', 'plan-light 的证据', '最后一次跑在 3f2a91c，现在是 8c07d5e'],
       ['file:artifacts/verify/report.md', '文件 artifacts/verify/report.md', '没有这个文件'],
       ['merge:polyforge', 'polyforge 合入的提交', '合入的提交 3f2a91c 没有验证过'],

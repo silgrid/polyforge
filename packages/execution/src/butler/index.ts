@@ -83,7 +83,7 @@ export function projectProgram(options: ProgramOptions) {
       waiting.set(wi, wait);
       if (!wait.reminded && Date.now() - wait.since >= 30 * 60_000) {
         wait.reminded = true;
-        const reason = failure ? `没跑起来：${failure}` : held ?? starts.reason(wi) ?? '还在等空位';
+        const reason = failure ? `启动失败：${failure}` : held ?? starts.reason(wi) ?? '排队中';
         bus.publish(wiTopic, 'wi.held', { wi, reason });
         options.remind(item, reason);
       }

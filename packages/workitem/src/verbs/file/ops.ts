@@ -173,7 +173,7 @@ export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'depe
   } catch (err) {
     const ae = asPfError(err);
     if (ae?.code === ERROR_CODES.ErrAuthForbidden) {
-      throw worded(ae, approve ? '这张工单是 AI 建的，只有项目维护者或管理员能同意开跑，请他们来点' : '只有工单的报告人、项目维护者或管理员能确认这张工单，请他们来点');
+      throw worded(ae, approve ? '这张工单是 AI 建的，只有项目维护者或管理员能同意执行，请他们来点' : '只有工单的报告人、项目维护者或管理员能确认这张工单，请他们来点');
     }
     if (ae !== null && changedMeanwhile(ae)) throw worded(ae, '这张工单刚被别人改过，刷新后看一眼再试');
     throw err;

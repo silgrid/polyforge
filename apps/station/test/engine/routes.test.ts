@@ -719,7 +719,7 @@ test('a second pf answer before the ticket runs is kept with the first; one to a
   const { wake: first } = (await answer('磁盘清好了')).json();
   hub.tickets.wi_stop.status = 'running';
   const taken = await answer('磁盘清好了', first);
-  assert.deepEqual([taken.status, taken.json().detail], [409, '这张工单已不在等开跑，可能被别的主机领走了，这句没有发出']);
+  assert.deepEqual([taken.status, taken.json().detail], [409, '这张工单已不在等待执行，可能被别的主机领走了，这句没有发出']);
   hub.tickets.wi_stop.status = 'ready';
   slots.setMax('job', 0);
   for (const [text, wake] of [['磁盘清好了', first], ['顺便看下日志']] as const) {
@@ -743,7 +743,7 @@ for (const how of ['while it waits for a slot', 'after its claim is refused'] as
   assert.deepEqual([told(), c.starts.list().length], [[], 1]);
   hub.tickets.wi_stop.status = 'running';
   await refresh();
-  const notice = ['wi_stop', 'p#1', '这张工单已不在等开跑，可能被别的主机领走了。你的答复没有送到：「磁盘清好了」'];
+  const notice = ['wi_stop', 'p#1', '这张工单已不在等待执行，可能被别的主机领走了。你的答复没有送到：「磁盘清好了」'];
   await t.waitFor(() => assert.deepEqual(told(), [notice]), { timeout: 20_000 });
   await refresh();
   assert.deepEqual([told(), c.starts.list(), prompts], [[notice], [], []]);

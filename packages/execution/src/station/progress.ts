@@ -7,7 +7,7 @@ import { completeRun, dropRepos, wrapsUp } from './completion.ts';
 import type { Link } from './connect.ts';
 
 export const unmapped = (project: string) => `Project ${project} is not mapped on this machine`;
-export const neverOpened = '这张工单在这台主机上没能开跑；它再在这里跑时，信会交给启动智能体';
+export const neverOpened = '这张工单在此主机上启动失败；它再在这里运行时，信会交给启动智能体';
 
 export function cleanupEndedTicket(mailbox: Pick<ReturnType<typeof createMailbox>, 'expireTicket'>, hub: string,
   event: Run | { wi: string; removed: true }, log: (line: string) => void) {

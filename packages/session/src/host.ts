@@ -737,7 +737,7 @@ export class SessionHost {
 
   private async onAccountInUse(slot: RuntimeSlot, runtime: Runtime, turn: Turn): Promise<RuntimeSlot> {
     if (runtime.permissionsBusy?.()) {
-      this.note('后台任务还在跑，这条先用原来的账号');
+      this.note('后台任务还在运行，这条先用原来的账号');
       return slot;
     }
     this.slot = undefined;

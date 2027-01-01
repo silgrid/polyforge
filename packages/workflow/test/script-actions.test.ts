@@ -406,7 +406,7 @@ test('stopping or timing out a script rejects later calls and waits for in-fligh
 
     assert.equal(holdFinished, false, `${mode}: cleanup has not finished yet`);
     assert.equal(e.guard.get(id).tool, 'script', `${mode}: step must not settle while action is still cleaning up`);
-    await assert.rejects(e.dispatch('wait'), /脚本 wait 还在跑/, `${mode}: next round must wait for in-flight action`);
+    await assert.rejects(e.dispatch('wait'), /脚本 wait 还在运行/, `${mode}: next round must wait for in-flight action`);
     assert.equal(afterCalls, 0, `${mode}: late call after abort must not run`);
 
     releaseCleanup.resolve();

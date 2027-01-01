@@ -48,7 +48,7 @@ function cardSub(row: CardRow & { hub?: string }, starter?: StarterLookup): stri
   if (isTask(row)) return title;
   const who = row.openerName ?? (row.opener ? starter?.(row.opener)?.title : undefined);
   const about = isRunID(row.wi) ? title : [cardRef(row), title].filter(Boolean).join(' ');
-  if (who && about && who !== about) return `${who} · ${about}`;
+  if (who && about && who !== about) return `${about} · ${who}`;
   return who || about || row.wi!;
 }
 

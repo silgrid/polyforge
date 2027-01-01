@@ -114,7 +114,7 @@ test('a registered non-exclusive action runs in background, wakes butler, keeps 
     assert.equal(e.guard.holdsHost(e.guard.get(id)), false);
     assert.equal(e.guard.members(id).woken.review?.live, true);
     assert.ok(!on.calls.includes('stop s1'));
-    await assert.rejects(e.dispatch('draft'), /拉取数据 fetch 还在跑/);
+    await assert.rejects(e.dispatch('draft'), /拉取数据 fetch 还在运行/);
     gate.resolve();
   });
 

@@ -4,8 +4,8 @@ import type { SystemNotice } from '@polyforge/contract';
 
 export const lost = '测试环境的登录接口返回 502，是不是你们昨天部署时改了端口？\n\n日志里最后一行是：\n\nupstream connect error, port 8080';
 export const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
-export const waiting = (extra: Partial<SystemNotice> = {}): SystemNotice => ({ id: 'ready-wait:lab:wi_l12:1', at: ago(0.1), read: false, title: 'shop#12 没跑起来',
-  reason: '就绪超过 30 分钟还没开跑：两个开工名额都占着，等 shop#7、shop#11 跑完。', place: { profile: 'lab', project: 'shop', wi: 'wi_l12', slug: 'shop#12' }, ...extra });
+export const waiting = (extra: Partial<SystemNotice> = {}): SystemNotice => ({ id: 'ready-wait:lab:wi_l12:1', at: ago(0.1), read: false, title: 'shop#12 启动失败',
+  reason: '就绪超过 30 分钟还没开始执行：两个开工名额都占着，等 shop#7、shop#11 跑完。', place: { profile: 'lab', project: 'shop', wi: 'wi_l12', slug: 'shop#12' }, ...extra });
 export const unsent = (session: string, letter: string, extra: Partial<SystemNotice> = {}): SystemNotice => ({ id: `unsent:${letter}`, at: ago(0.5), read: false,
   title: '「登录页改版」信没送到', reason: '写给「接口联调」：7 天没有送到，不再送了。', place: { session, letter },
   letter: { from: '「登录页改版」', to: '「接口联调」', at: ago(168), text: '接口的字段定了吗？' }, ...extra });

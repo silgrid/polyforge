@@ -175,14 +175,14 @@ export function checkMappingRemoval(core: HubCore, proposed: Plan): PfError | nu
   if (affected.length === 0) {
     if (!proposed.isEmpty() || plan.isEmpty()) return null;
     const queued = core.ports.queue.lenQueued(), tasks = core.ports.runningTasks();
-    const left = [...queued ? [`${queued} 个排队的提交`] : [], ...tasks ? [`${tasks} 个在跑的任务`] : []].join('、');
+    const left = [...queued ? [`${queued} 个排队的提交`] : [], ...tasks ? [`${tasks} 个运行中的任务`] : []].join('、');
     return left ? new PfError(ERROR_CODES.ErrDaemonConflict,
       `这个 AIHub 在本机还有 ${left}，等它们结束，再动它的最后一个工作空间。`) : null;
   }
   affected.sort(compareNames);
   return new PfError(
     ERROR_CODES.ErrDaemonConflict,
-    `${affected.join('、')} 正在跑，等跑完、停下或取消以后再改。`,
+    `${affected.join('、')} 正在运行，等完成、停止或取消以后再改。`,
   );
 }
 
