@@ -208,7 +208,7 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
       const all = matters([...pending!.rows.filter(row => row.profile), ...away!.rows, ...(profile === undefined ? await rounds.open() : [])]);
       const open = all.filter(({ key, taker }) => !taker && (key === here || receives(key)));
       forgetArrived();
-      const at = new Set([...own?.running ? [own.opener] : [], ...own ? mailbox.pending([boxOf(own.id)]).map(({ message }) => message.id) : []]);
+      const at = new Set(own?.running ? [own.opener] : []);
       const rows = open.map(({ key, row, pass }): AgentRound => {
         const had = pass && idOf(pass.reader);
         return { ...row, ...(had && { returned: { name: name(had) ?? '', why: pass!.state === 'failed' ? 'undelivered' : reader(had) ? 'unbound' : 'gone' } as const }), ...((at.has(cameId(key, row.lastId)) || at.has(row.lastId)) && { reading: true as const }),
