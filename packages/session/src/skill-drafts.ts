@@ -73,9 +73,11 @@ export function createSkillDrafts(state: string, versions: SkillVersionOps) {
   const put = (id: string, name: string, content: string) => writeFileAtomic(join(home(id), name), content);
   const putMeta = (id: string, meta: SkillMeta) => put(id, files.meta, `${JSON.stringify(meta, null, 2)}\n`);
 
-  function baseOf(id: string): SkillInUse | undefined {
+  function baseOf(id: string, builtin: boolean): SkillInUse | undefined {
     const raw = textOf(id, files.base);
-    return raw === undefined ? undefined : parseObject(files.base, raw) as SkillInUse;
+    if (raw === undefined) return undefined;
+    const base = parseObject(files.base, raw) as SkillInUse;
+    return builtin ? { text: base.text, ...(base.version && { version: base.version }) } : base;
   }
 
   function read(id: string, kept: Versions<SkillText>, inUse: SkillInUse, builtin: boolean): SkillDraft {
@@ -83,7 +85,7 @@ export function createSkillDrafts(state: string, versions: SkillVersionOps) {
     try {
       const meta = builtin ? undefined : parseMeta(textOf(id, files.meta), false);
       let base: SkillInUse | undefined;
-      try { base = baseOf(id); }
+      try { base = baseOf(id, builtin); }
       catch (error) { if (!builtin) throw error; }
       const tidy: SkillText = meta ? { name: meta.name.trim(), when: meta.when.trim(), text } : { text };
       const shown = meta ? { id, name: meta.name, when: meta.when, text } : { id, text };
@@ -158,7 +160,7 @@ export function createSkillDrafts(state: string, versions: SkillVersionOps) {
     dir(id);
     const draft = read(id, kept, inUse, builtin);
     if (draft.problem) throw unreadable(draft.problem);
-    const base = baseOf(id);
+    const base = baseOf(id, builtin);
     if (overwrite === true) versions.requireOverwrite(kept, base, inUse);
     else if (draft.moved && anyway !== true) throw failure(409, '开始编辑以后，在用的内容换过了，没有保存。');
     if (draft.untouched) return undefined;

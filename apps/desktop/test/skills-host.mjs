@@ -9,6 +9,7 @@ const official = [
   { id: 'lane-authoring', name: '写工作流', note: '新建、修改和试跑工作流', when: '新建、复制、修改、校验或试跑工作流时用。',
     text: `# 写工作流\n\n你在写说明，不是在执行这张票。\n\n${Array.from({ length: 30 }, (_, at) => `${at + 1}. 第 ${at + 1} 条要问清的事。`).join('\n')}` },
   { id: 'agent-authoring', name: '写智能体', note: '聊清楚要它做什么，写好提示词', when: '用户说「帮我建个智能体」时用。', text: '# 写智能体\n\n用户说想让它做什么，你来写提示词。' },
+  { id: 'skill-authoring', name: '写技能', note: '聊清楚什么时候用，写好技能正文', when: '用户说「帮我建个技能」时用。', text: '# 写技能\n\n和用户聊清楚技能要做什么、什么时候触发，再写正文。' },
   { id: 'project-onboarding', name: '接入项目', note: '给仓库配好每张票要跑的检查', when: '用户说「接入这个项目」时用。', text: '# 接入一个项目\n\n1. 先读 CI、脚本和 AGENTS.md。' },
   { id: 'polyforge', name: '用 Polyforge', note: '教 AI 用 pf 命令', when: '要建票、查记忆、发信、看进度时用。', text: '# 用 Polyforge\n\n把用户说的话对应到一条 `pf` 命令。',
     fixed: '不能改：它教 AI 用 pf 命令，要和主机的版本对得上，改了 AI 会跑错命令。' },

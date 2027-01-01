@@ -23,7 +23,7 @@ async function refuseWrites(page: Page) {
 test('the page lists the skills that can be changed and those that cannot, which say why', async ({ page }) => {
   await open(page);
   await expect(main(page).getByRole('heading', { level: 1, name: '技能', exact: true })).toBeVisible();
-  await expect(names(page, '能改')).toHaveText(['聊票', '回复格式', '写工作流', '写智能体', '接入项目']);
+  await expect(names(page, '能改')).toHaveText(['聊票', '回复格式', '写工作流', '写智能体', '写技能', '接入项目']);
   await expect(names(page, '只能看')).toHaveText(['用 Polyforge', '反馈问题']);
   await expect(detail(page).locator('.agents-who h1')).toHaveText('聊票');
   await expect(detail(page)).toContainText('ticket-talk');
