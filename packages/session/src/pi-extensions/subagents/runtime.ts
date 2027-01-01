@@ -348,7 +348,8 @@ export function createSubagents(options: SubagentsOptions): Subagents {
   function readEvent(run: Run, event: Record<string, unknown>): void {
     if (event.type === 'tool_execution_start' && typeof event.toolName === 'string') {
       run.toolCount += 1;
-      run.tools.push({ id: String(event.toolCallId ?? ''), name: event.toolName.slice(0, 128), status: 'running', args: clipArgs(event.args) });
+      run.tools.push({ id: String(event.toolCallId ?? ''), name: event.toolName.slice(0, 128),
+        status: 'running', args: clipArgs(event.args) });
       if (run.tools.length > DETAILS_TOOL_LIMIT) run.tools.splice(0, run.tools.length - DETAILS_TOOL_LIMIT);
     } else if (event.type === 'tool_execution_end') {
       const tool = run.tools.findLast(item => item.id === String(event.toolCallId ?? ''));
@@ -387,11 +388,9 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       run.errorMessage ||= 'The subagent exited before it finished.';
     } else if (run.stopReason === 'aborted') {
       run.status = 'stopped';
-    } else if (run.stopReason === 'error') {
+    } else if (run.stopReason === 'error' || run.stopReason === 'length') {
       run.status = 'failed';
-    } else if (run.stopReason === 'length') {
-      run.status = 'failed';
-      run.errorMessage ||= 'Output truncated at token limit.';
+      if (run.stopReason === 'length') run.errorMessage ||= 'Output truncated at token limit.';
     } else {
       run.status = 'completed';
     }

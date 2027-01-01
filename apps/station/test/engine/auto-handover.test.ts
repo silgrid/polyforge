@@ -555,4 +555,22 @@ describe('a session that got too long', { concurrency: 30, timeout: 60_000 }, ()
     timer('completed'); await say(id); await writing(id); note(id);
     assert.equal(row(await handed(id)).harness, harness);
   });
+
+  test('a handover note cut off at the output limit fails with a Chinese reason and can be retried', async t => {
+    const { w, old, row, shown, crossed, command, writing, note, handed } = await world(t);
+    await crossed(old);
+    await writing(old);
+    w.latest(old).say('半截交接说明');
+    w.latest(old).settle({ truncated: true });
+    await w.eventually(() => assert.deepEqual(shown(old), {
+      over: { messages: 6 },
+      failed: '写说明时输出到上限被截断，可以再交接一次',
+    }));
+    assert.equal(row(old).archived, undefined);
+    await command(old, { type: 'handover' });
+    await writing(old, 2);
+    note(old, '完整交接说明');
+    const next = await handed(old);
+    assert.equal(readHandover(w.latest(next).prompts[0]!)!.note, '完整交接说明');
+  });
 });

@@ -515,7 +515,7 @@ test('consecutive segments end once, error responses surface prompt_error and se
   const maxTokens = live.events.slice(beforeMaxTokens);
   assert.deepEqual(maxTokens.filter(event => event.type === 'prompt_error'), []);
   assert.deepEqual(maxTokens.filter(event => event.type === 'message_end' && event.message?.role === 'custom').map(event => event.message.content),
-    [[{ type: 'text', text: '没做完：输出到上限被截断。' }]]);
+    [[{ type: 'text', text: '没做完：输出到上限被截断。说一声「继续」就接着做。' }]]);
   assert.equal(maxTokens.find(event => event.type === 'agent_settled')?.truncated, true);
 
   const beforeError = live.events.length;

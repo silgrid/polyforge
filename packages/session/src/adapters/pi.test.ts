@@ -858,7 +858,7 @@ test('a Pi turn ending with stopReason length records a truncation notice and ma
   const cut = await runTurn('truncated');
   assert.deepEqual(cut.filter(event => event.type === 'prompt_error'), []);
   const notices = cut.filter(event => event.type === 'message_end').map(event => projectNotice(event.message)).filter(Boolean);
-  assert.deepEqual(notices, [{ role: 'notice', source: 'error', content: [{ type: 'text', text: '没做完：输出到上限被截断。' }] }]);
+  assert.deepEqual(notices, [{ role: 'notice', source: 'error', content: [{ type: 'text', text: '没做完：输出到上限被截断。说一声「继续」就接着做。' }] }]);
   assert.equal(cut.find(event => event.type === 'agent_settled')?.truncated, true);
   assert.equal(cut.find(event => event.type === 'prompt_done')?.truncated, true);
 

@@ -132,19 +132,31 @@ function turnErrorReason(error: string): string {
   return '模型出错，这一轮没有完成';
 }
 
-export const turnErrorNotice = (error: string, retries = 0) => ({
+export const turnTruncatedText = '没做完：输出到上限被截断。说一声「继续」就接着做。';
+
+const errorNotification = (text: string) => ({
   role: 'custom', customType: 'polyforge.turn-error-notification',
-  content: [{ type: 'text', text: `${turnErrorReason(error)}${retries ? `，已重试 ${retries} 次` : ''}\n${error}` }], display: true,
+  content: [{ type: 'text', text }], display: true,
   timestamp: Date.now(),
 });
 
-export const turnTruncatedText = '没做完：输出到上限被截断。';
+export const turnErrorNotice = (error: string, retries = 0) =>
+  errorNotification(`${turnErrorReason(error)}${retries ? `，已重试 ${retries} 次` : ''}\n${error}`);
 
-export const turnTruncatedNotice = () => ({
-  role: 'custom', customType: 'polyforge.turn-error-notification',
-  content: [{ type: 'text', text: turnTruncatedText }], display: true,
-  timestamp: Date.now(),
-});
+export const turnTruncatedNotice = () => errorNotification(turnTruncatedText);
+
+export const isTruncationNotice = (message: { role: string; source?: string; content: readonly { type: string; text?: string }[] }) =>
+  message.role === 'notice' && message.source === 'error' && message.content[0]?.text === turnTruncatedText;
+
+export const settledEvent = (
+  type: 'agent_settled' | 'prompt_done',
+  { aborted, truncated }: { aborted?: boolean; truncated?: boolean },
+  token?: string,
+) => markTurn({
+  type,
+  ...(aborted !== undefined ? { aborted } : {}),
+  ...(truncated ? { truncated: true } : {}),
+}, token);
 
 export const roundMark = () => ({
   role: 'custom', customType: 'polyforge.wake-notification', content: [{ type: 'text', text: '自行开始的一轮' }], display: false,

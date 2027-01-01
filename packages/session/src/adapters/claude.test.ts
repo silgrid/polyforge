@@ -1556,14 +1556,21 @@ test('a Claude turn ending with stop_reason max_tokens records a truncation noti
   assert.deepEqual(
     cut.filter(event => event.type === 'message_end' && (event.message as Record<string, unknown> | undefined)?.role === 'custom')
       .map(event => (event.message as Record<string, unknown>).content),
-    [[{ type: 'text', text: '没做完：输出到上限被截断。' }]],
+    [[{ type: 'text', text: '没做完：输出到上限被截断。说一声「继续」就接着做。' }]],
   );
   assert.equal(cut.find(event => event.type === 'agent_settled')?.truncated, true);
 
   const fromRecovered = live.events.length;
   await live.runtime.prompt('max-tokens-recovered');
-  await live.event('agent_settled');
+  await live.event('agent_settled', fromRecovered);
   const recovered = live.events.slice(fromRecovered);
+  assert.deepEqual(
+    recovered.filter(event => event.type === 'message_end' && (event.message as Record<string, unknown> | undefined)?.role === 'assistant')
+      .flatMap(event => ((event.message as Record<string, unknown>).content as { type: string; text?: string }[]))
+      .filter(block => block.type === 'text')
+      .map(block => block.text),
+    ['补全了'],
+  );
   assert.deepEqual(recovered.filter(event => event.type === 'message_end' && (event.message as Record<string, unknown> | undefined)?.role === 'custom'), []);
   assert.equal(recovered.find(event => event.type === 'agent_settled')?.truncated, undefined);
   await live.close();

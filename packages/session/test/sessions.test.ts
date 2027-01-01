@@ -701,3 +701,41 @@ test('when the first waiter takes the turn on notifyAvailable, a later waiter is
   assert.equal(prompts.at(-1), 'from-second');
   finishTurn();
 });
+
+test('a step turn truncated while background work runs waits for it and reports output_truncated only once truly done', { timeout: 10_000 }, async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-step-truncated-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  let runtimeInput!: RuntimeInput;
+  const published: { kind: string; cause?: unknown }[] = [];
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(input) {
+      runtimeInput = input;
+      return {
+        async prompt() { input.onEvent({ type: 'agent_start' }); },
+        async abort() {},
+        close() { input.onExit(); },
+      };
+    },
+  };
+  const service = sessions({
+    state,
+    workspace: state,
+    adapters: { pi: adapter, claude: adapter },
+    publish(_topic, kind, data) {
+      if (kind === 'step.ended') published.push({ kind, cause: data.cause });
+    },
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile: { kind: 'step', env: {} } });
+  t.after(() => service.stop(principal, { id }));
+  const turn = service.admit({ id, text: 'run step', source: 'workflow-system' });
+  assert.ok(!(turn instanceof Promise) && turn.outcome === 'accepted');
+  await turn.turn.submitted;
+  runtimeInput.onEvent({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'npm test', status: 'running' });
+  runtimeInput.onEvent({ type: 'agent_settled', aborted: false, truncated: true });
+  await turn.turn.done;
+  assert.deepEqual(published, [], 'step must keep waiting while background work runs');
+  runtimeInput.onEvent({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'npm test', status: 'completed' });
+  for (let i = 0; i < 60 && !published.length; i++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(published, [{ kind: 'step.ended', cause: 'output_truncated' }]);
+});

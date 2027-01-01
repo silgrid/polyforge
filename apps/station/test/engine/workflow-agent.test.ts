@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ProjectSettings } from '@polyforge/contract';
+import { topics } from '@polyforge/events';
 import { presets } from '@polyforge/session/host';
 import { eventually } from '../../../../test/fixtures/teardown.ts';
 import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
@@ -107,4 +108,34 @@ test('a run takes the settings of the project it names, keeps them, and never se
   });
   assert.equal((await w.show('run_4')).state, 'done');
   assert.ok(!w.live.some(({ env }) => env.PF_WI_ID === 'run_4' && env.PF_STEP === 'check'));
+});
+
+test('repeated output-limit truncation never makes a workflow butler restart or stop', T, async t => {
+  const w = await world(t), opener = await w.session();
+  await w.ok(opener, 'workflow', 'start', 'note');
+  let opening!: Live;
+  await eventually(() => {
+    const it = w.live.findLast(({ env }) => env.PF_BUTLER_WI === 'run_1');
+    assert.ok(it && it.prompts.length >= 1);
+    opening = it;
+  });
+  const firstId = opening.id;
+  const butler = w.runs.rows.get('run_1')!;
+  const cell = butler.view().cell;
+  opening.settle({ truncated: true });
+  await eventually(() => assert.equal(butler.driver.busy, false));
+  await butler.checkStuck();
+  await eventually(() => assert.equal(opening.prompts.length, 2));
+  assert.match(opening.prompts[1]!, /run\.stuck/);
+  opening.settle({ truncated: true });
+  await eventually(() => assert.equal(butler.driver.busy, false));
+  for (let round = 3; round <= 7; round++) {
+    w.services.bus.publish(topics.run(cell, 'run_1'), 'run.recovered', { step: 'write', round });
+    await eventually(() => assert.equal(opening.prompts.length, round));
+    opening.settle({ truncated: true });
+    await eventually(() => assert.equal(butler.driver.busy, false));
+  }
+  assert.equal(butler.view().state, 'running');
+  assert.equal(butler.view().sessionId, firstId);
+  assert.equal(w.live.filter(({ env }) => env.PF_BUTLER_WI === 'run_1').length, 1);
 });

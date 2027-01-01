@@ -20,7 +20,7 @@ export type SessionNow = {
   /** Who opened the running turn, or the last one: the id of a letter, `own` for the harness itself, nothing for the user. */
   opener?: string;
   /** What was answered since a letter came, each with the opener of its turn. `aside`: somebody had put a word in by then. */
-  answers(since: string): { opener: string; text: string; aside?: true }[];
+  answers(since: string): { opener: string; text: string; aside?: true; truncated?: true }[];
 };
 /** `why`: what cut a task off, by the id of its letter. */
 type State = { why: Map<string, string>; error?: string; resetsAt?: number; ended?: boolean; timer?: NodeJS.Timeout; halts: number };
@@ -32,16 +32,35 @@ const afterBackgroundMs = 2_000;
 export const worksOn = (letters: readonly Pick<Message, 'id'>[], opener: string | undefined) =>
   opener === 'own' || opener?.startsWith('go-on:') === true || letters.some(({ id }) => id === opener);
 
+function outcomes(letters: readonly Pick<Message, 'id'>[], session: Pick<SessionNow, 'answers'>) {
+  const last = letters.map((): { own?: string; after?: string; truncated?: true } => ({}));
+  let at = 0;
+  for (const { opener, text, truncated } of letters.length ? session.answers(letters[0]!.id) : []) {
+    const letter = letters.findIndex(({ id }) => id === opener);
+    if (letter >= 0) {
+      at = letter;
+      if (truncated) last[at]!.truncated = true;
+      else if (text) {
+        last[at]!.own = text;
+        last[at]!.truncated = undefined;
+      }
+    } else if (worksOn(letters, opener)) {
+      if (truncated) last[at]!.truncated = true;
+      else if (text) {
+        last[at]!.after = text;
+        last[at]!.truncated = undefined;
+      }
+    }
+  }
+  return last.map(({ own, after, truncated }) => ({
+    text: letters.length > 1 ? [own, after].filter(Boolean).join('\n\n') : after ?? own ?? '',
+    truncated,
+  }));
+}
+
 /** The last answer; to several letters at once, the last one to each and the last one of the turns that went on after it. */
 export function said(letters: readonly Pick<Message, 'id'>[], session: Pick<SessionNow, 'answers'>): string[] {
-  const last = letters.map((): { own?: string; after?: string } => ({}));
-  let at = 0;
-  for (const { opener, text } of letters.length ? session.answers(letters[0]!.id) : []) {
-    const letter = letters.findIndex(({ id }) => id === opener);
-    if (letter >= 0) last[at = letter]!.own = text;
-    else if (worksOn(letters, opener)) last[at]!.after = text;
-  }
-  return last.map(({ own, after }) => letters.length > 1 ? [own, after].filter(Boolean).join('\n\n') : after ?? own ?? '');
+  return outcomes(letters, session).map(({ text }) => text);
 }
 
 const report = (words: string, why?: string) => why ? `${why}${words && `\n\n停下前写到：\n\n${words}`}` : words || '做完了，没有写结论。';
@@ -68,10 +87,11 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
   }
 
   function result(tasks: Message[], child: SessionNow, why: State['why']): string {
-    const words = said(tasks, child);
-    if (tasks.length === 1) return report(words[0]!, why.get(tasks[0]!.id));
-    if (!tasks.some(({ id }) => why.has(id))) return report(words.filter(Boolean).join('\n\n'));
-    return tasks.map(({ id }, at) => taskResultItem(at + 1, report(words[at]!, why.get(id)))).join('\n\n');
+    const rows = outcomes(tasks, child);
+    const reason = (at: number) => why.get(tasks[at]!.id) ?? (rows[at]!.truncated ? taskTruncated : undefined);
+    if (tasks.length === 1) return report(rows[0]!.text, reason(0));
+    if (!tasks.some((_, at) => reason(at) !== undefined)) return report(rows.map(({ text }) => text).filter(Boolean).join('\n\n'));
+    return tasks.map((_, at) => taskResultItem(at + 1, report(rows[at]!.text, reason(at)))).join('\n\n');
   }
 
   const forMateOf = (tasks: readonly Message[]) => tasks.some(task => task.forMate) ? true as const : undefined;

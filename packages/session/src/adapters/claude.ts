@@ -7,7 +7,7 @@ import { askedQuestions, claudeCommands, label, sessionCommands, usageStats } fr
 import type { AskedQuestion, SessionCommand, UsageCategory, UsageStats } from '@polyforge/contract';
 import { CallProgress } from './call-progress.ts';
 import { claudeBackgroundWork } from './claude-background-work.ts';
-import { compactionNotice, DeliveryRefused, markTurn, modelMissing, roundMark, turnErrorNotice, turnTruncatedNotice } from './types.ts';
+import { compactionNotice, DeliveryRefused, modelMissing, roundMark, settledEvent, turnErrorNotice, turnTruncatedNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { allowAll, compileClaudeSession, sameAccess } from '../access/index.ts';
 import type { ClaudePermissionRules } from '../access/index.ts';
@@ -463,8 +463,10 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       ...(model ? { model } : {}), ...(autoCompact !== undefined ? { autoCompact } : {}),
       ...(categories ? { categories } : {}), ...(totals ? { totals } : {}),
     };
-    emit({ type: 'context_usage', ...(usedTokens !== undefined ? { usedTokens } : {}), ...(contextWindow !== undefined ? { contextWindow } : {}),
-      ...(Object.keys(stats).length ? { stats } : {}) });
+    emit({
+      type: 'context_usage', ...(usedTokens !== undefined ? { usedTokens } : {}),
+      ...(contextWindow !== undefined ? { contextWindow } : {}), ...(Object.keys(stats).length ? { stats } : {}),
+    });
   }
 
   function requestContextUsage(): void {
@@ -485,9 +487,11 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
 
   function receiveContextUsage(reply: Frame): void {
     categories = usageStats({ categories: reply.categories })?.categories;
-    autoCompact = reply.isAutoCompactEnabled === false ? false
-      : reply.isAutoCompactEnabled === true && count(reply.autoCompactThreshold) && reply.autoCompactThreshold > 0 ? reply.autoCompactThreshold
-      : undefined;
+    autoCompact = reply.isAutoCompactEnabled === false
+      ? false
+      : reply.isAutoCompactEnabled === true && count(reply.autoCompactThreshold) && reply.autoCompactThreshold > 0
+        ? reply.autoCompactThreshold
+        : undefined;
     usage.reportApiUsage(reply.apiUsage);
     emitUsage();
   }
@@ -595,10 +599,8 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       const recorded = modelMissing.test(error);
       if (recorded) emit({ type: 'message_end', message: turnErrorNotice(error) });
       emit({ type: 'prompt_error', errorMessage: error, ...(recorded ? { recorded } : {}), ...(resetsAt && { resetsAt }) });
-    } else if (truncated) {
-      emit({ type: 'message_end', message: turnTruncatedNotice() });
-    }
-    emit(markTurn({ type: 'agent_settled', aborted, ...(truncated ? { truncated: true } : {}) }, token));
+    } else if (truncated) emit({ type: 'message_end', message: turnTruncatedNotice() });
+    emit(settledEvent('agent_settled', { aborted, truncated }, token));
   }
 
   function lifecycle(raw: Frame): void {

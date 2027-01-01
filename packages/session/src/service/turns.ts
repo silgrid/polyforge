@@ -455,14 +455,16 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       }
       takeHold(id);
       const hadWatch = watches.has(id);
-      const settledRound = current ? settleRound(id, error ?? cause, usage, !hadWatch) : false;
+      const turnFailure = error ?? cause ?? (current?.internal && event.truncated ? 'output_truncated' : undefined);
+      const settledRound = current ? settleRound(id, turnFailure, usage, !hadWatch) : false;
       error = undefined;
       waiting.delete(id);
       spontaneous.delete(id);
       if (hadWatch) {
         clearWake(id);
         clearWatch(id);
-        options.publish?.(topic, 'step.ended', { ...event, id, cause: cause ?? 'ended_without_result' });
+        const endCause = cause ?? (event.truncated ? 'output_truncated' : 'ended_without_result');
+        options.publish?.(topic, 'step.ended', { ...event, id, cause: endCause });
       }
       if (hadWatch || !settledRound) notifyAvailable(id);
     }
@@ -492,7 +494,6 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
           resetsAt = typeof event.resetsAt === 'number' ? event.resetsAt : undefined;
         }
         if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
-          : event.truncated ? 'output_truncated'
           : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
       },
       onIdle() {
@@ -511,7 +512,8 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     });
     return host;
   }
-  async function resume(principal: Principal, { id, profile, lifecycle }: Ref & { profile?: EnvPolicy; lifecycle?: SessionLifecycle }, signal?: AbortSignal) {
+  async function resume(principal: Principal,
+    { id, profile, lifecycle }: Ref & { profile?: EnvPolicy; lifecycle?: SessionLifecycle }, signal?: AbortSignal) {
     signal?.throwIfAborted();
     const item = session(id);
     requireWorkflowHostSession(principal, item);
@@ -574,7 +576,8 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     clearWake(id);
     if (watches.has(id)) {
       clearWatch(id);
-      options.publish?.(`session/${id}`, 'step.ended', { ...entry.event, id, cause: 'ended_without_result' });
+      const endCause = entry.event.truncated ? 'output_truncated' : 'ended_without_result';
+      options.publish?.(`session/${id}`, 'step.ended', { ...entry.event, id, cause: endCause });
     }
     notifyAvailable(id);
   }
