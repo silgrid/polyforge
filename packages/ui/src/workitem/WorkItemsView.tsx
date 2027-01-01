@@ -5,9 +5,7 @@ import { createPortal } from 'react-dom';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import { defaultWorkflow, errorText } from '@polyforge/contract';
 import { JiraIssue, Note, WorkAutoRecords, WorkBody, WorkRunNotes } from './WorkDetails.tsx';
-import {
-  runningTask, taskElapsed, validWorkItem, workListing, workRow,
-} from '@polyforge/contract';
+import { runningTask, taskElapsed, validWorkItem, workListing, workRow } from '@polyforge/contract';
 import type { TicketBrief, WorkListing, WorkRow } from '@polyforge/contract';
 import { dateMinute, formatDuration, isLaneBuiltin, laneLibraryGroups, laneOptionLabel } from '@polyforge/ui/kit/browser';
 import { CheckboxSelect, ChoiceSelect, CommentThread, ListSearch } from '@polyforge/ui/kit/components';
