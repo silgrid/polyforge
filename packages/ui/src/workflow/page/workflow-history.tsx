@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead, type LaneVersionContentView, type LaneVersionView } from '@polyforge/contract';
-import { budgetText, contentDiff, diffContent, isTicketLane, laneBody, laneVersionName, runText, shortHash } from '../index.ts';
-import { dateMinute, failedText, isLaneBuiltin, publishableHubs, shareAuthor, shareHistoryNote, type SharesState } from '@polyforge/ui/kit/browser';
+import { contentDiff, diffContent, isTicketLane, laneBody, laneVersionName, runText, shortHash } from '../index.ts';
+import { budgetText, dateMinute, failedText, isLaneBuiltin, publishableHubs, shareAuthor, shareHistoryNote, type SharesState } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown, useShareVersionDialogs } from '@polyforge/ui/kit/components';
 import { LaneFileList } from './lane-files.tsx';
 import { WorkflowAgent } from './workflow-agent.tsx';

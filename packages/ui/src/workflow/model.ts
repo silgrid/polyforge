@@ -3,25 +3,8 @@ import {
   type LaneActionMeta, type LaneAgent, type LaneFiles, type LaneHeader, type LaneOwe, type LaneRead, type LaneStep,
 } from '@polyforge/contract';
 import { oweKey, parseAgent, parseHeader, splitHead } from '@polyforge/workflow/model';
+import { budgetText } from '../kit/format.ts';
 import { HttpError } from '../kit/requests/index.ts';
-export function budgetText(budget: string | undefined): string {
-  const value = budget?.trim();
-  if (!value) return '';
-  const parts: string[] = [];
-  let at = 0;
-  for (const match of value.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h)/g)) {
-    if (match.index !== at) return value;
-    const amount = match[1]!;
-    const unit = match[2]!;
-    parts.push(unit === 'h' ? `${amount} 小时` : unit === 'm' ? `${amount} 分钟` : unit === 's' ? `${amount} 秒` : `${amount} 毫秒`);
-    at = match.index + match[0].length;
-  }
-  if (!at || at !== value.length) return value;
-  if (parts.length > 1 && parts.at(-1)?.endsWith(' 分钟')) {
-    parts[parts.length - 1] = parts.at(-1)!.replace(/ 分钟$/, ' 分');
-  }
-  return parts.join(' ');
-}
 export function versionText(value: string | undefined) {
   if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
 }

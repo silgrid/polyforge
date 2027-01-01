@@ -23,11 +23,27 @@ import { AgentTimers } from './AgentTimers.tsx';
 
 type Edit = Extract<AgentChange, { action: 'change' }>['change'];
 
-export function AgentDetail({ agent, timers, listeners, icon, workspaces, sessions, picked, shares, change, onRefresh, onReload, onStart, onTalk, editing, onEdit, onDelete, onBack, ...host }: AgentSettingsHost & {
-  agent: Agent; timers?: AgentTimersState; listeners?: AgentListenersState; icon: AgentsIcon; workspaces: Workspace[]; sessions: AgentSessions; picked?: string;
+export function AgentDetail({
+  agent, timers, listeners, icon, workspaces, sessions, picked, shares, change,
+  onRefresh, onReload, onStart, onTalk, editing, onEdit, onDelete, onBack, ...host
+}: AgentSettingsHost & {
+  agent: Agent;
+  timers?: AgentTimersState;
+  listeners?: AgentListenersState;
+  icon: AgentsIcon;
+  workspaces: Workspace[];
+  sessions: AgentSessions;
+  picked?: string;
   shares?: SharesState;
-  change: ChangeAgent; onRefresh: () => void; onReload?: () => void;
-  onStart: (start: AgentStart) => void; onTalk: () => void; editing: boolean; onEdit: () => void; onDelete: () => void; onBack: () => void;
+  change: ChangeAgent;
+  onRefresh: () => void;
+  onReload?: () => void;
+  onStart: (start: AgentStart) => void;
+  onTalk: () => void;
+  editing: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+  onBack: () => void;
 }) {
   const { id, builtin, fixed, ...own } = agent;
   const { handOver, ...listed } = sessions;

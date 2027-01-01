@@ -1,11 +1,17 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
+import type { Connection, Session } from '@polyforge/contract';
+import { automationTextUnsaved } from '@polyforge/ui/automation/draft';
+import type { ActiveListenerInfo } from '@polyforge/ui/automation';
 import { call } from '@polyforge/ui/kit/browser';
 import { toast } from '@polyforge/ui/kit/components';
 import type { DraftSessionPane } from '@polyforge/ui/kit/components';
 import { useAgents } from '@polyforge/ui/session/agents';
 import '../lazy-styles.ts?of=@polyforge/ui/automation';
 import { lazyView, LoadState } from '../lazy-view.tsx';
+import { registerRefreshParticipant } from '../refresh-check.ts';
 import type { useDesktop } from '../useDesktop.tsx';
+import { EditingSessionSlot } from './EditingSessionSlot.tsx';
+import type { EditingSessionBaseProps } from './EditingSessionSlot.tsx';
 import { Icon } from './ShellIcon.tsx';
 
 const AutomationsPage = lazyView(
@@ -13,15 +19,28 @@ const AutomationsPage = lazyView(
   (_props: unknown, failed: boolean) => <LoadState className="lazy-load-state" what="自动化" failed={failed} />,
 );
 
+type EditingPropsOf = (connection: Connection, session: Session, reopen: () => Promise<void>) => EditingSessionBaseProps;
+
 export function AutomationCenterPage({
   state,
-  renderSession,
+  editingProps,
 }: {
   state: ReturnType<typeof useDesktop>;
-  renderSession?: DraftSessionPane;
+  editingProps: EditingPropsOf;
 }) {
-  const { agents } = useAgents(state.automationsOpen ? state.agentsClient : undefined);
+  useEffect(() => registerRefreshParticipant({ id: '自动化内容', dirty: automationTextUnsaved }), []);
+  const { agents, listeners } = useAgents(state.automationsOpen ? state.agentsClient : undefined);
   const agentNames = useMemo(() => new Map(agents.map(row => [row.id, row.name])), [agents]);
+  const activeListeners = useMemo<ReadonlyMap<string, ActiveListenerInfo> | undefined>(() => {
+    if (!listeners) return undefined;
+    const map = new Map<string, ActiveListenerInfo>();
+    for (const [agentId, entry] of Object.entries(listeners)) {
+      for (const item of entry.listeners) {
+        map.set(item.id, { agentId, topic: item.topic });
+      }
+    }
+    return map;
+  }, [listeners]);
 
   if (!state.automationsOpen) return null;
   const connection = state.connection;
@@ -35,6 +54,19 @@ export function AutomationCenterPage({
     void state.openSession(found);
   }
 
+  const renderSession: DraftSessionPane | undefined = connection
+    ? (session, { onBusy, onChanged, onBeforeSend, reopen }) => (
+      <EditingSessionSlot
+        title="自动化编辑会话"
+        {...editingProps(connection, session, reopen)}
+        onBusy={onBusy}
+        onToolEnd={onChanged}
+        onRefresh={onChanged}
+        onBeforeSend={onBeforeSend}
+      />
+    )
+    : undefined;
+
   return <div className="shell-center-page">
     <AutomationsPage
       key={connection?.key}
@@ -45,6 +77,7 @@ export function AutomationCenterPage({
       onAsked={state.clearAskedAutomation}
       onOpenHubs={() => state.openSettings('cells')}
       agentNames={agentNames}
+      activeListeners={activeListeners}
       onOpenSession={openSessionById}
       sessionShare={state.clientState.workflowSessionShare}
       onSessionShare={share => state.clientStore.update({ workflowSessionShare: share })}

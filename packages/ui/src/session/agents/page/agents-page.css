@@ -131,11 +131,11 @@
 .liaison-models > section { max-width: calc(440px * var(--pf-ui-scale, 1)); }
 
 .agents-listener-topic { display: inline-block; max-width: 100%; padding: 1px 7px; border-radius: var(--r6);
-  background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--dim); font-family: var(--mono);
+  background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--dim); font-family: var(--pf-font-mono);
   font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: calc(17px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .agents-topic-picks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .agents-topic-pick { padding: 2px 8px; border: var(--hair) solid var(--line); border-radius: var(--r6);
-  background: var(--sub); color: var(--dim); font-family: var(--mono); font-size: calc(11px * var(--pf-ui-scale, 1));
+  background: var(--sub); color: var(--dim); font-family: var(--pf-font-mono); font-size: calc(11px * var(--pf-ui-scale, 1));
   cursor: pointer; }
 .agents-topic-pick:hover { background: var(--hover); }
 .agents-topic-pick[aria-pressed='true'] { border-color: var(--blue); background: var(--blue-bg); color: var(--blue); }

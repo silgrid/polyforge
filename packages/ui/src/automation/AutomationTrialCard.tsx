@@ -1,6 +1,7 @@
+import type { ReactNode } from 'react';
 import type { AutomationTrial } from '@polyforge/contract';
 import { absoluteTime, dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
-import { Button, ErrorDetail } from '@polyforge/ui/kit/components';
+import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { runStatusInfo } from './model.ts';
 
 function formatData(data: unknown): string {
@@ -14,20 +15,14 @@ function formatData(data: unknown): string {
 
 export function AutomationTrialCard({
   trial,
-  starting,
-  stopping,
-  canRun,
   error,
-  onStart,
-  onStop,
+  notice,
+  emptyHint = '还没有试跑过，点页头「试跑」可真实运行一次并查看输出和事件。',
 }: {
   trial?: AutomationTrial;
-  starting: boolean;
-  stopping: boolean;
-  canRun: boolean;
   error?: string;
-  onStart: () => void;
-  onStop: () => void;
+  notice?: ReactNode;
+  emptyHint?: string;
 }) {
   const running = trial?.status === 'running';
   const status = trial ? runStatusInfo(trial.status) : undefined;
@@ -43,16 +38,14 @@ export function AutomationTrialCard({
         {dateMinute(trial.startedAt)}
       </time>}
       {duration && <small className="automation-script-lines">{duration}</small>}
-      <div className="automation-trial-actions">
-        {running ? <Button size="small" kind="danger-outline" busy={stopping} onClick={onStop}>停止试跑</Button>
-          : <Button size="small" busy={starting} disabled={!canRun || starting} onClick={onStart}>试跑</Button>}
-      </div>
     </header>
     <div className="automation-trial-body">
       <p className="automation-inline-note">
         脚本会真的执行（使用临时 data/ 目录，最多 5 分钟，持续运行最多 1 分钟）；试跑发出的事件不会送给智能体，也不计入正式去重。
       </p>
+      {notice}
       {error && <ErrorDetail className="desktop-form-error">{error}</ErrorDetail>}
+      {!trial && !notice && <p className="automation-inline-note">{emptyHint}</p>}
       {trial && <>
         {trial.reason && <p className="automation-trial-reason">{trial.reason}</p>}
         <div className="automation-trial-section">

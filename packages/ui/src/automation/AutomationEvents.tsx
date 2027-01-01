@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { AutomationEvent, EventDelivery } from '@polyforge/contract';
-import { absoluteTime, dateMinute } from '@polyforge/ui/kit/browser';
+import { absoluteTime, dateMinute, retryEventDelivery } from '@polyforge/ui/kit/browser';
 import { Button, ErrorDetail, toast, useAction } from '@polyforge/ui/kit/components';
-import { retryEventDelivery } from './api.ts';
+
+export type ActiveListenerInfo = {
+  agentId: string;
+  topic: string;
+};
 
 function formatEventData(data: unknown): string {
   if (typeof data === 'string') return data;
@@ -14,10 +18,23 @@ function formatEventData(data: unknown): string {
   }
 }
 
+function isListenerActive(
+  delivery: EventDelivery,
+  topic: string,
+  activeListeners: ReadonlyMap<string, ActiveListenerInfo> | undefined,
+  agentNames: ReadonlyMap<string, string> | undefined,
+): boolean {
+  if (!activeListeners) return true;
+  const info = activeListeners.get(delivery.listenerId);
+  if (!info || info.agentId !== delivery.agentId || info.topic !== topic) return false;
+  return !agentNames || agentNames.has(delivery.agentId);
+}
+
 function DeliveryRow({
   eventId,
   delivery,
   agentName,
+  listenerDeleted,
   retryingKey,
   retryError,
   onRetry,
@@ -26,6 +43,7 @@ function DeliveryRow({
   eventId: string;
   delivery: EventDelivery;
   agentName: string;
+  listenerDeleted: boolean;
   retryingKey?: string;
   retryError?: string;
   onRetry: (eventId: string, listenerId: string) => void;
@@ -33,8 +51,18 @@ function DeliveryRow({
 }) {
   const key = `${eventId}:${delivery.listenerId}`;
   const consumed = delivery.status === 'consumed';
+
+  if (listenerDeleted && !consumed) {
+    return <li className="automation-delivery-row">
+      <div className="automation-delivery-head">
+        <strong className="automation-delivery-agent">{agentName}</strong>
+        <span className="pf-tag">监听已删除</span>
+      </div>
+    </li>;
+  }
+
   const tone = consumed ? 'green' : delivery.lastError ? 'red' : 'amber';
-  const canRetry = delivery.status === 'pending' && Boolean(delivery.notifiedFailed);
+  const canRetry = !consumed && !listenerDeleted && Boolean(delivery.notifiedFailed);
 
   return <li className="automation-delivery-row">
     <div className="automation-delivery-head">
@@ -79,11 +107,13 @@ function DeliveryRow({
 export function AutomationEvents({
   events,
   agentNames,
+  activeListeners,
   onOpenSession,
   onRetrySuccess,
 }: {
   events: readonly AutomationEvent[];
   agentNames?: ReadonlyMap<string, string>;
+  activeListeners?: ReadonlyMap<string, ActiveListenerInfo>;
   onOpenSession?: (sessionId: string) => void;
   onRetrySuccess?: () => void;
 }) {
@@ -136,6 +166,7 @@ export function AutomationEvents({
                 eventId={item.eventId}
                 delivery={delivery}
                 agentName={agentNames?.get(delivery.agentId) ?? delivery.agentId}
+                listenerDeleted={!isListenerActive(delivery, item.topic, activeListeners, agentNames)}
                 retryingKey={retrying.active}
                 retryError={retryErrors[key]}
                 onRetry={handleRetry}

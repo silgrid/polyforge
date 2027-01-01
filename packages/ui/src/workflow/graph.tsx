@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import type { LaneStep, LaneTrialRow } from '@polyforge/contract';
-import { budgetText, runText } from './model.ts';
+import { budgetText } from '@polyforge/ui/kit/browser';
+import { runText } from './model.ts';
 import './graph.css';
 export type LaneGraphProps = { steps: LaneStep[]; trial?: LaneTrialRow; backLabel?: string };
 type CaptionLine = { text: string; title?: string };

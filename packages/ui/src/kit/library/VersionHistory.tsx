@@ -42,7 +42,7 @@ export function useVersions<Text>(subject: Versioned, readVersions: (id: string,
   send: (input: VersionAnswer) => Promise<unknown>) {
   const [viewed, view] = useState<Viewed>();
   const choosing = useAction();
-  const read = useCallback((signal: AbortSignal) => readVersions(subject.id, signal), [subject]);
+  const read = useCallback((signal: AbortSignal) => readVersions(subject.id, signal), [subject.id, readVersions]);
   const { current, refresh } = useScopedRead(JSON.stringify([subject.id, subject.version, subject.origin?.hash, subject.shared?.length]), true, read, errorText);
 
   const answer = (input: VersionAnswer, key: string, said: string) => void choosing.run(async () => {

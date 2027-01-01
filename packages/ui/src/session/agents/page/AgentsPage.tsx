@@ -108,9 +108,15 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   const deletingTimers = Boolean(deleting.subject && timers?.[deleting.subject.id]?.timers.length);
   const deletingListeners = Boolean(deleting.subject && listeners?.[deleting.subject.id]?.listeners.length);
   const deletingShared = Boolean(deleting.subject && hasOnlineShare('agent', deleting.subject.id, deleting.subject.shared, shares.rows, shares.error));
+  const deletedParts = [
+    '历史版本',
+    ...(drafts.some(row => row.id === deleting.subject?.id) ? ['未保存的修改'] : []),
+    ...(deletingTimers ? ['定时器'] : []),
+    ...(deletingListeners ? ['监听'] : []),
+  ].join('、');
   const deletePoints = [
     '已经打开的会话不受影响。',
-    `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、没保存的修改' : ''}${deletingTimers ? '、定时器' : ''}${deletingListeners ? '、监听' : ''}和编辑它的聊天一起删掉。`,
+    `${deletedParts}和编辑它的聊天一起删掉。`,
     ...(deletingShared ? ['AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。'] : []),
   ];
   const draftRows = unsaved.length > 0

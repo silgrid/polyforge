@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { errorText, EVENT_TOPIC_MAX_LENGTH, isValidEventTopic } from '@polyforge/contract';
 import type {
   Automation,
@@ -14,16 +14,18 @@ import {
   ErrorDetail,
   RemoveButton,
   useAction,
-  useDraftEditing,
-  useDraftWrites,
 } from '@polyforge/ui/kit/components';
 import type { DraftEditorHost, DraftSaveOptions } from '@polyforge/ui/kit/components';
-import { automationTexts, readAutomationVersions } from './api.ts';
-import type { AutomationChangeResult, AutomationDraftField } from './api.ts';
+import { readAutomationVersions } from './api.ts';
+import type { AutomationChangeResult } from './api.ts';
+import { automationDraftStore } from './draft/index.ts';
+import type { AutomationDraftView, PendingAutomationFields } from './draft/index.ts';
 import { ExistingEventsDialog } from './AutomationEnableDialogs.tsx';
 import { AutomationScheduleFields } from './AutomationScheduleFields.tsx';
 import { AutomationTrialCard } from './AutomationTrialCard.tsx';
 import { existingEventsFromError } from './model.ts';
+
+const typingRest = 500;
 
 export type AutomationSaved = {
   id?: string;
@@ -35,7 +37,7 @@ export type AutomationSaved = {
 export const automationDraftName = (draft: AutomationDraft, automations: readonly Automation[]) =>
   automations.find(row => row.id === draft.id)?.name || draft.name?.trim() || '未命名';
 
-export const automationDropLabel = ({ fresh }: AutomationDraft) => fresh ? '丢弃' : '放弃修改';
+export const automationDropLabel = ({ fresh }: AutomationDraft) => fresh ? '删除草稿' : '放弃修改';
 
 type PendingSavePrompt = {
   options?: DraftSaveOptions;
@@ -44,15 +46,17 @@ type PendingSavePrompt = {
 
 function TopicsField({
   topics,
-  onChange,
+  onAdd,
+  onRemove,
 }: {
   topics: readonly string[];
-  onChange: (next: string[]) => void;
+  onAdd: (topic: string) => void;
+  onRemove: (topic: string) => void;
 }) {
   const [topicDraft, setTopicDraft] = useState('');
   const [topicError, setTopicError] = useState<string>();
 
-  function addTopic() {
+  function submit() {
     const value = topicDraft.trim();
     if (!value) return;
     if (!isValidEventTopic(value)) {
@@ -61,8 +65,7 @@ function TopicsField({
     }
     setTopicError(undefined);
     setTopicDraft('');
-    if (topics.includes(value)) return;
-    onChange([...topics, value]);
+    onAdd(value);
   }
 
   return <section className="automation-editor-block">
@@ -70,7 +73,7 @@ function TopicsField({
     {topics.length > 0 && <div className="automation-topic-chips">
       {topics.map(topic => <span key={topic} className="automation-topic-chip">
         <code className="automation-topic">{topic}</code>
-        <RemoveButton label={`移除 topic ${topic}`} onClick={() => onChange(topics.filter(item => item !== topic))} />
+        <RemoveButton label={`移除 topic ${topic}`} onClick={() => onRemove(topic)} />
       </span>)}
     </div>}
     <div className="automation-topic-add">
@@ -88,11 +91,11 @@ function TopicsField({
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === 'Enter') {
             event.preventDefault();
-            addTopic();
+            submit();
           }
         }}
       />
-      <Button size="small" onClick={addTopic}>添加</Button>
+      <Button size="small" onClick={submit}>添加</Button>
     </div>
     <small className="agents-note">声明后会出现在智能体页的监听选项里；只执行不发事件可以留空。</small>
     {topicError && <ErrorDetail className="desktop-form-error">{topicError}</ErrorDetail>}
@@ -123,30 +126,53 @@ export function AutomationEditor({
 }) {
   const { id, fresh, problem } = draft;
   const titleName = automation?.name ?? (draft.name?.trim() || '未命名');
-  const writes = useDraftWrites(titleName);
-  const writeText = (field: AutomationDraftField, value: string) =>
-    writes.send(() => change({ action: 'draft-change', id, [field]: value }));
-  const editing = useDraftEditing({ draft, texts: automationTexts, writes, writeText });
-  const { textOf, flush, input, longText } = editing;
-
+  const { current, unsaved, error: writeError, timeoutError } = automationDraftStore.useDraftState(draft);
   const [sessionBusy, setSessionBusy] = useState(false);
   const [savePrompt, setSavePrompt] = useState<PendingSavePrompt>();
   const [savePromptError, setSavePromptError] = useState<string>();
   const promptAction = useAction();
   const trialAction = useAction();
-  const trial = draft.trial;
-  const trialRunning = trial?.status === 'running';
+  const restTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const changeRef = useRef(change);
+  changeRef.current = change;
 
-  const writeSchedule = (schedule: AutomationSchedule) =>
-    void writes.send(() => change({ action: 'draft-change', id, schedule }));
-  const writeTimeout = (timeoutMinutes: number | null) =>
-    void writes.send(() => change({ action: 'draft-change', id, timeoutMinutes }));
-  const writeTopics = (topics: string[]) =>
-    void writes.send(() => change({ action: 'draft-change', id, topics }));
+  const flush = () => {
+    clearTimeout(restTimer.current);
+    return automationDraftStore.flush(id, input => changeRef.current(input));
+  };
+  const writesDone = () => automationDraftStore.writesDone(id);
+  useEffect(() => () => { void flush(); }, [id]);
+
+  function editField(patch: (view: AutomationDraftView) => PendingAutomationFields, immediate = false) {
+    automationDraftStore.update(draft, patch);
+    clearTimeout(restTimer.current);
+    if (immediate) void flush();
+    else restTimer.current = setTimeout(() => void flush(), typingRest);
+  }
+
+  const lineInput = (key: 'name' | 'slug' | 'note', label: string, placeholder: string, maxLength: number) => (
+    <input
+      className="pf-inline-input"
+      aria-label={label}
+      spellCheck={false}
+      autoComplete="off"
+      placeholder={placeholder}
+      maxLength={maxLength}
+      value={current[key]}
+      onChange={event => editField(() => ({ [key]: event.target.value }))}
+      onBlur={() => void flush()}
+      onKeyDown={({ key: pressed, keyCode, nativeEvent }) => {
+        if (nativeEvent.isComposing || keyCode === 229) return;
+        if (pressed === 'Enter') void flush();
+        if (pressed === 'Escape') automationDraftStore.revertField(id, key);
+      }}
+    />
+  );
 
   async function save(options?: DraftSaveOptions) {
     try {
       const saved = await change({ action: 'draft-save', id, ...options });
+      automationDraftStore.clear(id);
       onSaved({ id: saved.saved, overwrite: options?.overwrite, version: saved.version, newVersion: saved.newVersion });
     } catch (caught) {
       const pending = existingEventsFromError(caught);
@@ -165,6 +191,7 @@ export function AutomationEditor({
     void promptAction.run(async () => {
       try {
         const saved = await change({ action: 'draft-save', id, ...savePrompt.options, existing: choice });
+        automationDraftStore.clear(id);
         setSavePrompt(undefined);
         onSaved({
           id: saved.saved,
@@ -184,9 +211,11 @@ export function AutomationEditor({
   }, { key: 'start' });
   const stopTrial = () => void trialAction.run(() => change({ action: 'trial-stop', id }), { key: 'stop' });
 
-  const canTrial = !problem && !sessionBusy && Boolean(textOf('script').trim());
-  const ready = !problem && Boolean(
-    textOf('name').trim() && (!fresh || textOf('slug').trim()) && draft.schedule && textOf('script').trim(),
+  const blockedByDraft = Boolean(writeError || timeoutError);
+  const trialRunning = draft.trial?.status === 'running';
+  const canTrial = !problem && !sessionBusy && !blockedByDraft && Boolean(current.script.trim());
+  const ready = !problem && !blockedByDraft && Boolean(
+    current.name.trim() && (!fresh || current.slug.trim()) && current.schedule && current.script.trim(),
   );
   const readVersionShared = automation?.version
     ? () => readAutomationVersions(id).then(reply =>
@@ -203,9 +232,9 @@ export function AutomationEditor({
       readVersionShared={readVersionShared}
       kind="自动化"
       title={fresh ? '新建自动化' : `编辑「${titleName}」`}
-      untouchedLabel={fresh ? '还是空的' : '还没改动'}
+      untouchedLabel={fresh ? '还是空的' : '无改动'}
       dropLabel={automationDropLabel(draft)}
-      editing={editing}
+      editing={{ unsaved, flush, writesDone }}
       ready={ready}
       reload={reload}
       latestDraft={latestDraft}
@@ -214,20 +243,24 @@ export function AutomationEditor({
       onDrop={onDrop}
       onRestart={onRestart}
       onBack={onBack}
+      banner={writeError && <div className="agents-error">
+        <ErrorDetail className="desktop-form-error">{`草稿保存失败：${writeError}`}</ErrorDetail>
+        <Button size="small" onClick={() => void flush()}>重试</Button>
+      </div>}
       actions={trialRunning
         ? <Button kind="danger-outline" busy={trialAction.isBusy('stop')} onClick={stopTrial}>停止试跑</Button>
         : <Button busy={trialAction.isBusy('start')} disabled={!canTrial || trialAction.busy} onClick={startTrial}>试跑</Button>}
     >
       {problem ? <ErrorDetail className="desktop-form-error">
-        {`设置读不出来：${problem}。让 AI 改好，或者放弃这份草稿。`}
+        {`设置读不出来：${problem}。让 AI 改好，或者${automationDropLabel(draft)}。`}
       </ErrorDetail> : <>
         <section>
           <h2>名称</h2>
-          {input('name', '名称', { placeholder: '比如：检查待审 PR', maxLength: 60 })}
+          {lineInput('name', '名称', '比如：检查待审 PR', 60)}
         </section>
         {fresh ? <section>
           <h2>调用名</h2>
-          {input('slug', '调用名', { placeholder: '小写字母、数字、连字符，比如 pr-review-watch', maxLength: 64 })}
+          {lineInput('slug', '调用名', '小写字母、数字、连字符，比如 pr-review-watch', 64)}
           <small className="agents-note">存了以后不能改；脚本目录和 AIHub 公开都按它识别。</small>
         </section> : <section className="agents-fixed-name">
           <h2>调用名</h2>
@@ -236,35 +269,42 @@ export function AutomationEditor({
         </section>}
         <section>
           <h2>说明</h2>
-          {input('note', '说明', { placeholder: '一句话写清这个任务做什么', maxLength: 200 })}
+          {lineInput('note', '说明', '一句话写清这个任务做什么', 200)}
         </section>
         <AutomationScheduleFields
-          schedule={draft.schedule}
-          timeoutMinutes={draft.timeoutMinutes}
-          onSchedule={writeSchedule}
-          onTimeout={writeTimeout}
+          schedule={current.schedule}
+          timeoutText={current.timeoutText}
+          timeoutError={timeoutError}
+          onUpdateSchedule={(transform: (s?: AutomationSchedule) => AutomationSchedule) =>
+            editField(view => ({ schedule: transform(view.schedule) }), true)}
+          onTimeoutChange={next => editField(() => ({ timeoutText: next }))}
+          onTimeoutCommit={() => void flush()}
         />
-        <TopicsField topics={draft.topics} onChange={writeTopics} />
+        <TopicsField
+          topics={current.topics}
+          onAdd={topic => editField(view => ({
+            topics: view.topics.includes(topic) ? view.topics : [...view.topics, topic],
+          }), true)}
+          onRemove={topic => editField(view => ({
+            topics: view.topics.filter(item => item !== topic),
+          }), true)}
+        />
       </>}
       <section className="automation-script-editor">
         <h2>脚本（main.ts）</h2>
-        {longText('script', '脚本', fresh ? '在左边告诉 AI 你想让它做什么，或直接在这里写 TypeScript 脚本。' : undefined, {
-          className: 'pf-inline-input automation-script-input',
-          rows: 14,
-        })}
-        <small className="agents-note">
-          脚本只带主机白名单环境变量，自定义环境变量不会传入；需登录的工具（如 gh、git）请使用本机已登录状态。
-        </small>
+        <textarea
+          className="pf-inline-input automation-script-input"
+          aria-label="脚本"
+          spellCheck={false}
+          rows={14}
+          placeholder={fresh ? '在左边告诉 AI 你想让它做什么，或直接在这里写 TypeScript 脚本。' : undefined}
+          value={current.script}
+          onChange={event => editField(() => ({ script: event.target.value }))}
+          onBlur={() => void flush()}
+        />
+        <small className="agents-note">脚本读不到你自己设的环境变量；gh、git 用这台主机上已登录的账号。</small>
       </section>
-      <AutomationTrialCard
-        trial={trial}
-        starting={trialAction.isBusy('start')}
-        stopping={trialAction.isBusy('stop')}
-        canRun={canTrial}
-        error={trialAction.error}
-        onStart={startTrial}
-        onStop={stopTrial}
-      />
+      <AutomationTrialCard trial={draft.trial} error={trialAction.error} />
     </DraftEditor>
     {savePrompt && <ExistingEventsDialog
       name={titleName}

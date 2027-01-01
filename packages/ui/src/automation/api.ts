@@ -4,33 +4,25 @@ import type {
   AutomationChange,
   AutomationDetailReply,
   AutomationDraft,
-  AutomationEvent,
   AutomationRunOutputReply,
   AutomationsReply,
   AutomationVersions,
 } from '@polyforge/contract';
 import {
   connectionLost,
-  createHeldTexts,
   hostJson,
   usePoll,
   usePolledRead,
   useReadAgain,
 } from '@polyforge/ui/kit/browser';
+import { automationDraftStore } from './draft/index.ts';
 
 const endpoint = '/api/automations';
-
-export type AutomationDraftField = 'name' | 'slug' | 'note' | 'script';
 
 export type AutomationChangeResult = AutomationsReply & {
   version?: string;
   newVersion?: string;
 };
-
-export const automationTexts = createHeldTexts<AutomationDraft, AutomationDraftField>(
-  (draft, field) => draft[field] ?? '',
-  (draft, field) => Boolean(draft.problem) && field !== 'script',
-);
 
 export function readAutomations(signal?: AbortSignal): Promise<AutomationsReply> {
   return hostJson(endpoint, { signal }) as Promise<AutomationsReply>;
@@ -55,16 +47,6 @@ export function readAutomationRunOutput(id: string, runId: string, signal?: Abor
   ) as Promise<AutomationRunOutputReply>;
 }
 
-export function retryEventDelivery(
-  eventId: string,
-  listenerId: string,
-): Promise<{ ok: true; event?: AutomationEvent }> {
-  return hostJson(
-    `/api/events/${encodeURIComponent(eventId)}/deliveries/${encodeURIComponent(listenerId)}/retry`,
-    { method: 'POST', body: {} },
-  ) as Promise<{ ok: true; event?: AutomationEvent }>;
-}
-
 type StoreState = {
   reply?: AutomationsReply;
   error?: string;
@@ -82,7 +64,7 @@ export function createAutomationStore(
 
   function publish(next: StoreState) {
     state = next;
-    if (state.reply) automationTexts.dropReplaced(state.reply.drafts);
+    if (state.reply) automationDraftStore.dropRemoved(state.reply.drafts);
     for (const listener of listeners) listener();
   }
 

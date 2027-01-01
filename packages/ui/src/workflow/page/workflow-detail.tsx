@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { LANE_AGENT_FILE, TICKET_LANE_FIELDS, errorText, hasNews, onlineMark, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep, type LaneTrial, type LaneVersionView } from '@polyforge/contract';
 import { parseHeader } from '@polyforge/workflow/model';
-import { LaneGraph, TrialResult, briefFiles, budgetText, contentDiff, diffContent, isTicketLane, laneBody, laneVersionName, runText, shortHash, stepBriefNote, useTrial } from '../index.ts';
-import { failedText, hasOnlineShare, isInstalledVersion, isLaneBuiltin, isLaneModified, libraryTags, readShareContent, shareAuthor, usePhone, useScopedRead, type SharesState } from '@polyforge/ui/kit/browser';
+import { LaneGraph, TrialResult, briefFiles, contentDiff, diffContent, isTicketLane, laneBody, laneVersionName, runText, shortHash, stepBriefNote, useTrial } from '../index.ts';
+import { budgetText, failedText, hasOnlineShare, isInstalledVersion, isLaneBuiltin, isLaneModified, libraryTags, readShareContent, shareAuthor, usePhone, useScopedRead, type SharesState } from '@polyforge/ui/kit/browser';
 import { Button, ConfirmActionDialog, ErrorDetail, LibraryHead, NewsCompareDialog, SafeSessionMarkdown, ShareNewsNotice, toast, useAction, useConfirmAction, useShareNewsActions } from '@polyforge/ui/kit/components';
 import { WorkflowHistory } from './workflow-history.tsx';
 import { LaneFileList } from './lane-files.tsx';

@@ -29,8 +29,9 @@ import {
   useShareTab,
 } from '@polyforge/ui/kit/components';
 import type { DraftEditorHost } from '@polyforge/ui/kit/components';
-import { automationTexts, useAutomations } from './api.ts';
+import { useAutomations } from './api.ts';
 import type { AutomationChangeResult } from './api.ts';
+import { automationDraftStore } from './draft/index.ts';
 import { AutomationDetail } from './AutomationDetail.tsx';
 import {
   automationDraftName,
@@ -38,6 +39,7 @@ import {
   AutomationEditor,
 } from './AutomationEditor.tsx';
 import type { AutomationSaved } from './AutomationEditor.tsx';
+import type { ActiveListenerInfo } from './AutomationEvents.tsx';
 import { automationTags, filterAutomations, scheduleDetailText, scheduleSummary } from './model.ts';
 import './automations-page.css';
 
@@ -111,7 +113,7 @@ function AutomationDraftRow({
   return <div className="agents-draft" role="group" aria-label={label}>
     <span className="agents-row-name"><strong>{label}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>
     <Button size="small" onClick={() => onContinue(row.id)}>继续编辑</Button>
-    <Button size="small" kind="danger-outline" onClick={() => onDrop(row)}>丢弃</Button>
+    <Button size="small" kind="danger-outline" onClick={() => onDrop(row)}>{automationDropLabel(row)}</Button>
   </div>;
 }
 
@@ -161,27 +163,31 @@ function AutomationConfirmDialogs({
   );
   const deletePoints = [
     '正在运行的脚本会立即停下。',
-    `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、没保存的修改' : ''}、运行记录和此任务的本地数据目录会一并删除。`,
-    ...(deletingShared ? ['AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。'] : []),
+    `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、未保存的修改' : ''}、运行记录和此任务的本地数据目录会一并删除。`,
+    ...(deletingShared ? ['AIHub 上公开的那份还在，要取消公开请到「AIHub 公开」。'] : []),
   ];
   const dropTitle = dropping.subject
     ? `${automationDropLabel(dropping.subject)}「${automationDraftName(dropping.subject, automations)}」？`
     : '';
   const dropPoints = [dropping.subject?.fresh
-    ? '这份草稿和这里的聊天都会删掉。'
-    : '没保存的修改会删掉，已保存的不受影响。聊天留着，下次编辑接着用。'];
+    ? '这份草稿和这里的聊天都会删除。'
+    : '未保存的修改会删除，已保存的不受影响。聊天留着，下次编辑接着用。'];
 
   return <>
     <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name}」？`} points={deletePoints}
       confirmLabel="删除" onConfirm={({ id }) => change({ action: 'delete', id })} done={onDeleted} />
     <ConfirmActionDialog action={dropping} title={dropTitle} points={dropPoints}
       confirmLabel={dropping.subject ? automationDropLabel(dropping.subject) : ''}
-      onConfirm={({ id }) => change({ action: 'draft-drop', id })} />
+      onConfirm={async ({ id }) => {
+        automationDraftStore.clear(id);
+        await change({ action: 'draft-drop', id });
+      }} />
     <ConfirmActionDialog action={restarting}
       title={`重新编辑「${restarting.subject ? automationDraftName(restarting.subject, automations) : ''}」？`}
-      confirmLabel="重新编辑" points={['没保存的修改会删掉，从现在在用的内容开始。聊天留着。']}
+      confirmLabel="重新编辑" points={['未保存的修改会删除，从现在在用的内容开始。聊天留着。']}
       onConfirm={async ({ id, writesDone }) => {
         await writesDone();
+        automationDraftStore.clear(id);
         await change({ action: 'draft-drop', id });
       }}
       done={({ id }) => onRestarted(id)} />
@@ -196,6 +202,7 @@ export function AutomationsPage({
   onAsked,
   onOpenHubs,
   agentNames,
+  activeListeners,
   onOpenSession,
   ...editorHost
 }: DraftEditorHost & {
@@ -206,6 +213,7 @@ export function AutomationsPage({
   onAsked?: () => void;
   onOpenHubs?: () => void;
   agentNames?: ReadonlyMap<string, string>;
+  activeListeners?: ReadonlyMap<string, ActiveListenerInfo>;
   onOpenSession?: (sessionId: string) => void;
 }) {
   const { automations, drafts, loaded, error, writingIds, writeRevs, change, reload, latestDraft } =
@@ -247,10 +255,10 @@ export function AutomationsPage({
 
   const edited = automations.find(row => row.id === editing);
   const draft = drafts.find(row => row.id === editing);
-  const unsaved = automationTexts.useUnsaved(drafts);
+  const unsaved = automationDraftStore.useUnsavedDrafts(drafts);
 
   const edit = (id?: string) => void opening.run(async () => {
-    if (id && automationTexts.holds(id)) {
+    if (id && automationDraftStore.hasPending(id)) {
       setEditing(id);
       return;
     }
@@ -296,12 +304,12 @@ export function AutomationsPage({
     ? unsaved.map(row => <AutomationDraftRow key={row.id} row={row} automations={automations}
       onContinue={setEditing} onDrop={item => dropping.ask(item)} />)
     : undefined;
-
   const missingView = missingAsked && <MissingAutomationView
     id={missingAsked}
-    showBack={automations.length > 0}
+    showBack={automations.length > 0 || unsaved.length > 0}
     onBack={clearSelection}
   />;
+  const inDetail = Boolean(missingAsked) || (automation !== undefined && automation.id === selected);
 
   return <main ref={page} className="agents-page" aria-label="自动化">
     {draft ? <div className="agents-content agents-content-editor">
@@ -333,8 +341,7 @@ export function AutomationsPage({
           自动化任务按计划在主机上运行 TypeScript 脚本，可单独执行，也可通过 <code>pf event send</code> 发出事件由智能体监听处理。
           点右上角「新建自动化」和 AI 聊清楚触发条件与脚本逻辑即可创建，也可以从「AIHub 公开」安装。
         </EmptyState>)}
-        {(automations.length > 0 || unsaved.length > 0) && <div className="agents-layout"
-          data-detail={missingAsked || automation?.id === selected ? '' : undefined}>
+        {(automations.length > 0 || unsaved.length > 0) && <div className="agents-layout" data-detail={inDetail ? '' : undefined}>
           <LibraryList ariaLabel="自动化列表"
             intro={<p className="agents-note">主机按计划运行 TypeScript 脚本，可发出事件交由智能体处理。</p>}
             searchLabel="搜索自动化" query={query} onQuery={setQuery} searchIcon={<Icon name="search" />}
@@ -343,8 +350,9 @@ export function AutomationsPage({
             renderRow={row => <AutomationRow key={row.id} row={row} selected={row === automation} shares={shares} onSelect={selectRow} />}
             emptyCustom="暂无自定义自动化任务。点右上角「新建自动化」创建。" emptySearch="没有匹配的自动化任务。" />
           {missingView || (automation && <AutomationDetail key={automation.id} automation={automation}
-            writing={writingIds.has(automation.id)} writeRev={writeRevs[automation.id] ?? 0} shares={shares}
-            agentNames={agentNames} opening={opening.busy} change={change} onReload={reload}
+            draft={drafts.find(row => row.id === automation.id)} writing={writingIds.has(automation.id)}
+            writeRev={writeRevs[automation.id] ?? 0} shares={shares} agentNames={agentNames}
+            activeListeners={activeListeners} opening={opening.busy} change={change} onReload={reload}
             onEdit={() => edit(automation.id)} onDelete={() => deleting.ask(automation)} onBack={clearSelection}
             onOpenSession={onOpenSession} />)}
         </div>}

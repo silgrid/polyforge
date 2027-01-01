@@ -450,10 +450,12 @@ function defaultSeed() {
 }
 
 export function createAutomationsFixture(options, onDropSession) {
-  const source = options === undefined ? defaultSeed() : structuredClone(options.rows ?? []);
+  const source = options?.rows === undefined ? defaultSeed() : structuredClone(options.rows);
   const entries = new Map();
   const drafts = new Map();
+  const trials = new Map();
   const seenKeys = new Set();
+  const holdTrials = new Set(options?.holdTrials ?? []);
   let draftSeq = 0;
   let trialSeq = 0;
   let versionSeq = 0;
@@ -465,10 +467,26 @@ export function createAutomationsFixture(options, onDropSession) {
       ...(entry.automation.origin && { official: { at: entry.automation.origin.at, text: pickText(entry.automation) } }),
       versions: ver ? [{ version: ver, at: ver, text: pickText(entry.automation), shared: entry.automation.shared ?? [] }] : [],
     };
+    if (entry.automation.trial) {
+      trials.set(entry.automation.id, { script: entry.automation.script, trial: entry.automation.trial });
+      delete entry.automation.trial;
+    }
     entries.set(entry.automation.id, entry);
     for (const ev of entry.events ?? []) seenKeys.add(`${ev.topic}\0${ev.id}`);
   }
-  for (const draft of structuredClone(options?.drafts ?? [])) drafts.set(draft.id, draft);
+  for (const draft of structuredClone(options?.drafts ?? [])) {
+    if (draft.trial) {
+      trials.set(draft.id, { script: draft.script ?? '', trial: draft.trial });
+      delete draft.trial;
+    }
+    drafts.set(draft.id, draft);
+  }
+
+  function trialOf(id, script) {
+    const record = trials.get(id);
+    if (!record || record.script !== script) return undefined;
+    return structuredClone(record.trial);
+  }
 
   function syncShared(entry) {
     const marks = entry.history.versions.flatMap(v => v.shared ?? []);
@@ -488,8 +506,10 @@ export function createAutomationsFixture(options, onDropSession) {
 
   function project(entry) {
     const runs = entry.runs.map(({ fullOutput: _full, truncated: _trunc, ...run }) => run);
+    const trial = trialOf(entry.automation.id, entry.automation.script);
     return {
       ...entry.automation,
+      ...(trial && { trial }),
       ...(runs[0] && { lastRun: runs[0] }),
       runs,
     };
@@ -497,7 +517,8 @@ export function createAutomationsFixture(options, onDropSession) {
 
   function projectDraft(draft) {
     const entry = entries.get(draft.id);
-    if (!entry) return structuredClone(draft);
+    const trial = trialOf(draft.id, draft.script ?? '');
+    if (!entry) return { ...structuredClone(draft), ...(trial && { trial }) };
     const base = draft.base;
     const untouched = Boolean(draft.untouched) || (draft.schedule && sameText(draft, entry.automation));
     const moved = Boolean(!untouched && base && !sameText(base, entry.automation));
@@ -507,6 +528,7 @@ export function createAutomationsFixture(options, onDropSession) {
     const { base: _b, ...rest } = draft;
     return {
       ...structuredClone(rest),
+      ...(trial && { trial }),
       ...(untouched ? { untouched: true } : {
         ...(moved && { moved: true }),
         save: { next: nextVersionLabel(), ...(canOverwrite && { overwrite: entry.automation.version }) },
@@ -524,9 +546,15 @@ export function createAutomationsFixture(options, onDropSession) {
 
   function pendingOf(trial) {
     if (!trial || trial.status === 'running') return [];
-    return trial.events
-      .filter(ev => !seenKeys.has(`${ev.topic}\0${ev.id}`))
-      .map(ev => ({ ...ev, seen: false }));
+    const seen = new Set();
+    const pending = [];
+    for (const ev of trial.events) {
+      const key = `${ev.topic}\0${ev.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!seenKeys.has(key)) pending.push({ ...ev, seen: false });
+    }
+    return pending;
   }
 
   function detailReply(id) {
@@ -534,12 +562,13 @@ export function createAutomationsFixture(options, onDropSession) {
     const draft = drafts.get(id);
     if (!entry && !draft) return [{ error: '没有这个自动化任务。' }, 404];
     const projected = entry ? project(entry) : undefined;
+    const projectedDraft = draft ? projectDraft(draft) : undefined;
     return [{
       ...(projected && { automation: projected }),
-      ...(draft && { draft: projectDraft(draft) }),
+      ...(projectedDraft && { draft: projectedDraft }),
       runs: projected?.runs ?? [],
       events: entry?.events ?? [],
-      pendingEvents: entry ? entry.pendingEvents : pendingOf(draft?.trial),
+      pendingEvents: pendingOf(projectedDraft?.trial ?? projected?.trial),
     }];
   }
 
@@ -567,11 +596,21 @@ export function createAutomationsFixture(options, onDropSession) {
     return [{ run, output: fullOutput ?? run.outputTail ?? '', ...(truncated && { truncated: true }) }];
   }
 
-  function makeTrial(target, existingEntry) {
+  function makeTrial(id, target, existingEntry) {
     const at = now();
     const runId = `trial-${++trialSeq}`;
+    if (holdTrials.has(id)) {
+      return {
+        runId,
+        status: 'running',
+        startedAt: at,
+        outputTail: `正在试跑 ${target.name || id}...`,
+        events: [],
+      };
+    }
     const topic = target.topics?.[0] ?? 'default';
-    const baseEvents = options?.trialEvents?.[target.id ?? existingEntry?.automation.id] ?? [
+    const itemId = `trial-item-${id}`;
+    const baseEvents = options?.trialEvents?.[id] ?? [
       ...(existingEntry?.events?.[0] ? [{
         topic: existingEntry.events[0].topic,
         id: existingEntry.events[0].id,
@@ -581,10 +620,10 @@ export function createAutomationsFixture(options, onDropSession) {
       }] : []),
       {
         topic,
-        id: `trial-item-${trialSeq}`,
-        title: `试跑发现新条目 #${trialSeq}`,
-        data: { source: 'trial', seq: trialSeq },
-        seen: seenKeys.has(`${topic}\0trial-item-${trialSeq}`),
+        id: itemId,
+        title: `试跑发现新条目 ${itemId}`,
+        data: { source: 'trial', itemId },
+        seen: seenKeys.has(`${topic}\0${itemId}`),
         at,
       },
     ];
@@ -594,7 +633,7 @@ export function createAutomationsFixture(options, onDropSession) {
       startedAt: at,
       endedAt: at + 1_200,
       durationMs: 1_200,
-      outputTail: `试跑完成：检查脚本 ${target.name || target.id}，发出 ${baseEvents.length} 条事件`,
+      outputTail: `试跑完成：检查脚本 ${target.name || id}，发出 ${baseEvents.length} 条事件`,
       events: baseEvents.map(ev => ({ ...ev, seen: seenKeys.has(`${ev.topic}\0${ev.id}`) })),
     };
   }
@@ -697,7 +736,7 @@ export function createAutomationsFixture(options, onDropSession) {
       if (input.timeoutMinutes === null) delete draft.timeoutMinutes;
       else if (input.timeoutMinutes !== undefined) draft.timeoutMinutes = input.timeoutMinutes;
       delete draft.untouched;
-      if (contentChanged) delete draft.trial;
+      if (contentChanged) trials.delete(id);
       return listReply();
     }
     if (action === 'draft-drop') {
@@ -712,18 +751,13 @@ export function createAutomationsFixture(options, onDropSession) {
       if (!draft && !entry) return [{ error: '没有这个自动化任务。' }, 404];
       const target = draft ?? entry.automation;
       if (!String(target.script ?? '').trim()) return [{ error: '脚本不能为空。' }, 400];
-      const trial = makeTrial(target, entry);
-      if (draft) draft.trial = trial;
-      else {
-        entry.automation.trial = trial;
-        entry.pendingEvents = pendingOf(trial);
-      }
+      const trial = makeTrial(id, target, entry);
+      trials.set(id, { script: target.script, trial });
       return listReply({ runId: trial.runId });
     }
     if (action === 'trial-stop') {
-      const draft = drafts.get(id);
-      const entry = entries.get(id);
-      const trial = draft?.trial ?? entry?.automation.trial;
+      const record = trials.get(id);
+      const trial = record?.trial;
       if (trial && trial.status === 'running') {
         trial.status = 'stopped';
         trial.reason = '已停止';
@@ -736,6 +770,7 @@ export function createAutomationsFixture(options, onDropSession) {
       const draft = drafts.get(id);
       if (!draft) return [{ error: '这份草稿已经不在了。' }, 404];
       const existingEntry = entries.get(id);
+      const draftTrial = trialOf(id, draft.script ?? '');
       if (!existingEntry) {
         const slug = String(draft.slug ?? '').trim();
         if (!slugPattern.test(slug)) return [{ error: '调用名格式不对。' }, 400];
@@ -752,19 +787,19 @@ export function createAutomationsFixture(options, onDropSession) {
             version: ver,
             enabled: false,
             running: false,
-            ...(draft.trial && { trial: draft.trial }),
           },
           runs: [],
           events: [],
-          pendingEvents: pendingOf(draft.trial),
           history: { versions: [{ version: ver, at: ver, text, shared: [] }] },
         };
         entries.set(slug, created);
+        if (draftTrial) trials.set(slug, { script: text.script, trial: draftTrial });
+        trials.delete(id);
         drafts.delete(id);
         onDropSession?.(id);
         return listReply({ saved: slug });
       }
-      const pending = existingEntry.automation.enabled ? pendingOf(draft.trial) : [];
+      const pending = existingEntry.automation.enabled ? pendingOf(draftTrial) : [];
       if (pending.length > 0 && existing === undefined) {
         return [{
           error: `现在就有 ${pending.length} 条事件，要处理吗？`,
@@ -783,9 +818,7 @@ export function createAutomationsFixture(options, onDropSession) {
         existingEntry.automation.version = ver;
       }
       Object.assign(existingEntry.automation, text);
-      if (draft.trial) existingEntry.automation.trial = draft.trial;
-      if (pending.length > 0) applyPending(existingEntry, pending, existing, draft.trial?.runId);
-      existingEntry.pendingEvents = pendingOf(existingEntry.automation.trial);
+      if (pending.length > 0) applyPending(existingEntry, pending, existing, draftTrial?.runId);
       drafts.delete(id);
       onDropSession?.(id);
       return listReply({ saved: id });
@@ -809,17 +842,18 @@ export function createAutomationsFixture(options, onDropSession) {
     }
     if (action === 'enable') {
       if (entry.automation.enabled) return listReply();
-      if (entry.pendingEvents.length > 0 && existing === undefined) {
+      const publishedTrial = trialOf(id, entry.automation.script);
+      const pending = pendingOf(publishedTrial);
+      if (pending.length > 0 && existing === undefined) {
         return [{
-          error: `现在就有 ${entry.pendingEvents.length} 条事件，要处理吗？`,
+          error: `现在就有 ${pending.length} 条事件，要处理吗？`,
           reason: 'existing-events',
-          count: entry.pendingEvents.length,
-          events: entry.pendingEvents,
+          count: pending.length,
+          events: pending,
         }, 409];
       }
-      if (entry.pendingEvents.length > 0) {
-        applyPending(entry, entry.pendingEvents, existing, entry.automation.trial?.runId);
-        entry.pendingEvents = [];
+      if (pending.length > 0) {
+        applyPending(entry, pending, existing, publishedTrial?.runId);
       }
       const at = now();
       entry.automation.enabled = true;

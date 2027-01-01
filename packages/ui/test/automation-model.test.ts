@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { buildSync } from 'esbuild';
-import type { Automation, AutomationsReply, ShareRow } from '@polyforge/contract';
+import type { Automation, AutomationChange, AutomationDraft, AutomationsReply, ShareRow } from '@polyforge/contract';
 import { HostError, partitionLibrary } from '@polyforge/ui/kit/browser';
 import { createAutomationStore } from '../src/automation/api.ts';
+import { createAutomationDraftStore, parseTimeoutText } from '../src/automation/draft/index.ts';
 import {
   automationTags,
   automationVersionLabel,
@@ -15,7 +16,7 @@ import {
   scheduleDetailText,
   scheduleSummary,
 } from '../src/automation/model.ts';
-import * as workflowModel from '../src/workflow/model.ts';
+import { budgetText } from '../src/kit/format.ts';
 
 function loadTsx<T>(relPath: string): T {
   const code = buildSync({
@@ -191,16 +192,89 @@ test('automationTags reflects AIHub published and update badges from share rows'
 
 test('workflow status labels translate waiting and stopped and budgetText formats short durations in Chinese', () => {
   const { statusLabel } = loadTsx<typeof import('../src/workitem/labels.tsx')>('../src/workitem/labels.tsx');
-  const budgetText = (workflowModel as { budgetText?: (budget: string | undefined) => string }).budgetText;
   assert.equal(statusLabel('waiting'), '等你答复');
   assert.equal(statusLabel('stopped'), '已暂停');
-  assert.equal(typeof budgetText, 'function');
-  assert.equal(budgetText!('30m'), '30 分钟');
-  assert.equal(budgetText!('15m'), '15 分钟');
-  assert.equal(budgetText!('1h'), '1 小时');
-  assert.equal(budgetText!('1h30m'), '1 小时 30 分');
-  assert.equal(budgetText!('45s'), '45 秒');
-  assert.equal(budgetText!('500ms'), '500 毫秒');
-  assert.equal(budgetText!(undefined), '');
-  assert.equal(budgetText!('custom'), 'custom');
+  assert.equal(budgetText('30m'), '30 分钟');
+  assert.equal(budgetText('15m'), '15 分钟');
+  assert.equal(budgetText('1h'), '1 小时');
+  assert.equal(budgetText('1h30m'), '1 小时 30 分');
+  assert.equal(budgetText('45s'), '45 秒');
+  assert.equal(budgetText('500ms'), '500 毫秒');
+  assert.equal(budgetText(undefined), '');
+  assert.equal(budgetText('custom'), 'custom');
+});
+
+test('createAutomationDraftStore merges rapid edits serially, retains failed writes, validates timeout, and tracks unsaved state', async () => {
+  assert.deepEqual(parseTimeoutText(''), { ok: true, value: null });
+  assert.deepEqual(parseTimeoutText('45'), { ok: true, value: 45 });
+  assert.equal(parseTimeoutText('0').ok, false);
+  assert.equal(parseTimeoutText('1.5').ok, false);
+  assert.equal(parseTimeoutText('abc').ok, false);
+
+  const store = createAutomationDraftStore();
+  let serverDraft: AutomationDraft = {
+    id: 'pr-watch',
+    name: '检查 PR',
+    note: '',
+    script: 'console.log(1);',
+    schedule: { kind: 'repeat', at: '09:00', zone: 'Asia/Shanghai', days: [1] },
+    topics: ['github.review'],
+    timeoutMinutes: 15,
+  };
+  const sent: AutomationChange[] = [];
+  const first = Promise.withResolvers<void>();
+  let failNext = false;
+  const send = async (input: AutomationChange) => {
+    sent.push(input);
+    if (sent.length === 1) await first.promise;
+    if (failNext) {
+      failNext = false;
+      throw new Error('写入失败');
+    }
+    if (input.action === 'draft-change') {
+      if (input.schedule !== undefined) serverDraft = { ...serverDraft, schedule: input.schedule };
+      if (input.topics !== undefined) serverDraft = { ...serverDraft, topics: input.topics };
+      if (input.timeoutMinutes === null) {
+        const { timeoutMinutes: _drop, ...rest } = serverDraft;
+        serverDraft = rest;
+      } else if (input.timeoutMinutes !== undefined) {
+        serverDraft = { ...serverDraft, timeoutMinutes: input.timeoutMinutes };
+      }
+    }
+  };
+
+  store.update(serverDraft, () => ({ schedule: { kind: 'repeat', at: '09:00', zone: 'Asia/Shanghai', days: [1, 3] } }));
+  const flush1 = store.flush(serverDraft.id, send);
+  store.update(serverDraft, view => {
+    const days = view.schedule?.kind === 'repeat' && 'days' in view.schedule ? view.schedule.days ?? [] : [];
+    return { schedule: { kind: 'repeat', at: '09:00', zone: 'Asia/Shanghai', days: [...days, 5] } };
+  });
+  store.update(serverDraft, view => ({ topics: [...view.topics, 'ci.failed'] }));
+  const flush2 = store.flush(serverDraft.id, send);
+  assert.equal(store.anyUnsaved(), true);
+
+  first.resolve();
+  assert.equal(await flush1, true);
+  assert.equal(await flush2, true);
+  assert.equal(store.anyUnsaved(), false);
+  assert.deepEqual(serverDraft.schedule, { kind: 'repeat', at: '09:00', zone: 'Asia/Shanghai', days: [1, 3, 5] });
+  assert.deepEqual(serverDraft.topics, ['github.review', 'ci.failed']);
+
+  failNext = true;
+  store.update(serverDraft, () => ({ topics: ['github.review'] }));
+  assert.equal(await store.flush(serverDraft.id, send), false);
+  assert.equal(store.errorOf(serverDraft.id), '写入失败');
+  assert.deepEqual(store.view(serverDraft).topics, ['github.review']);
+  assert.equal(store.anyUnsaved(), true);
+
+  assert.equal(await store.flush(serverDraft.id, send), true);
+  assert.equal(store.errorOf(serverDraft.id), undefined);
+  assert.deepEqual(serverDraft.topics, ['github.review']);
+
+  const aiUpdated: AutomationDraft = { ...serverDraft, timeoutMinutes: 45 };
+  assert.equal(store.view(aiUpdated).timeoutText, '45');
+  store.update(aiUpdated, () => ({ timeoutText: '9999' }));
+  assert.equal(await store.flush(aiUpdated.id, send), false);
+  assert.equal(store.view(aiUpdated).timeoutText, '9999');
+  assert.equal(store.anyUnsaved(), true);
 });
