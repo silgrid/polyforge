@@ -114,7 +114,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | host activity / 看主机运行情况 | `verbs/watch.md` (`pf watch --host`) | daemon |
 | send an automation event / emit an event on a topic / 发一条事件 / 发送自动化事件 | `verbs/event.md` (`pf event send`) | daemon |
 | run the whole test gate by hand / who holds the machine for tests / 手动跑全套门禁 / 谁占着机器跑测试 | `verbs/ops.md` (`pf ops exclusive -- <command>`, `pf ops status`) | daemon |
-| have Pi review this / get the review agent to look at it / let Codex run the tests / hand this to another agent / ask that reviewer again / stop that reviewer / 让 Pi 看一下这次改动 / 叫代码审查查一遍 / 换 Codex 跑一遍测试 / 派个智能体去查 / 再问问刚才那个审查 / 叫停刚才那个审查 | `verbs/agents.md` (「Having another agent do it」: `pf agent start --agent`, `pf agent stop`; which: 「Which agents a session may start」 below; code meant to be merged goes through a ticket's workflow, and to `coder` only for a ticket this session has claimed, also when it is named) | daemon |
+| have Pi review this / get an agent to look at it / let Codex run the tests / hand this to another agent / ask that reviewer again / stop that reviewer / 让 Pi 看一下这次改动 / 派个智能体查一遍 / 换 Codex 跑一遍测试 / 派个智能体去查 / 再问问刚才那个智能体 / 叫停刚才那个智能体 | `verbs/agents.md` (「Having another agent do it」: `pf agent start --agent`, `pf agent stop`; which: 「Which agents a session may start」 below; code meant to be merged goes through a ticket's workflow, and an agent that writes project code works only on a ticket this session has claimed, also when it is named) | daemon |
 | agent mailbox / 给启动智能体或会话发消息 / 找谁的 AI / 这件事办完了 | `verbs/agents.md` (`pf agent list`), `verbs/message.md` (`done` by the agent that started the matter) | daemon |
 | what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |
 | report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 我的反馈在哪 | `verbs/feedback.md` (`pf help feedback --full`) | session |
@@ -141,7 +141,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 
 You may start an agent the user or your own instructions name, and without asking one that
 rule 7 of the host's session rules lists: those with 「会话可以自己派它」 on, on the 「智能体」 page;
-no list means none. 写代码 (`coder`) works only on a ticket this session has claimed, also when it
+no list means none. An agent that writes project code works only on a ticket this session has claimed, also when it
 is named. Whether a piece of work goes to one of them, to a sub-agent of your own or stays with
 you is not for this skill to say: follow the user's own instructions, else judge. How to start
 one: `verbs/agents.md`. How a ticket's plan is reviewed: the `ticket-talk` skill (`skills/ticket-talk/SKILL.md`).
@@ -341,13 +341,13 @@ Nine standing rules, binding on every polyforge session:
    gate — no root-cause, no verification, no review, no delivery record. The one
    exception is the owner saying so — 「不走工作流」, 「你直接改」, 「在会话里做这张票」 ("no
    workflow", "just do it here") — never your own judgement, and only for the work or the
-   tickets named then. You do it yourself, or hand its units to 写代码 agents (`coder`): a
+   tickets named then. You do it yourself, or hand its units to an agent that writes project code: a
    ticket every time, claimed first (`pf submit <id> --session`), also when the owner names
    the agent, your own working copy (never `.repo/`), the tests your change touches,
    `<project>#<seq>` in the landing commit, `pf wrap <id>` to close. Merging a unit into
    your own copy needs no question; ask the owner before a push, a PR or a merge into the
    target branch. `verbs/submit.md` ("Working a ticket in this session") owns the steps.
-   A session opened with 写代码 does the code work it is given: this rule is for the
+   A session opened with an agent to write project code does the code work it is given: this rule is for the
    session that gave it.
    A change whose outcome is still open (「我觉得 X 有点问题，想改一下」) goes through the
    `ticket-talk` skill before any filing; one already spelled out (「把 X 的超时改成 30 秒」)
@@ -358,8 +358,8 @@ Nine standing rules, binding on every polyforge session:
    the acceptance check of `verbs/submit.md` — and, beside it, its plan review
    (not for `--session`: no plan review, no `pf file review`): no
    criterion under `## Acceptance` / `## 验收` means stop and settle the acceptance
-   through `ticket-talk`; a ticket still in `draft` has not passed its review — the agent
-   审方案 (`plan-review`), else your own read-only sub-agent, looks for holes, and
+   through `ticket-talk`; a ticket still in `draft` has not passed its review — a plan-review
+   agent on rule 7's list, else your own read-only sub-agent, looks for holes, and
    `pf file review <id>` records the conclusion.
    Nothing on the host prepares a ticket for you.
 8. **Sync the session clone before reading it as fact (session-layer clone sync).**
@@ -501,6 +501,6 @@ packages), claude steps run with `--safe-mode`.
   work happens only in the daemon's claimed capsule, or for a ticket claimed with
   `--session` in this session's own copies.
 - Never touch a Capsule, a worktree of a workflow's run, or any execution state file. Your own
-  copy and those `coder` handed back are yours.
+  copy and those a coding agent handed back are yours.
 - Never invent error codes or CLI shapes: use exactly the codes and flags the
   surfaces emit today; when a fragment and reality disagree, trust the surface.
