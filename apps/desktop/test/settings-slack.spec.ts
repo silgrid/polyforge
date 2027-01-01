@@ -84,7 +84,7 @@ test('while Slack is out of reach an admin reads why and a member whom to ask', 
   const down = { ...online, online: false, reason: 'App Token 不对（invalid_auth）' };
   await open(page, 'usr_root', down);
   await expect(section(page).getByRole('alert')).toHaveText('App Token 不对（invalid_auth）');
-  await expect(section(page)).toContainText('连不上');
+  await expect(section(page)).toContainText('无法连接');
   await settings(page).screenshot({ path: testInfo.outputPath('admin-down.png') });
   await change(page, online);
   await expect(section(page)).toContainText('已连接');

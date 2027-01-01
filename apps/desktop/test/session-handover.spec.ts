@@ -33,7 +33,7 @@ async function open(page: Page, scene: Parameters<typeof handoverWorld>[0] = {},
 test('the ring tells how long a session worked, its rounds and the size of its record, and leaves out what is not known', async ({ page }) => {
   await open(page);
   await ring(page).click();
-  await expect(age(page).locator('dl > div')).toHaveText(['跑了3 小时 20 分', '对话46 轮', '记录12 MB']);
+  await expect(age(page).locator('dl > div')).toHaveText(['运行3 小时 20 分', '对话46 轮', '记录12 MB']);
   await expect(age(page).getByRole('button', { name: '交接给新会话' })).toBeEnabled();
   await open(page, { first: { age: { rounds: 3 } } });
   await ring(page).click();
@@ -298,7 +298,7 @@ test('a started session shows its facts and never a way to hand over', async ({ 
   await open(page, { more: [started({ contextUsage: { usedTokens: 195_000, contextWindow: 200_000 } })] }, '看登录超时的改动');
   await expect(link(page)).toContainText('由「修登录超时」派出');
   await ring(page).click();
-  await expect(age(page).locator('dl > div')).toHaveText(['跑了3 分钟', '对话1 轮', '记录195 KB']);
+  await expect(age(page).locator('dl > div')).toHaveText(['运行3 分钟', '对话1 轮', '记录195 KB']);
   await expect(main(page).getByRole('button', { name: '交接给新会话' })).toHaveCount(0);
 });
 

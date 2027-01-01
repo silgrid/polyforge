@@ -208,8 +208,8 @@ test('admin removes a stale machine after confirmation; a refusal keeps it and s
   const asked = page.getByRole('dialog', { name: '移除 old-box？' });
   await expect(asked.locator('li')).toHaveText([
     '从执行池的列表和离线计数中移除。',
-    '它跑过的工单和历史都留着。',
-    '它再上线，会自己回到列表。',
+    '它执行过的工单和历史都保留。',
+    '它再次上线后会自动回到列表。',
   ]);
   await asked.getByRole('button', { name: '取消', exact: true }).click();
   await expect(asked).toHaveCount(0);

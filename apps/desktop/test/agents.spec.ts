@@ -629,9 +629,9 @@ test('the settings stand beside the sessions, below them where there is no room,
   const prompt = ['# 规矩', '- 先读改动', '- 工单写成 polyforge#<编号>', ...Array.from({ length: 20 }, (_, at) => `第 ${at + 1} 段。`), '最后一段。'].join('\n\n');
   await open(page, { ...seed, agents: [...presetAgents, { ...notes, prompt, opening: '看一下当前分支。\n\n先看测试。', openings: { 'default/polyforge': '重点看 Go。' } }, logs],
     sessions: [...seed.sessions, ...['甲', '乙'].map(name => ({ id: name, name, harness: 'claude', cwd: '/fixture/work', agent, running: true }))] });
-  await expect(row(page, '代码审查').getByText('1 个待确认')).toBeVisible();
-  await expect(row(page, '整理发布说明').getByText('2 个在跑')).toBeVisible();
-  await expect(row(page, '写文档')).not.toContainText('在跑');
+  await expect(row(page, '代码审查').getByText('1 个待答复')).toBeVisible();
+  await expect(row(page, '整理发布说明').getByText('2 个运行中')).toBeVisible();
+  await expect(row(page, '写文档')).not.toContainText('运行中');
   await row(page, '查线上日志').click();
   await expect(detail(page).getByText('看线上日志。')).toBeVisible();
   await expect(detail(page).getByRole('button', { name: '展开全文' })).toHaveCount(0);

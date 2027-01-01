@@ -62,7 +62,7 @@ test('a user\'s name opens the user\'s keys: one issued shows there, one revoked
   await name.click();
   await wang.getByRole('button', { name: '吊销 key_1', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '吊销 key_1？' });
-  await expect(confirm).toContainText('用这个密钥的主机会马上连不上，不能恢复。');
+  await expect(confirm).toContainText('用这个密钥的主机会立即断开连接，无法恢复。');
   expect(await writes(page)).toEqual(['key']);
   await confirm.getByRole('button', { name: '吊销', exact: true }).click();
   await expect(wang).toContainText('0 个密钥');

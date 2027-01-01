@@ -107,6 +107,9 @@ button.gt-row:disabled { cursor: default; opacity: .72; }
 .board[data-phone] .gt-row,
 .board[data-phone] .doing-list button,
 .board[data-phone] .missed { padding-inline: 14px; }
+.board[data-phone] .filters-in { flex-wrap: nowrap; overflow-x: auto; padding-block: 6px 10px; scrollbar-width: none; }
+.board[data-phone] .filters-in .pf-inline-segments { flex: none; flex-wrap: nowrap; max-width: none; }
+.board[data-phone] .filters-in .pf-inline-segments > button { padding-inline: 8px; white-space: nowrap; }
 .board[data-phone] .dash-why { grid-template-columns: minmax(0, 1fr); }
 .board[data-phone] .dash-why > div:last-child { padding: 12px 0 0; border: 0; border-top: var(--hair) solid var(--line); }
 .board[data-phone] .gt-head { display: none; }

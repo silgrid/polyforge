@@ -252,7 +252,7 @@ test('tasks page shows timer next run, 14 recent ticks, skip note, ranked failur
   const cards = board(page).locator('section.tile');
   await expect(cards).toHaveCount(6);
   await expect(cards.nth(0).locator('header h2')).toHaveText('每天运行次数');
-  await expect(cards.nth(1).locator('header h2')).toHaveText('运行中与待执行');
+  await expect(cards.nth(1).locator('header h2')).toHaveText('运行中和接下来');
   await expect(cards.nth(2).locator('header h2')).toHaveText('工作流和定时器');
   await expect(cards.nth(3).locator('header h2')).toHaveText('失败原因');
   await expect(cards.nth(4).locator('header h2')).toHaveText('已退回');

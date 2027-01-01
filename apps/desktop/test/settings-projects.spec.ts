@@ -551,12 +551,12 @@ test('a same-named project cannot be put in: that workspace is greyed and says w
     candidates: { team: [{ name: 'admin' }], lab: [{ name: 'admin' }] }, known: ['admin'] } });
   await showGroup(page, 'lab');
   const options = place(page, 'admin').locator('option');
-  await expect(options).toHaveText(['不用', '商城（已有 team 的同名项目）', '实验']);
+  await expect(options).toHaveText(['不用', '商城（已有 AIHub team 的同名项目）', '实验']);
   await expect(options.nth(1)).toBeDisabled();
   await place(page, 'admin').selectOption({ label: '实验' });
   await expect(place(page, 'admin')).toHaveValue('/fixture/lab');
   await showGroup(page, 'team');
-  await expect(options).toHaveText(['不用', '商城', '实验（已有 lab 的同名项目）']);
+  await expect(options).toHaveText(['不用', '商城', '实验（已有 AIHub lab 的同名项目）']);
   await expect(place(page, 'admin')).toHaveValue('/fixture/shop');
 });
 
@@ -779,7 +779,7 @@ test('settings with unknown keys open with those keys named; the button removes 
   expect((await seedProject(page, brokenSettings, 2)).ok()).toBe(true);
   const puts = settingsPuts(page);
   await pickProject(page, 'polyforge');
-  await expect(problem(page).getByText('不认识的设置：memory_policy.extra、old。修好之前，这个项目的工单不会开跑。')).toBeVisible();
+  await expect(problem(page).getByText('不认识的设置：memory_policy.extra、old。修好之前，这个项目的工单不会启动。')).toBeVisible();
   await expect(problem(page).getByText('文件：/fixture/config/projects/default/polyforge.json', { exact: true })).toBeVisible();
   await projectSettingsTabs(page).getByRole('tab', { name: '记忆', exact: true }).click();
   await expect(detail(page).getByRole('textbox', { name: '记下来', exact: true })).toHaveCount(0);

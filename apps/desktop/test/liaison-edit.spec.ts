@@ -63,7 +63,7 @@ test('the liaison is changed, saved and restarted, and says how far it is', asyn
   await restart(talk(page)).getByRole('button', { name: '重启联络员' }).click();
   await expect(step(page)).toHaveText('等手上的事做完');
   await expect(restart(detail(page)).getByRole('status')).toHaveText('正在换上新写法信照收，不会丢。');
-  await restart(detail(page)).getByRole('button', { name: '暂不切换' }).click();
+  await restart(detail(page)).getByRole('button', { name: '先不换' }).click();
   await restart(detail(page)).getByRole('button', { name: '重启联络员' }).click();
   await handoverOf(page, 'liaison-1', { step: 'writing', since: Date.now() - 42_000, byUser: true });
   await stepListPoll(page);
@@ -73,7 +73,7 @@ test('the liaison is changed, saved and restarted, and says how far it is', asyn
   await handoverOf(page, 'liaison-1', { step: 'moving', byUser: true });
   await stepListPoll(page);
   await expect(step(page)).toHaveText('换到新会话');
-  await expect(restart(detail(page)).getByRole('button', { name: '暂不切换' })).toBeDisabled();
+  await expect(restart(detail(page)).getByRole('button', { name: '先不换' })).toBeDisabled();
   await finishRestart(page, 'liaison-1');
   await stepListPoll(page);
   await told(page, '联络员换好了。');
@@ -107,9 +107,9 @@ test('a restart that comes to nothing says why and is tried again', async ({ pag
   await expect(strip.getByRole('alert')).toHaveText('没换成：API Error: 529。原来的还在收信，用的是改之前的写法。');
   await shot(page, '电脑-联络员-没换成');
   await page.route('**/api/agent/liaison-1', route => route.fulfill({ status: 503, json: { error: '主机没有回应。' } }), { times: 1 });
-  await strip.getByRole('button', { name: '重试' }).click();
+  await strip.getByRole('button', { name: '再试一次' }).click();
   await expect(strip).toContainText('主机没有回应。');
-  await strip.getByRole('button', { name: '重试' }).click();
+  await strip.getByRole('button', { name: '再试一次' }).click();
   await expect(step(page)).toHaveText('等手上的事做完');
 });
 
@@ -121,7 +121,7 @@ test('one whose model fails is restarted with a note written by hand', async ({ 
   await handoverOf(page, 'liaison-1', { failed: '402: usage limit' });
   await stepListPoll(page);
   const strip = restart(detail(page));
-  await expect(strip.getByRole('button')).toHaveText(['自己写说明', '重试']);
+  await expect(strip.getByRole('button')).toHaveText(['自己写说明', '再试一次']);
   await strip.getByRole('button', { name: '自己写说明' }).click();
   const dialog = page.getByRole('dialog', { name: '交接给新会话' });
   const note = dialog.getByRole('textbox', { name: '交接说明' });

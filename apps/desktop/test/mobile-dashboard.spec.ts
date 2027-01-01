@@ -154,8 +154,8 @@ test('all seven dashboard pages fit both phone width ends, scroll wide cards ins
 test('at 390px opening a later page scrolls the top nav to it without highlighting 总览, and all seven pages fit @phone-390-only', async ({ page }, info) => {
   await realHeight(page, info);
   for (const tab of [
-    { id: 'links', label: '协作', ready: '谁和谁配合' },
-    { id: 'team', label: '团队', ready: '每个人手上的活' },
+    { id: 'links', label: '协作', ready: '协作关系' },
+    { id: 'team', label: '团队', ready: '成员进行中的工单' },
     { id: 'usage', label: '用量', ready: '账号额度' },
   ] as const) {
     await openPhoneDashboard(page, { dashboardTab: tab.id });

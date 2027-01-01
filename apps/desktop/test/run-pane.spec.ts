@@ -865,8 +865,8 @@ test('顶栏的数字与面板一致：红数是「卡住了，等你」的行�
   ], cards: [], analyses: [] };
   await openPane(page, butler);
   await expect(tool(page).locator('.shell-tool-count')).toHaveText('1');
-  await expect(tool(page)).toHaveAccessibleDescription('1 个在跑，2 件卡住了，等你');
-  await expect(tool(page, '工单队列')).toHaveAccessibleDescription('4 张等你核对、等你确认或没跑起来');
+  await expect(tool(page)).toHaveAccessibleDescription('1 个运行中，2 件卡住了，等你');
+  await expect(tool(page, '工单队列')).toHaveAccessibleDescription('4 张等你核对、等你确认或启动失败');
   for (const [name, count] of [['运行中的工作流', '2'], ['工单队列', '4']] as const) await expect(tool(page, name).locator('.shell-tool-attention-count')).toHaveText(count);
   await expect(panelTitle(page, '在跑的工作流').locator('.side-tab-asks')).toHaveText('2');
   const waiting = pane(page).getByRole('region', { name: '卡住了，等你' });

@@ -192,7 +192,7 @@ test('on a phone a started card, the line of its conclusion, 后台 and the draw
   await page.getByRole('button', { name: /^会话导航/ }).tap();
   await drawer(page).locator(`[data-rail-started="${parent}"]`).tap();
   await expect(sheetLayer).toBeVisible();
-  await sheet.getByRole('region', { name: '在跑', exact: true }).locator('.shell-session-row').first().tap();
+  await sheet.getByRole('region', { name: '运行中', exact: true }).locator('.shell-session-row').first().tap();
   await expect(sheetLayer).toHaveCount(0);
   await expect(drawer(page)).toBeHidden();
   await expect(page.locator('.session-started-by')).toContainText('由「修登录超时」派出');

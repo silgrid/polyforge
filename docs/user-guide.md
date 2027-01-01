@@ -721,7 +721,7 @@ horizontally scrollable bar at the top on phones) switches between seven pages:
   steps, waiting items, agent trail (「按先后」 or 「看用时」), and
   「看工单内容」.
 - **任务**: host-local workflows not attached to a ticket, plus agent timers.
-  Shows runs per day/hour, 「运行中与待执行」, 「工作流和定时器」 (up to 14
+  Shows runs per day/hour, 「运行中和接下来」, 「工作流和定时器」 (up to 14
   recent vertical ticks: color is outcome, height is duration), 「失败原因」
   (「限流」「额度用完」「未登录」「超时」「其他」), 「被打回」 (workflow
   `rework` decisions, kept separate from failures), and 「最近的运行」. Skipped
