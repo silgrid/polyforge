@@ -105,7 +105,7 @@ test('agent: publish, replace notice, multi-hub withdraw, block overwrite, insta
   await expect(agentDetail(page).locator('.agents-detail-head .pf-tag[data-tone="green"]')).toHaveText('已公开');
 
   await agentBtn(page, '删除').click();
-  await expect(dialog(page)).toContainText('AIHub 上公开的那份还在，要撤下请到「AIHub 公开」');
+  await expect(dialog(page)).toContainText('AIHub 上公开的版本仍在，如需取消公开请到「AIHub 公开」');
   await dialog(page).getByRole('button', { name: '取消', exact: true }).click();
 
   await tab(page, 'AIHub 公开').click();

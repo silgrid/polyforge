@@ -390,7 +390,7 @@ const movedSections = [
       '`prompt.md`：提示词全文，1 到 20000 字',
       '`name` 一行，最多 60 字；`note` 一行，最多 120 字',
       '内置的不能改名字',
-      '联络员只能改提示词、一句说明和模型',
+      '联络员只能修改提示词、说明和模型',
       '`base.json` 是主机记的',
       'pf agent draft <目录>',
       '`harness` 是 `claude`、`pi`、`codex` 或 `antigravity`',

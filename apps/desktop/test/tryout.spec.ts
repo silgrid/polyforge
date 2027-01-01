@@ -8,7 +8,7 @@ import { openPhoneApp } from './phone-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { button as skillButton, editor as skillEditor, row as skillRow, text as skillText } from './skills-fixture.ts';
 
-const noticeBanner = '试用 · 用的是未保存的内容，会真的动手，也会用额度';
+const noticeBanner = '试用 · 使用未保存的草稿，会实际执行操作并消耗额度';
 
 async function capture(page: Page, name: string, themes: readonly ('light' | 'dark')[] = ['light', 'dark']) {
   const dir = process.env.TRYOUT_SHOT_DIR;

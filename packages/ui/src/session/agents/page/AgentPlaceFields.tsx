@@ -27,7 +27,7 @@ function workspaceOptionLabel(workspace: Workspace): string {
   const list = projectsIn(workspace);
   if (list.length === 1) return `${workspace.name}（${list[0]!.name}）`;
   if (list.length > 1) return `${workspace.name}（${list.length} 个项目）`;
-  return `${workspace.name}（没绑项目）`;
+  return `${workspace.name}（未绑定项目）`;
 }
 
 export function useAgentPlace(
@@ -108,7 +108,7 @@ export function AgentPlaceFields({
         {missing && <option value={missing.path}>{missing.label}</option>}
         {enabled.map(item => <option key={item.path} value={item.path}>{workspaceOptionLabel(item)}</option>)}
       </select>
-    </Field> : <Field label="在哪个工作空间" hint="还没有可用的工作空间，请先在「设置 › 工作空间」里登记。">{null}</Field>}
+    </Field> : <Field label="在哪个工作空间" hint="暂无可用的工作空间，请先在「设置 › 工作空间」中登记。">{null}</Field>}
     {!onDuty && selectedProjects.length > 1 && <Field label="在哪个项目">
       <select className="pf-inline-select" aria-label="在哪个项目" value={currentProject ?? ''}
         onChange={event => onProject(event.target.value)}>

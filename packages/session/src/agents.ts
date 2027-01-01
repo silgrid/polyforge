@@ -97,7 +97,7 @@ export function renewed({ access, ...picks }: AgentPicks): AgentPicks {
 export const agentFields = {
   name(value: unknown) {
     const name = typeof value === 'string' ? value.trim() : '';
-    if (!name || length(name) > 60 || /\p{Cc}/u.test(name)) throw failure(400, '名字须为一行文字，1 到 60 个字。');
+    if (!name || length(name) > 60 || /\p{Cc}/u.test(name)) throw failure(400, '名称须为一行文字，1 到 60 个字。');
     return { name };
   },
   note(value: unknown) {
@@ -114,7 +114,7 @@ export const agentFields = {
     return written.length ? { openings: Object.fromEntries(written) } : {};
   },
   callable(value: unknown) {
-    if (typeof value !== 'boolean') throw failure(400, '「会话可以自己派它」（callable）只能写 true 或 false。');
+    if (typeof value !== 'boolean') throw failure(400, '「允许会话调用」（callable）只能写 true 或 false。');
     return { callable: value };
   },
   public(value: unknown) {
@@ -157,7 +157,7 @@ export function refuseFixed(id: unknown, edited: object): void {
   if (id !== liaisonAgent) return;
   const { access = 'look' } = (edited as { picks?: AgentPicks }).picks ?? {};
   const free = ['prompt', 'note', 'picks'].some(name => name in edited);
-  if (!free || access !== 'look') throw failure(409, '联络员只能改提示词、一句说明和模型。');
+  if (!free || access !== 'look') throw failure(409, '联络员只能修改提示词、说明和模型。');
 }
 
 function withoutOfficial(settings: Settings, official: OwnAgent): Settings {
@@ -428,7 +428,7 @@ export function createAgents(
     const { name } = agentFields.name(as ?? received.name);
     const saved = loadForWrite();
     if (list(saved).some(agent => agent.name === name)) {
-      throw failure(409, `已有叫「${name}」的智能体，请换一个名字。`, { reason: 'taken' });
+      throw failure(409, `已有同名「${name}」的智能体，请更换名称。`, { reason: 'taken' });
     }
     const { origin } = received;
     const id = chooseAgentId(origin.item, saved);

@@ -732,7 +732,7 @@ test('agent page configures listeners with topic picker/custom input, permission
   await listenSwitch.click();
   await expect(agentDetail).toContainText('它收到事件后可以自己改文件、跑命令');
 
-  await agentDetail.getByRole('button', { name: '＋ 加一条监听', exact: true }).click();
+  await agentDetail.getByRole('button', { name: '＋ 添加监听', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '新增事件监听 · 写代码' });
   await expect(dialog).toContainText('它收到事件后可以自己改文件、跑命令；下面的开关只管它能不能派发给别的智能体和工作流。');
   await expect(dialog.getByRole('switch', { name: /允许直接派发/ })).not.toBeChecked();
@@ -745,7 +745,7 @@ test('agent page configures listeners with topic picker/custom input, permission
   const listenerList = agentDetail.getByRole('list', { name: '监听列表' });
   await expect(listenerList).toContainText('github.review');
   await expect(listenerList).toContainText('收到 PR 事件后拉取分支并检查改动');
-  await expect(listenerList.getByRole('button', { name: '修改', exact: true })).toBeVisible();
+  await expect(listenerList.getByRole('button', { name: '编辑', exact: true })).toBeVisible();
   await expect(listenerList.getByRole('button', { name: '删除', exact: true })).toBeVisible();
 
   const listenerPayloads: Array<{ on?: boolean; listeners?: Array<{ topic: string; paused?: boolean }> }> = [];
@@ -788,8 +788,8 @@ test('agent page configures listeners with topic picker/custom input, permission
     return route.fallback();
   });
   await listenerList.getByRole('button', { name: '恢复', exact: true }).click();
-  await listenerList.getByRole('button', { name: '修改', exact: true }).click();
-  const editDialog = page.getByRole('dialog', { name: '修改事件监听 · 写代码' });
+  await listenerList.getByRole('button', { name: '编辑', exact: true }).click();
+  const editDialog = page.getByRole('dialog', { name: '编辑事件监听 · 写代码' });
   await editDialog.getByRole('button', { name: '保存', exact: true }).click();
   releaseResume?.();
   await expect.poll(() => resumePayloads.length).toBe(2);
@@ -798,7 +798,7 @@ test('agent page configures listeners with topic picker/custom input, permission
   await expect(editDialog).toHaveCount(0);
   await page.unroute('**/api/settings/agents');
 
-  await agentDetail.getByRole('button', { name: '＋ 加一条监听', exact: true }).click();
+  await agentDetail.getByRole('button', { name: '＋ 添加监听', exact: true }).click();
   await dialog.getByRole('textbox', { name: '监听的 topic' }).fill('github.review');
   await expect(dialog).toContainText('同一个 topic 只能有一条监听');
   await dialog.getByRole('textbox', { name: '监听的 topic' }).fill('custom.deploy');

@@ -23,7 +23,7 @@ async function editAndPutBack(page: Page) {
   await expect(detail(page).getByRole('region', { name: '官方有更新' })).toBeVisible();
   await fits(page);
   await shot(page, '手机-官方有更新');
-  await button(page, '看改了什么').tap();
+  await button(page, '查看改动').tap();
   const dialog = page.getByRole('dialog'), close = dialog.getByRole('button', { name: '关闭' }).last();
   await expect(dialog).toContainText('- 没有合适的，留给用户。');
   await fits(page);
@@ -38,11 +38,11 @@ async function editAndPutBack(page: Page) {
   await expect(saveMenu(page)).toBeVisible();
   await fits(page);
   await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).tap();
-  await told(page, '已保存，现在用的是本地 20261231.1。');
-  await inUse(page, '本地 20261231.1');
+  await told(page, '已保存，当前使用的是自定义 20261231.1。');
+  await inUse(page, '自定义 20261231.1');
   await fits(page);
 
-  await version(page, '本地 20261231.1').getByRole('button', { name: '和官方对照' }).tap();
+  await version(page, '自定义 20261231.1').getByRole('button', { name: '和官方对照' }).tap();
   await expect(dialog).toContainText('先说转给了谁。');
   await expect(close).toBeInViewport({ ratio: 1 });
   await fits(page);
@@ -83,6 +83,6 @@ test('an agent of one\'s own is compared with its present version, and a save as
   await expect(box(page, '提示词')).toHaveValue('写成 1 组。');
   await saveOver('20261224.2');
   await notice.getByRole('button', { name: '保存为新版本' }).tap();
-  await told(page, '已保存，现在用的是 20261231.1。');
+  await told(page, '已保存，当前使用的是 20261231.1。');
   await inUse(page, '20261231.1');
 });

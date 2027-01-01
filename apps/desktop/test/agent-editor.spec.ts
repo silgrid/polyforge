@@ -13,7 +13,7 @@ const resume = async (page: Page, name = '代审') => {
   await unsaved(page).getByRole('group', { name }).getByRole('button', { name: '继续编辑' }).click();
   await expect(message(page)).toBeVisible();
 };
-const locked = (page: Page) => expect(tag(page)).toHaveText('AI 正在回复 · 回复完才能改');
+const locked = (page: Page) => expect(tag(page)).toHaveText('AI 正在回复 · 回复后可编辑');
 const say = async (page: Page, text: string) => {
   await message(page).fill(text);
   await message(page).press('Enter');
@@ -42,7 +42,7 @@ test('a new agent opens beside a conversation the user starts, can be written by
   await expect(message(page)).toBeVisible();
   await expect(tag(page)).toHaveText('还是空的');
   await expect(head(page, '保存')).toBeDisabled();
-  await expect(box(page, '提示词')).toHaveAttribute('placeholder', /^在左边告诉 AI 你想让它做什么/);
+  await expect(box(page, '提示词')).toHaveAttribute('placeholder', /^在左侧告诉 AI 你想让它做什么/);
   expect(said).toEqual([]);
   await box(page, '名称').fill('检查接口');
   await box(page, '说明').fill('看接口和文档对不对得上');
@@ -56,12 +56,12 @@ test('a new agent opens beside a conversation the user starts, can be written by
   await expect(editor(page).getByRole('alert')).toHaveText('写不进 agents.json。');
   await page.unroute('**/api/settings/agents', refuse);
   await head(page, '保存').click();
-  await expect(page.locator('.desktop-toast')).toHaveText('已保存，现在用的是 20261231.1。');
+  await expect(page.locator('.desktop-toast')).toHaveText('已保存，当前使用的是 20261231.1。');
   await expect(editor(page)).toHaveCount(0);
   await expect(row(page, '检查接口')).toHaveAttribute('aria-pressed', 'true');
   await expect(detail(page).getByRole('heading', { name: '检查接口' })).toBeVisible();
   await expect(detail(page).getByText('对照接口文档检查代码。')).toBeVisible();
-  await expect(models(page)).toContainText('跟随主机：用第一个装好的 Harness 和它的默认模型。');
+  await expect(models(page)).toContainText('跟随主机：使用第一个已安装的 Harness 及其默认模型。');
   await expect(picked(page, '权限')).toHaveText(follow);
   await expect(unsaved(page)).toHaveCount(0);
   expect(sent[0]).toEqual({ action: 'draft' });
@@ -73,7 +73,7 @@ test('the content follows as soon as one tool ends, is locked while the AI repli
   await resume(page);
   await say(page, '再加一条');
   await expect(content(page)).toHaveAttribute('inert');
-  for (const name of ['保存', '丢弃']) await expect(head(page, name)).toBeDisabled();
+  for (const name of ['保存', '删除草稿']) await expect(head(page, name)).toBeDisabled();
   await fixture(page, 'agent-draft', { id: 'reviewer', draft: { name: '代审 PR', prompt: '审完回信。\n没有问题就直接说。', models: [{ harness: 'codex' }] } });
   await expect(box(page, '提示词')).toHaveValue('审完回信。\n没有问题就直接说。');
   await expect(box(page, '名称')).toHaveValue('代审 PR');
@@ -104,8 +104,8 @@ test('a message waits for the unsaved text, once, and is not sent when it cannot
   expect(said).toEqual([]);
   await expect(message(page)).toHaveValue('看看我改的');
   await held!.fulfill({ status: 503, json: { error: '主机没有回应。' } });
-  await expect(editor(page).getByRole('alert').filter({ hasText: '智能体内容还没存上，没有发送' })).toBeVisible();
-  await expect(content(page).getByRole('alert')).toHaveText('没存上：主机没有回应。');
+  await expect(editor(page).getByRole('alert').filter({ hasText: '智能体内容保存失败，未发送' })).toBeVisible();
+  await expect(content(page).getByRole('alert')).toHaveText('保存失败：主机没有回应。');
   await expect(message(page)).toHaveValue('看看我改的');
   await expect(box(page, '提示词')).toHaveValue('审完回信，先说结论。');
   expect(said).toEqual([]);
@@ -147,7 +147,7 @@ test('what the AI wrote takes the place of text that was not written, and is not
   await finish(page);
   const allow = await refuseWrites(page);
   await box(page, '提示词').fill('旧字');
-  await expect(content(page).getByRole('alert')).toHaveText('没存上：主机没有回应。');
+  await expect(content(page).getByRole('alert')).toHaveText('保存失败：主机没有回应。');
   await fixture(page, 'emit', { id: 'chat', event: { type: 'agent_start' } });
   await locked(page);
   await expect(box(page, '提示词')).toHaveValue('旧字');
@@ -192,17 +192,17 @@ test('a handover line is written on leaving it, 保存 included; one out of rang
   const sent = changes(page), said = prompts(page), messages = line(page, '消息条数', content);
   await messages.fill('99');
   await head(page, '保存').click();
-  await expect(content(page).getByRole('alert')).toHaveText('没存上：请输入 100 到 100000 之间的整数，填 0 就不看这一条。');
+  await expect(content(page).getByRole('alert')).toHaveText('保存失败：请输入 100 到 100000 之间的整数，填 0 就不看这一条。');
   await expect(head(page, '保存')).toBeEnabled();
   await message(page).fill('看看我改的');
   await message(page).press('Enter');
-  await expect(editor(page).getByRole('alert').filter({ hasText: '智能体内容还没存上，没有发送' })).toBeVisible();
+  await expect(editor(page).getByRole('alert').filter({ hasText: '智能体内容保存失败，未发送' })).toBeVisible();
   await expect(messages).toHaveValue('99');
   expect([sent, said]).toEqual([[], []]);
 
   await messages.fill('3000');
   await head(page, '保存').click();
-  await expect(page.locator('.desktop-toast')).toHaveText('已保存，现在用的是 20261231.1。');
+  await expect(page.locator('.desktop-toast')).toHaveText('已保存，当前使用的是 20261231.1。');
   expect(sent).toEqual([change({ handover: { messages: 3000 } }), { action: 'draft-save', id: 'reviewer' }]);
   await expect(line(page, '消息条数')).toHaveValue('3000');
 });
@@ -235,7 +235,7 @@ test('the prompt: Enter is a line break, it is written once typing stops, and on
   await expect.poll(() => sent.at(-1)).toEqual(change({ prompt: '审完回信。\n拿不准的先问我。别猜。' }));
   const before = sent.length;
   await box(page, '提示词').fill('长'.repeat(20_001));
-  await expect(content(page).getByRole('alert')).toHaveText('没存上：提示词最多 20000 字，现在 20001 字。');
+  await expect(content(page).getByRole('alert')).toHaveText('保存失败：提示词最多 20000 字，现在 20001 字。');
   expect(sent).toHaveLength(before);
   await box(page, '提示词').fill('');
   await expect(head(page, '保存')).toBeDisabled();
@@ -248,7 +248,7 @@ test('text that was not written says so after leaving, is there on the way back,
   await box(page, '名称').fill('审 PR');
   await box(page, '提示词').fill('分三组写。');
   await head(page, '返回列表').click();
-  await expect(page.locator('.desktop-toast')).toHaveText('「代审」没存上：主机没有回应。');
+  await expect(page.locator('.desktop-toast')).toHaveText('「代审」保存失败：主机没有回应。');
   await resume(page);
   await expect(box(page, '名称')).toHaveValue('审 PR');
   await expect(box(page, '提示词')).toHaveValue('分三组写。');
@@ -266,7 +266,7 @@ test('text that was not written says so after leaving, is there on the way back,
 
 test('leaving loses nothing: the draft is listed, with its conversation, after another page and a reload', async ({ page }) => {
   await open(page, { ...drafted, agentDrafts: [{ ...notes }, reviewer] });
-  await expect(unsaved(page).getByRole('group')).toHaveText(['代审新建继续编辑丢弃']);
+  await expect(unsaved(page).getByRole('group')).toHaveText(['代审新建继续编辑删除草稿']);
   await resume(page);
   await box(page, '提示词').fill('分三组写。');
   const rail = page.getByRole('complementary', { name: '会话导航' });
@@ -289,7 +289,7 @@ test('an agent of one\'s own is changed in its draft, which 编辑 opens again; 
   await expect(detail(page).getByRole('textbox')).toHaveCount(2);
   await button(page, '编辑').click();
   await expect(editor(page).getByRole('heading', { name: '编辑「整理发布说明」' })).toBeVisible();
-  await expect(tag(page)).toHaveText('还没改动');
+  await expect(tag(page)).toHaveText('未修改');
   await expect(head(page, '放弃修改')).toBeVisible();
   await head(page, '返回列表').click();
   await expect(row(page, '整理发布说明')).toHaveAttribute('aria-pressed', 'true');
@@ -297,7 +297,7 @@ test('an agent of one\'s own is changed in its draft, which 编辑 opens again; 
   await button(page, '编辑').click();
   await box(page, '提示词').fill('分三组写。');
   await head(page, '返回列表').click();
-  await expect(unsaved(page).getByRole('group')).toHaveText(['整理发布说明修改继续编辑丢弃']);
+  await expect(unsaved(page).getByRole('group')).toHaveText(['整理发布说明修改继续编辑放弃修改']);
   await expect(detail(page).getByText('分两组写。')).toBeVisible();
   await expect.poll(async () => (await drafts(page))[0].prompt).toBe('分三组写。');
   await button(page, '编辑').click();
@@ -310,30 +310,30 @@ test('an agent of one\'s own is changed in its draft, which 编辑 opens again; 
 
 test('discarding asks once, from the list and from the editor; deleting an agent says its draft goes too', async ({ page }) => {
   await open(page, { ...drafted, agentDrafts: [{ ...notes, prompt: '分三组写。' }, reviewer] });
-  const kept = '没保存的修改会删掉，已保存的不受影响。聊天留着，下次编辑接着用。';
+  const kept = '未保存的修改会删除，已保存的不受影响。对话保留，下次编辑可继续使用。';
   await resume(page);
-  await head(page, '丢弃').click();
+  await head(page, '删除草稿').click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('这份草稿和这里的聊天都会删掉。');
+  await expect(dialog).toContainText('此草稿和编辑对话都会删除。');
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect(box(page, '提示词')).toHaveValue('审完回信。');
-  await head(page, '丢弃').click();
-  await dialog.getByRole('button', { name: '丢弃', exact: true }).click();
+  await head(page, '删除草稿').click();
+  await dialog.getByRole('button', { name: '删除草稿', exact: true }).click();
   await expect(editor(page)).toHaveCount(0);
-  await expect(unsaved(page).getByRole('group')).toHaveText(['整理发布说明修改继续编辑丢弃']);
+  await expect(unsaved(page).getByRole('group')).toHaveText(['整理发布说明修改继续编辑放弃修改']);
   await row(page, '整理发布说明').click();
   await button(page, '删除').click();
-  await expect(dialog).toContainText('没保存的修改和编辑它的聊天一起删掉。');
+  await expect(dialog).toContainText('未保存的修改和编辑它的对话会一并删除。');
   await dialog.getByRole('button', { name: '取消' }).click();
-  await unsaved(page).getByRole('button', { name: '丢弃' }).click();
+  await unsaved(page).getByRole('button', { name: '放弃修改' }).click();
   await expect(dialog).toContainText(kept);
   await dialog.getByRole('button', { name: '放弃修改', exact: true }).click();
   await expect(unsaved(page)).toHaveCount(0);
   await expect(row(page, '整理发布说明')).toBeVisible();
   await row(page, '整理发布说明').click();
   await button(page, '删除').click();
-  await expect(dialog).toContainText('编辑它的聊天一起删掉。');
-  await expect(dialog).not.toContainText('没保存的修改');
+  await expect(dialog).toContainText('编辑它的对话会一并删除。');
+  await expect(dialog).not.toContainText('未保存的修改');
 });
 
 test('编辑 goes on with the conversation of the last time, after a save and after its changes were discarded', async ({ page }) => {
@@ -358,7 +358,7 @@ test('编辑 goes on with the conversation of the last time, after a save and af
 test('settings that cannot be read say why and cannot be saved, with the prompt still there', async ({ page }) => {
   await open(page, { ...drafted, agentDrafts: [{ ...reviewer, name: '', problem: '第 3 行少了逗号' }] });
   await resume(page, '未命名');
-  await expect(content(page).getByRole('alert')).toHaveText('设置读不出来：第 3 行少了逗号。让 AI 改好，或者放弃这份草稿。');
+  await expect(content(page).getByRole('alert')).toHaveText('无法读取设置：第 3 行少了逗号。请让 AI 修复，或放弃此草稿。');
   await expect(box(page, '提示词')).toHaveValue('审完回信。');
   await expect(content(page).getByRole('combobox')).toHaveCount(0);
   await expect(head(page, '保存')).toBeDisabled();
@@ -456,7 +456,7 @@ test('保存 does not save when the text cannot be written, and the text stays, 
   await refuseWrites(page);
   await box(page, '提示词').fill('写不进去的。');
   await head(page, '保存').click();
-  await expect(content(page).getByRole('alert')).toHaveText('没存上：主机没有回应。');
+  await expect(content(page).getByRole('alert')).toHaveText('保存失败：主机没有回应。');
   await expect(content(page)).not.toHaveAttribute('inert');
   expect(sent.filter(({ action }) => action === 'draft-save')).toEqual([]);
   const retry = await hold(page, 'draft-change');
@@ -509,7 +509,7 @@ test('what could not be written says so after leaving, by the name the agent has
   await head(page, '返回列表').click();
   await expect(editor(page)).toHaveCount(0);
   await setting.route!.fulfill({ status: 503, json: { error: '主机没有回应。' } });
-  await expect(page.locator('.desktop-toast')).toHaveText('「检查接口」没存上：主机没有回应。');
+  await expect(page.locator('.desktop-toast')).toHaveText('「检查接口」保存失败：主机没有回应。');
 });
 
 test('Esc that ends the choice of a Chinese character leaves the name as typed', async ({ page }) => {
@@ -532,10 +532,10 @@ test('an agent lists the sessions opened with it: at work first, then the latest
     .map(async part => (await part.boundingBox())!));
   expect(sessions!.y).toBeLessThan(prompt!.y);
   expect(shared!.x).toBeGreaterThan(sessions!.x + sessions!.width);
-  await kind(page, '派来的').click();
-  await expect(lines(page)).toHaveText([/^看登录超时的改动运行中 · work · polyforge · 30分钟前 · 运行 6 分钟 · 2 轮.*由「修登录超时」派来$/]);
+  await kind(page, '会话派发的').click();
+  await expect(lines(page)).toHaveText([/^看登录超时的改动运行中 · work · polyforge · 30分钟前 · 运行 6 分钟 · 2 轮.*由「修登录超时」派发$/]);
 
-  for (const [side, title, name] of [['我开的', '看重试的改动', '重试看完了'], ['派来的', '看登录超时的改动', '登录看完了']] as const) {
+  for (const [side, title, name] of [['我创建的', '看重试的改动', '重试看完了'], ['会话派发的', '看登录超时的改动', '登录看完了']] as const) {
     await kind(page, side).click();
     await lines(page).getByRole('button', { name: `停止会话 ${title}` }).click();
     await expect(lines(page).filter({ hasText: title })).toContainText('空闲');
@@ -616,7 +616,7 @@ test('ten sessions a page, and an agent without one says so', async ({ page }) =
   await openMenu(page, '查线上报错');
   await page.keyboard.press('Escape');
   await row(page, '整理发布说明').click();
-  await expect(runs(page)).toContainText('还没有用它开过会话。');
+  await expect(runs(page)).toContainText('暂无使用它创建的会话。');
   await button(page, '编辑').click();
   await expect(box(page, '提示词')).toBeVisible();
   await expect(main(page).getByRole('region', { name: '会话', exact: true })).toHaveCount(0);
@@ -629,36 +629,36 @@ test('own sessions and those others started are two lists, each from its first p
   await open(page, { ...seed, sessions: [...seed.sessions, ...more] });
   await row(page, '代码审查').click();
   const range = runs(page).getByText(/^第 .* 条$/), next = runs(page).getByRole('button', { name: '下一页' });
-  const filter = runs(page).getByRole('combobox', { name: '项目' }), pressed = (side: '我开的' | '派来的') => expect(kind(page, side)).toHaveAttribute('aria-pressed', 'true');
+  const filter = runs(page).getByRole('combobox', { name: '项目' }), pressed = (side: '我创建的' | '会话派发的') => expect(kind(page, side)).toHaveAttribute('aria-pressed', 'true');
   const counts = async (own: number, sent: number) => {
-    await expect(kind(page, '我开的')).toHaveText(`我开的 ${own}`);
-    await expect(kind(page, '派来的')).toHaveText(`派来的 ${sent}`);
+    await expect(kind(page, '我创建的')).toHaveText(`我创建的 ${own}`);
+    await expect(kind(page, '会话派发的')).toHaveText(`会话派发的 ${sent}`);
   };
   const remove = async (title: string) => {
     await pick(page, title, '删除');
     await page.getByRole('dialog', { name: '删除会话' }).getByRole('button', { name: '删除', exact: true }).click();
   };
-  await pressed('我开的');
+  await pressed('我创建的');
   await counts(13, 11);
-  await expect(filter.locator('option')).toHaveText(['全部项目', 'work · polyforge', 'work · 网关', '没记项目']);
+  await expect(filter.locator('option')).toHaveText(['全部项目', 'work · polyforge', 'work · 网关', '未记录项目']);
   await next.click();
   await expect(lines(page)).toHaveText([/^旧的 8/, /^旧的 9/, /^旧的 10/]);
 
-  await kind(page, '派来的').click();
+  await kind(page, '会话派发的').click();
   await expect(range).toHaveText('第 1–10 条，共 11 条');
   await expect(lines(page).first(), 'at work, though the oldest').toContainText('看登录超时的改动');
-  await expect(runs(page).getByText('别的会话派它干的活，结论会交回那个会话。')).toBeVisible();
+  await expect(runs(page).getByText('其他会话派发的任务，完成后结论会交回原会话。')).toBeVisible();
   await next.click();
   await expect(lines(page)).toHaveText([/^看网关/]);
-  await filter.selectOption('没记项目');
+  await filter.selectOption('未记录项目');
   await counts(2, 5);
   await expect(lines(page)).toHaveCount(5);
-  await kind(page, '我开的').click();
-  await expect(filter.locator('option:checked')).toHaveText('没记项目');
+  await kind(page, '我创建的').click();
+  await expect(filter.locator('option:checked')).toHaveText('未记录项目');
   await expect(lines(page)).toHaveText([/^看重试的改动/, /^看价格表的改动/]);
   await filter.selectOption('work · 网关');
   await counts(0, 1);
-  await expect(runs(page).getByText('这个项目下没有。')).toBeVisible();
+  await expect(runs(page).getByText('此项目下暂无会话。')).toBeVisible();
 
   await filter.selectOption('work · polyforge');
   await expect(range).toHaveText('第 1–10 条，共 11 条');
@@ -667,30 +667,30 @@ test('own sessions and those others started are two lists, each from its first p
   await expect(lines(page)).toHaveCount(10);
   await counts(10, 5);
   await filter.selectOption('全部项目');
-  await kind(page, '派来的').click();
+  await kind(page, '会话派发的').click();
   await next.click();
   await remove('看网关');
   await expect(lines(page)).toHaveCount(10);
   await expect(range).toHaveCount(0);
 
   await row(page, '整理发布说明').click();
-  await pressed('派来的');
+  await pressed('会话派发的');
   await expect(lines(page)).toHaveText([/^写说明/]);
-  await kind(page, '我开的').click();
-  await expect(runs(page).getByText('你还没有用它开过会话。')).toBeVisible();
+  await kind(page, '我创建的').click();
+  await expect(runs(page).getByText('暂无你创建的会话。')).toBeVisible();
 
   await page.setViewportSize({ width: 820, height: 880 });
   await button(page, '返回列表').click();
   await row(page, '代码审查').click();
   await next.click();
   await expect(range).toHaveText('第 11–12 条，共 12 条');
-  await kind(page, '派来的').click();
-  await kind(page, '我开的').click();
+  await kind(page, '会话派发的').click();
+  await kind(page, '我创建的').click();
   await expect(range).toHaveText('第 1–10 条，共 12 条');
   await next.click();
   await button(page, '返回列表').click();
   await row(page, '代码审查').click();
-  await pressed('我开的');
+  await pressed('我创建的');
   await expect(range).toHaveText('第 1–10 条，共 12 条');
 });
 
@@ -701,13 +701,13 @@ test('a started session leads to the one that started it, archived or not, and s
   await open(page, { ...seed, sessions: [...seed.sessions.map(row => row.id === 'parent' ? { ...row, name: title } : row), ...sent] });
   await row(page, '代码审查').click();
   const line = (name: string) => lines(page).filter({ hasText: name }), current = page.getByRole('main', { name: '当前会话' });
-  await kind(page, '派来的').click();
-  await expect(line('没人认领')).toHaveText(/找不到派它的会话$/);
-  await expect(line('没人认领').getByRole('button', { name: /派它的会话/ })).toHaveCount(0);
+  await kind(page, '会话派发的').click();
+  await expect(line('没人认领')).toHaveText(/找不到派发它的会话$/);
+  await expect(line('没人认领').getByRole('button', { name: /派发它的会话/ })).toHaveCount(0);
   await expect(line('看登录超时的改动').getByRole('button', { name: '看登录超时的改动 Codex' }))
-    .toHaveAccessibleDescription(`运行中 · work · polyforge · 30分钟前 · 运行 6 分钟 · 2 轮 由「${title}」派来`);
-  await expect(line('没人认领').getByRole('button', { name: '没人认领 Codex' })).toHaveAccessibleDescription(/找不到派它的会话$/);
-  const from = line('看登录超时的改动').getByRole('button', { name: `由「${title}」派来` }), short = line('由归档的派来').getByRole('button', { name: '由「看说明书」派来' });
+    .toHaveAccessibleDescription(`运行中 · work · polyforge · 30分钟前 · 运行 6 分钟 · 2 轮 由「${title}」派发`);
+  await expect(line('没人认领').getByRole('button', { name: '没人认领 Codex' })).toHaveAccessibleDescription(/找不到派发它的会话$/);
+  const from = line('看登录超时的改动').getByRole('button', { name: `由「${title}」派发` }), short = line('由归档的派来').getByRole('button', { name: '由「看说明书」派发' });
   const [long, one, column] = await Promise.all([from, short, runs(page)].map(async part => (await part.boundingBox())!));
   expect(long!.height).toBeGreaterThan(one!.height + 10);
   expect(long!.x + long!.width).toBeLessThanOrEqual(column!.x + column!.width);
@@ -716,7 +716,7 @@ test('a started session leads to the one that started it, archived or not, and s
   await expect(current).toContainText(title);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '智能体', exact: true }).click();
   await row(page, '代码审查').click();
-  await kind(page, '派来的').click();
+  await kind(page, '会话派发的').click();
   await short.click();
   await expect(current).toContainText('看说明书');
 });
@@ -733,7 +733,7 @@ test('the sessions of an agent are told apart by project', async ({ page }) => {
   await row(page, '代码审查').click();
   const filter = runs(page).getByRole('combobox', { name: '项目' }), range = runs(page).getByText(/^第 .* 条$/);
   const next = runs(page).getByRole('button', { name: '下一页' });
-  await expect(filter.locator('option')).toHaveText(['全部项目', 'osp-ws · polyforge', 'gmi-ws · polyforge', 'gmi-ws · 网关', '没记项目']);
+  await expect(filter.locator('option')).toHaveText(['全部项目', 'osp-ws · polyforge', 'gmi-ws · polyforge', 'gmi-ws · 网关', '未记录项目']);
   await expect(filter.locator('option:checked')).toHaveText('全部项目');
   await expect(lines(page).filter({ hasText: /^(没写项目|只有一个|同名的|网关 1空闲)/ })).toContainText([
     /^没写项目空闲 · gmi-ws/, /^只有一个空闲 · osp-ws · polyforge/, /^同名的空闲 · gmi-ws · polyforge/,
@@ -754,7 +754,7 @@ test('the sessions of an agent are told apart by project', async ({ page }) => {
   await filter.selectOption('osp-ws · polyforge');
   await expect(lines(page)).toContainText([/^只有一个/]);
   await expect(lines(page)).toHaveCount(1);
-  await filter.selectOption('没记项目');
+  await filter.selectOption('未记录项目');
   await expect(lines(page)).toContainText([/^没写项目/]);
   await expect(lines(page)).toHaveCount(1);
   await lines(page).hover();
@@ -787,7 +787,7 @@ test('the opening message is written and saved, for one project too, and is gone
   const add = section.getByRole('button', { name: '＋ 给一个项目单独写' }), menu = page.getByRole('menu', { name: '给哪个项目写？' });
   const away = () => content(page).getByRole('heading', { name: '提示词' }).click();
   await expect(box(page, '默认开场消息')).toHaveAttribute('placeholder', '不写就等你先说');
-  await expect(section.locator('span')).toHaveText(['默认', '旧站old-ws', '报表没绑工作空间']);
+  await expect(section.locator('span')).toHaveText(['默认', '旧站old-ws', '报表未绑定工作空间']);
   await box(page, '默认开场消息').fill('看一下当前分支。\n先看测试。');
   await away();
   await expect.poll(() => sent).toEqual([change({ opening: '看一下当前分支。\n先看测试。' })]);
@@ -806,7 +806,7 @@ test('the opening message is written and saved, for one project too, and is gone
   await expect(menu.getByRole('group', { name: 'osp-ws' }).getByRole('menuitem')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(box(page, 'polyforge 的开场消息')).toBeFocused();
-  await section.getByRole('button', { name: '去掉 报表 的开场消息' }).click();
+  await section.getByRole('button', { name: '移除 报表 的开场消息' }).click();
   await expect(box(page, '报表 的开场消息')).toHaveCount(0);
   expect(sent.slice(2)).toEqual([change({ openings: { 'gone/报表': '' } })]);
 
@@ -863,8 +863,8 @@ test('the opening message of the picked project is sent, once, where the project
   await row(page, '代审').click();
   await button(page, '开始会话').click();
   await expect(menu.getByRole('group').locator('h3')).toHaveText(['gmi-ws', 'osp-ws', 'notes']);
-  await expect(menu.getByRole('menuitem')).toHaveText(['polyforge用默认的开场消息', '网关看限流配置。', 'polyforge和 main 比，重点看 Go。',
-    '就在这个工作空间没绑项目 · 用默认的开场消息', '不用工作空间在主机根目录打开 · 用默认的开场消息']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['polyforge使用默认开场消息', '网关看限流配置。', 'polyforge和 main 比，重点看 Go。',
+    '就在这个工作空间未绑定项目 · 使用默认开场消息', '不用工作空间在主机根目录打开 · 使用默认开场消息']);
   await page.keyboard.press('Escape');
   await start('代审', project(0), '看一下当前分支。');
   await start('代审', project(1), '和 main 比，重点看 Go。');
@@ -882,7 +882,7 @@ test('the opening message of the picked project is sent, once, where the project
   await agent.click();
   await expect(agent).toHaveAttribute('aria-expanded', 'true');
   const places = plus.locator('.agent-menu-projects');
-  await expect(places.getByRole('menuitem')).toHaveText(['polyforge用默认的开场消息', '网关看限流配置。']);
+  await expect(places.getByRole('menuitem')).toHaveText(['polyforge使用默认开场消息', '网关看限流配置。']);
   await expect(places.locator('h3')).toHaveCount(0);
   await plus.getByRole('menuitem', { name: /^整理发布说明/ }).click();
   await expect(agent).toHaveAttribute('aria-expanded', 'false');
