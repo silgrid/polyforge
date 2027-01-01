@@ -243,7 +243,7 @@ test('failed tryout close keeps pane open with error for retry and closing clear
     const path = new URL(route.request().url()).pathname;
     if (path !== '/api/agent/new' && route.request().method() === 'POST') {
       const body = route.request().postDataJSON() as Record<string, unknown> | null;
-      if (body?.type === 'prompt' && trySessionId && path === `/api/agent/${trySessionId}`) {
+      if (body?.type === 'prompt') {
         return route.fulfill({ status: promptStatus, contentType: 'application/json', body: JSON.stringify(promptStatus === 404 ? { ok: false, outcome: 'refused', error: 'Session not found.' } : { error: 'busy' }) });
       }
     }
