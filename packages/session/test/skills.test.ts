@@ -295,7 +295,7 @@ test('editing the skill authoring skill updates what a newly opened skill editin
   }
 });
 
-test('a user's own skill with a new built-in id keeps its body under the official header, opens clean and switches back to official', async t => {
+test('an own skill with a new built-in id keeps its body under the official header, opens clean and switches back to official', async t => {
   const w = world(t);
   await w.ready();
   const prior = {
