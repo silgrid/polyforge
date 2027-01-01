@@ -1,7 +1,10 @@
 import type { QuotaWait } from '@polyforge/contract';
-import { runs, serve, type CommandInput, type DecideInput, type HandoffInput, type RunParts, type RunPrincipal, type StepInput } from '@polyforge/workflow/host';
-import { auditEnabled, frozenLane, heads, presentRepos } from './snapshot.ts';
-export { auditEnabled, heads, type Repo, type Snapshot } from './snapshot.ts';
+import {
+  runs, serve, type CommandInput, type DecideInput, type Evidence as EngineEvidence,
+  type Handoff as EngineHandoff, type HandoffInput, type RunParts, type RunPrincipal, type StepInput,
+} from '@polyforge/workflow/host';
+import { auditEnabled, frozenLane, heads, headsOf, presentRepos, rowVersion, stampOf, type Heads } from './snapshot.ts';
+export { auditEnabled, heads, type Heads, type Repo, type Snapshot } from './snapshot.ts';
 import { stepServices, activeStep, type StepServices } from './step.ts';
 import { projectTools, type ProjectServices } from './project.ts';
 import { gitTool, type ToolForge } from './git.ts';
@@ -11,8 +14,8 @@ import { claims, stepParts, type StartOptions } from './start.ts';
 import { plan } from './plan.ts';
 export { plan, type PlanCommand } from './plan.ts';
 export { git as readGit } from '../taskrepo/index.ts';
-import { planFor } from './check.ts';
-import { repoLabel, ticketOwes } from './done.ts';
+import { ticketCheckOwe } from './check.ts';
+import { repoLabel, staleHeads, ticketCheckFields, ticketFieldPass, ticketJudge, ticketOwes } from './done.ts';
 export { namedCandidate, programOf, sessionStepParts, stepCandidate, type Claim, type ProgramHost, type ProjectSettings } from './start.ts';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
@@ -20,7 +23,9 @@ import { butlerAddress } from '@polyforge/messaging';
 import { capsuleDir, returnedToDraft, type Guard, type Run, type LedgerEntry } from '../guard/index.ts';
 import { ticketWords } from '../butler/words.ts';
 
-export type { CommandInput, Evidence, Handoff, HandoffInput, Heads } from '@polyforge/workflow/host';
+export type { CommandInput, HandoffInput } from '@polyforge/workflow/host';
+export type Evidence = EngineEvidence & { heads: Heads };
+export type Handoff = EngineHandoff & { heads: Heads };
 export type ToolPrincipal = RunPrincipal;
 export type ToolOptions = StartOptions & ProjectServices & {
   root: string; hub: string; guard: Guard; forge?: ToolForge; mergeRules?: string;
@@ -65,8 +70,10 @@ export function draftReason(ledger: readonly LedgerEntry[]): string | undefined 
 
 function ticketParts(options: ToolOptions): RunParts {
   return {
-    ...stepParts(options), dir: wi => capsuleDir(options.root, wi), words: ticketWords, heads, plan: planFor,
-    owed: ticketOwes(options), where: repoLabel,
+    ...stepParts(options), dir: wi => capsuleDir(options.root, wi), words: ticketWords,
+    stamp: stampOf, rowVersion, show: async run => ({ heads: await heads(run) }),
+    checkFields: ticketCheckFields, fieldPass: ticketFieldPass, checkOwe: ticketCheckOwe, judge: ticketJudge,
+    stale: staleHeads, owed: ticketOwes(options), where: repoLabel,
     present: run => ({ ...run, lane: { ...run.lane, repos: presentRepos(run.lane) } }),
     label: run => {
       const { slug } = frozenLane(run.lane);
@@ -99,6 +106,12 @@ export function runTools(options: ToolOptions) {
   const handlers = {
     ...paths,
     ...engine,
+    '/run/show': (input: Ticket) =>
+      engine['/run/show'](input) as Promise<Awaited<ReturnType<typeof engine['/run/show']>> & { heads: Heads }>,
+    '/run/evidence': ({ wi, head, ...filter }: ToolInputs['/run/evidence']) => {
+      const rows = engine['/run/evidence']({ wi, ...filter }) as Evidence[];
+      return head ? rows.filter(e => Object.values(headsOf(e)).some(h => h.head === head)) : rows;
+    },
     '/run/start': claims(options, life),
     '/run/sync': gitTool(options, 'sync', life),
     '/run/publish': gitTool(options, 'publish', life),

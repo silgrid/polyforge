@@ -13,6 +13,7 @@ const banned = [
   /landing\.(?:lost|granted)|base-moved|ownerPausedWhy|不改被审的代码|检出目录|guard\.landing/,
   /(['"`])code\1|的 code/,
   /\b(?:acceptance|fits)\b|conf_paths|requiresAcceptance|返工|butlerHandbook/,
+  /LANE_VERDICTS|\b(?:metric|verdict|Heads|Planned)\b|planEvidence|parts\.heads|评审结论是|最后一次跑在|全套门禁|正在跑的测试/,
 ];
 
 test('the engine speaks of no ticket and names none of the tools tickets bring', () => {

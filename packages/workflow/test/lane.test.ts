@@ -33,6 +33,19 @@ test('header checks format and references, not the path chosen by the author', (
   assert.doesNotThrow(() => validate(text.replace('align', 'sessions')));
   assert.doesNotThrow(() => validate(text.replace('[prepare]', '[align]')));
   assert.doesNotThrow(() => validate(text.replace('sync\n    brief: steps/a.md', 'sync')));
+  for (const good of [
+    '{ok: {in: [yes, no], pass: [yes]}}',
+    '{ok: {in: [yes, no]}}',
+    '{ok: {pass: [yes]}}',
+  ]) assert.ok(validate(text.replace('owes:', `fields: ${good}\n    owes:`)).steps[0].fields?.ok, good);
+  for (const bad of [
+    '[]',
+    '{ok: {}}',
+    '{ok: {in: []}}',
+    '{ok: {in: [yes], pass: [no]}}',
+    '{ok: {other: [yes]}}',
+    '{"bad key": {in: [yes]}}',
+  ]) assert.throws(() => validate(text.replace('owes:', `fields: ${bad}\n    owes:`)), Error, bad);
   for (const [key, bad] of [
     ['---', ''], ['format: 1', 'format: 2'], ['sample', 'other'], ['summary: 示例', ''],
     ['steps:', 'steps: ['], ['align', 'prepare'], ['align', 'A'], ['tool:sync', 'tool:unknown'],
@@ -59,6 +72,15 @@ test('business header and step fields are rejected unless registered via fields'
   }
   for (const bad of ['verify', 'schema', '']) {
     assert.throws(() => validateHeader(text.replace('run: session', `run: session\n    metric: ${bad}`), ['steps/a.md'], 'sample', parseHeader, TICKET_LANE_FIELDS), Error, bad);
+  }
+  const reviewWithSubset = text.replace('owes:', 'metric: review\n    fields: {verdict: {in: [merge, redo], pass: [merge]}}\n    owes:');
+  assert.ok(validateHeader(reviewWithSubset, ['steps/a.md'], 'sample', parseHeader, TICKET_LANE_FIELDS).steps[0].fields?.verdict);
+  for (const bad of ['{verdict: {in: [ship, hold], pass: [ship]}}', '{verdict: {pass: [ship]}}']) {
+    assert.throws(
+      () => validateHeader(text.replace('owes:', `metric: review\n    fields: ${bad}\n    owes:`), ['steps/a.md'], 'sample', parseHeader, TICKET_LANE_FIELDS),
+      Error,
+      bad,
+    );
   }
   for (const [key, bad] of [['steps:', 'branch: 0\nsteps:'], ['steps:', 'fits: {}\nsteps:'], ['steps:', 'acceptance: maybe\nsteps:']] as const) {
     assert.throws(() => validateHeader(text.replace(key, bad), ['steps/a.md'], 'sample', parseHeader, TICKET_LANE_FIELDS), Error, bad);

@@ -142,6 +142,27 @@ test('an unknown step or a handoff the engine refuses fails its own path at that
   assert.match((await failure(good, 'normal', '[{review: {handoff: {verdict: maybe}}}]')).extra.join(), /review 的交接不合格式.*verdict: maybe/);
 });
 
+test('a trial defaults owed fields from pass then in, and counts a non-passing declared field as a failed path', async () => {
+  const check = step('check', { back: ['build'], owes: [{ handoff: 'ok' }], fields: { ok: { in: ['yes', 'no'], pass: ['yes'] } } });
+  const custom = lane([build, check, sync, verify, merge], { done: [{ handoff: 'ok' }, { evidence: 'plan-light' }] });
+  const { ok, paths } = await run(custom, {
+    normal: '[{build: {code: true}}, check, sync, verify, merge]',
+    rework: '[{build: {code: true}}, {check: {handoff: {ok: no}}}, {build: {code: true}}, check, sync, verify, merge]',
+    failed: '[{build: {code: true}}, {check: {handoff: {ok: no}}}, fail]',
+    empty: '[build, check, sync, verify, merge]',
+  });
+  assert.equal(ok, true, JSON.stringify(paths));
+  assert.deepEqual(paths.map(p => [p.path, p.status]), [['normal', 'pass'], ['rework', 'pass'], ['failed', 'pass'], ['empty', 'pass']]);
+});
+
+test('a trial without pass picks the first in value that passes the ticket default rule', async () => {
+  const reversed = step('review', { metric: 'review', back: ['build'], owes: [{ handoff: 'verdict' }], fields: { verdict: { in: ['redo', 'merge'] } } });
+  const custom = lane([build, reversed, sync, verify, merge]);
+  const { ok, paths } = await run(custom);
+  assert.equal(ok, true, JSON.stringify(paths));
+  assert.equal(paths.find(p => p.path === 'normal')?.status, 'pass');
+});
+
 test('a dual-use lane routes to the plain engine without git (including red), or to a ticket trial when trial data writes code', async t => {
   const draft = step('draft', { owes: [{ evidence: 'lint' }] });
   const checkStep = step('check', { back: ['draft'] });

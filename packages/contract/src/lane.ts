@@ -9,6 +9,8 @@ export type LaneOwe = { file: string } | { evidence: string } | { handoff: strin
 
 export type LaneMetric = 'review' | 'fixup' | 'verification';
 
+export type LaneFieldRule = { in?: string[]; pass?: string[] };
+
 export type LaneActionMeta = {
   label: string;
   briefNote?: string;
@@ -33,6 +35,7 @@ export type CoreLaneStep = {
   budget?: string;
   interrupt?: 'never';
   owes?: LaneOwe[];
+  fields?: Record<string, LaneFieldRule>;
   access?: { files?: string; network?: string; deny?: string[] };
 };
 
@@ -68,7 +71,7 @@ export type LaneHeader = CoreLaneHeader & TicketLaneHeaderFields;
 
 export type LaneHeaderField = (value: unknown) => string | undefined;
 export type LaneStepField = {
-  check: (value: unknown) => boolean;
+  check: (value: unknown, step?: LaneStep) => boolean;
   forbidOnScript?: true;
 };
 export type LaneFields = {
@@ -78,7 +81,7 @@ export type LaneFields = {
 };
 
 export const isNonEmptyText = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
-export const isTextList = (value: unknown) => Array.isArray(value) && value.every(isNonEmptyText);
+export const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isNonEmptyText);
 
 export const TICKET_LANE_FIELDS = {
   header: {
@@ -87,7 +90,16 @@ export const TICKET_LANE_FIELDS = {
     fits: value => isRecord(value) && isNonEmptyText(value.conf_paths) ? undefined : 'fits.conf_paths',
   } satisfies Record<keyof TicketLaneHeaderFields, LaneHeaderField>,
   step: {
-    metric: { check: value => value === 'review' || value === 'fixup' || value === 'verification' },
+    metric: {
+      check: (value, step) => {
+        if (value !== 'review' && value !== 'fixup' && value !== 'verification') return false;
+        if (value !== 'review') return true;
+        const rule = step?.fields?.verdict;
+        if (!rule) return true;
+        const allowed = LANE_VERDICTS as readonly string[];
+        return [...(rule.in ?? []), ...(rule.pass ?? [])].every(v => allowed.includes(v));
+      },
+    },
     hub: {
       forbidOnScript: true,
       check: value => isRecord(value) && isTextList(value.verbs) && (!('attrs' in value) || isTextList(value.attrs)),

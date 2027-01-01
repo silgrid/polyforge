@@ -48,6 +48,7 @@ confirms. The review checks the lane's `fits`.
 | `metric` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). Summary column the step's rounds fill: `review`, `fixup` or `verification`. A `review` step's handoff `verdict` must be `merge`, `fixup` or `redo`; other steps' `verdict` is unrestricted. |
 | `back` | no | List of existing step IDs. Draw return arrows and advise the butler; **not** a guard constraint. |
 | `owes` | no | List of required files, evidence labels or handoff fields; see [Checking a result](#checking-a-result). |
+| `fields` | no | Rules per handoff header field, e.g. `{verdict: {in: [merge, redo], pass: [merge]}}`: `in` lists accepted values at handoff, `pass` lists values that satisfy `--done` and pre-merge checks (`pf run check` checks presence only). A step with `metric: review` keeps `verdict` restricted to `merge`, `fixup` and `redo`. |
 | `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. For Claude Code and Codex `network: off` turns their web tools off; a command still reaches the network. |
 | `hub` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). `verbs` lists the permitted `pf step hub` operations; `attrs` lists writable attribute names. No grants by default. A batch needs `batch` and the individual operations. |
 
@@ -350,7 +351,10 @@ single-key mapping or a string such as `evidence:fast`.
 - `evidence` — a completed row for that step has this label on the current
   heads. For `plan-fast`, `plan-light` or `plan-full`, the current plan's
   commands must all be covered, matching cwd and argv. For `plan-light`, a
-  plan with no commands and a non-empty `deferred` is not owed.
+  plan with no commands and a non-empty `deferred` is not owed. When a
+  repository cannot produce any checks (`no analyzer`, e.g. two manifests
+  without `.polyforge/verify-scope.conf`), `pf run check` returns `missing`
+  with `why: "这个仓库没有检查配置"`.
 
 `pf run check <wi> <step>` returns `ok`, `missing` or `stale` per entry.
 A changed head can invalidate evidence or a handoff; once a done ticket's
@@ -539,8 +543,8 @@ A lane's `done` adds its own entries. An entry belongs to the steps whose
 | Entry | Satisfied when |
 | --- | --- |
 | `file` | The file exists in the capsule. |
-| `handoff` | The owing step's latest handoff is `done` and has the field. A review `verdict` of `redo` does not count. The heads may have moved since, because sync can add a merge commit after review. |
-| `evidence`, `plan-fast` / `plan-light` / `plan-full` | Every command of the current plan ran on the current heads and its last run passed. Commands match by cwd and argv; `--unit` is ignored. Commands outside the plan and checks in `deferred` do not count. An empty plan passes and the result says so. |
+| `handoff` | The owing step's latest handoff is `done`, has the field, and matches `fields.<name>.pass` when declared. For a ticket step owing `verdict` without `fields.verdict.pass`, `redo` does not count. The heads may have moved since, because sync can add a merge commit after review. |
+| `evidence`, `plan-fast` / `plan-light` / `plan-full` | Every command of the current plan ran on the current heads and its last run passed. Commands match by cwd and argv; `--unit` is ignored. Commands outside the plan and checks in `deferred` do not count. An empty plan from a configured repository passes and the result says so; a repository with `no analyzer` and no commands fails with `这个仓库没有检查配置` until configured or waived with `--per-owner`. |
 | `evidence`, any other label | In the owing step's last round, on the current heads, the last run of every check passed and there is at least one. Rows with the same `--unit` are one check, even when the command changed; rows without `--unit` match by cwd and argv. |
 
 A run passes with exit 0, or with a nonzero exit under `--expect fail`. To
