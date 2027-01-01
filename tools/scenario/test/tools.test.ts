@@ -68,7 +68,7 @@ test('every tool operation is reachable from the CLI with its own arguments', as
   save(w.dir, 'artifacts/wrap.md', 'done');
   await run('wrap');
   await run('decide', '--done', '--why', 'landed', '--expect', `merge@${w.guard.get(w.wi).round}`);
-  for (const sub of ['landings', 'known-red', 'release-object']) await cli('run', sub);
+  for (const sub of ['landings', 'known-red']) await cli('run', sub);
   assert.deepEqual([...seen].sort(), toolOps.map(op => op.path).sort());
 });
 

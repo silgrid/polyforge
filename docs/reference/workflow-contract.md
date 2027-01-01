@@ -691,9 +691,12 @@ records on the normal path and a checked note in the work item.
 ## Trial data
 
 `trial.yaml` beside `LANE.md` is optional. `pf workflow trial <lane|lane-dir>`
-and the page's 「试跑」 walk it with a throwaway repository and the engine's own
-merge, completion and rework checks. It is not part of the lane's content hash:
-changing it alone saves without a new version, and no ticket receives it.
+and the page's 「试跑」 walk it through the engine's completion and rework
+checks; lanes that require a ticket or whose `trial.yaml` uses `code`
+also create a throwaway Git repository and run their merge checks, while other
+lanes create no Git repository. It is not part of
+the lane's content hash: changing it alone saves without a new version, and no
+ticket receives it.
 
 ```yaml trial.yaml
 normal: [draft, check]
@@ -708,7 +711,7 @@ everything it owes is there and passed; a mapping states what differs:
 
 | Key | For | Meaning |
 | --- | --- | --- |
-| `code` | session, `tool:sync` | On a session, `true` commits a code change. A sync brings in new commits of the target by default; `true` means it brings in the code to merge, `false` that it brings in nothing. |
+| `code` | session, `tool:sync` (ticket lanes) | On a session, `true` commits a code change. A sync brings in new commits of the target by default; `true` means it brings in the code to merge, `false` that it brings in nothing. |
 | `handoff` | session, script | Handoff fields to replace, such as `{verdict: redo}`. |
 | `red` | session | Evidence labels that ran and failed. |
 | `missing` | session | Entries of the step's `owes` not delivered, such as `file:artifacts/a.md`. |
@@ -717,9 +720,11 @@ everything it owes is there and passed; a mapping states what differs:
 The end of the list means the run completes; a last item `ask` or `fail` means
 it stops there. The result has two kinds of findings:
 
-- **真工单的检查** — what the engine refuses on a real ticket: before a merge, at
-  completion, and a return beyond `max_rework`. Going back to a session step
-  counts as rework; going back to a tool step or a script does not.
+- **真工单的检查** / **正式运行的检查** — what the engine refuses on a real
+  run: for ticket trials (**真工单的检查**), before a merge, at completion, and
+  a return beyond `max_rework`; for non-ticket trials (**正式运行的检查**), at
+  completion and a return beyond `max_rework`. Going back to a session step
+  counts toward `max_rework`; going back to a tool step or a script does not.
 - **试跑另查的** — what only the trial checks: a step handed off as done without
   something it owes; a return the step's `back` does not list; a step no path
   reaches; and that each path is a real one. `normal` and `rework` must complete,
@@ -728,9 +733,10 @@ it stops there. The result has two kinds of findings:
   it reaches `tool:merge`. `normal` always applies, and so does `rework` when a
   step's `back` names a session step.
 
-Not checked: the prose, sync conflicts, queueing, whether publish and PR checks
-pass, the wrap registration, steps a project skips, human merges, permissions
-and time limits. A failing trial does not block a save.
+Not checked: for non-ticket trials, the prose, queueing, steps a project skips,
+permissions and time limits; for ticket trials, those plus sync conflicts,
+whether publish and PR checks pass, the wrap registration and human merges. A
+failing trial does not block a save.
 
 ## Installed lanes
 

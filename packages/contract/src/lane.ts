@@ -115,9 +115,27 @@ export type LaneVersionView = LaneVersionRecord & { current?: boolean };
 export type LaneVersionContentView = LaneVersionRecord & { files: LaneFiles; header: LaneHeader };
 
 export const LANE_TRIAL_FILE = 'trial.yaml';
-export const LANE_TRIAL_PATHS = { normal: '正常', rework: '返工', failed: '有一步失败', empty: '没东西可做' } as const;
-export const LANE_TRIAL_UNCHECKED = '说明文字、同步冲突、排队、发布和 PR 检查会不会过、收尾登记、项目里跳过的步骤、人工合并、权限、时限';
-export type LaneTrialPath = keyof typeof LANE_TRIAL_PATHS;
+export type LaneTrialPath = 'normal' | 'rework' | 'failed' | 'empty';
+export type LaneTrialWords = {
+  paths: Record<LaneTrialPath, string>;
+  engine: string;
+  checked: string;
+  unchecked: string;
+};
+export const LANE_TRIAL_PATHS: Record<LaneTrialPath, string> = {
+  normal: '正常',
+  rework: '退回重写',
+  failed: '有一步失败',
+  empty: '没东西可做',
+};
+export const LANE_TRIAL_UNCHECKED = '说明文字、排队、项目里跳过的步骤、权限、时限';
+export const LANE_TRIAL_WORDS: LaneTrialWords = {
+  paths: LANE_TRIAL_PATHS,
+  engine: '正式运行的检查',
+  checked: '只查产出、证据、交接和完成时的检查对不对得上。',
+  unchecked: LANE_TRIAL_UNCHECKED,
+};
+export const laneTrialWords = (trial?: Pick<LaneTrial, 'words'>): LaneTrialWords => trial?.words ?? LANE_TRIAL_WORDS;
 export type LaneTrialRow = {
   path: LaneTrialPath;
   status: 'pass' | 'fail' | 'na';
@@ -129,7 +147,7 @@ export type LaneTrialRow = {
   extra: string[];
   mergeChecks: number;
 };
-export type LaneTrial = { ok: boolean; missing: boolean; paths: LaneTrialRow[]; problems: string[] };
+export type LaneTrial = { ok: boolean; missing: boolean; paths: LaneTrialRow[]; problems: string[]; words?: LaneTrialWords };
 
 export interface LaneClient {
   list(): Promise<LaneEntry[]>;

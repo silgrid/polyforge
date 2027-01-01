@@ -346,3 +346,51 @@ func TestSharesFollowsRenamedUserAndSurvivesRevokedKey(t *testing.T) {
 		t.Fatalf("admin withdraw after key revoke: %d %s", code, raw)
 	}
 }
+
+func TestSharesSupportsAutomationAndIsolatesOldKindQueries(t *testing.T) {
+	e := newSrvEnv(t)
+	alice := groupPeers(t, e, "auto-alice")[0]
+
+	sharePut(t, e, alice.key, api.ShareKindAgent, "coder", api.ShareRequest{
+		Name:    "Coder",
+		Note:    "writes code",
+		Version: "20270101.1",
+		Content: `{"note":"writes code","prompt":"code"}`,
+	})
+	autoBody := `{"name":"PR 巡检","note":"每分钟查 PR","script":"console.log('ok')\n","schedule":{"kind":"repeat","everyMinutes":5},"topics":["github.review"]}`
+	put := sharePut(t, e, alice.key, api.ShareKindAutomation, "pr-watch", api.ShareRequest{
+		Name:    "PR 巡检",
+		Note:    "每分钟查 PR",
+		Version: "20270101.1",
+		Content: autoBody,
+	})
+	if put.Kind != api.ShareKindAutomation || put.Item != "pr-watch" || put.Hash == "" {
+		t.Fatalf("put automation = %+v", put)
+	}
+
+	autos, raw := shareList(t, e, alice.key, api.ShareKindAutomation)
+	if len(autos.Items) != 1 || autos.Items[0].Item != "pr-watch" || strings.Contains(string(raw), `"content"`) {
+		t.Fatalf("automation list = %+v, raw=%s", autos.Items, raw)
+	}
+	got := shareGet(t, e, alice.key, api.ShareKindAutomation, alice.id, "pr-watch")
+	if got.Content != autoBody {
+		t.Fatalf("get automation content = %q", got.Content)
+	}
+
+	for _, kind := range []string{api.ShareKindAgent, api.ShareKindSkill, api.ShareKindWorkflow} {
+		list, _ := shareList(t, e, alice.key, kind)
+		for _, item := range list.Items {
+			if item.Kind == api.ShareKindAutomation {
+				t.Fatalf("old host query kind=%s leaked automation: %+v", kind, item)
+			}
+		}
+	}
+
+	if code, body := e.do(t, "DELETE", "/api/v1/shares/automation/"+alice.id+"/pr-watch", alice.key, nil, nil); code != http.StatusOK {
+		t.Fatalf("delete automation: %d %s", code, body)
+	}
+	after, _ := shareList(t, e, alice.key, api.ShareKindAutomation)
+	if len(after.Items) != 0 {
+		t.Fatalf("automation list after delete = %+v, want empty", after.Items)
+	}
+}

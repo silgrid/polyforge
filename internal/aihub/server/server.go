@@ -101,7 +101,6 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/work-items/{id}/force-end-session", s.auth(s.hForceEndSession))
 	m.HandleFunc("POST /api/v1/work-items/{id}/resume-parked", s.auth(s.hResumeParkedWI))
 	m.HandleFunc("POST /api/v1/work-items/{id}/transition", s.auth(s.hTransitionWI))
-	m.HandleFunc("POST /api/v1/work-items/{id}/known-red/waive", s.auth(s.hWaiveKnownRed))
 	m.HandleFunc("POST /api/v1/work-items/{id}/dependencies", s.auth(s.hAddDep))
 	m.HandleFunc("GET /api/v1/work-items/{id}/dependencies", s.auth(s.hDeps))
 	m.HandleFunc("DELETE /api/v1/work-items/{id}/dependencies/{blocking}/{kind}", s.auth(s.hDelDep))
@@ -382,7 +381,6 @@ type wiGrant struct {
 	ref        string
 	projectID  string
 	status     string
-	bundle     string
 	caller     string
 	role       string
 	admin      bool
@@ -400,15 +398,14 @@ func (s *Server) resolveWIGrant(idn *identity, ref string) (*wiGrant, error) {
 		return nil, err
 	}
 	var projectID, reporter, status string
-	var bundle sql.NullString
-	if err := s.DB.QueryRow(`SELECT project_id, reporter, status, bundle_name FROM work_items WHERE id=?1`, id).
-		Scan(&projectID, &reporter, &status, &bundle); err != nil {
+	if err := s.DB.QueryRow(`SELECT project_id, reporter, status FROM work_items WHERE id=?1`, id).
+		Scan(&projectID, &reporter, &status); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, core.Fail(api.ErrCoreNotFound, "", "work item %s", ref)
 		}
 		return nil, err
 	}
-	g := &wiGrant{id: id, ref: ref, projectID: projectID, status: status, bundle: bundle.String, caller: idn.UserID,
+	g := &wiGrant{id: id, ref: ref, projectID: projectID, status: status, caller: idn.UserID,
 		admin: idn.Role == "admin", reporter: reporter == idn.UserID,
 		scopedAway: idn.KeyScope != nil && *idn.KeyScope != projectID}
 	if !g.admin {
@@ -504,16 +501,6 @@ func (g *wiGrant) forceEndGuard(req *api.ForceEndSessionRequest, floor time.Dura
 	return fg, nil
 }
 
-func (g *wiGrant) requireMaintainer(what string) error {
-	if err := g.requireRead(); err != nil {
-		return err
-	}
-	if g.admin || g.role == "maintainer" {
-		return nil
-	}
-	return core.Fail(api.ErrAuthForbidden, "", "%s requires admin or project maintainer", what)
-}
-
 func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	signed := r.Header.Get(machinesign.HeaderMachineID) != ""
 	if signed {
@@ -534,9 +521,6 @@ func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity
 			"repo_inventory_base is not supported; omit it (the work machine clones each repo's default branch)")
 	}
 	req := body.CreateRequest
-	if err := releaseCreateDoor(req.BundleName); err != nil {
-		return err
-	}
 	req.Reporter = idn.UserID
 	if !signed {
 		req.Source = api.SourceHuman
@@ -733,19 +717,13 @@ func (s *Server) hPatchWI(w http.ResponseWriter, r *http.Request, idn *identity)
 	if err := decodeBody(r, &fields); err != nil {
 		return err
 	}
-	approve, err := releasePatchDoor(g, fields)
-	if err != nil {
-		return err
-	}
 	basis := ""
-	if raw, moves := fields["transition"]; moves || approve {
+	if raw, moves := fields["transition"]; moves {
 		var move struct {
 			Approve bool `json:"approve"`
 		}
-		if moves {
-			_ = json.Unmarshal(raw, &move)
-		}
-		if basis, err = g.transitionGate(g.status, approve || move.Approve); err != nil {
+		_ = json.Unmarshal(raw, &move)
+		if basis, err = g.transitionGate(g.status, move.Approve); err != nil {
 			return err
 		}
 	}
@@ -993,13 +971,6 @@ func (s *Server) hResumeParkedWI(w http.ResponseWriter, r *http.Request, idn *id
 	if err := decodeBodyStrict(r, &req); err != nil {
 		return err
 	}
-	if approve, err := releaseMoveDoor(g, api.StatusParked, req.To); err != nil {
-		return err
-	} else if approve {
-		if _, err := g.transitionGate(g.status, true); err != nil {
-			return err
-		}
-	}
 	req.Basis, req.MachineID = basis, machine
 	wi, err := s.WIs.ResumeParked(g.id, idn.UserID, req)
 	if err != nil {
@@ -1024,11 +995,7 @@ func (s *Server) hTransitionWI(w http.ResponseWriter, r *http.Request, idn *iden
 	if err := decodeBodyStrict(r, &req); err != nil {
 		return err
 	}
-	releaseConfirm, err := releaseMoveDoor(g, req.From, req.To)
-	if err != nil {
-		return err
-	}
-	if req.Approve || releaseConfirm {
+	if req.Approve {
 		if basis, err = g.transitionGate(g.status, true); err != nil {
 			return err
 		}

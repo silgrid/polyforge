@@ -38,7 +38,7 @@ steps:
 `;
 const note = { 'LANE.md': lane, ...Object.fromEntries(['write', 'check'].map(step => [`steps/${step}.md`, `${step} 的说明。\n`])) };
 type Ticket = Record<'id' | 'slug' | 'project' | 'goal' | 'content' | 'status' | 'bundle_name' | 'priority' | 'created_at', string> & { seq: number; attrs?: Record<string, unknown> };
-export type Live = Pick<Session, 'requested' | 'access'> & { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; say(text: string): void; settle(): void; exit(): void; fail(error: string, resetsAt?: number): void };
+export type Live = Pick<Session, 'requested' | 'access'> & { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; say(text: string): void; settle(extra?: object): void; exit(): void; fail(error: string, resetsAt?: number): void };
 export type Answer = (uri: string, body: string) => unknown;
 
 export async function world(t: TestContext, name = 'note', files: Record<string, string> = note, given: Record<string, string> = {},
@@ -105,7 +105,7 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
     async start({ id, env, dispatch, requested, access, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
       if (id === held.broken || held.broken === 'all') throw new Error('no such binary');
       if (env?.PF_BUTLER_WI) await slow.start;
-      const session: Live = { id, requested, access, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, say(text) { onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }); }, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); },
+      const session: Live = { id, requested, access, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, say(text) { onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }); }, settle(extra = {}) { onEvent({ type: 'agent_settled', ...extra }); }, exit() { onExit(); },
         fail(error, resetsAt) {
           onEvent({ type: 'prompt_error', errorMessage: error, ...(resetsAt && { resetsAt }) });
           onEvent({ type: 'agent_settled' });

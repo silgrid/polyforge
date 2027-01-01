@@ -79,7 +79,7 @@ pf run decide <票> --next <步骤> --why <理由> --evidence <证据号> --expe
 
 ### 工具步：sync、publish、merge
 
-决定后执行对应动作。会话步和脚本步（`run: scripts/…`）用 `pf agent start --role step`；工具步按车道调用 `pf run sync`、`pf run publish`、`pf run merge`。需要时用 `pf run landings`、`known-red`、`release-object` 查询。
+决定后执行对应动作。会话步和脚本步（`run: scripts/…`）用 `pf agent start --role step`；工具步按车道调用 `pf run sync`、`pf run publish`、`pf run merge`。需要时用 `pf run landings`、`known-red` 查询。
 
 **sync**
 

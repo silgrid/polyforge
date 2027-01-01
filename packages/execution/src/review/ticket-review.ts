@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ERROR_CODES, TicketReviewChecksFailed, TicketReviewHeading, acceptanceProblems, answerJSON, briefOf, changeScopeOf,
-  releasePlanOf, reviewVerdict, trimSpace, wistatus, withTicketReview,
+  reviewVerdict, trimSpace, wistatus, withTicketReview,
   type ChangeScope, type EngineResponse, type RouteRequest, type TicketReviewReply,
 } from '@polyforge/contract/host';
 import { defaultWorkflow, type LaneHeader, type ProjectSettings, type ReviewVerdict } from '@polyforge/contract';
@@ -150,7 +150,6 @@ export async function ticketReviewRoute(ports: ReviewPorts, req: RouteRequest): 
   if (t.status !== StatusDraft && t.status !== StatusNeedsOwner && t.status !== StatusReady) {
     throw new PfError(ERROR_CODES.ErrDaemonConflict, `${t.slug} 是 ${t.status}，只有草稿、等你确认和还没被领的就绪工单能审查`);
   }
-  if (releasePlanOf(t.attrs).plan !== null) throw new PfError(ERROR_CODES.ErrDaemonConflict, `${t.slug} 是版本工单，走「确认发布」，不做方案审查`);
   const lane = laneName(ports, t);
   const scope = changeScopeOf(t.content);
   const problems = await checkProblems(ports, t, lane, scope);

@@ -1,10 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { pullRequests } from '@polyforge/execution';
-import { commit, git, save } from './world.ts';
 
 const required = (...names: string[]) => JSON.stringify([{ type: 'required_status_checks', parameters: { required_status_checks: names.map(context => ({ context })) } }]);
 const rows = (...items: [string, string, string][]) => JSON.stringify(items.map(([name, state, bucket]) => ({ name, state, bucket })));
@@ -142,35 +138,4 @@ test('merge paginates branch rules and reads every required check name', async (
   f.open();
   await assert.rejects(f.forge.merge({ ...f.input, deadline: 90000 }), /Timed out waiting for required checks: other-check/);
   assert.equal(f.merges(), 0);
-});
-
-test('a green marker is pushed once per commit, numbered after the highest one of the day', async t => {
-  const root = mkdtempSync(join(tmpdir(), 'pf-mark-'));
-  t.after(() => rmSync(root, { recursive: true }));
-  const origin = join(root, 'origin.git'), dir = join(root, 'work');
-  git(root, 'init', '-q', '--bare', '-b', 'main', origin);
-  git(root, 'clone', '-q', origin, dir);
-  git(dir, 'config', 'user.name', 'Test'); git(dir, 'config', 'user.email', 'test@example.invalid');
-  const change = (body: string) => { save(dir, 'one', body); return commit(dir); };
-  const tags = () => git(origin, 'for-each-ref', '--format=%(refname:short) %(objecttype) %(objectname)', 'refs/tags').split('\n').filter(Boolean);
-  const forge = pullRequests({ async run(repo, _, args) { return git(repo.dir, ...args); }, async record() {}, now: () => Date.UTC(2026, 11, 28, 23, 59) });
-  const mark = (sha: string) => forge.mark({ name: 'repo', dir, branch: 'work', target: 'main', base: sha }, sha);
-
-  const first = change('1');
-  await mark(first);
-  await mark(first);
-  assert.deepEqual(tags(), [`green/20261228-1 commit ${first}`]);
-  assert.equal(git(dir, 'tag', '--list'), '', 'the clone keeps no marker');
-
-  git(dir, 'push', '-q', 'origin', `${first}:refs/tags/green/20261228-9`, `${first}:refs/tags/green/20261228-10`, `${first}:refs/tags/green/20261227-40`);
-  const second = change('2');
-  await mark(second);
-  assert.ok(tags().includes(`green/20261228-11 commit ${second}`));
-
-  const third = change('3');
-  git(dir, 'tag', '-a', '-m', 'verified', 'green/20261125-1', third);
-  git(dir, 'push', '-q', 'origin', 'green/20261125-1');
-  const before = tags();
-  await mark(third);
-  assert.deepEqual(tags(), before, 'an annotated marker counts by the commit it names');
 });

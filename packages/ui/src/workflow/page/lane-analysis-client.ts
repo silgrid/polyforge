@@ -1,4 +1,4 @@
-import { LANE_TRIAL_FILE, LANE_TRIAL_PATHS, type LaneTrial } from '@polyforge/contract';
+import { LANE_TRIAL_FILE, laneTrialWords, type LaneTrial } from '@polyforge/contract';
 import { hostJson } from '@polyforge/ui/kit/browser';
 
 export type Usage = { input: number; cache_read: number; cache_write: number; output: number };
@@ -50,14 +50,17 @@ export async function listAnalyses(place: AnalysisPlace, lane: string, signal?: 
 
 const copyRules = '动手前先运行 pf help workflow-format 看格式；改完在副本目录里运行 pf workflow validate . 和 pf workflow trial . 自检，没通过就接着改，直到适用的路都通过；除了这三条，不要执行别的命令、跑测试或修改已保存的工作流；保存由用户确认。';
 
-export function trialPrompt({ missing, paths, problems }: LaneTrial): string {
+export function trialPrompt(trial: LaneTrial): string {
+  const { missing, paths, problems } = trial;
+  const words = laneTrialWords(trial);
   if (missing) {
-    const names = Object.entries(LANE_TRIAL_PATHS).map(([key, label]) => `${label}（${key}）`).join('、');
+    const names = Object.entries(words.paths).map(([key, label]) => `${label}（${key}）`).join('、');
     return `请给当前编辑副本写试跑数据 ${LANE_TRIAL_FILE}，和 LANE.md 放在一起。四条路都要写：${names}；不适用的那条写一句原因。${copyRules}`;
   }
   const lines = paths.filter(item => item.status === 'fail').map(item => [
-    `${LANE_TRIAL_PATHS[item.path]}：${item.at ? `停在 ${item.at}` : '没通过'}`,
-    ...item.engine.map(line => `- 真工单的检查：${line}`), ...item.extra.map(line => `- 试跑另查的：${line}`),
+    `${words.paths[item.path]}：${item.at ? `停在 ${item.at}` : '没通过'}`,
+    ...item.engine.map(line => `- ${words.engine}：${line}`),
+    ...item.extra.map(line => `- 试跑另查的：${line}`),
   ].join('\n'));
   if (problems.length) lines.push(`不属于哪一条路：\n${problems.map(line => `- 试跑另查的：${line}`).join('\n')}`);
   return `请按下面的试跑结果改当前编辑副本。先看清是工作流没写对，还是 ${LANE_TRIAL_FILE} 写得和工作流不一样，再改该改的那一边，不要只把数据改成正好能过。${copyRules}\n\n${lines.join('\n\n')}`;

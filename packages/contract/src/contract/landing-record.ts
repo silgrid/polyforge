@@ -1,0 +1,1 @@
+export const LandingRecordAttr = 'integration';
