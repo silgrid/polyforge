@@ -870,7 +870,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setCenterPage('conversation');
     setDialog(undefined);
     setMobileNav(false);
-    if (viewport <= 1000 && (phoneShell() ? phonePanel : drawerForPage('conversation', clientState) ?? 'closed') !== 'closed') setPanel('closed', 'conversation');
+    const openDrawer = phoneShell() ? phonePanel : drawerForPage('conversation', clientState) ?? 'closed';
+    if (viewport <= 1000 && openDrawer !== 'closed') setPanel('closed', 'conversation');
     const harness = first?.harness ?? startHarness;
     if (!harness) {
       toast('没有可用的 Harness，请先在设置中安装');
