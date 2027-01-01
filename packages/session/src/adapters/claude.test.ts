@@ -1544,3 +1544,27 @@ test("the list of agents goes between the rules and the agent's prompt", testOpt
   const [args] = (await readFile(join(h.root, 'step.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)).filter(row => row.kind === 'launch').map(row => row.args);
   assert.ok(!JSON.stringify(args).includes('`coder`'));
 });
+
+test('a Claude turn ending with stop_reason max_tokens records a truncation notice and marks settlement truncated', testOptions, async t => {
+  const h = await environment(t);
+  const live = await h.launch();
+  const fromCut = live.events.length;
+  await live.runtime.prompt('max-tokens');
+  await live.event('agent_settled');
+  const cut = live.events.slice(fromCut);
+  assert.deepEqual(cut.filter(event => event.type === 'prompt_error'), []);
+  assert.deepEqual(
+    cut.filter(event => event.type === 'message_end' && (event.message as Record<string, unknown> | undefined)?.role === 'custom')
+      .map(event => (event.message as Record<string, unknown>).content),
+    [[{ type: 'text', text: '没做完：输出到上限被截断。' }]],
+  );
+  assert.equal(cut.find(event => event.type === 'agent_settled')?.truncated, true);
+
+  const fromRecovered = live.events.length;
+  await live.runtime.prompt('max-tokens-recovered');
+  await live.event('agent_settled');
+  const recovered = live.events.slice(fromRecovered);
+  assert.deepEqual(recovered.filter(event => event.type === 'message_end' && (event.message as Record<string, unknown> | undefined)?.role === 'custom'), []);
+  assert.equal(recovered.find(event => event.type === 'agent_settled')?.truncated, undefined);
+  await live.close();
+});

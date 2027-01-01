@@ -1,4 +1,4 @@
-import { taskFailed, taskHostExited, taskResultItem, taskStopped, taskUndelivered } from '@polyforge/contract';
+import { taskFailed, taskHostExited, taskResultItem, taskStopped, taskTruncated, taskUndelivered } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { createMailbox, LocalAddress, Message } from './mailbox/index.ts';
 import type { Progress } from './progress.ts';
@@ -141,7 +141,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
     row(id: string, event: Record<string, unknown>): void {
       const child = session(id);
       if (!child) return;
-      const state = stateOf(id), { type, aborted } = event, { opener } = child;
+      const state = stateOf(id), { type, aborted, truncated } = event, { opener } = child;
       if (type === 'agent_start' || (event.message as { role?: string } | undefined)?.role === 'assistant') state.error = undefined;
       if (type === 'prompt_error') Object.assign(state, { error: String(event.errorMessage), resetsAt: event.resetsAt });
       if (type === 'message_end' && child.running && state.why.size) {
@@ -150,7 +150,9 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
         else if (tasks.length && worksOn(tasks, opener)) state.why.delete(tasks.at(-1)!.id);
       }
       if (type !== 'agent_settled' && type !== 'prompt_done') return;
-      const failed = state.error && !(aborted && child.stopped) ? taskFailed(state.error) : aborted ? taskStopped : undefined;
+      const failed = state.error && !(aborted && child.stopped) ? taskFailed(state.error)
+        : aborted ? taskStopped
+        : truncated ? taskTruncated : undefined;
       const { error, resetsAt } = state, open = unanswered(id), asked = mailbox().lettersIn(boxOf(id)).find(row => row.id === opener && row.task);
       state.error = undefined;
       if (failed && error && !child.stopped && (asked || (open.length > 0 && worksOn(open, opener))) && takesOver(id, { error, resetsAt }, state.halts > 0)) {

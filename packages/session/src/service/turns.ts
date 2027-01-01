@@ -492,6 +492,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
           resetsAt = typeof event.resetsAt === 'number' ? event.resetsAt : undefined;
         }
         if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
+          : event.truncated ? 'output_truncated'
           : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
       },
       onIdle() {

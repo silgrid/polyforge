@@ -138,6 +138,14 @@ export const turnErrorNotice = (error: string, retries = 0) => ({
   timestamp: Date.now(),
 });
 
+export const turnTruncatedText = '没做完：输出到上限被截断。';
+
+export const turnTruncatedNotice = () => ({
+  role: 'custom', customType: 'polyforge.turn-error-notification',
+  content: [{ type: 'text', text: turnTruncatedText }], display: true,
+  timestamp: Date.now(),
+});
+
 export const roundMark = () => ({
   role: 'custom', customType: 'polyforge.wake-notification', content: [{ type: 'text', text: '自行开始的一轮' }], display: false,
   timestamp: Date.now(),

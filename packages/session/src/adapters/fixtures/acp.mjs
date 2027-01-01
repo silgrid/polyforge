@@ -115,7 +115,7 @@ function main() {
       .map(block => block.text).join('');
     const trimmed = text.trim();
     if (trimmed.startsWith('permission-run ') || trimmed.startsWith('agents ')) return trimmed;
-    if (['rich', 'cancel', 'cancel-late', 'cancel-error', 'ignore-cancel', 'permission', 'permission-allow', 'permission-child', 'permission-persistent', 'permission-persistent-deny', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image', 'model-config'].includes(trimmed)) return trimmed;
+    if (['rich', 'cancel', 'cancel-late', 'cancel-error', 'ignore-cancel', 'permission', 'permission-allow', 'permission-child', 'permission-persistent', 'permission-persistent-deny', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'max-tokens', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image', 'model-config'].includes(trimmed)) return trimmed;
     return config.scenario || 'normal';
   }
 
@@ -233,6 +233,11 @@ function main() {
     }
     if (scenario === 'refusal') {
       finishPrompt({ stopReason: 'refusal' });
+      return;
+    }
+    if (scenario === 'max-tokens') {
+      send(update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thought too long' } }));
+      finishPrompt({ stopReason: 'max_tokens' });
       return;
     }
     if (scenario === 'cancel' || scenario === 'cancel-late' || scenario === 'cancel-error') {

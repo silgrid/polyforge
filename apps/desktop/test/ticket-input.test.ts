@@ -124,7 +124,7 @@ test('every reason the host ends a step with reads in Chinese', () => {
   const causes = new Set([
     ...written('packages/session/src/supervise/contract.ts', /const Cause\w+ = '([^']+)'/g),
     ...written('packages/session/src/exit-cause.ts', /const Fail\w+ = '([^']+)'/g, /'(exit_\w+)'/g),
-    ...written('packages/session/src/service/turns.ts', /cause \?\? '([^']+)'/g, /\? '(aborted)'/g, /exitCause \?\? '([^']+)'/g),
+    ...written('packages/session/src/service/turns.ts', /cause \?\? '([^']+)'/g, /\? '(aborted)'/g, /\? '(output_truncated)'/g, /exitCause \?\? '([^']+)'/g),
     ...written('packages/workflow/src/engine/start.ts', /cause: '([^']+)'/g, /startupExit \?\? '([^']+)'/g),
     ...written('packages/workflow/src/engine/guard.ts', /cause: '([^']+)'/g),
     ...written('packages/workflow/src/engine/script.ts', /cause: '([^']+)'/g, /stopJob\(job, '([^']+)'\)/g),

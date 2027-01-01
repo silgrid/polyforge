@@ -946,19 +946,20 @@ export class SessionHost {
 
   private settleEvent(slot: RuntimeSlot, turn: Turn, event: Data): boolean {
     const aborted = event.aborted === true || event.interrupted === true;
+    const truncated = event.truncated === true;
     const usageReady = usageReadyOf(event);
     if (turn.abortRequested && !aborted) { this.settleAborted(slot, turn, usageReady); return false; }
     const settled = turn.abortRequested || aborted;
     if (turn.boundary && !settled) return false;
     const continuable = this.session.dispatch === 'step' && slot.runtime?.continuable === true && this.boundaryPort !== undefined &&
-      !settled && !turn.hasError && !turn.abortRequested && !this.closed && !slot.retiring;
+      !settled && !truncated && !turn.hasError && !turn.abortRequested && !this.closed && !slot.retiring;
     if (continuable) {
       turn.boundary = true;
       void this.continueBoundary(slot, turn, event);
       return false;
     }
     turn.boundary = false;
-    const how: TurnEndHow = settled ? 'stopped' : turn.hasError ? 'failed' : 'done';
+    const how: TurnEndHow = settled ? 'stopped' : turn.hasError || truncated ? 'failed' : 'done';
     if (turn.started) this.finish(false, how, { usageReady });
     return true;
   }

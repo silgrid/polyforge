@@ -447,3 +447,27 @@ test('an archived session gets no result, and once it is back the next start bri
   await restart();
   await eventually(() => assert.deepEqual(results(parent), ['没有问题。']));
 });
+
+test('a turn cut off at the output limit reports truncation instead of empty completion and accepts a follow-up to continue', { timeout: 30_000 }, async t => {
+  const { session, start, ask, latest, results, eventually } = await agentWorld(t);
+  const parent = await session();
+  const id = await start(parent, '--harness', 'pi', '--text', '写方案');
+  const child = latest(id);
+  child.raw({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'thinking', thinking: '想太长了' }] } });
+  child.settle({ truncated: true });
+  await eventually(() => assert.deepEqual(results(parent), ['没做完：输出到上限被截断，可以回信让它接着做。']));
+  latest(parent).settle();
+
+  await ask(parent, id, '从刚才停下的地方接着写');
+  child.say('写到一半的方案');
+  child.settle({ truncated: true });
+  await eventually(() => assert.deepEqual(results(parent).slice(1), [
+    '没做完：输出到上限被截断，可以回信让它接着做。\n\n停下前写到：\n\n写到一半的方案',
+  ]));
+  latest(parent).settle();
+
+  await ask(parent, id, '把后半段补完');
+  child.say('后半段也写完了。');
+  child.settle();
+  await eventually(() => assert.deepEqual(results(parent).slice(2), ['后半段也写完了。']));
+});

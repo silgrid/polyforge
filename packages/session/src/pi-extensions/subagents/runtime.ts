@@ -389,6 +389,9 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       run.status = 'stopped';
     } else if (run.stopReason === 'error') {
       run.status = 'failed';
+    } else if (run.stopReason === 'length') {
+      run.status = 'failed';
+      run.errorMessage ||= 'Output truncated at token limit.';
     } else {
       run.status = 'completed';
     }

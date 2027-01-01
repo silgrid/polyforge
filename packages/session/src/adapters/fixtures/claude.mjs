@@ -979,6 +979,21 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     if (prompt === 'permission-drift') emit({ type: 'system', subtype: 'status', permissionMode: 'plan' });
     if (prompt === 'permission-background') emit({ type: 'system', subtype: 'task_started', task_id: 'background-1', is_backgrounded: true });
     if (prompt === 'permission-background-done') emit({ type: 'system', subtype: 'task_notification', task_id: 'background-1', status: 'completed' });
+    if (prompt === 'max-tokens' || prompt === 'max-tokens-recovered') {
+      emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+      emit({ type: 'assistant', parent_tool_use_id: null, message: {
+        id: 'msg_cut', model: activeModel, content: [{ type: 'thinking', thinking: '想了很久' }], stop_reason: 'max_tokens',
+      } });
+      stream({ type: 'message_delta', delta: { stop_reason: 'max_tokens' }, usage: { output_tokens: 16384 } });
+      if (prompt === 'max-tokens-recovered') {
+        emit({ type: 'assistant', parent_tool_use_id: null, message: {
+          id: 'msg_ok', model: activeModel, content: [textFrame('补全了')], stop_reason: 'end_turn',
+        } });
+        stream({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 50 } });
+      }
+      emit({ type: 'result', subtype: 'success' });
+      continue;
+    }
     if (prompt === 'recall') finish(`remembered ${history[0]?.message.content ?? 'nothing'}`, false);
     else finish(`echo ${prompt}`);
   } else if (frame.type === 'control_response') {
