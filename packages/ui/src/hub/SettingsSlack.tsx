@@ -63,7 +63,8 @@ function Workspace({ profile, slack, onChanged }: { profile: string; slack: Slac
   return <>
     <SettingRow label={<span>工作区</span>} error={slack.reason}>
       <span className="pf-set-value">{slack.workspace}</span>
-      <StatusBadge {...slack.online ? { label: '已连接', tone: 'green' } : slack.reason ? { label: '无法连接', tone: 'red' } : { label: '正在连接' }} />
+      <StatusBadge {...slack.online ? { label: '已连接', tone: 'green' }
+        : slack.reason ? { label: '无法连接', tone: 'red' } : { label: '正在连接' }} />
       <Button size="small" disabled={replacing} onClick={() => setReplacing(true)}>更换 Token</Button>
       <Button size="small" onClick={() => confirm.ask(true)}>断开</Button>
     </SettingRow>
