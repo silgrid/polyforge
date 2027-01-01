@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { butlerSession, Guard, runs, runWords, serve, Slots, type RunOptions, type RunParts, type SessionParts, type Copy } from '@polyforge/workflow/host';
+import { butlerSession, Guard, runs, runWords, serve, Slots, type Crashpoint, type CrashpointKind, type GuardFollow, type RunOptions, type RunParts, type SessionParts } from '@polyforge/workflow/host';
 import { fakeHost, kept, until } from './stand-ins.ts';
 
 export const id = 'run_3', project = 'notes';
@@ -21,13 +21,12 @@ export function stage(t: TestContext, home = 'runs') {
 }
 
 export type World = ReturnType<typeof stage>;
-export function engine(on: World, more: Partial<Pick<RunParts, 'stamp' | 'prepare' | 'program' | 'place' | 'label' | 'checkFields' | 'show' | 'background'>> & Pick<RunOptions, 'memberFailed'> & { jobs?: Slots; copy?: Copy; expire?(): Promise<void> } = {}) {
-  const { jobs = new Slots({ job: 1, task: 1, heavy: 1 }), memberFailed, copy, expire, ...given } = more;
+export function engine(on: World, more: Partial<Pick<RunParts, 'stamp' | 'prepare' | 'program' | 'place' | 'label' | 'checkFields' | 'show' | 'background' | 'actions'>> & Pick<RunOptions, 'memberFailed'> & { jobs?: Slots; follow?: GuardFollow; expire?(): Promise<void>; crashpoint?(point: Crashpoint, runId: string, kind: CrashpointKind): void } = {}) {
+  const { jobs = new Slots({ job: 1, task: 1, heavy: 1 }), memberFailed, follow, expire, crashpoint, ...given } = more;
   const host = fakeHost(on), { bus, turns, note } = host;
   const guard: Guard = new Guard({ root: on.root, hub, bus, slots: jobs, stepTimeoutMs: 3_600_000,
-    stop: (_, session, cause) => life.close(session, cause), pendingwrites: { async enqueue() {} }, sessionMessages: session => [session],
-  }, { dir: on.place, copy: () => copy, apart: () => undefined, unreachable: () => false,
-    landing: () => ({ queues: () => false, async leave() {}, async recover() {} }) });
+    stop: (_, session, cause) => life.close(session, cause), sessionMessages: session => [session], ...(crashpoint && { crashpoint }),
+  }, { dir: on.place, apart: () => undefined, ...(follow && { follow: () => follow }) });
   const options: RunOptions = { hub, guard, memberFailed, log: note,
     sessions: host.steps,
     dispatch: () => ({ env: {}, revoke() {} }), mailbox: { async resume(session) { note(`letters ${session}`); }, async expireDispatch() { await expire?.(); } },

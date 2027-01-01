@@ -1,14 +1,15 @@
 import { existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  isRunID, RunsScope, scriptOf,
-  type AgentSettings, type LaneHeader, type LanePin, type LaneRead, type QuotaWait, type WorkflowRun, type WorkflowRunState,
+  actionOf, isRunID, RunsScope,
+  type AgentSettings, type LaneActionMeta, type LaneHeader, type LanePin, type LaneRead, type QuotaWait, type WorkflowRun, type WorkflowRunState,
 } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { errorText, PfError } from '@polyforge/kernel';
 import { oweKey, splitLane } from '../model/header.ts';
 import { frozenWorkflowFacts, movesRun, pinVersion, project as replay, runOpen, startsStep, stoodAt, type Choice, type Decision, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
+import type { ActionMap } from './actions.ts';
 import { butlerSession, type SessionOptions, type SessionParts } from './butler-session.ts';
 import type { ButlerParts } from './butler.ts';
 import { owesOf } from './check.ts';
@@ -40,6 +41,7 @@ export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlin
   mailbox: NonNullable<RunOptions['mailbox']> & SessionOptions['mailbox'];
   tell(letter: RunLetter): void;
   lanes: { read(name: string): Promise<LaneRead>; snapshot(name: string, dir: string, pin: LanePin): Promise<unknown> };
+  actions?: ActionMap;
   steps: Pick<RunParts, 'candidate' | 'program' | 'prepare' | 'opening' | 'background' | 'cleanup' | 'place'>;
   executor: Pick<SessionParts, 'pass' | 'threshold'> & {
     select(workspace: string, models: string[] | undefined): ReturnType<SessionParts['select']>; handbook(): Promise<string>; addressBook(runId: string): string;
@@ -56,11 +58,20 @@ export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlin
   log(line: string): void;
 };
 
-export function unmet({ steps, done = [], branch }: LaneHeader, elsewhere: readonly string[]): Unmet | undefined {
+export function unmet(
+  { steps, done = [], branch }: LaneHeader,
+  elsewhere: readonly string[],
+  knownActions?: ReadonlySet<string> | Readonly<Record<string, unknown>>,
+): Unmet | undefined {
+  const known = knownActions instanceof Set ? knownActions : new Set(Object.keys(knownActions ?? {}));
   const evidence = (keys: string[]) => keys.filter(key => elsewhere.some(name => key === `evidence:${name}`)).map(key => key.slice('evidence:'.length));
   const owed = steps.map(step => ({ step: step.id, names: evidence(owesOf(step)) })), all = new Set(owed.flatMap(({ names }) => names));
   const found: Unmet = {
-    tools: steps.flatMap(step => step.run === 'session' || scriptOf(step) ? [] : [step.run.slice('tool:'.length)]), ...(branch && { branch }),
+    tools: steps.flatMap(step => {
+      const name = actionOf(step);
+      return !name || name === 'script' || known.has(name) ? [] : [name];
+    }),
+    ...(branch && { branch }),
     verbs: steps.flatMap(({ id, hub: asked }) => asked?.verbs.length ? [{ step: id, names: asked.verbs }] : []),
     evidence: [...owed, { names: evidence(done.map(oweKey)).filter(name => !all.has(name)) }].filter(({ names }) => names.length),
   };
@@ -70,11 +81,12 @@ export function unmet({ steps, done = [], branch }: LaneHeader, elsewhere: reado
 export function pendingAsk(
   runId: string,
   ledger: readonly LedgerEntry[],
+  actions?: Readonly<Record<string, LaneActionMeta>>,
 ): { run: Run; entry: LedgerEntry; decision: Decision } | undefined {
   let run: Run | undefined;
   let asked: { entry: LedgerEntry; decision: Decision } | undefined;
   for (const entry of ledger) {
-    run = replay(runId, run, entry);
+    run = replay(runId, run, entry, actions);
     if (run.status !== 'needs_owner') asked = undefined;
     else if (entry.change.kind === 'decision' && !entry.change.held) asked = { entry, decision: entry.change };
   }
@@ -104,8 +116,8 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   const onError = (error: unknown) => log(`workflow: ${errorText(error)}`);
 
   const guard: Guard = new Guard({ ...options, hub, get stepTimeoutMs() { return options.stepTimeoutMs(); },
-    stop: (_, session, cause) => life.close(session, cause), pendingwrites: { async enqueue() {} },
-  }, { dir, copy: () => undefined, unreachable: () => false, landing: () => ({ queues: () => false, async leave() {}, async recover() {} }),
+    stop: (_, session, cause) => life.close(session, cause),
+  }, { dir, actions: options.actions,
     apart(run, other) {
       const { workspace, header } = laneOf(run), its = laneOf(other);
       return header.exclusive && its.workspace === workspace && its.header.lane === header.lane
@@ -116,7 +128,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   const present = () => guard.list().filter(({ wi: runId }) => existsSync(join(dir(runId), 'ledger.jsonl')));
 
   function questionFrom(runId: string, ledger: readonly LedgerEntry[]): string | undefined {
-    const found = pendingAsk(runId, ledger);
+    const found = pendingAsk(runId, ledger, guard.actionMeta());
     if (!found) return;
     const { run, decision } = found;
     return decision.question !== undefined
@@ -135,7 +147,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
       return runId && noteAt(runId, Number(seq)) !== undefined ? { ref: { wi: runId } } : undefined;
     } } };
   const background: RunParts['background'] = async (run, step) => [askedText(run), ...await options.steps.background(run, step)];
-  const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, background, dir, words,
+  const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, actions: options.actions, background, dir, words,
     keepsQuestion: true, ask: async () => {} });
   const lastMoveOf = (ledger: readonly LedgerEntry[]) => ledger.findLast(({ change }) => movesRun(change))!;
   const lastMove = (runId: string) => lastMoveOf(guard.ledger(runId));
@@ -208,7 +220,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   }
   async function start({ name, params = {}, ...input }: RunInput): Promise<WorkflowRun> {
     const { header, pin, versionLabel } = await lanes.read(name);
-    const missing = unmet(header, elsewhere.evidence);
+    const missing = unmet(header, elsewhere.evidence, guard.actions());
     if (missing) throw refused(elsewhere.refusal(name, missing));
     const unknown = Object.keys(params).filter(key => !Object.hasOwn(header.params ?? {}, key));
     if (unknown.length) throw refused(`${name} 没有参数 ${unknown.join('、')}；可用的：${Object.keys(header.params ?? {}).join('、') || '（没有）'}`);
@@ -302,7 +314,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
 
   function worked(runId: string) {
     const ledger = guard.ledger(runId), since = ledger.findLastIndex(({ change }) => change.kind === 'run.opened' || change.kind === 'run.resumed');
-    return ledger.slice(since).some(({ change }) => startsStep(change))
+    return ledger.slice(since).some(({ change }) => startsStep(change, guard.actionMeta()))
       || Object.values(guard.members(runId).woken).some(({ seq }) => seq >= ledger[since]!.seq);
   }
   async function recover() {

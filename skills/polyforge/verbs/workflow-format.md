@@ -17,7 +17,7 @@
 
 本地版本和自定义车道都独立保存，内置车道随主机升级更新时不会盖掉你的本地版本，页面会提示「官方有更新」。
 
-不建票也能跑（`pf workflow start <车道>`）的车道，步骤只用 `run: session` 和脚本，不写 `branch`、`hub`，
+不建票也能跑（`pf workflow start <车道>`）的车道，步骤只用 `run: session`、脚本或已登记的动作（`run: tool:<名字>`），不写 `branch`、`hub`，
 也不欠 `plan-fast`、`plan-light`、`plan-full` 这三种检查；步骤要用的东西由它们自己写进 `artifacts/`。
 无票运行的会话步骤只用 `pf step run` 和 `pf step handoff` 这两条步骤命令。启动智能体结束运行用 `pf run decide`，无需 `pf run wrap`。
 
@@ -29,9 +29,9 @@
 - `format` 是数字，不是字符串；`lane` 与目录同名，不以 `.` 或 `_` 开头，
   不含路径分隔符，也不能叫 `session`（保留给会话直接做的票）；`summary` 是一句非空说明。
 - `steps` 是非空列表。每项的 `id` 唯一，匹配 `[a-z][a-z0-9-]*`；`session` 和 `butler` 是保留 id。
-  `run` 只选 `session`、`tool:sync`、`tool:publish`、`tool:merge`，或自己写的脚本 `scripts/<名字>.ts`（见「自己写脚本」）。
+  `run` 选 `session`、已登记的动作 `tool:<名字>`（工单默认登记 `tool:sync`、`tool:publish`、`tool:merge`），或自己写的脚本 `scripts/<名字>.ts`（见「自己写脚本」）。用了新登记 `run: tool:<名字>` 的在跑运行不能直接退回旧版主机，升级回退前需先跑完或先停。
 - `session` 必须给 `brief`：相对车道目录、实际存在的文件，如 `steps/build.md`。
-  `tool:sync` 也可给 `brief`，供冲突时同名会话使用。
+  声明允许带说明的动作（如 `tool:sync`）也可给 `brief`，供冲突或介入时同名会话使用。
 - **列表顺序画主路径**。`back: [build]` 从本步画返工箭头到 build，
   目标必须是已有 id。两者供展示和启动智能体参考；`back` 不是跳转指令或守卫的许可表。
   何时跳过、回退或停票由正文写明。

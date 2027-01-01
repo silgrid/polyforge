@@ -1,4 +1,4 @@
-import { frozenWorkflowVersion, pinVersion, stepUsesSession, type FrozenWorkflowLane, type LaneTool } from '@polyforge/contract';
+import { frozenWorkflowVersion, pinVersion, stepUsesSession, type FrozenWorkflowLane, type LaneActionMeta } from '@polyforge/contract';
 
 export { pinVersion };
 
@@ -32,7 +32,7 @@ export type StepEnded = {
   kind: 'step.ended' | 'step.handed_off' | 'step.overtime'; session: string; cause?: string;
   heldMs?: number;
 };
-export type Tool = LaneTool | 'script';
+export type Tool = string;
 export type ToolStarted = { kind: 'tool.started'; tool: Tool; step?: string };
 export type ToolDone = { kind: 'tool.done'; tool: Tool; cause?: string; result?: unknown };
 export type ScriptEnd = { status: 'done' | 'fail' | 'ask'; exit: number; text: string; fields: Record<string, string>; log: string; output: string };
@@ -42,7 +42,6 @@ export const movesRun = ({ kind }: LedgerEntry['change']) => kind !== 'run.setti
 export type FrozenSettings = Record<string, unknown>;
 type Opened = { kind: 'run.opened'; lane: LaneSnapshot; settings: FrozenSettings };
 export type LedgerEntry = { seq: number; at: string; change: Opened | Change };
-export type DecisionComment = Expect & { wi: string; ledgerSeq: number; decision: Decision };
 
 export interface Run extends Expect {
   wi: string;
@@ -71,15 +70,22 @@ export function returnedToDraft(run: Run): boolean {
   return run.status === 'needs_owner' && run.awaiting === null;
 }
 
-export const startsStep = (change: LedgerEntry['change']) =>
-  change.kind === 'step.started' || (change.kind === 'tool.started' && change.tool === 'script');
+const isBackgroundAction = (tool: string, actions?: Readonly<Record<string, LaneActionMeta>>) =>
+  actions?.[tool] ? actions[tool]!.mode !== 'inline' : tool === 'script';
 
-export const clearsSteps = ({ tool }: Run) => tool !== undefined && tool !== 'script';
+export const startsStep = (change: LedgerEntry['change'], actions?: Readonly<Record<string, LaneActionMeta>>) =>
+  change.kind === 'step.started' || (change.kind === 'tool.started' && isBackgroundAction(change.tool, actions));
 
-export const holdsHost = (run: Run) => clearsSteps(run) ||
-  (run.tool === 'script' && run.lane.header.steps.find(({ id }) => id === run.step)?.interrupt === 'never');
+export const clearsSteps = ({ tool }: Run, actions?: Readonly<Record<string, LaneActionMeta>>) =>
+  Boolean(tool && (actions ? actions[tool]?.alone : tool !== 'script'));
 
-export const busy = ({ tool, step }: Run) => new Error(tool === 'script' ? `脚本 ${step} 还在跑` : 'Run is busy');
+export const holdsHost = (run: Run, actions?: Readonly<Record<string, LaneActionMeta>>) => clearsSteps(run, actions) ||
+  Boolean(run.tool && run.lane.header.steps.find(({ id }) => id === run.step)?.interrupt === 'never');
+
+export const busy = ({ tool, step }: Run, actions?: Readonly<Record<string, LaneActionMeta>>) => {
+  if (!tool || !isBackgroundAction(tool, actions)) return new Error('Run is busy');
+  return new Error(`${actions?.[tool]?.label ?? '脚本'} ${step} 还在跑`);
+};
 
 export const scriptEnd = (change: LedgerEntry['change'] | undefined) =>
   change?.kind === 'tool.done' && change.tool === 'script' ? change.result as ScriptEnd | undefined : undefined;
@@ -88,7 +94,62 @@ export function runOpen(run: Run): boolean {
   return run.status === 'active' || (run.status === 'needs_owner' && !returnedToDraft(run));
 }
 
-export function project(runId: string, previous: Run | undefined, entry: LedgerEntry): Run {
+export function budget(run: Run, fallback: number) {
+  const text = run.lane.header.steps.find(s => s.id === run.step)?.budget;
+  if (text === undefined) return fallback;
+  const units: Record<string, number> = { h: 3600000, m: 60000, s: 1000, ms: 1 };
+  let ms = 0;
+  const rest = text.replace(/(\d+(?:\.\d+)?)(ms|h|m|s)/g, (_, n, unit) => {
+    ms += Number(n) * units[unit];
+    return '';
+  });
+  if (rest || !ms) throw new Error('Invalid step budget');
+  return ms;
+}
+
+function applyDecision(run: Run, change: Decision) {
+  if (!change.why.trim()) throw new Error('Decision requires a reason');
+  // Consume the CAS even when the butler picks the same step again.
+  run.round++;
+  switch (change.action) {
+    case 'accept': return;
+    case 'next': case 'rework':
+      if (!run.lane.header.steps.some(s => s.id === change.target)) throw new Error('Unknown target');
+      if (change.action === 'rework') {
+        if (run.rework >= (run.lane.header.max_rework ?? 2) && !change.released) {
+          run.status = 'needs_owner';
+          run.awaiting = 'owner';
+          return;
+        }
+        run.rework++;
+      }
+      run.step = change.target!;
+      run.awaiting = 'butler';
+      return;
+    case 'park':
+      run.status = 'needs_owner';
+      run.awaiting = change.target ? null : 'owner';
+      if (change.held) run.held = true;
+      if (change.target) {
+        run.step = change.target;
+        run.rework = 0;
+      }
+      return;
+    case 'done': case 'fail':
+      run.status = change.action;
+      run.awaiting = null;
+      delete run.held;
+      return;
+    default: throw new Error('Unknown decision');
+  }
+}
+
+export function project(
+  runId: string,
+  previous: Run | undefined,
+  entry: LedgerEntry,
+  actions?: Readonly<Record<string, LaneActionMeta>>,
+): Run {
   const { seq, change } = entry;
   if (change.kind === 'run.opened') {
     if (previous) throw new Error('Run already open');
@@ -123,12 +184,12 @@ export function project(runId: string, previous: Run | undefined, entry: LedgerE
       run.awaiting = 'butler';
       break;
     case 'step.started': case 'tool.started': {
-      if (run.awaiting !== 'butler') throw busy(run);
+      if (run.awaiting !== 'butler') throw busy(run, actions);
       const session = change.kind === 'step.started';
       const step = session ? change.step : change.step ?? change.tool;
       const mode = session ? 'session' : `tool:${change.tool}`;
       const spec = run.lane.header.steps.find(s => s.id === step);
-      if (!spec || (session ? !stepUsesSession(spec) : spec.run !== mode)) {
+      if (!spec || (session ? !stepUsesSession(spec, actions) : spec.run !== mode)) {
         throw new Error(`Unknown ${mode} step: ${step}`);
       }
       run.step = step;
@@ -142,46 +203,10 @@ export function project(runId: string, previous: Run | undefined, entry: LedgerE
       }
       break;
     }
-    case 'decision': {
-      if (run.awaiting !== 'butler') throw busy(run);
-      if (!change.why.trim()) throw new Error('Decision requires a reason');
-      // Consume the CAS even when the butler picks the same step again.
-      run.round++;
-      switch (change.action) {
-        case 'accept': break;
-        case 'next': case 'rework':
-          if (!run.lane.header.steps.some(s => s.id === change.target)) throw new Error('Unknown target');
-          if (change.action === 'rework') {
-            if (run.rework >= (run.lane.header.max_rework ?? 2)) {
-              if (!change.released) {
-                run.status = 'needs_owner';
-                run.awaiting = 'owner';
-                break;
-              }
-            }
-            run.rework++;
-          }
-          run.step = change.target!;
-          run.awaiting = 'butler';
-          break;
-        case 'park':
-          run.status = 'needs_owner';
-          run.awaiting = change.target ? null : 'owner';
-          if (change.held) run.held = true;
-          if (change.target) {
-            run.step = change.target;
-            run.rework = 0;
-          }
-          break;
-        case 'done': case 'fail':
-          run.status = change.action;
-          run.awaiting = null;
-          delete run.held;
-          break;
-        default: throw new Error('Unknown decision');
-      }
+    case 'decision':
+      if (run.awaiting !== 'butler') throw busy(run, actions);
+      applyDecision(run, change);
       break;
-    }
     default: throw new Error('Unknown change');
   }
   return run;
@@ -205,11 +230,17 @@ export function frozenWorkflowFacts(run: Pick<Run, 'step' | 'lane'>): {
   };
 }
 
-export function lastRound(runId: string, ledger: readonly LedgerEntry[], of: (step: string) => boolean): number {
-  let run: Run | undefined, round = 0;
+export function lastRound(
+  runId: string,
+  ledger: readonly LedgerEntry[],
+  of: (step: string) => boolean,
+  actions?: Readonly<Record<string, LaneActionMeta>>,
+): number {
+  let run: Run | undefined;
+  let round = 0;
   for (const entry of ledger) {
-    run = project(runId, run, entry);
-    if (startsStep(entry.change) && of(run.step)) round = run.round;
+    run = project(runId, run, entry, actions);
+    if (startsStep(entry.change, actions) && of(run.step)) round = run.round;
   }
   return round;
 }

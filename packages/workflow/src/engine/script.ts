@@ -7,7 +7,7 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError, processStart, spawnGrouped, stopGroup, write } from '@polyforge/kernel';
 import type { Run, ScriptEnd, ToolDone } from '../model/run.ts';
 import { nextLog, type Commands } from './commands.ts';
-import { checkScriptOwes, resolveInputs } from './inputs.ts';
+import { checkScriptOwes, inputFacts, resolveInputs } from './inputs.ts';
 import {
   append, checkHandoff, evidence, handoff, handoffs, replaceRows, rows, stamp, writeHandoffs,
   type Evidence, type Handoff, type VersionMark,
@@ -15,12 +15,6 @@ import {
 import type { ScriptHostMessage, ScriptInput, ScriptLaunch, ScriptRequest } from './script-run.ts';
 import { laneHeader } from './snapshot.ts';
 import type { RunOptions, RunParts, StepSettings } from './step.ts';
-
-export type ScriptHook = {
-  settle(run: Run): Promise<ToolDone | undefined>;
-  recover(run: Run): Promise<ToolDone | undefined>;
-  leave(runId: string): Promise<void>;
-};
 
 type Cut = { cause: 'stopped' | 'step.overtime' | 'no_result' | 'station_restart' | 'script_error'; text?: string };
 type SavedResult = Partial<Cut> & { value?: any; mark?: VersionMark };
@@ -185,7 +179,7 @@ export function scripts(
         }
         const params = { ...header.params, ...stepSettings?.params };
         const spec = header.steps.find(({ id }) => id === step);
-        const resolved = resolveInputs(now, guard.ledger(runId), dirOf(runId), spec, params);
+        const resolved = resolveInputs(inputFacts(guard, now, dirOf(runId)), spec, params);
         const payload = { ...input, params, ...(resolved && { inputs: resolved }), workspace };
         const result = prepare({ ...now, step, round: now.round + 1 }, script, payload, at);
         job = { result, gone: Promise.withResolvers(), ended: Promise.withResolvers() };
@@ -338,7 +332,5 @@ export function scripts(
     stopJob(job, 'station_restart');
     await job.gone.promise;
   }
-
-  guard.onScript({ settle, recover, leave });
-  return { start, stop };
+  return { start, stop, settle: recover, leave };
 }
