@@ -87,7 +87,7 @@ export function RunView(props: RunViewProps) {
 function DecisionItems({ decisions, label }: { decisions: readonly RunDecisionView[]; label: string }) {
   return <ol aria-label={label}>{decisions.map(decision => <li key={decision.seq}>
     <time dateTime={decision.at}>{dateMinute(decision.at)}</time>{' '}
-    <strong>{actionText[decision.action]}{decision.target ? ` ${decision.target}` : ''}</strong>
+    <strong>{decision.held ? '暂停' : actionText[decision.action]}{decision.target ? ` ${decision.target}` : ''}</strong>
     <p>{decision.why === ownerPausedWhy ? '用户暂停' : decision.why}</p>
     {decision.perOwner && <blockquote>{decision.perOwner}</blockquote>}
     {decision.evidence?.map(path => <code key={path}>{path}</code>)}

@@ -12,6 +12,17 @@ import { hubWrap, type OpContext } from '@polyforge/execution';
 import { answer, opsStatus, override, overrideRequest, ParkError, taskList, taskShow } from '../../src/verbs/exec/index.ts';
 import * as d from '../../src/transport/daemon.ts';
 
+test('job references stay a single socket segment with the original wire escaping', async () => {
+  const path = "/jobs/p%23a%2Fb%20+@:$&=%21%27%28%29%2A/params";
+  const body = Buffer.from(' {"number":99999999999999999999} ');
+  const result = await d.paramsView({ async request(req) {
+    assert.equal(req.method, 'GET');
+    assert.equal(req.path, path);
+    return { status: 200, headers: {}, body };
+  } }, "p#a/b +@:$&=!'()*");
+  assert.deepEqual(result, body);
+});
+
 interface Seen {
   method: string;
   path: string;

@@ -1,4 +1,4 @@
-// carries: packages/session/src/host.ts, apps/station/src/faces/sessions.ts, packages/contract/src/session-tools.ts, packages/session/src/adapters/fixtures/pi.mjs
+// carries: packages/session/src/host*.ts, apps/station/src/faces/sessions.ts, packages/contract/src/session-tools.ts, packages/session/src/adapters/fixtures/pi.mjs
 // carries: packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts, packages/session/src/adapters/claude-options.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';

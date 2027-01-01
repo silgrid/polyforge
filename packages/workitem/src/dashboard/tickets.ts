@@ -70,13 +70,10 @@ function dashTicketOf(raw: api.DashboardWorkItem, waiting: ReadonlySet<string>):
 }
 
 function issueOf(problem: ReadFailure): DashboardReadIssue {
-  const code = problem.refusal?.code;
-  const { reason, detail } = failureReport([problem], '大盘读取失败：', 'dashboard');
-  const suffix = reason ? `（${reason.replace(/。$/, '')}）` : '';
-  return hubReadIssue({
-    code,
-    unavailable: `${text.unreadable}${suffix}`,
-    detail,
+  return hubReadIssue(problem.refusal?.code, () => {
+    const { reason, detail } = failureReport([problem], '大盘读取失败：', 'dashboard');
+    const suffix = reason ? `（${reason.replace(/。$/, '')}）` : '';
+    return { unavailable: `${text.unreadable}${suffix}`, detail };
   });
 }
 

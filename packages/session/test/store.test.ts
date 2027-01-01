@@ -1,4 +1,4 @@
-// carries: packages/session/src/store.ts packages/session/src/host.ts packages/contract/src/message-marks.ts
+// carries: packages/session/src/store.ts packages/session/src/host*.ts packages/contract/src/message-marks.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

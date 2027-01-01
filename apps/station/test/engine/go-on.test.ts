@@ -1,4 +1,4 @@
-// carries: apps/station/src/services.ts packages/session/src/host.ts packages/execution/src/station/ticket-mail.ts
+// carries: apps/station/src/services.ts packages/session/src/host*.ts packages/execution/src/station/ticket-mail.ts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';

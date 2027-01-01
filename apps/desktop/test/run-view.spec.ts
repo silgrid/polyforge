@@ -413,6 +413,20 @@ test('保留的信息: 工单页显示整票决定、时间预算与历次会话
   await preserved(detail, page);
 });
 
+test('整票决定里，用户自己按的暂停写「暂停」，停下来问人的写「停下问你」', async ({ page }) => {
+  await routeWorkItem(page);
+  const run = rejectedRun();
+  await resetHost(page, { runs: { wi_run473: { ...run, ledger: [
+    ...run.ledger.slice(0, 3),
+    decision(4, ago(14), 'park', '要你定范围'),
+    decision(5, ago(13), 'park', 'owner 暂停', { held: true }),
+  ] } } });
+  await connect(page);
+  const whole = (await openWorkItem(page)).getByRole('list', { name: '整张工单决定' });
+  await expect(whole.locator('strong')).toHaveText(['暂停', '停下问你']);
+  await expect(whole.locator('p')).toHaveText(['用户暂停', '要你定范围']);
+});
+
 test('停下等人的步骤：圆点和小字同色，超时的进度条也是；提问只有一层框；执行步骤的标题没有底色横线，和正文左边对齐', async ({ page }) => {
   await routeWorkItem(page);
   await resetHost(page, { rows: rowsWith(pendingAsk), runs: { wi_run473: { ...rejectedRun(),
@@ -581,7 +595,7 @@ test('步骤浮框点外面关闭且同时只开一个', async ({ page }) => {
   await expect(page.locator('.run-step-popover:visible')).toHaveCount(0, { timeout: 2000 });
   const selected = detail.getByRole('region', { name: '选中步骤' });
   await selected.locator('summary', { hasText: '历次会话' }).click();
-  await selected.getByRole('button', { name: /^第 1 次 · \d{2}-\d{2} \d{2}:\d{2}$/ }).click();
+  await selected.getByRole('button', { name: /^第 1 次 · (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2}$/ }).click();
   await expect(page.locator('.run-step-popover:visible')).toHaveCount(1);
   await expect(page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录', exact: true })).toBeVisible();
 });

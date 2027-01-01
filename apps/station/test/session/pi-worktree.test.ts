@@ -1,4 +1,4 @@
-// carries: packages/session/src/pi-worktree.ts apps/station/src/station.ts apps/station/src/faces/sessions.ts packages/session/src/pi-extensions.ts packages/session/src/tool-projection.ts packages/session/src/host.ts packages/session/src/adapters/pi.ts packages/contract/src/wire/client/wire.ts
+// carries: packages/session/src/pi-worktree.ts apps/station/src/station.ts apps/station/src/faces/sessions.ts packages/session/src/pi-extensions.ts packages/session/src/tool-projection.ts packages/session/src/host*.ts packages/session/src/adapters/pi.ts packages/contract/src/wire/client/wire.ts
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';

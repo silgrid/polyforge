@@ -1,4 +1,4 @@
-// carries: packages/session/src/host.ts packages/session/src/claude-account.ts packages/session/src/adapters/claude.ts packages/session/src/task/dispatch.ts
+// carries: packages/session/src/host*.ts packages/session/src/claude-account.ts packages/session/src/adapters/claude.ts packages/session/src/task/dispatch.ts
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';

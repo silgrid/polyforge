@@ -1,4 +1,4 @@
-// carries: packages/execution/src/tools/start.ts packages/workflow/src/engine/start.ts packages/session/src/host.ts packages/session/src/claude-account.ts
+// carries: packages/execution/src/tools/start.ts packages/workflow/src/engine/start.ts packages/session/src/host*.ts packages/session/src/claude-account.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LANE_FORMAT, type LaneHeader } from '@polyforge/contract';

@@ -1,4 +1,4 @@
-// carries: apps/station/src/event-stream.ts apps/station/src/faces/sessions.ts packages/session/src/host.ts packages/session/src/live-reply.ts
+// carries: apps/station/src/event-stream.ts apps/station/src/faces/sessions.ts packages/session/src/host*.ts packages/session/src/live-reply.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

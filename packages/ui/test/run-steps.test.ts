@@ -81,6 +81,16 @@ test('an empty ledger selects the first step', () => {
   assert.equal(runSteps({ header: { steps }, ledger: trace([]), now: Date.parse(t('10:00:00')) }).defaultStep, 'build');
 });
 
+test('a pause by the owner is told apart from a run that stopped to ask', () => {
+  const view = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:00:30', end('s1')],
+    ['10:01:00', { kind: 'decision', action: 'park', why: '要你定' }],
+    ['10:02:00', { kind: 'decision', action: 'park', why: '先停一下', held: true }],
+  ], '10:03:00');
+  assert.deepEqual(view.whole.map(row => [row.why, row.held]), [['要你定', undefined], ['先停一下', true]]);
+});
+
 test('whole-ticket decisions stay out of steps, including a targeted park', () => {
   for (const action of ['accept', 'done', 'fail', 'park'] as const) {
     const view = viewOf([

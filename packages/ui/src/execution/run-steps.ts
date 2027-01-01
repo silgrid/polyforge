@@ -14,6 +14,7 @@ export type RunStepSession = { session: string; at: string; round: number; turn:
 export type RunDecisionView = {
   seq: number; at: string; action: Decision['action']; target?: string; why: string;
   evidence?: string[]; perOwner?: string; from?: string; to?: string;
+  held?: true;
 };
 export type RunStepView = {
   id: string; state: RunStepState; skipped: boolean; round: number; reworks: number;
@@ -104,6 +105,7 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
         ...(change.target === undefined ? {} : { target: change.target }),
         ...(change.evidence === undefined ? {} : { evidence: change.evidence }),
         ...(change.perOwner === undefined ? {} : { perOwner: change.perOwner }),
+        ...(change.held ? { held: true } : {}),
         ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }),
       };
       if (wholeActions.includes(change.action)) whole.push(view);

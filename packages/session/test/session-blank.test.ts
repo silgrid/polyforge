@@ -1,4 +1,4 @@
-// carries: packages/session/src/store.ts packages/session/src/host.ts packages/session/src/fork.ts packages/contract/src/letter.ts
+// carries: packages/session/src/store.ts packages/session/src/host*.ts packages/session/src/fork.ts packages/contract/src/letter.ts
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

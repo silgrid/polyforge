@@ -1,4 +1,4 @@
-// carries: packages/session/src/host.ts packages/session/src/adapters/claude.ts packages/session/src/adapters/types.ts packages/session/src/claude-account.ts
+// carries: packages/session/src/host*.ts packages/session/src/adapters/claude.ts packages/session/src/adapters/types.ts packages/session/src/claude-account.ts
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

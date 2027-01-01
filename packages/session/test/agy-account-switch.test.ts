@@ -1,4 +1,4 @@
-// carries: packages/session/src/host.ts packages/session/src/agy-account.ts packages/session/src/adapters/acp.ts
+// carries: packages/session/src/host*.ts packages/session/src/agy-account.ts packages/session/src/adapters/acp.ts
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';

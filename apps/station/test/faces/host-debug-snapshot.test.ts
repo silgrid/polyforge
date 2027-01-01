@@ -1,4 +1,4 @@
-// carries: packages/host/src/debug-snapshot.ts apps/station/src/event-stream.ts packages/session/src/host.ts packages/files/src/workspace-shell.ts apps/station/src/station.ts packages/contract/src/debug.ts
+// carries: packages/host/src/debug-snapshot.ts apps/station/src/event-stream.ts packages/session/src/host*.ts packages/files/src/workspace-shell.ts apps/station/src/station.ts packages/contract/src/debug.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
