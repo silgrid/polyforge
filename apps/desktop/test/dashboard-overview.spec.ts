@@ -185,6 +185,21 @@ test('shows headline counts matching independent fixture math, counts 2 doing + 
   await expect(figures(page).locator('.ov-figure').nth(3).locator('strong')).toHaveText('0');
 });
 
+for (const width of [1440, 1180, 1000]) {
+  test(`at ${width}px wide each headline number keeps clear of its curve and of the next tile`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openOverview(page);
+    await expect(figures(page).locator('.ov-figure')).toHaveCount(4);
+    const spills = await figures(page).locator('.ov-figure').evaluateAll(tiles => tiles.flatMap(tile => {
+      const right = tile.getBoundingClientRect().right;
+      return [...tile.querySelectorAll('strong, em, .dash-plot')]
+        .filter(part => part.getClientRects().length > 0 && part.getBoundingClientRect().right > right + 0.5)
+        .map(part => `${tile.textContent}: ${part.tagName}`);
+    }));
+    expect(spills).toEqual([]);
+  });
+}
+
 test('no quota alert at 11% left; at 9% left it shows 看用量 and freshness and opens 用量', async ({ page }) => {
   await openOverview(page, { quotaUsedPercent: 89 });
   await expect(board(page).getByRole('list', { name: '要留意的' })).toHaveCount(0);
