@@ -1,5 +1,5 @@
-import { laneOps, op, ownerInbox, pageLocal, socket, type Operation, type Principal } from '@polyforge/contract';
-import type { EventStore } from '@polyforge/automation/host';
+import { laneOps, op, ownerInbox, pageAutomations, pageLocal, socket, type Operation, type Principal } from '@polyforge/contract';
+import type { Automations, EventStore } from '@polyforge/automation/host';
 import { LaneError, workflow, type LaneRoots } from '@polyforge/workflow/host';
 import { json, readJson, requestAborted } from '../http.ts';
 import { pageKey } from './http.ts';
@@ -23,6 +23,7 @@ type Handler = (caller: Caller, body: Data, query: URLSearchParams, signal?: Abo
 export interface ScenarioPorts<Input extends object = Data> {
   bus?: Bus;
   events?: EventStore;
+  automations?: Automations;
   workflow?: LaneRoots;
   mailbox?: { service: ReturnType<typeof createMailbox>; scope: Project };
   tools?: {
@@ -34,15 +35,27 @@ export interface ScenarioPorts<Input extends object = Data> {
 
 function bindHostSockets(
   bind: (operation: Operation, handler: Handler) => void,
-  { bus, events }: Pick<ScenarioPorts, 'bus' | 'events'>,
+  { bus, events, automations }: Pick<ScenarioPorts, 'bus' | 'events' | 'automations'>,
 ): void {
   if (bus) bind(op('socket', 'GET /events', ['user']), (_, __, query, signal) => pollEvents(bus, query, signal));
-  if (!events) return;
-  bind(socket.eventSend, async (_, body) => events.send({
-    topic: typeof body.topic === 'string' ? body.topic : undefined,
-    id: typeof body.id === 'string' ? body.id : '',
-    title: typeof body.title === 'string' ? body.title : '',
-    ...(Object.hasOwn(body, 'data') && { data: body.data }),
+  if (events) {
+    bind(socket.eventSend, async (_, body) => events.send({
+      topic: typeof body.topic === 'string' ? body.topic : undefined,
+      id: typeof body.id === 'string' ? body.id : '',
+      title: typeof body.title === 'string' ? body.title : '',
+      ...(Object.hasOwn(body, 'data') && { data: body.data }),
+    }));
+  }
+  if (!automations) return;
+  bind(pageAutomations.read, async () => automations.read());
+  bind(pageAutomations.write, async (p, body) => automations.change(p, body));
+  bind(pageAutomations.detail, async (_, __, ___, ____, params = {}) => automations.detail(params.id ?? ''));
+  bind(pageAutomations.versions, async (_, __, ___, ____, params = {}) => automations.versions(params.id ?? ''));
+  bind(pageAutomations.runOutput, async (_, __, ___, ____, params = {}) => automations.readRun(params.id ?? '', params.runId ?? ''));
+  bind(pageAutomations.events, async (_, __, query) => automations.listEvents({
+    topic: query.get('topic') ?? undefined,
+    automationId: query.get('automationId') ?? undefined,
+    ...(query.has('limit') && { limit: Number(query.get('limit')) }),
   }));
 }
 

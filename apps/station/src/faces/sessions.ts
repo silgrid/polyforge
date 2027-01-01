@@ -1,3 +1,4 @@
+import type { Automations } from '@polyforge/automation/host';
 import {
   indexSessionFiles, maxSessionCommandBytes, maxUploadBytes, readImages, readSessionFiles, searchSessionFiles, searchWorkspaces, storeUpload,
   type WorkspacePlace,
@@ -11,8 +12,9 @@ import type { PageBindings, PageCall } from './page.ts';
 
 export const removedSession = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
 
-export function sessionPages({ sessions, events, workspaces, workspacePlaces, filePlace, readRoot, writeRoot, readHost }: {
+export function sessionPages({ sessions, automations, events, workspaces, workspacePlaces, filePlace, readRoot, writeRoot, readHost }: {
   sessions: Sessions;
+  automations?: Automations;
   events: ReturnType<typeof createEventStreams>;
   workspaces: ReturnType<typeof createWorkspaces>;
   workspacePlaces(): WorkspacePlace[];
@@ -68,6 +70,7 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
     const input = await readJson(req);
     if (input.type !== 'ensure_session') throw new HttpError(400, 'Expected ensure_session and a supported harness.');
     verify();
+    if (input.automation !== undefined && automations) return json(res, 200, await automations.ensure(call.principal, input.automation));
     return json(res, 200, await sessions.ensure(call.principal, input));
   }
 

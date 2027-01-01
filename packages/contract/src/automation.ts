@@ -1,5 +1,5 @@
 import type { ShareMark, ShareOrigin } from './shares.ts';
-import type { DraftSave } from './wire/client/contract.ts';
+import type { DraftSave, Versions } from './wire/client/contract.ts';
 
 export const automationAuthoringId = 'automation-authoring';
 export const automationDraftDir = 'automation-drafts';
@@ -105,6 +105,52 @@ export type AutomationsReply = {
   automations: Automation[];
   drafts: AutomationDraft[];
   saved?: string;
+  runId?: string;
+};
+
+export type AutomationExistingChoice = 'skip' | 'send';
+
+export type AutomationVersions = Versions<AutomationText>;
+
+export type AutomationChange =
+  | { action: 'draft'; id?: string }
+  | {
+    action: 'draft-change';
+    id: string;
+    name?: string;
+    note?: string;
+    script?: string;
+    schedule?: AutomationSchedule;
+    topics?: string[];
+    timeoutMinutes?: number | null;
+    slug?: string;
+  }
+  | { action: 'draft-save'; id: string; overwrite?: true; anyway?: true; existing?: AutomationExistingChoice }
+  | { action: 'draft-drop'; id: string }
+  | { action: 'delete'; id: string }
+  | { action: 'use'; id: string; version?: string }
+  | { action: 'keep'; id: string }
+  | { action: 'enable'; id: string; existing?: AutomationExistingChoice }
+  | { action: 'disable'; id: string }
+  | { action: 'trial'; id: string }
+  | { action: 'trial-stop'; id: string };
+
+export type AutomationDetailReply = {
+  automation?: Automation;
+  draft?: AutomationDraft;
+  runs: AutomationRun[];
+  events: AutomationEvent[];
+  pendingEvents: AutomationTrialEvent[];
+};
+
+export type AutomationRunOutputReply = {
+  run: AutomationRun;
+  output: string;
+  truncated?: true;
+};
+
+export type AutomationEventsReply = {
+  events: AutomationEvent[];
 };
 
 export type EventMode = 'live' | 'trial' | 'draft';

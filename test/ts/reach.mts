@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { socketOperation } from '@polyforge/contract';
-import { createEventStore } from '@polyforge/automation/host';
+import { createAutomations, createEventStore } from '@polyforge/automation/host';
 import { formatLane } from '@polyforge/workflow/host';
 import { reachTools } from './reach-tools.mts';
 import { authorize, identify } from '@polyforge/identity';
@@ -70,7 +70,9 @@ hub = "default"
     const factory = join(root, 'factory');
     await mkdir(join(factory, 'sample'), { recursive: true });
     for (const [file, data] of Object.entries(files)) await writeFile(join(factory, 'sample', file), data);
-    const scenarioPorts = { bus, events: createEventStore(root), mailbox: { service, scope },
+    const scenarioEvents = createEventStore(root);
+    const scenarioAutomations = createAutomations({ state: root, events: scenarioEvents });
+    const scenarioPorts = { bus, events: scenarioEvents, automations: scenarioAutomations, mailbox: { service, scope },
       workflow: { factory, custom: join(root, 'custom-workflows') } };
     const { fixture, measured } = await reachTools(scenarioPorts);
     const copyId = 'wf_0000000000000000';
@@ -100,6 +102,13 @@ hub = "default"
           if (row.path.startsWith('/api/lanes')) {
             body = laneBody(row.method, row.path);
             if (row.path.includes('{id}')) params = { id: copyId };
+          } else if (row.path === '/api/automations') {
+            body = row.method === 'POST' ? { action: 'draft' } : {};
+          } else if (row.path.startsWith('/api/automations/')) {
+            body = {};
+            params = { id: 'sample', runId: 'run_1' };
+          } else if (row.path === '/api/automation-events') {
+            body = {};
           } else if (row.path === '/event/send') {
             body = { id: 'fixture', title: 'fixture' };
           } else {

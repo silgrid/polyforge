@@ -1,4 +1,4 @@
-import { createEventStore, type EventStore } from '@polyforge/automation/host';
+import { createAutomations, createEventStore, type Automations, type EventStore } from '@polyforge/automation/host';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import {
@@ -11,7 +11,7 @@ import {
   agentStartMeta, askSession, editsDraft, liaisonAgent, sessions, useRefusal,
   type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits,
 } from '@polyforge/session/host';
-import type { HarnessUse } from '@polyforge/contract';
+import { candidateHarnesses, type Agent, type HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, failure, PfError } from '@polyforge/kernel';
 import type { workflowRuns } from '@polyforge/workflow/host';
@@ -33,6 +33,69 @@ function createStationEvents(state: string, bus: ReturnType<typeof createBus>, l
     resolveAutomationRun(runId: string) { return resolver?.(runId); },
     setAutomationRunResolver(fn: ((runId: string) => AutomationRunMeta | undefined) | undefined) { resolver = fn; },
   };
+}
+
+function createStationAutomation({ options, service, mailbox, bus, log }: {
+  options: SessionOptions;
+  service: Sessions;
+  mailbox: ReturnType<typeof createMailbox>;
+  bus: ReturnType<typeof createBus>;
+  log: (line: string) => void;
+}) {
+  const stationEvents = createStationEvents(options.state, bus, log);
+  async function startChat(agent: Agent) {
+    for (const harness of candidateHarnesses) {
+      const adapter = options.adapters[harness];
+      if (!adapter) continue;
+      let ok = false;
+      try { ok = options.available ? await options.available(harness) : await adapter.available(); } catch {}
+      if (!ok) continue;
+      const defaults = options.initialOptions?.(harness);
+      return {
+        harness,
+        start: {
+          ...(defaults?.requested && { requested: defaults.requested }),
+          access: defaults?.access,
+          public: agent.public ?? ('host' as const),
+          agent: { id: agent.id, name: agent.name, prompt: agent.prompt },
+        },
+      };
+    }
+    throw failure(409, '没有可用的 Harness，请先在设置中安装');
+  }
+  const automations: Automations = createAutomations({
+    state: options.state,
+    events: stationEvents.events,
+    store: service.store,
+    startChat,
+    archiveChat: (principal, id) => service.patch(principal, { id, archived: true }),
+    restoreChat: async (principal, id) => {
+      await service.patch(principal, { id, archived: false });
+      await service.hostFor(service.store.sessions.get(id)!).resume();
+    },
+    eraseChat: (principal, id) => service.erase(principal, { id, removeWorktrees: false }),
+    notify(notice) {
+      void mailbox.ingest({
+        id: `automation-failed:${notice.automationId}:${notice.at}`,
+        from: 'user:owner@localhost',
+        to: 'user:owner@localhost',
+        text: notice.reason,
+        reason: notice.reason,
+        slug: notice.name,
+        at: new Date(notice.at).toISOString(),
+        read: false,
+        status: 'delivered',
+        source: 'system',
+        notice: true,
+      });
+    },
+    onChange(detail) {
+      bus.publish(topics.automations, detail.kind, detail);
+    },
+    log,
+  });
+  stationEvents.setAutomationRunResolver(automations.resolveRun);
+  return { ...stationEvents, automations };
 }
 
 export const owner = { kind: 'user' } as const;
@@ -313,7 +376,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
   }
   return { catchUp, handBackAll, leaveGoOn, stopAgent, stopStarted, waitsFor, formalTurn, refusedTurn, recheckTicket(profile: string, wi: string) { const connection = cells().get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, ...createStationEvents(options.state, bus, log), sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, stepOf, workspaceProjects, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
+    bus, ...createStationAutomation({ options, service, mailbox, bus, log }), sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, stepOf, workspaceProjects, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },
