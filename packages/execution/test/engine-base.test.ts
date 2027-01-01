@@ -39,7 +39,7 @@ function oldTickets(t: TestContext) {
 
 test('ledgers written before the move are read and projected as they were then', t => {
   const { root, tickets } = oldTickets(t);
-  const store = new host.Store(root, wi => join(root, wi));
+  const store = new Store(root);
   for (const { wi, ledger, members, override, states } of tickets) {
     let run: model.Run | undefined;
     const entries = store.ledger(wi);
@@ -75,6 +75,9 @@ test('a ticket ledger still names the repos in the capsule its link points at', 
   const [{ change }] = new Store(root).ledger('linked');
   assert.ok(change.kind === 'run.opened');
   assert.deepEqual(change.lane.repos, [{ name: 'web', dir: join(away, 'repos/web'), branch: 'main' }]);
+  const [{ change: plain }] = new host.Store(root, id => join(root, id)).ledger(wi);
+  assert.ok(plain.kind === 'run.opened');
+  assert.deepEqual(plain.lane.repos, [{ name: 'web', dir: '/elsewhere/repos/web', branch: 'main' }]);
 });
 
 test('the old entries give the very objects of the new place', () => {

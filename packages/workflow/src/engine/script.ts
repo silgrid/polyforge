@@ -8,7 +8,7 @@ import type { Run, ScriptEnd, ToolDone } from '../model/run.ts';
 import { nextLog } from './commands.ts';
 import { append, checkHandoff, evidence, handoff, handoffs, stamp, writeHandoffs, type Evidence, type Heads } from './records.ts';
 import type { ScriptInput, ScriptLaunch } from './script-run.ts';
-import { frozenLane } from './snapshot.ts';
+import { laneHeader } from './snapshot.ts';
 import type { RunOptions, RunParts } from './step.ts';
 
 type Cut = { cause: 'stopped' | 'step.overtime' | 'no_result' | 'station_restart'; text?: string };
@@ -112,7 +112,7 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
     if (cause) return { cause, ...fail(`没跑完：${reasons[cause] ?? `没交结果就退出了（${end}）`}`) };
     try {
       const { status, text, fields } = value ?? {};
-      return { status, text, fields: checkHandoff({ status, body: text }, fields, frozenLane(run.lane).header.steps.find(({ id }) => id === run.step)?.metric) };
+      return { status, text, fields: checkHandoff({ status, body: text }, fields, laneHeader(run.lane).steps.find(({ id }) => id === run.step)?.metric) };
     } catch (error) {
       return fail(`返回的结果不能当交接（${error instanceof PfError ? error.detail : errorText(error)}）：status 写 done、fail 或 ask，text 写一段话，fields 每个值写一行文字、数字或真假`);
     }

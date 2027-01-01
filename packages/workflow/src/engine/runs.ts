@@ -37,7 +37,7 @@ export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlin
   mailbox: NonNullable<RunOptions['mailbox']> & SessionOptions['mailbox'];
   tell(letter: RunLetter): void;
   lanes: { read(name: string): Promise<LaneRead>; snapshot(name: string, dir: string, pin: LanePin): Promise<unknown> };
-  steps: Pick<RunParts, 'candidate' | 'program' | 'prepare' | 'opening' | 'background' | 'cleanup'>;
+  steps: Pick<RunParts, 'candidate' | 'program' | 'prepare' | 'opening' | 'background' | 'cleanup' | 'place'>;
   executor: Pick<SessionParts, 'pass' | 'threshold'> & {
     select(workspace: string, models: string[] | undefined): ReturnType<SessionParts['select']>; handbook(): Promise<string>; addressBook(runId: string): string;
   };
@@ -241,7 +241,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     if (!runOpen(run)) throw refused(`${runId} 已经结束`);
     if (!run.held) {
       await guard.pause(runId, async () =>
-        decideStopped(await life.stop({ wi: runId }), { action: 'park', held: true, why: '用户暂停' }));
+        decideStopped(await life.stop({ wi: runId }), { action: 'park', held: true, why: words.paused }));
     }
     await rows.get(runId)?.rest();
     return view(guard.get(runId));
