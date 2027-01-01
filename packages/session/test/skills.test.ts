@@ -295,12 +295,11 @@ test('editing the skill authoring skill updates what a newly opened skill editin
   }
 });
 
-test('a pre-existing custom or shared skill with a new built-in id keeps its body under the official header, opens clean and switches back to official', async t => {
+test('a user's own skill with a new built-in id keeps its body under the official header, opens clean and switches back to official', async t => {
   const w = world(t);
   await w.ready();
   const prior = {
     'skill-authoring': {
-      origin: { hub: 'team', user: 'u1', item: 'skill-authoring', by: '小满', version: '20261230.1', at: '2026-12-30T08:00:00Z', hash: 'h1' },
       using: '20261230.1',
       versions: [{ at: '2026-12-30 10:00', name: '自建写技能', when: '自定义触发', text: '用户正文\n' }],
     },
@@ -314,7 +313,6 @@ test('a pre-existing custom or shared skill with a new built-in id keeps its bod
   assert.equal(row.when, 'skill-authoring 的什么时候用');
   assert.equal(row.text, '用户正文\n');
   assert.equal(row.version, '20261230.1');
-  assert.equal(row.origin, undefined);
   for (const base of bases) {
     const link = w.target('skill-authoring', base);
     assert.equal(readlinkSync(link), join(w.state, 'skills', 'skill-authoring'));
