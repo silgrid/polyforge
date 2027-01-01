@@ -405,6 +405,19 @@ for (const theme of ['light', 'dark', 'mist'] as const) {
     expect(svgContrasts.length).toBeGreaterThan(15);
     expect(svgContrasts.filter(item => item.ratio < 4.5), `svg ${theme}`).toEqual([]);
 
+    const painted = await page.evaluate(() => {
+      const sparkLine = getComputedStyle(document.querySelector('svg[data-spark] .line')!).stroke;
+      const sparkDot = getComputedStyle(document.querySelector('svg[data-spark] .dot')!).fill;
+      const bars = [...document.querySelectorAll('[data-card="done"] svg.dash-plot path[fill]')].map(el => getComputedStyle(el).fill);
+      const stepLine = getComputedStyle(document.querySelector('svg.dash-plot[aria-label="今天同时在跑几个"] .line')!).stroke;
+      return { sparkLine, sparkDot, stepLine, bars };
+    });
+    expect(painted.sparkLine, `sparkline stroke in ${theme}`).not.toBe('rgb(0, 0, 0)');
+    expect(painted.sparkDot, `sparkline dot in ${theme}`).not.toBe('rgb(0, 0, 0)');
+    expect(painted.stepLine, `concurrency line in ${theme}`).not.toBe('rgb(0, 0, 0)');
+    expect(painted.bars.length, `column bars in ${theme}`).toBeGreaterThan(0);
+    for (const fill of painted.bars) expect(fill, `column bar fill in ${theme}`).not.toBe('rgb(0, 0, 0)');
+
     if (shotsDir) {
       mkdirSync(shotsDir, { recursive: true });
       await page.screenshot({ path: join(shotsDir, `charts-${theme}.png`), fullPage: true });

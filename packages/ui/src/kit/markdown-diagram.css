@@ -45,3 +45,50 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+.visual-picture {
+  position: relative;
+  max-inline-size: 100%;
+}
+
+.visual-picture-host,
+.visual-zoom-host {
+  min-width: 0;
+  max-inline-size: 100%;
+  contain: paint;
+  color: var(--text);
+}
+
+.visual-picture-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-block-start: 6px;
+}
+
+@media (min-width: 701px) and (hover: hover) and (pointer: fine) {
+  .visual-picture-actions {
+    position: absolute;
+    inset: 6px 6px auto auto;
+    z-index: 1;
+    margin-block-start: 0;
+    opacity: 0;
+    transition: opacity .12s;
+  }
+
+  .visual-picture:is(:hover, :focus-within) > .visual-picture-actions {
+    opacity: 1;
+  }
+}
+
+.desktop-dialog.visual-zoom-dialog {
+  width: min(1040px, calc(100% - 24px));
+}
+
+.desktop-dialog.visual-zoom-dialog[open] {
+  max-height: min(90dvh, calc(100dvh - 24px - env(safe-area-inset-top, 0px) - var(--pf-safe-bottom)));
+}
+
+.desktop-dialog.visual-zoom-dialog .desktop-dialog-body {
+  grid-template-columns: minmax(0, 1fr);
+}

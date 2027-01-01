@@ -179,11 +179,16 @@ test('chart colors map harnesses and define all tokens across light, dark and mi
   assert.equal(harnessTone('codex'), 'c2');
   assert.equal(harnessTone('pi'), 'c3');
   assert.equal(harnessTone('antigravity'), 'c4');
-  assert.equal(toneVar('c1'), 'var(--c1)');
+  assert.equal(toneVar('c0'), 'var(--chart-0)');
+  assert.equal(toneVar('c1'), 'var(--chart-1)');
+  assert.equal(toneVar('c2'), 'var(--chart-2)');
+  assert.equal(toneVar('c3'), 'var(--chart-3)');
+  assert.equal(toneVar('c4'), 'var(--chart-4)');
+  assert.equal(toneVar('c1-soft'), 'var(--c1-soft)');
 
   const css = readFileSync(new URL('../src/workitem/dashboard/charts/charts.css', import.meta.url), 'utf8');
   const tokens = [
-    '--c0', '--c1', '--c1-soft', '--c2', '--c3', '--c4', '--good', '--bad', '--low',
+    '--c1-soft', '--good', '--bad', '--low',
     '--h0', '--h1', '--h2', '--h3', '--h4', '--h5', '--grid', '--axis', '--rest',
   ];
   const lightBlock = /:root\s*\{([^}]+)\}/.exec(css)?.[1] ?? '';
@@ -194,6 +199,8 @@ test('chart colors map harnesses and define all tokens across light, dark and mi
     assert.ok(darkBlock.includes(`${token}:`), `dark missing ${token}`);
     assert.ok(mistBlock.includes(`${token}:`), `mist missing ${token}`);
   }
-  assert.ok(mistBlock.includes('--c1: #0b8068') || mistBlock.includes('--c1:#0b8068'));
+  for (const moved of ['--c0', '--c1', '--c2', '--c3', '--c4']) {
+    assert.ok(!new RegExp(`${moved}\\s*:`).test(css), `charts.css still defines ${moved}`);
+  }
   assert.ok(mistBlock.includes('--h5: #0d5a4a') || mistBlock.includes('--h5:#0d5a4a'));
 });

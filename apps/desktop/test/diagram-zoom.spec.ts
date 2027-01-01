@@ -1,10 +1,11 @@
-// carries: packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/image-zoom.ts, packages/ui/src/kit/image-zoom.css, packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/markdown-diagram.css, packages/ui/src/kit/svg-sanitize.ts, packages/ui/src/kit/mermaid-render.ts
+// carries: packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/image-zoom.ts, packages/ui/src/kit/image-zoom.css, packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/markdown-diagram.css, packages/ui/src/kit/svg-sanitize.ts, packages/ui/src/kit/visual-sanitize.ts, packages/ui/src/kit/mermaid-render.ts
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { edgeRamp, fraction, imageBox, routeReply } from './image-zoom-fixture.ts';
 import { signIn } from './page-fixture.ts';
+import { flowVisual, wideTableVisual } from './visual-fixtures.ts';
 
 const shots = process.env.PF_DIAGZOOM_SHOTS;
 const inset = { top: 64, side: 16, bottom: 16 };
@@ -117,3 +118,59 @@ test('a reply\'s SVG picture opens the window wide, stays a vector at every zoom
     await expect(chartDialog).toBeHidden();
     await expect(chart).toBeFocused();
   });
+
+test('a visual diagram enlarges in a wide reflowing dialog where details open and wide tables scroll', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  await routeReply(page, [fence('visual', flowVisual), '', fence('visual', wideTableVisual)].join('\n'));
+  const history = await openSession(page);
+  const first = history.locator('.session-diagram[data-language="visual"]').first();
+  await expect(first.locator('.visual-picture-host')).toBeVisible();
+
+  await first.locator('.visual-picture-host').click();
+  await expect(page.getByRole('dialog', { name: '放大查看' })).toHaveCount(0);
+
+  await first.locator('.visual-picture').hover();
+  const enlarge = first.getByRole('button', { name: '放大', exact: true });
+  await enlarge.click();
+  const dialog = page.getByRole('dialog', { name: '放大查看' });
+  await expect(dialog).toBeVisible();
+  const box = (await dialog.boundingBox())!;
+  expect(box.width).toBeGreaterThan(800);
+  expect(box.width).toBeLessThanOrEqual(1041);
+  expect(box.height).toBeLessThanOrEqual(800 * 0.9 + 1);
+
+  const zoomedHost = dialog.locator('.visual-zoom-host');
+  const zoomedSize = (await zoomedHost.boundingBox())!;
+  expect(zoomedSize.height).toBeGreaterThan(40);
+  expect(await zoomedHost.evaluate(host => host.shadowRoot!.querySelectorAll('marker, linearGradient').length)).toBe(2);
+
+  await zoomedHost.locator('summary').click();
+  await expect(zoomedHost.locator('details')).toHaveAttribute('open', '');
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(enlarge).toBeFocused();
+
+  const second = history.locator('.session-diagram[data-language="visual"]').last();
+  const chatTable = await second.locator('.visual-picture-host').evaluate(host => {
+    const wrap = host.shadowRoot!.querySelector('.pf-visual-table')!;
+    wrap.scrollLeft = 100;
+    return { client: wrap.clientWidth, scroll: wrap.scrollWidth, left: wrap.scrollLeft };
+  });
+  expect(chatTable.scroll).toBeGreaterThan(chatTable.client);
+  expect(chatTable.left).toBeGreaterThan(0);
+
+  await second.locator('.visual-picture').hover();
+  await second.getByRole('button', { name: '放大', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  const dialogTable = await dialog.locator('.visual-zoom-host').evaluate(host => {
+    const wrap = host.shadowRoot!.querySelector('.pf-visual-table')!;
+    wrap.scrollLeft = 100;
+    return { client: wrap.clientWidth, scroll: wrap.scrollWidth, left: wrap.scrollLeft };
+  });
+  expect(dialogTable.client).toBeGreaterThan(600);
+  expect(dialogTable.scroll).toBeGreaterThan(dialogTable.client);
+  expect(dialogTable.left).toBeGreaterThan(0);
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(dialog).toBeHidden();
+});
