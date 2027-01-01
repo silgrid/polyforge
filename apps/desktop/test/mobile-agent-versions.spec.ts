@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/ui/Dialog.tsx, packages/ui/src/kit/desktop-surfaces.css
+// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/library/*, packages/ui/src/kit/ui/Dialog.tsx, packages/ui/src/kit/desktop-surfaces.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { box, button, content, detail, editor, history, inUse, prepare, row, save, saveMenu, saved, stacked, told, updated, version, world } from './agents-fixture.ts';
@@ -12,39 +12,38 @@ async function open(page: Page, more: object) {
   await prepare(page);
   await openPhoneApp(page, { ...world, ...more });
   await page.reload();
-  await expect(row(page, '代码审查')).toBeVisible({ timeout: 30_000 });
+  await expect(row(page, '联络员')).toBeVisible({ timeout: 30_000 });
 }
 
 async function editAndPutBack(page: Page) {
   await open(page, updated);
-  await expect(row(page, '代码审查')).toContainText('有更新');
+  await expect(row(page, '联络员')).toContainText('有更新');
   await shot(page, '手机-列表');
-  await row(page, '代码审查').tap();
+  await row(page, '联络员').tap();
   await expect(detail(page).getByRole('region', { name: '官方有更新' })).toBeVisible();
   await fits(page);
   await shot(page, '手机-官方有更新');
   await button(page, '看改了什么').tap();
   const dialog = page.getByRole('dialog'), close = dialog.getByRole('button', { name: '关闭' }).last();
-  await expect(dialog).toContainText('4. 没有问题就直接说没有，不要凑数。');
+  await expect(dialog).toContainText('- 没有合适的，留给用户。');
   await fits(page);
   await dialog.getByRole('button', { name: '继续用我的' }).tap();
   await expect(dialog).toHaveCount(0);
 
   await button(page, '编辑').tap();
   await editor(page).getByRole('tab', { name: '智能体内容' }).tap();
-  await expect(content(page).getByText('内置的不能改名：别的智能体和技能按这个名字派它。')).toBeVisible();
-  await box(page, '默认开场消息').fill('看一下当前分支。');
+  await expect(content(page).getByText('全主机只有这一个联络员，不能改名。')).toBeVisible();
+  await box(page, '说明').fill('收信并转给合适的会话');
   await editor(page).getByRole('button', { name: '保存', exact: true }).tap();
   await expect(saveMenu(page)).toBeVisible();
   await fits(page);
   await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).tap();
   await told(page, '已保存，现在用的是本地 20261231.1。');
   await inUse(page, '本地 20261231.1');
-  await stacked(page);
   await fits(page);
 
   await version(page, '本地 20261231.1').getByRole('button', { name: '和官方对照' }).tap();
-  await expect(dialog).toContainText('最要紧的放最前面。');
+  await expect(dialog).toContainText('先说转给了谁。');
   await expect(close).toBeInViewport({ ratio: 1 });
   await fits(page);
   await shot(page, '手机-对照');
@@ -73,8 +72,8 @@ test('an agent of one\'s own is compared with its present version, and a save as
   };
   await editor(page).getByRole('tab', { name: '智能体内容' }).tap();
   await saveOver('20261224.1');
-  const notice = editor(page).getByRole('region', { name: '在用的内容换过了' });
-  for (const name of ['重新编辑', '存成新版本']) await expect(notice.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+  const notice = editor(page).getByRole('region', { name: '当前使用的版本已更新' });
+  for (const name of ['重新编辑', '保存为新版本']) await expect(notice.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
   await fits(page);
   await shot(page, '手机-换过了');
   await notice.getByRole('button', { name: '重新编辑' }).tap();
@@ -83,7 +82,7 @@ test('an agent of one\'s own is compared with its present version, and a save as
   await editor(page).getByRole('tab', { name: '智能体内容' }).tap();
   await expect(box(page, '提示词')).toHaveValue('写成 1 组。');
   await saveOver('20261224.2');
-  await notice.getByRole('button', { name: '存成新版本' }).tap();
+  await notice.getByRole('button', { name: '保存为新版本' }).tap();
   await told(page, '已保存，现在用的是 20261231.1。');
   await inUse(page, '20261231.1');
 });

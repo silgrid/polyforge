@@ -4,7 +4,10 @@ The index of the `pf` CLI's verbs. How a verb is used — its flags, output and
 refusals — is stated once, in the routing skill's fragment for it
 ([`skills/polyforge/verbs/`](../../skills/polyforge/verbs/)); `pf help` lists
 what this host can do, `pf help <topic or command>` gives one command's usage or
-the complete page (`--full`), and `pf help here` lists what this host has now.
+the complete page (`--full`), and `pf help here` lists this host's capability map
+(projects, Harnesses, agents, skills, workflows, automations and topics,
+including user-defined ones; `pf help here <kind> <name>` shows one item's
+details).
 This page adds only what no fragment covers: `pf run`, `pf step` and `pf aihub`.
 The concepts behind the verbs (data plane vs execution plane, work item, claim)
 are defined on the [concepts page](../concepts.md).
@@ -79,7 +82,7 @@ Where each one is described:
 | `pf feedback` | [feedback](../../skills/polyforge/verbs/feedback.md) (`pf help feedback --full`) |
 | `pf workflow start`, `status`, `stop`, `continue`, `list`, `show`, `validate`, `trial` | [workflow](../../skills/polyforge/verbs/workflow.md), `pf help workflow-format`, [checking a custom lane](../bundles.md#checking-a-custom-lane) |
 | `pf doctor` | [doctor](../../skills/polyforge/verbs/doctor.md), its [checks](../../skills/polyforge/verbs/doctor.md#the-checks) |
-| `pf version`, `pf help`, `pf help <topic>`, `pf help here`, `pf help extensions` | [version](../../skills/polyforge/verbs/version.md), [help](../../skills/polyforge/verbs/help.md), [extensions](../../skills/polyforge/verbs/extensions.md) |
+| `pf version`, `pf help`, `pf help <topic>`, `pf help here`, `pf help here <kind> <name>`, `pf help extensions` | [version](../../skills/polyforge/verbs/version.md), [help](../../skills/polyforge/verbs/help.md), [extensions](../../skills/polyforge/verbs/extensions.md) |
 | `pf run`, `pf step`, `pf aihub` | below |
 
 The station's routes behind them are in the [socket reference](uds-routes.md),

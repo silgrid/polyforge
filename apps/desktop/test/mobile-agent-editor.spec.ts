@@ -1,8 +1,8 @@
-// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/ListedSession.tsx, apps/desktop/src/renderer/app-shell.css
+// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/library/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/ListedSession.tsx, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { add, box, button, changes, content, detail, drafted, editor, follow, kind, line, lines, list, main, message, model, models, openMenu, opens, prepare,
-  refuseWrites, row, runs, runsWorld, shown, spaces, stacked, told, world } from './agents-fixture.ts';
+  presetAgents, refuseWrites, row, runs, runsWorld, shown, spaces, stacked, told, world } from './agents-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
 import { setScale } from './session-tabs.ts';
@@ -15,7 +15,7 @@ async function open(page: Page, more: object) {
   await prepare(page);
   await openPhoneApp(page, { ...world, ...more });
   await page.reload();
-  await expect(row(page, '代码审查')).toBeVisible({ timeout: 30_000 });
+  await expect(row(page, '联络员')).toBeVisible({ timeout: 30_000 });
 }
 
 test('on a phone the conversation and the content are two tabs, and going back leads to the list @phone-390-only', async ({ page }) => {
@@ -27,7 +27,7 @@ test('on a phone the conversation and the content are two tabs, and going back l
   await fits(page);
   await side(page, '智能体内容').click();
   await expect(message(page)).toHaveCount(0);
-  for (const title of ['名字', '一句说明', '提示词']) await expect(content(page).getByRole('heading', { name: title, exact: true })).toBeVisible();
+  for (const title of ['名称', '说明', '提示词']) await expect(content(page).getByRole('heading', { name: title, exact: true })).toBeVisible();
   await fits(page);
   await content(page).getByRole('switch', { name: /^公开给队友/ }).scrollIntoViewIfNeeded();
   await expect(content(page).getByRole('switch', { name: /^公开给队友/ })).toBeInViewport();
@@ -51,11 +51,11 @@ test('text that cannot be written keeps the phone on its tab @phone-390-only', a
   await list(page).getByRole('button', { name: '继续编辑' }).click();
   await side(page, '智能体内容').click();
   const allow = await refuseWrites(page);
-  await box(page, '名字').fill('审 PR');
+  await box(page, '名称').fill('审 PR');
   await side(page, '和 AI 聊').click();
   await expect(content(page).getByRole('alert')).toHaveText('没存上：主机没有回应。');
   await expect(side(page, '智能体内容')).toHaveAttribute('aria-selected', 'true');
-  await expect(box(page, '名字')).toHaveValue('审 PR');
+  await expect(box(page, '名称')).toHaveValue('审 PR');
   await allow();
   await side(page, '和 AI 聊').click();
   await expect(message(page)).toBeVisible();
@@ -109,8 +109,8 @@ test('the opening message fits @phone-390-only', async ({ page }) => {
   await open(page, { ...drafted, workspaces: spaces, agentDrafts: [{ ...drafted.agentDrafts[0], opening, openings }], agents: [opens] });
   await list(page).getByRole('button', { name: '继续编辑' }).click();
   await side(page, '智能体内容').click();
-  const place = async (name: string) => (await box(page, name).boundingBox())!, title = content(page).getByRole('heading', { name: '名字', exact: true });
-  const { width } = await place('名字');
+  const place = async (name: string) => (await box(page, name).boundingBox())!, title = content(page).getByRole('heading', { name: '名称', exact: true });
+  const { width } = await place('名称');
   for (const [at, name] of ['默认开场消息', 'polyforge 的开场消息', '网关 的开场消息'].entries()) {
     const label = (await content(page).locator('.agents-openings > div > span').nth(at).boundingBox())!, field = await place(name);
     expect(label.y + label.height).toBeLessThanOrEqual(field.y);
@@ -253,7 +253,7 @@ test('the project filter fits @phone-390-only', async ({ page }) => {
 
 test('the sessions heading keeps one line at the largest font, and the four parts are in order @phone-390-only', async ({ page }) => {
   const seed = runsWorld(347, 1260), title = '把登录超时和重试一起修好，再把相关的说明都改到和代码一致，最后把每一条测试都跑一遍，全部通过后再告诉我';
-  await open(page, { ...seed, clientState: { uiFontSizeHighDpi: '18' }, agents: [{ ...opens, prompt: '审。' }],
+  await open(page, { ...seed, clientState: { uiFontSizeHighDpi: '18' }, agents: [...presetAgents, { ...opens, prompt: '审。' }],
     sessions: seed.sessions.map(row => row.id === 'parent' ? { ...row, name: title } : row) });
   await row(page, '代码审查').tap();
   await expect(kind(page, '我开的')).toHaveText('我开的 350');

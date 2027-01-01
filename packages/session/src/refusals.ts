@@ -1,4 +1,4 @@
-import { liaisonAgent } from './agents.ts';
+import { liaisonAgent } from './liaison-agent.ts';
 import type { Session } from './store.ts';
 
 export function switchRefusal({ kind, dispatch, startedBy }: Session): string | undefined {

@@ -132,7 +132,7 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
   }
 
   return {
-    sameText, savedAs, requireOverwrite, saveChoice, addVersion, replaceVersion, markShared, sharedMarks,
+    sameText, savedAs, namesOf, requireOverwrite, saveChoice, addVersion, replaceVersion, markShared, sharedMarks,
     versionText, withPresent, withOfficial, versionsReply,
   };
 }

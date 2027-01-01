@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/library/*, packages/ui/src/session/skills/*, packages/ui/src/session/skills/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/requests/page-client.ts, packages/ui/src/session/connection/index.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/reload-place.ts, apps/desktop/src/renderer/pages/SessionNavigation.tsx
+// carries: packages/ui/src/kit/library/*, packages/ui/src/session/skills/*, packages/ui/src/session/skills/page/*, packages/ui/src/kit/requests/page-client.ts, packages/ui/src/session/connection/index.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/reload-place.ts, apps/desktop/src/renderer/pages/SessionNavigation.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { shot } from './run-world.ts';
@@ -10,7 +10,7 @@ test.use({ viewport: { width: 1360, height: 900 } });
 const dialog = (page: Page) => page.getByRole('dialog');
 const press = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true }).last().click();
 const changed = (page: Page, change: 'add' | 'remove') => dialog(page).locator(`p[data-change="${change}"]`);
-const notice = (page: Page) => editor(page).getByRole('region', { name: '在用的内容换过了' });
+const notice = (page: Page) => editor(page).getByRole('region', { name: '当前使用的版本已更新' });
 const names = (page: Page, kind: string) => group(page, kind).getByRole('button').locator('strong');
 
 async function refuseWrites(page: Page) {
@@ -85,7 +85,7 @@ test('each save is a version, and any of them or the official one is used again'
   await expect(content(page)).toContainText('想改某个东西、但还没定改成什么样时就用');
   await expect(state(page)).toHaveText('还没改动');
   await text(page).fill('# 聊票\n\n先说大概要做多久。');
-  await expect(state(page)).toHaveText('没保存');
+  await expect(state(page)).toHaveText('未保存');
   await shot(page, '电脑-编辑');
   await head(page, '保存').click();
   await expect(saveMenu(page).getByRole('menuitem')).toHaveText(['新版本本地 20261231.1']);
@@ -182,7 +182,7 @@ test('a skill of the user by the same name and a place that could not be linked 
   await expect(detail(page)).toContainText('Pi 用的是你自己放的那份（~/.pi/agent/skills/polyforge）。移走那个目录，重启主机，就用这里的。');
 });
 
-for (const [choice, after] of [['存成新版本', '我改的。'], ['重新编辑', '用户明确同意才提交。']] as const) {
+for (const [choice, after] of [['保存为新版本', '我改的。'], ['重新编辑', '用户明确同意才提交。']] as const) {
   test(`a version used elsewhere while editing is not replaced without asking: ${choice}`, async ({ page }) => {
     await open(page, { 'ticket-talk': { versions: [{ at: '2026-12-24 08:05', text: '第一版。' }] } });
     await button(page, '编辑').click();
@@ -192,7 +192,7 @@ for (const [choice, after] of [['存成新版本', '我改的。'], ['重新编�
     await written;
     await useElsewhere(page, 'ticket-talk');
     await saveAs(page, '新版本');
-    await expect(notice(page)).toContainText('开始编辑以后，在用的内容换过了。');
+    await expect(notice(page)).toContainText('开始编辑后，当前使用的版本已更新。');
     await expect(head(page, '保存')).toBeDisabled();
     await notice(page).getByRole('button', { name: choice }).click();
     if (choice === '重新编辑') {
@@ -262,10 +262,10 @@ test('text the host never took is listed, and 编辑 goes on with it after anoth
 
   await button(page, '编辑').click();
   await expect(text(page)).toHaveValue('没写进去的。');
-  await expect(state(page)).toHaveText('没保存');
+  await expect(state(page)).toHaveText('未保存');
   await head(page, '保存').click();
-  await expect(notice(page)).toContainText('开始编辑以后，在用的内容换过了。');
-  await notice(page).getByRole('button', { name: '存成新版本' }).click();
+  await expect(notice(page)).toContainText('开始编辑后，当前使用的版本已更新。');
+  await notice(page).getByRole('button', { name: '保存为新版本' }).click();
   await expect(body(page)).toContainText('没写进去的。');
   await expect(group(page, '未保存')).toHaveCount(0);
 });
@@ -307,7 +307,7 @@ test('a custom skill is created, edited with overwrite or new version, and delet
   await main(page).getByRole('button', { name: '新建技能', exact: true }).click();
   await expect(editor(page).getByRole('heading', { name: '新建技能' })).toBeVisible();
   await expect(head(page, '保存')).toBeDisabled();
-  await content(page).getByRole('textbox', { name: '名字', exact: true }).fill('接口变更核对');
+  await content(page).getByRole('textbox', { name: '名称', exact: true }).fill('接口变更核对');
   await content(page).getByRole('textbox', { name: '调用名', exact: true }).fill('taken');
   await content(page).getByRole('textbox', { name: '什么时候用', exact: true }).fill('改动接口字段时用。');
   await text(page).fill('# 接口变更核对\n\n1. 核对增删字段。');

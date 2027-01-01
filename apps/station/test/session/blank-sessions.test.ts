@@ -79,12 +79,16 @@ test('a session nothing was said in is marked in the list and left out of every 
 });
 
 test('a session of an agent counts from the start, under the name of its agent until its first words', { timeout: 30_000 }, async t => {
-  const { request, project, reports, lists, made } = await host(t);
+  const { request, services, project, reports, lists, made } = await host(t);
+  const { saved: reviewId } = await services.sessions.agents.change({ kind: 'user' }, { action: 'draft' });
+  await services.sessions.agents.change({ kind: 'user' }, { action: 'draft-change', id: reviewId!, change: { name: '代码审查' } });
+  await services.sessions.agents.change({ kind: 'user' }, { action: 'draft-change', id: reviewId!, change: { prompt: '只看不改。' } });
+  await services.sessions.agents.change({ kind: 'user' }, { action: 'draft-save', id: reviewId! });
   const opened = async (start: object): Promise<string> =>
     (await request('POST', '/api/agent/new', { type: 'ensure_session', cwd: project, ...start })).sessionId;
   const names = async (id: string) => [(await request('GET', '/api/sessions')).sessions.find((row: { id: string }) => row.id === id).name,
     reports.at(-1)!.find(row => row.id === id)?.auto_name];
-  const first = await opened({ agent: 'review' }), plain = await made();
+  const first = await opened({ agent: reviewId }), plain = await made();
   let on = await lists();
   assert.deepEqual([on(first), on(plain)], [[false, true, true], [true, false, false]]);
   assert.deepEqual([await names(first), await names(plain)], [['代码审查', '代码审查'], ['新会话', undefined]]);

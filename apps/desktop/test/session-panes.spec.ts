@@ -1,6 +1,11 @@
-// carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/session-panes.css, packages/ui/src/session/tab-drag.ts
+// carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/CollapsedPane.tsx, packages/ui/src/session/pane-layout.ts, packages/ui/src/session/pane-geometry.ts, packages/ui/src/session/session-activity.ts, packages/ui/src/session/SessionDialog.tsx, packages/ui/src/session/session-panes.css, packages/ui/src/session/tab-drag.ts, packages/ui/src/kit/ui/icons.tsx
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { createWww, serveFrame } from '../../station/src/faces/files.ts';
 import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
@@ -589,4 +594,319 @@ test('Shift and an arrow move the focused tab, into the next pane at the end, an
   await tab(left, 'Pi 历史').press('Shift+ArrowLeft');
   await expect(tabNames(left)).toHaveText(['Pi 历史', 'Claude 历史']);
   await expect(said).toHaveText('“Pi 历史”已移到第 1 个，共 2 个');
+});
+
+const collapseButton = (pane: Locator) => pane.getByRole('button', { name: '收起窗格', exact: true });
+const openPanes = (page: Page) => panes(page).filter({ visible: true });
+const collapsedStrips = (page: Page) => page.locator('.pane-collapsed');
+const expandButton = (strip: Locator) => strip.getByRole('button', { name: '展开窗格', exact: true });
+
+test('split panes collapse to strips with exact width restore, keyboard focus, persistence and edge rules', async ({ page, request }, testInfo) => {
+  await page.setViewportSize({ width: 2200, height: 980 });
+  expect((await request.post('/__fixture/reset', { data: {
+    jobMode: 'ack', clientState: { paneMinWidth: '600', conversationPanel: 'closed' }, sessions: tabSessions(['会话甲']),
+  } })).ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+
+  await expect(page.getByRole('button', { name: '收起窗格', exact: true })).toHaveCount(0);
+  await open(page, 'Pi 历史');
+  await split(openPanes(page).first(), '上下分屏');
+  await expect(page.getByRole('button', { name: '收起窗格', exact: true })).toHaveCount(0);
+  await openPanes(page).nth(1).getByRole('button', { name: '关闭窗格', exact: true }).click();
+  await expect(openPanes(page)).toHaveCount(1);
+
+  await split(openPanes(page).first(), '左右分屏');
+  await open(page, 'Claude 历史');
+  await split(openPanes(page).nth(1), '左右分屏');
+  await open(page, '会话甲');
+  await expect(openPanes(page)).toHaveCount(3);
+  await page.screenshot({ path: testInfo.outputPath('collapse-three-panes-light.png') });
+
+  const [left, middle, right] = [0, 1, 2].map(index => openPanes(page).nth(index));
+  for (const pane of [left, middle]) {
+    const btn = (await collapseButton(pane).boundingBox())!;
+    const tabsBox = (await pane.locator('.pane-tabs').boundingBox())!;
+    expect(btn.x).toBeLessThan(tabsBox.x);
+  }
+  const rightBtn = (await collapseButton(right).boundingBox())!;
+  const rightClose = (await right.getByRole('button', { name: '关闭窗格', exact: true }).boundingBox())!;
+  expect(rightBtn.x).toBeGreaterThan(rightClose.x);
+
+  const viewport = page.getByRole('region', { name: '会话分屏区域' });
+  const viewportWidth = Math.round((await viewport.boundingBox())!.width);
+  const equalBefore = await openPanes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
+  expect(Math.max(...equalBefore) - Math.min(...equalBefore)).toBeLessThanOrEqual(1);
+
+  await collapseButton(middle).click();
+  await expect(openPanes(page)).toHaveCount(2);
+  await expect(collapsedStrips(page)).toHaveCount(1);
+  const strip = collapsedStrips(page).first();
+  await expect(strip).toContainText('Claude 历史');
+  expect(Math.round((await strip.boundingBox())!.width)).toBe(36);
+  const equalCollapsed = await openPanes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
+  const expectedHalf = Math.round((viewportWidth - 36 - 2) / 2);
+  expect(Math.abs(equalCollapsed[0] - expectedHalf)).toBeLessThanOrEqual(1);
+  expect(Math.abs(equalCollapsed[1] - expectedHalf)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath('collapse-middle-light.png') });
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: testInfo.outputPath('collapse-middle-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  const activeDivider = page.getByRole('separator', { name: '调整窗格大小' });
+  await expect(activeDivider).toHaveCount(1);
+  await expect(activeDivider).toHaveAttribute('aria-valuenow', '50');
+  await activeDivider.press('ArrowRight');
+  await expect(activeDivider).toHaveAttribute('aria-valuenow', '55');
+  await activeDivider.press('ArrowLeft');
+  await expect(activeDivider).toHaveAttribute('aria-valuenow', '50');
+
+  const stripBox = (await strip.boundingBox())!;
+  await page.mouse.click(stripBox.x + 2, stripBox.y + 120);
+  await expect(openPanes(page)).toHaveCount(3);
+  await expect(collapsedStrips(page)).toHaveCount(0);
+  const equalRestored = await openPanes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
+  expect(Math.max(...equalRestored) - Math.min(...equalRestored)).toBeLessThanOrEqual(2);
+
+  await collapseButton(middle).focus();
+  await page.keyboard.press('Enter');
+  await expect(collapsedStrips(page)).toHaveCount(1);
+  await expect(expandButton(collapsedStrips(page).first())).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(collapsedStrips(page)).toHaveCount(0);
+  await expect(collapseButton(middle)).toBeFocused();
+
+  await page.setViewportSize({ width: 1280, height: 980 });
+  await collapseButton(right).focus();
+  await page.keyboard.press('Enter');
+  await expect(collapsedStrips(page)).toHaveCount(1);
+  await expect(expandButton(collapsedStrips(page).first())).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(collapsedStrips(page)).toHaveCount(0);
+  await expect(collapseButton(right)).toBeFocused();
+  const visibleViewport = (await viewport.boundingBox())!;
+  const focusedRightBtn = (await collapseButton(right).boundingBox())!;
+  expect(focusedRightBtn.x).toBeGreaterThanOrEqual(visibleViewport.x - 1);
+  expect(focusedRightBtn.x + focusedRightBtn.width).toBeLessThanOrEqual(visibleViewport.x + visibleViewport.width + 1);
+  await page.setViewportSize({ width: 2200, height: 980 });
+
+  await collapseButton(left).click();
+  await collapseButton(openPanes(page).first()).click();
+  await expect(collapsedStrips(page)).toHaveCount(2);
+  await expect(openPanes(page)).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '收起窗格', exact: true })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('collapse-two-light.png') });
+
+  await open(page, 'Claude 历史');
+  await expect(collapsedStrips(page)).toHaveCount(1);
+  await expect(openPanes(page)).toHaveCount(2);
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: '收起窗格', exact: true })).toHaveCount(0);
+  await expect(collapsedStrips(page).filter({ visible: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 2200, height: 980 });
+  await expect(collapsedStrips(page)).toHaveCount(1);
+
+  await page.waitForTimeout(400);
+  await page.reload();
+  await expect(collapsedStrips(page)).toHaveCount(1);
+  await expect(openPanes(page)).toHaveCount(2);
+
+  await expandButton(collapsedStrips(page).first()).click();
+  await expect(openPanes(page)).toHaveCount(3);
+  await openPanes(page).nth(2).getByRole('button', { name: '关闭窗格', exact: true }).click();
+  await expect(openPanes(page)).toHaveCount(2);
+  const newRight = openPanes(page).nth(1);
+  const newRightBtn = (await collapseButton(newRight).boundingBox())!;
+  const newRightClose = (await newRight.getByRole('button', { name: '关闭窗格', exact: true }).boundingBox())!;
+  expect(newRightBtn.x).toBeGreaterThan(newRightClose.x);
+
+  await collapseButton(openPanes(page).nth(0)).click();
+  await expect(collapsedStrips(page)).toHaveCount(1);
+  await openPanes(page).first().getByRole('button', { name: '关闭窗格', exact: true }).click();
+  await expect(collapsedStrips(page)).toHaveCount(0);
+  await expect(openPanes(page)).toHaveCount(1);
+});
+
+test('a collapsed running pane keeps live stream, queued send, dialog drafts, web tabs, and accepts dropped tabs', async ({ page, request }) => {
+  const slow = { timeout: 20_000 };
+  await page.setViewportSize({ width: 2200, height: 980 });
+  expect((await request.post('/__fixture/reset', { data: {
+    jobMode: 'ack', clientState: { paneMinWidth: '600', conversationPanel: 'closed' }, sessions: tabSessions(['会话甲']),
+  } })).ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+
+  const prompts: string[] = [];
+  page.on('request', sent => {
+    const body = sent.method() === 'POST' && new URL(sent.url()).pathname === '/api/agent/seed-claude'
+      ? sent.postDataJSON() as { type?: string; message?: string } : undefined;
+    if (body?.type === 'prompt') prompts.push(body.message!);
+  });
+
+  await open(page, 'Pi 历史');
+  await split(openPanes(page).first(), '左右分屏');
+  await open(page, 'Claude 历史');
+  await split(openPanes(page).nth(1), '左右分屏');
+  await open(page, '会话甲');
+  const [left, middle] = [openPanes(page).nth(0), openPanes(page).nth(1)];
+  const queue = (pane: Locator) => pane.getByRole('region', { name: '待发送', exact: true });
+
+  await message(middle).fill('流式测试消息');
+  await middle.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(middle.locator('[data-streaming]')).toContainText('流式', slow);
+  await message(middle).fill('排队的一条');
+  await middle.getByRole('button', { name: '排队', exact: true }).click();
+  await expect(queue(middle)).toContainText('待发送 1 条');
+  await message(middle).fill('收起前的未发草稿');
+
+  await collapseButton(middle).click();
+  const strip = collapsedStrips(page).first();
+  await expect(strip).toBeVisible();
+  await expect(strip.locator('[data-activity="running"]')).toBeVisible(slow);
+  expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude',
+    event: { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '收起后继续输出' } } } })).ok()).toBe(true);
+
+  await expandButton(strip).click();
+  await expect(openPanes(page)).toHaveCount(3);
+  const expanded = openPanes(page).nth(1);
+  await expect(expanded).toHaveAttribute('data-session', 'seed-claude');
+  await expect(expanded.locator('[data-streaming]')).toContainText('收起后继续输出', slow);
+  await expect(message(expanded)).toHaveValue('收起前的未发草稿');
+  await expect(queue(expanded)).toContainText('待发送 1 条');
+
+  const inputDialog = { id: 'collapse-dialog-input', method: 'input', title: '补充说明', placeholder: '输入补充' };
+  expect((await request.post('/__fixture/dialog', { data: { id: 'seed-claude', dialog: inputDialog } })).ok()).toBe(true);
+  await expanded.getByPlaceholder('输入补充').fill('未提交的待答草稿');
+  await collapseButton(expanded).click();
+  await expect(collapsedStrips(page).first().locator('[data-activity="awaiting"]')).toBeVisible(slow);
+  await expandButton(collapsedStrips(page).first()).click();
+  await expect(openPanes(page).nth(1).getByPlaceholder('输入补充')).toHaveValue('未提交的待答草稿');
+  await openPanes(page).nth(1).getByRole('button', { name: '取消答复', exact: true }).click();
+
+  const editorDialog = { id: 'collapse-dialog-editor', method: 'editor', title: '编辑内容', prefill: '初始' };
+  expect((await request.post('/__fixture/dialog', { data: { id: 'seed-claude', dialog: editorDialog } })).ok()).toBe(true);
+  await openPanes(page).nth(1).getByRole('textbox', { name: '编辑内容', exact: true }).fill('编辑后的待答草稿');
+  await collapseButton(openPanes(page).nth(1)).click();
+  await expandButton(collapsedStrips(page).first()).click();
+  await expect(openPanes(page).nth(1).getByRole('textbox', { name: '编辑内容', exact: true })).toHaveValue('编辑后的待答草稿');
+  await openPanes(page).nth(1).getByRole('button', { name: '取消答复', exact: true }).click();
+
+  await collapseButton(openPanes(page).nth(1)).click();
+  expect((await request.post('/__fixture/release', {
+    data: { id: 'seed-claude', reply: { role: 'assistant', content: [{ type: 'text', text: '第一轮回答完成' }] } },
+  })).ok()).toBe(true);
+  await expect.poll(() => prompts, slow).toEqual(['流式测试消息', '排队的一条']);
+  expect((await request.post('/__fixture/release', {
+    data: { id: 'seed-claude', reply: { role: 'assistant', content: [{ type: 'text', text: '第二轮排队回答完成' }] } },
+  })).ok()).toBe(true);
+
+  await expandButton(collapsedStrips(page).first()).click();
+  const settled = openPanes(page).nth(1);
+  await expect(settled.getByText('第一轮回答完成', { exact: true })).toHaveCount(1, slow);
+  await expect(settled.getByText('第二轮排队回答完成', { exact: true })).toHaveCount(1, slow);
+  await expect(settled.getByRole('article').filter({ hasText: '排队的一条' })).toHaveCount(1, slow);
+  await expect(queue(settled)).toHaveCount(0);
+  await expect(message(settled)).toHaveValue('收起前的未发草稿');
+
+  await collapseButton(settled).click();
+  const collapsedMid = collapsedStrips(page).first();
+  const stripBox = (await collapsedMid.boundingBox())!;
+  const release = await dragTab(page, tab(left, 'Pi 历史'), { x: stripBox.x + stripBox.width / 2, y: stripBox.y + 120 });
+  await expect(collapsedMid).toHaveAttribute('data-drop', 'true');
+  await release();
+  await expect(collapsedStrips(page)).toHaveCount(0);
+  await expect(tabNames(openPanes(page).nth(1))).toHaveText(['Claude 历史', 'Pi 历史']);
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+});
+
+test('a saved layout restores open, a real web tab keeps form state across collapse, and an overflowed tab scrolls into view on expand', async ({ page, request }) => {
+  await page.setViewportSize({ width: 2200, height: 980 });
+  const fixturePort = Number(process.env.CLIENT_FIXTURE_PORT || 31866);
+  const host = `http://127.0.0.1:${fixturePort}`;
+  const previewPort = fixturePort + 18;
+  const preview = `http://127.0.0.1:${previewPort}`;
+  const workspace = join(mkdtempSync(join(tmpdir(), 'pf-panes-www-')), 'work');
+  mkdirSync(join(workspace, 'www', 'form'), { recursive: true });
+  writeFileSync(join(workspace, 'www', 'form', 'index.html'), '<!doctype html><title>表单页</title><input placeholder="网页表单" />');
+  let loads = 0;
+  const www = createWww({ workspaces: () => [{ path: workspace }] });
+  const previewServer = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', preview);
+    if (url.pathname.startsWith('/frame/')) return void serveFrame(req, res, url, new URL(host));
+    if (url.pathname.startsWith('/files/')) {
+      if (url.pathname.endsWith('/form/') || url.pathname.endsWith('/form/index.html')) loads++;
+      return void www.serve(req, res, url, new URL(host));
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>(resolve => previewServer.listen(previewPort, '127.0.0.1', resolve));
+
+  try {
+    const legacyLayout = {
+      tree: {
+        kind: 'split', id: 2, axis: 'columns', ratio: 50, even: true,
+        first: { kind: 'pane', id: 0, tabs: ['seed-pi', 'web:/files/work/form/'], active: 'web:/files/work/form' },
+        second: { kind: 'pane', id: 1, tabs: ['seed-claude'], active: 'seed-claude' },
+      },
+      selected: 1, nextId: 3,
+    };
+    expect((await request.post('/__fixture/reset', { data: {
+      jobMode: 'ack', previewOrigin: preview, clientState: { paneMinWidth: '600', conversationPanel: 'closed', paneLayout: legacyLayout },
+    } })).ok()).toBe(true);
+    await page.reload();
+    await expect(openPanes(page)).toHaveCount(2);
+    await expect(collapsedStrips(page)).toHaveCount(0);
+
+    const webTab = page.locator('.web-tab[data-base="/files/work/form"]');
+    const formInput = page.frameLocator('.web-tab[data-base="/files/work/form"] iframe')
+      .frameLocator('iframe').getByPlaceholder('网页表单');
+    await expect(formInput).toBeVisible({ timeout: 20_000 });
+    await formInput.fill('填了一半的网页表单');
+    expect(loads).toBe(1);
+
+    await collapseButton(openPanes(page).first()).click();
+    await expect(collapsedStrips(page)).toHaveCount(1);
+    await expect(webTab).toBeHidden();
+    await expandButton(collapsedStrips(page).first()).click();
+    await expect(webTab).toBeVisible();
+    await expect(formInput).toHaveValue('填了一半的网页表单');
+    expect(loads).toBe(1);
+  } finally {
+    await new Promise(resolve => previewServer.close(resolve));
+    rmSync(join(workspace, '..'), { recursive: true, force: true });
+  }
+});
+
+test('expanding a restored collapsed pane with overflowing tabs scrolls the active tab into view', async ({ page, request }) => {
+  const extraTitles = Array.from({ length: 8 }, (_, index) => `超长溢出标签标题用于验证展开滚动定位-${index + 1}`);
+  const overflowLayout = {
+    tree: {
+      kind: 'split', id: 2, axis: 'columns', ratio: 50, even: true,
+      first: { kind: 'pane', id: 0, tabs: extraTitles.map((_, index) => `tab-${index}`), active: 'tab-7', collapsed: true },
+      second: { kind: 'pane', id: 1, tabs: ['seed-claude'], active: 'seed-claude' },
+    },
+    selected: 1, nextId: 3,
+  };
+  expect((await request.post('/__fixture/reset', { data: {
+    jobMode: 'ack',
+    sessions: tabSessions(extraTitles),
+    clientState: { paneMinWidth: '600', conversationPanel: 'closed', paneLayout: overflowLayout },
+  } })).ok()).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 980 });
+  await page.reload();
+  await expect(collapsedStrips(page)).toHaveCount(1);
+  await expandButton(collapsedStrips(page).first()).click();
+  const expandedPane = openPanes(page).first();
+  const activeTab = expandedPane.locator('[role="tab"][aria-selected="true"]');
+  const strip = expandedPane.locator('.pane-tabs');
+  await expect.poll(async () => {
+    const [tabBox, stripBox] = [(await activeTab.boundingBox())!, (await strip.boundingBox())!];
+    return tabBox.x >= stripBox.x - 1 && tabBox.x + tabBox.width <= stripBox.x + stripBox.width + 1;
+  }).toBe(true);
 });

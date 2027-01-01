@@ -13,6 +13,7 @@ export * from './harness-account.ts';
 export * from './harness-quota.ts';
 export * from './harness-env.ts';
 export * from './health.ts';
+export * from './host-here.ts';
 export * from './host-update.ts';
 export * from './harness-options.ts';
 export * from './projects.ts';

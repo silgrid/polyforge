@@ -11,7 +11,7 @@ import {
   type AgentSessionState,
   type DutyAdmission,
 } from './agent-delivery.ts';
-import { liaisonAgent } from './agents.ts';
+import { liaisonAgent } from './liaison-agent.ts';
 import { validId } from './store.ts';
 import { latestDue, nextTimerAt, timerIntervals, validZone } from './timer-times.ts';
 

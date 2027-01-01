@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneRead, type LaneTrial, type Session, type ShareOrigin } from '@polyforge/contract';
-import { WorkflowCopyEditor } from '../index.ts';
-import { BackIcon, Button, SplitEditor } from '@polyforge/ui/kit/components';
+import { LANE_AGENT_FILE, type LaneClient, type LaneRead, type LaneTrial, type Session, type ShareOrigin } from '@polyforge/contract';
+import { Button, ConfirmActionDialog, DraftEditor, useConfirmAction, type DraftSessionWiring } from '@polyforge/ui/kit/components';
+import { useWorkflowCopy, WorkflowCopyBanner, WorkflowCopyContent } from '../index.ts';
 import { WorkflowAgent } from './workflow-agent.tsx';
 import type { OwnSettings } from './workflow-projects.tsx';
 
@@ -10,64 +10,84 @@ export type WorkflowEditorPlace = { copyId: string; title?: string; lastSavedNam
 export type WorkflowSessionRequest = { id: string };
 export type EnsureWorkflowSession = (request: WorkflowSessionRequest) => Promise<Session>;
 export type RegisterUnsaved = (part: { id: string; dirty: () => boolean }) => () => void;
-export type RenderWorkflowSession = (session: Session, copyId: string, wiring: { onBusy: (busy: boolean) => void; statusTick: number; reopen: () => Promise<void> }) => ReactNode;
+export type RenderWorkflowSession = (session: Session, copyId: string, wiring: DraftSessionWiring) => ReactNode;
 
-export function WorkflowEditor({ copyId, title, origin, registerUnsaved, ensureSession, renderSession,
-  sessionShare, onSessionShare, client, onSaved, onDiscarded, onBack, onRestart, onAskTrial, settings }: {
+export function WorkflowEditor({
+  copyId, title, origin, registerUnsaved, ensureSession, renderSession, sessionShare, onSessionShare,
+  client, onSaved, onDiscarded, onBack, onRestart, onAskTrial, settings,
+}: {
   copyId: string; title?: string; origin?: ShareOrigin; registerUnsaved: RegisterUnsaved;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession; client?: LaneClient;
   sessionShare?: number; onSessionShare?: (share: number) => void;
-  onSaved?: (read: LaneRead) => void; onDiscarded?: (error?: string) => void; onBack?: () => void; onRestart?: (nextCopyId: string) => void;
-  onAskTrial?: (sessionId: string, trial: LaneTrial) => void; settings: OwnSettings;
+  onSaved?: (read: LaneRead) => void; onDiscarded?: (error?: string) => void; onBack?: () => void;
+  onRestart?: (nextCopyId: string) => void; onAskTrial?: (sessionId: string, trial: LaneTrial) => void; settings: OwnSettings;
 }) {
-  const [state, setState] = useState<{ busy: boolean; session?: Session; error?: string }>({ busy: true });
+  const [session, setSession] = useState<Session>();
   const [sessionBusy, setSessionBusy] = useState(false);
   const [statusTick, setStatusTick] = useState(0);
+  const saveNote = useId();
   const copyDirtyRef = useRef(false);
-  const sessionBusyRef = useRef(sessionBusy);
-  const ensure = useRef(ensureSession);
-  useLayoutEffect(() => { ensure.current = ensureSession; });
+  const sessionBusyRef = useRef(false);
   sessionBusyRef.current = sessionBusy;
+  const discarding = useConfirmAction<true>();
+  const restarting = useConfirmAction<true>();
+
   useEffect(() => {
     const offCopy = registerUnsaved({ id: 'workflow-copy', dirty: () => copyDirtyRef.current });
     const offSession = registerUnsaved({ id: 'workflow-session', dirty: () => sessionBusyRef.current });
-    return () => { offCopy(); offSession(); };
+    return () => {
+      offCopy();
+      offSession();
+    };
   }, [registerUnsaved]);
-  async function openSession() {
-    const open = ensure.current;
-    if (!open) return setState({ busy: false, error: '工作流会话不可用。' });
-    try {
-      const session = await open({ id: copyId });
-      setState({ busy: false, session });
-    } catch (error) {
-      setState({ busy: false, error: errorText(error) });
-    }
-  }
-  useEffect(() => { void openSession(); }, [copyId]);
-  const session = state.session;
-  const onSavedRef = useRef(onSaved); onSavedRef.current = onSaved;
-  const onDiscardedRef = useRef(onDiscarded); onDiscardedRef.current = onDiscarded;
-  return <section className="wf-editor" aria-label="工作流编辑页">
-    <header className="wf-editor-head">
-      {onBack && <Button kind="plain" className="wf-back" icon={<BackIcon />} onClick={onBack}>返回列表</Button>}
-      <h1>{title || '编辑工作流'}</h1>
-      <span className="pf-tag">{copyId}</span>
-    </header>
-    <SplitEditor className="wf-editor-body" share={sessionShare} onShare={onSessionShare}
-      session={<aside className="wf-editor-session" aria-label="工作流会话">
-        {state.busy ? <p className="wf-muted" role="status">正在打开工作流会话…</p>
-          : state.error ? <p className="wf-error" role="alert">{state.error}</p>
-          : state.session && renderSession ? renderSession(state.session, copyId, { onBusy: setSessionBusy, statusTick, reopen: openSession }) : null}
-      </aside>}
-      main={<article className="wf-editor-main" aria-label="编辑内容">
-        {client ? <WorkflowCopyEditor client={client} copyId={copyId} busy={sessionBusy} origin={origin}
-          onDirty={dirty => { copyDirtyRef.current = dirty; }} onRunning={() => setStatusTick(value => value + 1)}
-          onSaved={read => onSavedRef.current?.(read)} onDiscarded={error => onDiscardedRef.current?.(error)}
-          onBack={onBack} onRestart={onRestart}
-          renderOwn={(files, edit, locked) =>
-            <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} locked={locked} onChange={md => edit(LANE_AGENT_FILE, md)} />}
-          onAskTrial={session && onAskTrial && (trial => onAskTrial(session.id, trial))} />
-          : <p className="wf-muted" role="status">副本编辑器不可用。</p>}
-      </article>} />
-  </section>;
+
+  const state = useWorkflowCopy({
+    client, copyId, busy: sessionBusy, origin,
+    onDirty: dirty => { copyDirtyRef.current = dirty; }, onRunning: () => setStatusTick(value => value + 1),
+    onSaved, onDiscarded, onBack, onRestart,
+  });
+
+  const fresh = Boolean(state.copy && !state.copy.lastSavedName);
+  const dropLabel = fresh ? '丢弃' : '放弃修改';
+  const locked = discarding.busy || restarting.busy || Boolean(state.conflict) || !client;
+  const draft = {
+    id: copyId,
+    ...(fresh && { fresh: true as const }),
+    ...(!state.dirty && { untouched: true as const }),
+    ...(state.copy?.moved && { moved: true as const }),
+  };
+
+  return <>
+    <DraftEditor draft={draft} builtin={Boolean(state.copy?.builtin)} origin={origin} kind="工作流"
+      title={title || '编辑工作流'} untouchedLabel={fresh ? '还是空的' : '还没改动'} dropLabel={dropLabel}
+      editing={state.editing} ready={Boolean(client && state.copy && !state.noSteps)} locked={locked}
+      saveDropdown={Boolean(state.copy?.lastSavedName && state.dirty && !state.copy.moved && !state.invalidHeader)}
+      saveChoice={state.saveChoice} saveDescribedBy={state.noSteps ? saveNote : undefined}
+      statusTick={statusTick} mobileTabs={false} onBusyChange={setSessionBusy} onSession={setSession}
+      reload={state.reload} onSave={state.save} onDrop={() => discarding.ask(true)} onRestart={() => restarting.ask(true)} onBack={onBack}
+      ensureSession={ensureSession ? id => ensureSession({ id }) : undefined}
+      renderSession={renderSession ? (row, wiring) => renderSession(row, copyId, wiring) : undefined}
+      sessionShare={sessionShare} onSessionShare={onSessionShare}
+      actions={<>{state.noSteps && <span id={saveNote} className="wf-muted">至少要有一个步骤</span>}
+        <Button disabled={sessionBusy || locked || state.noSteps || state.invalidHeader || !state.copy}
+          busy={state.trial.run?.busy} onClick={() => void state.startTrial()}>试跑</Button></>}
+      banner={<WorkflowCopyBanner state={state} busy={sessionBusy} />}>
+      {client ? <WorkflowCopyContent state={state} origin={origin} locked={sessionBusy || locked}
+        onAskTrial={session && onAskTrial && (trial => onAskTrial(session.id, trial))}
+        renderOwn={(files, edit, isLocked, ticket) => (
+          <WorkflowAgent
+            md={files[LANE_AGENT_FILE]}
+            settings={settings}
+            locked={isLocked}
+            ticket={ticket}
+            onChange={md => edit(LANE_AGENT_FILE, md)}
+          />
+        )} />
+        : <p className="wf-muted" role="status">副本编辑器不可用。</p>}
+    </DraftEditor>
+    <ConfirmActionDialog action={discarding} title={fresh ? '丢弃副本？' : '放弃修改？'} confirmLabel={dropLabel}
+      points={[fresh ? '这份副本和它的会话都会删掉。' : '未保存的修改会删掉，已保存的不受影响。']} onConfirm={state.discard} />
+    <ConfirmActionDialog action={restarting} title={`重新编辑「${state.copy?.lastSavedName ?? ''}」？`} confirmLabel="重新编辑"
+      points={['未保存的修改会删掉，从当前使用的版本开始。']} onConfirm={state.restart} />
+  </>;
 }

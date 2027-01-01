@@ -6,6 +6,7 @@ export { forkSession, rewindSession } from './src/fork.ts';
 export { createHarnessInstructions, maxInstructionsRequestBytes } from './src/harness-instructions.ts';
 export { agentDraftRoot, editsDraft } from './src/agent-drafts.ts';
 export { createAgents, liaisonAgent, maxAgentRequestBytes } from './src/agents.ts';
+export { hereAgents, hereSkills, type AgentListenersSource } from './src/here.ts';
 export { createSessionDefaults } from './src/session-defaults.ts';
 export { createSubagentSettings, claudeSettings } from './src/subagent-settings.ts';
 export { claudeTranscript } from './src/adapters/claude-fork.ts';

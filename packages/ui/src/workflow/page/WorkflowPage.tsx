@@ -224,7 +224,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
       const session = await ensureSession({ id: copy.id });
       addToDraft(session.id, prompt);
       reload();
-      openEditor(copy.id, copy.name ?? entry.name, copy.lastSavedName ?? entry.name);
+      openEditor(copy.id, `编辑「${copy.name ?? entry.name}」`, copy.lastSavedName ?? entry.name);
     } catch (error) {
       setPageError(failedText('无法打开编辑副本', error));
     } finally { setImproving(false); }
@@ -259,7 +259,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
     setPageError('');
     try {
       const copy = await client.openCopy({ kind: 'edit', name, source: name });
-      openEditor(copy.id, `编辑 ${name}`, copy.lastSavedName ?? name);
+      openEditor(copy.id, `编辑「${name}」`, copy.lastSavedName ?? name);
     } catch (error) { setPageError(errorText(error)); }
   }
 
@@ -279,7 +279,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
         ...(entryDialog.summary.trim() ? { summary: entryDialog.summary.trim() } : {}),
       });
       setEntryDialog(undefined);
-      openEditor(copy.id, `${entryDialog.kind === 'new' ? '新建' : '复制一份'} ${name}`);
+      openEditor(copy.id, entryDialog.kind === 'new' ? '新建工作流' : `编辑「${name}」`);
     } catch (error) {
       setEntryDialog(current => current && ({ ...current, busy: false, error: errorText(error) }));
     }
@@ -293,7 +293,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const emptyCustom = readOnly ? '暂无自定义工作流，请在电脑上新建。' : '暂无自定义工作流，点右上角「新建工作流」创建。';
   const draftRows = showDrafts ? <WorkflowDraftRows copiesError={copies.error} unsaved={unsaved} pendingIds={pendingIds}
     resaveBusy={resaveBusy} discardBusy={discarding.busy} onReload={reload} onResave={id => void resaveCopy(id)}
-    onEdit={copy => openEditor(copy.id, copyName(copy), copy.lastSavedName)} onDiscard={askDiscard} /> : undefined;
+    onEdit={copy => openEditor(copy.id, copy.kind === 'new' ? '新建工作流' : `编辑「${copyName(copy)}」`, copy.lastSavedName)} onDiscard={askDiscard} /> : undefined;
 
   return <main ref={page} className="work-workspace wf-page" aria-label="工作流" tabIndex={-1} data-phone={phone || undefined}>
     {projectData.readers}

@@ -127,8 +127,8 @@ lane, without asking: the format is `pf help workflow-format`.
 
 The 工作流 page opens create/edit/duplicate as a persistent workflow session bound
 to a copy under `<custom_dir>/_drafts/<wf_id>/`: per-file autosave
-writes only the copy, saving needs explicit confirmation (creating a new version
-`YYYYMMDD.N` UTC or overwriting the active local version when editing began),
+writes only the copy, saving writes directly (creating a new version
+`YYYYMMDD.N` in host timezone or overwriting the active local version when editing began),
 history compares (including official updates), switches versions, returns to
 official or starts from an older version, and unsaved copies are listed for discard.
 It also deletes custom lanes, tries a lane or a copy out and runs analysis for a project.

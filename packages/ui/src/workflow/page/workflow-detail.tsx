@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { LANE_AGENT_FILE, errorText, hasNews, onlineMark, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep, type LaneTrial, type LaneVersionView } from '@polyforge/contract';
+import { LANE_AGENT_FILE, TICKET_LANE_FIELDS, errorText, hasNews, onlineMark, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep, type LaneTrial, type LaneVersionView } from '@polyforge/contract';
 import { parseHeader } from '@polyforge/workflow/model';
-import { LaneGraph, TrialResult, briefFiles, contentDiff, diffContent, laneBody, laneVersionName, runText, shortHash, useTrial } from '../index.ts';
+import { LaneGraph, TrialResult, briefFiles, contentDiff, diffContent, isTicketLane, laneBody, laneVersionName, runText, shortHash, stepBriefNote, useTrial } from '../index.ts';
 import { failedText, hasOnlineShare, isInstalledVersion, isLaneBuiltin, isLaneModified, libraryTags, readShareContent, shareAuthor, usePhone, useScopedRead, type SharesState } from '@polyforge/ui/kit/browser';
 import { Button, ConfirmActionDialog, ErrorDetail, LibraryHead, NewsCompareDialog, SafeSessionMarkdown, ShareNewsNotice, toast, useAction, useConfirmAction, useShareNewsActions } from '@polyforge/ui/kit/components';
 import { WorkflowHistory } from './workflow-history.tsx';
@@ -18,18 +18,24 @@ function owesText(step: LaneStep) {
   if (!step.owes?.length) return '—'; return step.owes.map(item => typeof item === 'string' ? item
     : 'file' in item ? `file:${item.file}` : 'evidence' in item ? `evidence:${item.evidence}` : `handoff:${item.handoff}`).join('、');
 }
-function Props({ header }: { header: LaneHeader }) {
-  const keys = Object.keys(header.params ?? {}); const parts = [
+function Props({ header, ticket }: { header: LaneHeader; ticket: boolean }) {
+  const keys = Object.keys(header.params ?? {});
+  const parts = ticket ? [
     `最多返工 ${header.max_rework ?? 2} 次`,
     header.acceptance === 'none' ? '不需要验收' : '需要验收',
     header.exclusive ? '同项目一次只跑一张工单' : '同项目可同时跑多张工单',
     ...(header.branch ? [`子工单分支 ${header.branch}`] : []),
     ...(header.fits?.conf_paths ? [`只用于 ${header.fits.conf_paths} 声明的路径`] : []),
     ...(keys.length ? [`可调参数：${keys.join('、')}`] : []),
-  ]; return <p className="wf-rules">{parts.join(' · ')}</p>;
+  ] : [
+    `最多退回 ${header.max_rework ?? 2} 次`,
+    header.exclusive ? '同一工作空间一次只跑一个' : '同一工作空间可同时跑多个',
+    ...(keys.length ? [`可调参数：${keys.join('、')}`] : []),
+  ];
+  return <p className="wf-rules">{parts.join(' · ')}</p>;
 }
 
-function StepsTable({ steps }: { steps: readonly LaneStep[] }) {
+function StepsTable({ steps, ticket }: { steps: readonly LaneStep[]; ticket: boolean }) {
   return <section aria-label="步骤详情">
     <h2>步骤详情</h2>
     <div className="wf-table-wrap" role="region" aria-label="步骤表" tabIndex={0}>
@@ -39,17 +45,20 @@ function StepsTable({ steps }: { steps: readonly LaneStep[] }) {
           <th scope="col" className="wf-step-short">编号</th>
           <th scope="col" className="wf-step-short">执行类型</th>
           <th scope="col" className="wf-step-short">时限</th>
-          <th scope="col" className="wf-step-short">返工到</th>
+          <th scope="col" className="wf-step-short">{ticket ? '返工到' : '退回到'}</th>
           <th scope="col" className="wf-step-wide">交付要求</th>
         </tr></thead>
-        <tbody>{steps.map((step, index) => <tr key={`${index}-${step.id}`}>
-          <td className="wf-step-short">{index + 1}</td>
-          <td className="wf-step-short"><code>{step.id}</code></td>
-          <td className="wf-step-short">{runText(step)}{step.run === 'tool:sync' && step.brief ? ' · 冲突时开会话' : ''}</td>
-          <td className="wf-step-short">{step.budget || '主机默认'}</td>
-          <td className="wf-step-short">{step.back?.join('、') || '—'}</td>
-          <td className="wf-step-wide">{owesText(step)}</td>
-        </tr>)}</tbody>
+        <tbody>{steps.map((step, index) => {
+          const note = stepBriefNote(step);
+          return <tr key={`${index}-${step.id}`}>
+            <td className="wf-step-short">{index + 1}</td>
+            <td className="wf-step-short"><code>{step.id}</code></td>
+            <td className="wf-step-short">{runText(step)}{note ? ` · ${note}` : ''}</td>
+            <td className="wf-step-short">{step.budget || '主机默认'}</td>
+            <td className="wf-step-short">{step.back?.join('、') || '—'}</td>
+            <td className="wf-step-wide">{owesText(step)}</td>
+          </tr>;
+        })}</tbody>
       </table>
     </div>
   </section>;
@@ -73,20 +82,22 @@ function FilesSections({ files }: { files: LaneFiles }) {
 export function WorkflowSharePreview({ files, settings }: { files: LaneFiles; settings: OwnSettings }) {
   let header: LaneHeader;
   try {
-    header = parseHeader(files['LANE.md'] ?? '');
+    header = parseHeader(files['LANE.md'] ?? '', undefined, TICKET_LANE_FIELDS);
   } catch (caught) {
     return <ErrorDetail className="desktop-form-error">{`无法解析工作流：${errorText(caught)}`}</ErrorDetail>;
   }
+  const ticket = isTicketLane(header);
+  const backLabel = ticket ? '返工' : '退回';
   return <div className="share-preview-stack">
     {header.summary && <p className="wf-summary">{header.summary}</p>}
     <section className="wf-dag" aria-label={`${header.lane} 步骤图`}>
-      <h2>执行流程 <small>实线 → 执行，虚线 ↶ 返工</small></h2>
-      <LaneGraph steps={header.steps}/>
+      <h2>执行流程 <small>实线 → 执行，虚线 ↶ {backLabel}</small></h2>
+      <LaneGraph steps={header.steps} backLabel={backLabel}/>
     </section>
-    <Props header={header}/>
-    <StepsTable steps={header.steps} />
+    <Props header={header} ticket={ticket}/>
+    <StepsTable steps={header.steps} ticket={ticket} />
     <FilesSections files={files} />
-    <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} />
+    <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} ticket={ticket} />
   </div>;
 }
 
@@ -197,7 +208,8 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
           readShareContent({ kind: 'workflow', hub: shareNews.hub, user: shareNews.user_id, item: shareNews.item, as: entry.name }),
         ]);
         const incomingFiles = fetched.compare?.files ?? fetched.content.files;
-        setCompare({ loading: false, base, incoming: { header: parseHeader(incomingFiles['LANE.md'] ?? ''), files: incomingFiles } });
+        const incomingHeader = parseHeader(incomingFiles['LANE.md'] ?? '', undefined, TICKET_LANE_FIELDS);
+        setCompare({ loading: false, base, incoming: { header: incomingHeader, files: incomingFiles } });
       }
     } catch (caught) {
       setCompare({ loading: false, error: errorText(caught) });
@@ -244,8 +256,16 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     }, { key: 'keep' });
   }
 
-  const upstreamLines = compare.base && compare.incoming ? diffContent(contentDiff(compare.base), contentDiff(compare.incoming)) : undefined;
-  const mineLines = compare.incoming && detail.read ? diffContent(contentDiff(compare.incoming), contentDiff(detail.read)) : undefined;
+  const upstreamLines = compare.base && compare.incoming
+    ? diffContent(contentDiff(compare.base), contentDiff(compare.incoming))
+    : undefined;
+  const mineLines = compare.incoming && detail.read
+    ? diffContent(
+      contentDiff(compare.incoming),
+      contentDiff(detail.read),
+      isTicketLane(compare.incoming.header) || isTicketLane(detail.read.header, entry.ticketOnly),
+    )
+    : undefined;
   const usingVersion = versionAction.busy
     ? (versionAction.active ?? '')
     : shareActions.action.busy ? 'share' : '';
@@ -274,8 +294,10 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     <Button disabled={!hash} busy={trial.run?.busy} onClick={() => { if (hash) trial.start(hash, () => client.trial(entry.name)); }}>试跑</Button>
     <Button disabled={!canAnalyze} title={!canAnalyze ? analyzeNote : undefined} onClick={onAnalyze}>分析</Button>
   </>;
+  const ticket = header ? isTicketLane(header, entry.ticketOnly) : Boolean(entry.ticketOnly);
+  const backLabel = ticket ? '返工' : '退回';
   const deletePoints = [
-    '删除后，新工单不能再选它。',
+    ticket ? '删除后，新工单不能再选它。' : '删除后，不能再开新的运行。',
     ...(publishedOnline ? ['AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。'] : []),
   ];
 
@@ -317,15 +339,15 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
         <p className="wf-summary">{header.summary}</p>
         <TrialResult run={trial.run} onPath={trial.choose} onAsk={onAskTrial} readOnly={readOnly}/>
         <section className="wf-dag" aria-label={`${entry.name} 步骤图`}>
-          <h2>执行流程 <small>实线 → 执行，虚线 ↶ 返工</small></h2>
-          <LaneGraph steps={header.steps} trial={trial.row}/>
+          <h2>执行流程 <small>实线 → 执行，虚线 ↶ {backLabel}</small></h2>
+          <LaneGraph steps={header.steps} trial={trial.row} backLabel={backLabel}/>
         </section>
         {detail.error && <div className="wf-detail-error" role="alert"><ErrorDetail>{detail.error}</ErrorDetail></div>}
-        <Props header={header}/>
+        <Props header={header} ticket={ticket}/>
         {runs && !entry.ticketOnly && <RunHistory key={entry.name} {...runs} name={entry.name} />}
-        <StepsTable steps={header.steps} />
+        <StepsTable steps={header.steps} ticket={ticket} />
         <FilesSections files={files} />
-        <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} />
+        <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} ticket={ticket} />
         {projects}
         <WorkflowHistory client={client} entry={entry} current={detail.read} versions={versions} onReloadVersions={versionsRead.refresh}
           copies={copies} copiesLoading={copiesLoading}

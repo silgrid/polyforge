@@ -18,6 +18,7 @@ import type { Access } from './access/index.ts';
 import { storedAccess } from './permissions.ts';
 import { workflowAccess } from './workflow.ts';
 import { boundedText, toolTexts } from './tool-projection.ts';
+import { isTruncationNotice } from './adapters/types.ts';
 
 export type Harness = CandidateHarness;
 export type Carried = { records: string[]; files: string[]; command?: string; stopped?: string[]; said: { own: boolean; text: string }[]; short?: boolean };
@@ -100,9 +101,15 @@ export type MessageProjection = {
   model?: string;
   provider?: string;
 };
-export type NoticeProjection = { role: 'notice'; source: 'background_task' | 'subagent' | 'compaction' | 'wake' | 'error' | 'account'; content: { type: 'text'; text: string }[]; timestamp?: number };
+export type NoticeProjection = {
+  role: 'notice'; source: 'background_task' | 'subagent' | 'compaction' | 'wake' | 'error' | 'account';
+  content: { type: 'text'; text: string }[]; timestamp?: number;
+};
 /** `opener`: on an answer, who opened its turn. `worked`: on an answer, the milliseconds since the one before it in its turn. */
-type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number; requestId?: string; opener?: string; worked?: number } | { tool: ToolProjection });
+type Entry = { id: string } & (
+  { message: MessageProjection | NoticeProjection; at?: number; requestId?: string; opener?: string; worked?: number }
+  | { tool: ToolProjection }
+);
 
 function messageTime(input: unknown): number | undefined {
   const value = record(input)?.timestamp;
@@ -434,8 +441,11 @@ export class SessionStore {
     const message = projectMessage(input) ?? projectNotice(input);
     const at = messageTime(input);
     if (!message) return false;
+    const keepOpener = message.role === 'assistant' || (message.role === 'notice' && message.source === 'error');
     this.appendEntry(id, { id: entryId, message, ...(at ? { at } : {}),
-      ...(requestId && message.role === 'user' ? { requestId } : {}), ...(message.role === 'assistant' ? { ...(opener && { opener }), ...(worked !== undefined && { worked }) } : {}) });
+      ...(requestId && message.role === 'user' ? { requestId } : {}),
+      ...(keepOpener && opener ? { opener } : {}),
+      ...(message.role === 'assistant' && worked !== undefined ? { worked } : {}) });
     return true;
   }
 
@@ -581,16 +591,22 @@ export class SessionStore {
   }
 
   /** What was answered since a message came, in the turns whose opener is known. `aside`: somebody had put a word in by then. */
-  answersSince(id: string, requestId: string): { opener: string; text: string; aside?: true }[] {
-    const answers: { opener: string; text: string; aside?: true }[] = [], marked = Buffer.from('"opener":');
+  answersSince(id: string, requestId: string): { opener: string; text: string; aside?: true; truncated?: true }[] {
+    const answers: { opener: string; text: string; aside?: true; truncated?: true }[] = [];
+    const marked = Buffer.from('"opener":');
     withFile(this.historyFile(id), fd => fd !== undefined && linesBackward(fd, line => {
       if (!line.includes(userMark) && !line.includes(marked)) return;
       const row = parseRow(line);
       if (!('message' in row)) return;
       if (row.requestId === requestId) return false;
       if (row.message.role === 'user' && row.requestId !== answers[0]?.opener) for (const answer of answers) answer.aside = true;
-      const text = row.opener ? row.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim() : '';
-      if (text) answers.unshift({ opener: row.opener!, text });
+      if (!row.opener) return;
+      if (row.message.role === 'notice') {
+        if (isTruncationNotice(row.message)) answers.unshift({ opener: row.opener, text: '', truncated: true });
+        return;
+      }
+      const text = row.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim();
+      if (text) answers.unshift({ opener: row.opener, text });
     }));
     return answers;
   }

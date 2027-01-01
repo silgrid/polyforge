@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/Composer.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionPermissions.tsx, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/live/*, packages/ui/src/session/versions/DraftEditor.tsx, packages/ui/src/session/connection/index.ts, packages/ui/src/models/model-controls.tsx, packages/ui/src/workflow/page/workflow-editor.tsx, packages/ui/src/kit/requests/page-client.ts, apps/desktop/src/renderer/App.tsx
+// carries: packages/ui/src/session/Composer.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionPermissions.tsx, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/live/*, packages/ui/src/kit/library/DraftEditor.tsx, packages/ui/src/session/connection/index.ts, packages/ui/src/models/model-controls.tsx, packages/ui/src/workflow/page/workflow-editor.tsx, packages/ui/src/kit/requests/page-client.ts, apps/desktop/src/renderer/App.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { content as agentContent } from './agents-fixture.ts';

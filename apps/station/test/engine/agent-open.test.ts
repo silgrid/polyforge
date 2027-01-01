@@ -133,7 +133,7 @@ test('a session is told which agents it may start by itself', { timeout: 60_000 
   assert.equal(row(await start(asker, '--agent', two, '--text', '做')).agent!.name, '新名字');
   assert.notEqual(one, two);
 
-  for (const damaged of ['{"own": [', '{"builtin": {"coder": {"picks": {"models": [null]}}}, "own": []}', '{"builtin": {"docs": {"callable": "false"}}, "own": []}']) {
+  for (const damaged of ['{"own": [', '{"builtin": {}, "own": [{"id": "a", "name": "甲", "note": "", "prompt": "一", "picks": {"models": [null]}}]}', '{"builtin": {}, "own": [{"id": "a", "name": "甲", "note": "", "prompt": "一", "callable": "false"}]}']) {
     await writeFile(join(root, 'state', 'agents.json'), damaged);
     assert.deepEqual(ids(await wake(await session())), [], damaged);
   }

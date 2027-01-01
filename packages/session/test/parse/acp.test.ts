@@ -99,6 +99,8 @@ test('ACP record helpers parse update shapes, tools, commands, usage and prompt 
   assert.equal(acpContentText({ type: 'image' }), '');
   assert.deepEqual(acpPromptResult({ kind: 'response', id: '1', result: { stopReason: 'end_turn' } }),
     { ok: true, stopReason: 'end_turn' });
+  assert.deepEqual(acpPromptResult({ kind: 'response', id: '1', result: { stopReason: 'max_tokens' } }),
+    { ok: true, stopReason: 'max_tokens', truncated: true });
   assert.deepEqual(acpPromptResult({ kind: 'response', id: '1', error: { code: -1, message: 'no' } }),
     { ok: false, stopReason: '', error: 'ACP session/prompt failed (-1): no' });
   assert.deepEqual(acpPromptResult({ kind: 'response', id: '1', result: {} }),

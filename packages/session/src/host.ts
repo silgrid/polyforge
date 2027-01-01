@@ -944,10 +944,17 @@ export class SessionHost {
     return true;
   }
 
+  private turnEndHow(turn: Turn, event: Data, settled = false): TurnEndHow {
+    return settled ? 'stopped' : turn.hasError || event.truncated === true ? 'failed' : 'done';
+  }
+
   private settleEvent(slot: RuntimeSlot, turn: Turn, event: Data): boolean {
     const aborted = event.aborted === true || event.interrupted === true;
     const usageReady = usageReadyOf(event);
-    if (turn.abortRequested && !aborted) { this.settleAborted(slot, turn, usageReady); return false; }
+    if (turn.abortRequested && !aborted) {
+      this.settleAborted(slot, turn, usageReady);
+      return false;
+    }
     const settled = turn.abortRequested || aborted;
     if (turn.boundary && !settled) return false;
     const continuable = this.session.dispatch === 'step' && slot.runtime?.continuable === true && this.boundaryPort !== undefined &&
@@ -958,8 +965,7 @@ export class SessionHost {
       return false;
     }
     turn.boundary = false;
-    const how: TurnEndHow = settled ? 'stopped' : turn.hasError ? 'failed' : 'done';
-    if (turn.started) this.finish(false, how, { usageReady });
+    if (turn.started) this.finish(false, this.turnEndHow(turn, event, settled), { usageReady });
     return true;
   }
 
@@ -971,7 +977,7 @@ export class SessionHost {
     const finish = () => {
       turn.boundary = false;
       if (!this.turnCurrent(slot, turn)) return;
-      if (turn.started) this.finish(false, turn.hasError ? 'failed' : 'done', { usageReady: usageReadyOf(event) });
+      if (turn.started) this.finish(false, this.turnEndHow(turn, event), { usageReady: usageReadyOf(event) });
       this.publish(event);
     };
     let next: NextDispatchInput | undefined;
@@ -980,7 +986,10 @@ export class SessionHost {
         { token: turn.token, ...(turn.dispatch ? { dispatch: turn.dispatch } : {}) });
     } catch { next = undefined; }
     if (!this.turnCurrent(slot, turn)) return;
-    if (turn.abortRequested) { this.settleAborted(slot, turn); return; }
+    if (turn.abortRequested) {
+      this.settleAborted(slot, turn);
+      return;
+    }
     if (!next || turn.hasError || this.boundaryPort!.stopped?.(this.session.id)) { finish(); return; }
     const runtime = slot.runtime;
     if (!runtime) { finish(); return; }

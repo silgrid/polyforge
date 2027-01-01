@@ -80,6 +80,6 @@ export function mcpHome(t: TestContext) {
       writeFileSync(join(home, harness === 'pi' ? '.pi/agent/mcp.json' : '.claude.json'), JSON.stringify({ mcpServers })),
     states: (states: { pi?: Record<string, string>; claude?: Record<string, string>; pendingFor?: number; leaves?: boolean }) =>
       writeFileSync(join(home, 'states.json'), JSON.stringify(states)),
-    calls: (): Call[] => existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [],
+    calls: (): Call[] => existsSync(calls) ? readFileSync(calls, 'utf8').split('\n').slice(0, -1).map(line => JSON.parse(line)) : [],
   };
 }

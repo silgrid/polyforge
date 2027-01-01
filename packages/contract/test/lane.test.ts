@@ -8,7 +8,7 @@ test('the lane client names no workspace or project: a host has one set', async 
   await lanes.list();
   await lanes.read('note');
   await lanes.saveCopy('wf_0123456789abcdef');
-  await lanes.saveCopy('wf_0123456789abcdef', { overwrite: true });
+  await lanes.saveCopy('wf_0123456789abcdef', { overwrite: true, ifHash: 'sha256:abc' });
   await lanes.versionContent('note', '20261224.1');
   await lanes.startFromVersion('note', '20261224.1');
   await lanes.useVersion('note', '20261224.1');
@@ -28,7 +28,7 @@ test('the lane client names no workspace or project: a host has one set', async 
     'GET /api/lanes/trial?name=note', 'GET /api/lanes/copies/wf_0123456789abcdef/trial', 'POST /api/lanes/sessions',
     'GET /api/lanes/sessions', 'GET /api/lanes/sessions?id=wf_0123456789abcdef',
   ]);
-  assert.deepEqual(seen[3]?.body, { overwrite: true });
+  assert.deepEqual(seen[3]?.body, { overwrite: true, ifHash: 'sha256:abc' });
   assert.deepEqual(seen[6]?.body, { name: 'note', version: '20261224.1' });
   assert.deepEqual(seen[7]?.body, { name: 'note' });
   assert.deepEqual(seen[8]?.body, { name: 'note' });

@@ -47,8 +47,8 @@ came from (`source`: `human`, `ai` or `butler`; older rows may say
 relations name `fixes` and `follows_up` beside `blocks`.
 
 Before it runs, an execution ticket on a lane that requires acceptance is
-talked through in a session, and its plan is reviewed there: the agent
-审方案 (`plan-review`), else the session's own read-only sub-agent, looks for
+talked through in a session, and its plan is reviewed there: a plan-review
+agent on rule 7's list, else the session's own read-only sub-agent, looks for
 holes against the newest code (an Antigravity session opens an ordinary session
 for it, a harness without sub-agents checks itself by the same list), and `pf file review` checks the
 ticket and records the conclusion in its `## 方案审查` section. A passed review,
@@ -181,10 +181,10 @@ wake mark is cleared and the ticket butler receives `member.failed`.
 Undelivered letters stay pending and are redelivered after the station
 returns, waking their recipient; text already in the session history is not
 delivered again.
-A session step reads the workspace `AGENTS.md` mapped to its project (Pi
+A session step reads the workspace `AGENTS.md` (mapped to its project for a ticket, or the run's workspace for a standalone run: Pi
 through an appended system prompt when its native ancestor loader does not
 already read the file; Claude Code, Antigravity and Codex through the step brief
-once) and the repository's own rules; the global `AGENTS.md` in Settings is
+once). A ticket step also reads each repository's own rules (`repos/<repo>/AGENTS.md`, else `CLAUDE.md`) as directed by its opening, while a standalone workflow step has no repositories and receives only generic working principles (`principles.md`) and `run-step.md`. The global `AGENTS.md` in Settings is
 for interactive sessions and is not read by Pi/Claude/Codex steps or tasks, while
 Antigravity's shared HOME makes `~/.gemini/AGENTS.md` visible to its steps too. The agent uses its own shell with a
 restricted environment. A tool step calls sync, publish or merge directly.

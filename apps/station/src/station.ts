@@ -19,7 +19,7 @@ import { type WorkspacePlace, hostPorts, isPreviewTarget, isFilesPath } from '@p
 import { stationServices } from './services.ts';
 import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
 import { configFile, defaultConfigPath } from '@polyforge/settings';
-import { customWorkflowsDir, workflow } from '@polyforge/workflow/host';
+import { customWorkflowsDir } from '@polyforge/workflow/host';
 import { refreshNotes, registeredWorkspacePaths, workspacePlaceId } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub, machineRemovals } from '@polyforge/hub/host';
@@ -34,8 +34,8 @@ import type { Bus } from '@polyforge/events';
 import { createEventStreams } from './event-stream.ts';
 import { serveApp } from './static.ts';
 import { validId, type Harness, type Session } from '@polyforge/session/host';
-import { executionPages } from './faces/execution.ts';
-import { butlerPf, laneCopyCwd, laneSessionPort } from '@polyforge/execution';
+import { executionPages, stationWorkflow } from './faces/execution.ts';
+import { butlerPf, laneCopyCwd } from '@polyforge/execution';
 import { butlerPages } from './faces/butler.ts';
 import { createLaneAnalysis } from './faces/lane-analysis.ts';
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
@@ -210,7 +210,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     onFork: fork => { forks.add(fork); void fork.finally(() => forks.delete(fork)).catch(() => {}); },
   }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);
   const { store, hosts, hostFor } = services.sessions;
-  const { lanes, shares: workflowShares, handbook } = workflow({ factory, custom, sessions: laneSessionPort(services.sessions) });
+  const { lanes, shares: workflowShares, handbook } = stationWorkflow(factory, custom, services.sessions);
   const settled = lanes.reconcile()
     .catch(error => runtime?.log?.(`workflows ${custom}: ${errorText(error)}`));
   const catalogsChanged = <T>(result: T): T => {
