@@ -130,7 +130,7 @@ function PlanCard({ automation }: { automation: Automation }) {
         </dd>
       </div>
     </dl>
-    <p className="automation-env-note">脚本读不到你自己设的环境变量；gh、git 用这台主机上已登录的账号。</p>
+    <p className="automation-env-note">脚本无法读取自定义环境变量；gh、git 使用此主机已登录的账号。</p>
   </section>;
 }
 

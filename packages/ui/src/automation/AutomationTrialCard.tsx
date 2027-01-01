@@ -17,7 +17,7 @@ export function AutomationTrialCard({
   trial,
   error,
   notice,
-  emptyHint = '还没有试跑过，点页头「试跑」可真实运行一次并查看输出和事件。',
+  emptyHint = '尚未试跑，点击页头「试跑」可实际运行一次并查看输出和事件。',
 }: {
   trial?: AutomationTrial;
   error?: string;
@@ -28,7 +28,7 @@ export function AutomationTrialCard({
   const status = trial ? runStatusInfo(trial.status) : undefined;
   const duration = trial?.durationMs !== undefined
     ? formatDuration(trial.durationMs)
-    : running ? '进行中' : '';
+    : running ? '运行中' : '';
 
   return <section className="automation-card automation-trial-card" aria-label="试跑结果">
     <header>
@@ -41,7 +41,7 @@ export function AutomationTrialCard({
     </header>
     <div className="automation-trial-body">
       <p className="automation-inline-note">
-        脚本会真的执行（使用临时 data/ 目录，最多 5 分钟，持续运行最多 1 分钟）；试跑发出的事件不会送给智能体，也不计入正式去重。
+        脚本会实际执行（使用临时 data/ 目录，最多 5 分钟，持续运行最多 1 分钟）；试跑发出的事件不会发给智能体，也不计入正式去重。
       </p>
       {notice}
       {error && <ErrorDetail className="desktop-form-error">{error}</ErrorDetail>}
@@ -51,7 +51,7 @@ export function AutomationTrialCard({
         <div className="automation-trial-section">
           <h3>本次发出的事件 {trial.events.length > 0 && <span className="agents-count">{trial.events.length}</span>}</h3>
           {trial.events.length === 0 ? <p className="automation-inline-note">
-            {running ? '正在运行，等待事件输出…' : '这次试跑没有发出事件。'}
+            {running ? '正在运行，等待事件输出…' : '本次试跑未发出事件。'}
           </p> : <ul className="automation-trial-events" aria-label="试跑事件列表">
             {trial.events.map((ev, index) => <li key={`${ev.topic}:${ev.id}:${index}`} className="automation-trial-event">
               <div className="automation-event-head">
@@ -71,7 +71,7 @@ export function AutomationTrialCard({
         <div className="automation-trial-section">
           <h3>脚本输出</h3>
           {trial.outputTail ? <pre className="automation-output-box">{trial.outputTail}</pre>
-            : <p className="automation-inline-note">{running ? '正在等待输出…' : '这次试跑没有输出。'}</p>}
+            : <p className="automation-inline-note">{running ? '正在等待输出…' : '本次试跑无输出。'}</p>}
         </div>
       </>}
     </div>
