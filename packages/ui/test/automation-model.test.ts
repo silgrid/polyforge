@@ -137,4 +137,26 @@ test('createAutomationStore discards stale reads that settle after a write', asy
   stale.resolve({ automations: [initial], drafts: [] });
   await pendingRead;
   assert.equal(store.snapshot().reply?.automations[0]?.enabled, false);
+  assert.equal(store.snapshot().writeRevs['pr-watch'], 1);
+  assert.equal(store.snapshot().writingIds.has('pr-watch'), false);
+});
+
+test('createAutomationStore tracks writingIds while a write is in flight and bumps writeRevs on settle', async () => {
+  const pending = Promise.withResolvers<AutomationsReply>();
+  const initial = sample({ id: 'pr-watch', enabled: true });
+  const disabled = sample({ id: 'pr-watch', enabled: false });
+  const store = createAutomationStore(
+    async () => ({ automations: [initial], drafts: [] }),
+    () => pending.promise,
+  );
+  await store.read(() => {});
+  const writing = store.change({ action: 'disable', id: 'pr-watch' });
+  assert.equal(store.snapshot().writingIds.has('pr-watch'), true);
+  assert.equal(store.snapshot().writeRevs['pr-watch'], undefined);
+
+  pending.resolve({ automations: [disabled], drafts: [] });
+  await writing;
+  assert.equal(store.snapshot().writingIds.has('pr-watch'), false);
+  assert.equal(store.snapshot().writeRevs['pr-watch'], 1);
+  assert.equal(store.snapshot().reply?.automations[0]?.enabled, false);
 });

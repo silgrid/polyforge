@@ -415,8 +415,12 @@ export function createAutomationsFixture(options) {
       run.fullOutput = patch.fullOutput;
     }
     if (patch.status !== undefined) {
-      run.status = patch.status;
-      if (patch.status !== 'running') {
+      const continuousOk = entry.automation.schedule.kind === 'continuous' && patch.status === 'ok';
+      run.status = continuousOk ? 'failed' : patch.status;
+      if (continuousOk && patch.reason === undefined) {
+        run.reason = '持续运行脚本意外退出';
+      }
+      if (run.status !== 'running') {
         const at = now();
         run.endedAt = at;
         run.durationMs = Math.max(0, at - run.startedAt);
@@ -435,6 +439,7 @@ export function createAutomationsFixture(options) {
     const entry = typeof id === 'string' ? entries.get(id) : undefined;
     if (!entry) return [{ error: '没有这个自动化任务。' }, 404];
     if (action === 'enable') {
+      if (entry.automation.enabled) return listReply();
       if (entry.pendingEvents.length > 0 && existing === undefined) {
         return [{
           error: `现在就有 ${entry.pendingEvents.length} 条事件，要处理吗？`,

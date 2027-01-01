@@ -191,6 +191,7 @@ test('toggle resists rapid double-click, keeps new state while detail refreshes,
   holdDetail = true;
   await toggle.click();
   await expect(toggle).toBeDisabled();
+  await expect.poll(() => postCount).toBe(1);
   await toggle.click({ force: true });
   expect(postCount).toBe(1);
 
@@ -214,9 +215,16 @@ test('toggle resists rapid double-click, keeps new state while detail refreshes,
   await expect(toggle).toBeDisabled();
   await itemRow(page, '实时监听工单队列').click();
   await expect(detail(page).getByRole('heading', { level: 1, name: '实时监听工单队列' })).toBeVisible();
+  await itemRow(page, '检查待审 PR').click();
+  const returnedToggle = detail(page).getByRole('switch', { name: '启用 检查待审 PR' });
+  await expect(returnedToggle).toBeDisabled();
+  holdDetail = true;
   releasePost!();
-  await expect(detail(page).getByRole('heading', { level: 1, name: '实时监听工单队列' })).toBeVisible();
-  await expect(itemRow(page, '检查待审 PR')).toContainText('已停用');
+  await expect(returnedToggle).not.toBeChecked();
+  await expect(returnedToggle).toBeDisabled();
+  await expect(detail(page)).toContainText('已停用');
+  releaseDetail!();
+  await expect(returnedToggle).toBeEnabled();
 });
 
 test('expanded running output refreshes while running and reads final output when the run finishes', async ({ page }) => {
@@ -232,10 +240,11 @@ test('expanded running output refreshes while running and reads final output whe
   await expect(runsCard).toContainText('tick 2: synced 4 items', { timeout: 10_000 });
 
   expect((await page.request.post('/__fixture/automation-run', {
-    data: { id: 'issue-stream', runId: 'run-stream-2', status: 'ok', appendOutput: '\nfinished cleanly' },
+    data: { id: 'issue-stream', runId: 'run-stream-2', status: 'failed', reason: '持续运行脚本意外退出', appendOutput: '\nexited unexpectedly' },
   })).ok()).toBe(true);
-  await expect(runsCard).toContainText('finished cleanly', { timeout: 10_000 });
-  await expect(runsCard.locator('summary').first()).toContainText('成功');
+  await expect(runsCard).toContainText('exited unexpectedly', { timeout: 10_000 });
+  await expect(runsCard.locator('summary').first()).toContainText('失败');
+  await expect(runsCard.locator('summary').first()).toContainText('持续运行脚本意外退出');
 });
 
 test('64-character topics wrap cleanly inside the 320px side column and event card without clipping', async ({ page }) => {
@@ -329,4 +338,11 @@ test('clicking an automation failure notice opens that item, or says 这个任�
   await noticeRow(page, '自动化「CI 失败监控」运行失败').click();
   await expect(detail(page).getByRole('heading', { level: 1, name: 'CI 失败监控' })).toBeVisible();
   await expect(detail(page)).toContainText('连续失败');
+
+  expect((await page.request.post('/api/automations', { data: { action: 'delete', id: 'ci-failure-watch' } })).ok()).toBe(true);
+  await bell(page).click();
+  await noticeRow(page, '自动化「CI 失败监控」运行失败').click();
+  await expect(detail(page)).toContainText('这个任务已经删掉');
+  await expect(detail(page)).toContainText('ci-failure-watch');
+  await expect(list(page).locator('[aria-pressed="true"]')).toHaveCount(0);
 });

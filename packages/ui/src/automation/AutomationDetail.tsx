@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import type {
   Automation,
@@ -118,18 +118,20 @@ function PlanCard({ automation }: { automation: Automation }) {
 
 export function AutomationDetail({
   automation,
+  writing,
+  writeRev,
   change,
   onDelete,
   onBack,
 }: {
   automation: Automation;
+  writing: boolean;
+  writeRev: number;
   change: (input: AutomationChange) => Promise<AutomationsReply>;
   onDelete: () => void;
   onBack: () => void;
 }) {
   const closed = useClosed();
-  const [detailTick, setDetailTick] = useState(0);
-  const [written, setWritten] = useState<Automation>();
   const [toggleBusy, setToggleBusy] = useState(false);
   const [toggleError, setToggleError] = useState<string>();
   const [prompt, setPrompt] = useState<EnablePrompt>();
@@ -137,39 +139,25 @@ export function AutomationDetail({
   const switchId = useId();
   const { detail, synced, error: detailError, reload: reloadDetail } = useAutomationDetail(
     automation.id,
-    detailTick,
-    Boolean((written ?? automation).running),
+    writeRev,
+    Boolean(automation.running),
   );
 
-  useEffect(() => {
-    if (written && synced) setWritten(undefined);
-  }, [written, synced]);
-
-  const syncing = written !== undefined && !synced && !detailError;
-  const live = written && !synced ? written : detail?.automation ?? automation;
-  const runs = written && !synced ? written.runs ?? detail?.runs ?? [] : detail?.runs ?? live.runs ?? [];
+  const syncing = writeRev > 0 && !synced && !detailError;
+  const busy = toggleBusy || writing || syncing;
+  const live = !synced ? automation : detail?.automation ?? automation;
+  const runs = !synced ? automation.runs ?? detail?.runs ?? [] : detail?.runs ?? live.runs ?? [];
   const events = detail?.events ?? [];
   const tags = automationTags(live);
   const versionLabel = automationVersionLabel(live);
-
-  function recordWrite(reply: AutomationsReply) {
-    const updated = reply.automations.find(row => row.id === automation.id);
-    if (updated) setWritten(updated);
-    setDetailTick(count => count + 1);
-  }
 
   async function applyEnable(existing?: AutomationExistingChoice) {
     setToggleBusy(true);
     setToggleError(undefined);
     setPromptError(undefined);
     try {
-      const reply = await change({ action: 'enable', id: live.id, ...(existing && { existing }) });
-      if (closed.current) {
-        toast(`已启用「${live.name}」。`);
-        return;
-      }
-      recordWrite(reply);
-      setPrompt(undefined);
+      await change({ action: 'enable', id: live.id, ...(existing && { existing }) });
+      if (!closed.current) setPrompt(undefined);
       toast(`已启用「${live.name}」。`);
     } catch (caught) {
       if (closed.current) return;
@@ -190,12 +178,7 @@ export function AutomationDetail({
     setToggleBusy(true);
     setToggleError(undefined);
     try {
-      const reply = await change({ action: 'disable', id: live.id });
-      if (closed.current) {
-        toast(`已停用「${live.name}」。`);
-        return;
-      }
-      recordWrite(reply);
+      await change({ action: 'disable', id: live.id });
       toast(`已停用「${live.name}」。`);
     } catch (caught) {
       if (!closed.current) setToggleError(errorText(caught));
@@ -205,7 +188,7 @@ export function AutomationDetail({
   }
 
   function handleSwitch(checked: boolean) {
-    if (toggleBusy || syncing) return;
+    if (busy) return;
     setToggleError(undefined);
     setPromptError(undefined);
     if (!checked) {
@@ -226,7 +209,7 @@ export function AutomationDetail({
       role="switch"
       aria-label={`启用 ${live.name}`}
       checked={live.enabled}
-      disabled={toggleBusy || syncing}
+      disabled={busy}
       onChange={event => handleSwitch(event.target.checked)}
     />
     <span>{live.enabled ? '已启用' : '已停用'}</span>

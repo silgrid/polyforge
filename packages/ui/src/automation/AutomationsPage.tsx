@@ -31,26 +31,27 @@ export function AutomationsPage({
   asked?: string;
   onAsked?: () => void;
 }) {
-  const { automations, loaded, error, change, reload } = useAutomations(blocked === undefined);
+  const { automations, loaded, error, writingIds, writeRevs, change, reload } = useAutomations(blocked === undefined);
   const [installedFolded, setInstalledFolded] = useInstalledFold('automationsInstalledFolded');
   const [selected, setSelected] = useState<string>();
-  const [missingAsked, setMissingAsked] = useState<string>();
+  const [askedId, setAskedId] = useState<string>();
   const [query, setQuery] = useState('');
   const deleting = useConfirmAction<Automation>();
 
   useEffect(() => {
-    if (!asked || !loaded) return;
-    const target = automations.find(row => row.id === asked);
-    if (target) {
-      if (target.origin) setInstalledFolded(false);
-      setSelected(asked);
-      setMissingAsked(undefined);
-    } else {
-      setSelected(undefined);
-      setMissingAsked(asked);
-    }
+    if (!asked) return;
+    setAskedId(asked);
+    setSelected(asked);
+    reload();
     onAsked?.();
-  }, [asked, loaded, automations]);
+  }, [asked, reload, onAsked]);
+
+  const askedTarget = askedId ? automations.find(row => row.id === askedId) : undefined;
+  const missingAsked = loaded && askedId && !askedTarget ? askedId : undefined;
+
+  useEffect(() => {
+    if (askedTarget?.origin) setInstalledFolded(false);
+  }, [askedTarget?.id, Boolean(askedTarget?.origin)]);
 
   if (blocked !== undefined) {
     return <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>
@@ -79,8 +80,13 @@ export function AutomationsPage({
     });
 
   function selectRow(id: string) {
-    setMissingAsked(undefined);
+    setAskedId(undefined);
     setSelected(id);
+  }
+
+  function clearSelection() {
+    setAskedId(undefined);
+    setSelected(undefined);
   }
 
   function renderRow(row: Automation) {
@@ -102,7 +108,7 @@ export function AutomationsPage({
   const missingView = missingAsked && <section className="agents-detail" aria-label="自动化详情">
     {automations.length > 0 && <div className="automation-missing-bar">
       <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />}
-        onClick={() => setMissingAsked(undefined)} />
+        onClick={clearSelection} />
     </div>}
     <EmptyState className="automation-empty-page" title="这个任务已经删掉">
       这条提醒对应的自动化任务（<code>{missingAsked}</code>）已不存在。
@@ -148,9 +154,11 @@ export function AutomationsPage({
         {missingView || (automation && <AutomationDetail
           key={automation.id}
           automation={automation}
+          writing={writingIds.has(automation.id)}
+          writeRev={writeRevs[automation.id] ?? 0}
           change={change}
           onDelete={() => deleting.ask(automation)}
-          onBack={() => setSelected(undefined)}
+          onBack={clearSelection}
         />)}
       </div>}
     </div>
@@ -163,7 +171,7 @@ export function AutomationsPage({
       ]}
       confirmLabel="删除"
       onConfirm={({ id }) => change({ action: 'delete', id })}
-      done={() => setSelected(undefined)}
+      done={clearSelection}
     />
   </main>;
 }
