@@ -8,7 +8,7 @@ import {
 import { createDirectory, createMailbox, type Project } from '@polyforge/messaging';
 import { createAgentIndex, createDrafts, createHandBack, createLiaison, createOverviews, createPostOffice, createProgress, type Liaison, type SessionNow } from '@polyforge/messaging/host';
 import {
-  agentStartMeta, askSession, editsDraft, liaisonAgent, sessions, useRefusal,
+  agentStartMeta, askSession, isInternalSession, isTryout, liaisonAgent, sessions, useRefusal,
   type Harness, type ListenerFailureNotice, type Session, type SessionOptions, type Sessions, type TurnLimits,
 } from '@polyforge/session/host';
 import { OwnerLocalAddress, type HarnessUse } from '@polyforge/contract';
@@ -18,7 +18,7 @@ import type { workflowRuns } from '@polyforge/workflow/host';
 import { bindEventSources } from './events.ts';
 
 export type AutomationRunMeta = { automationId?: string; trial: boolean };
-export type RunsCell = MailCell & Omit<ReturnType<typeof workflowRuns>, keyof MailCell>;
+export type RunsCell = MailCell & Pick<Connected, 'quotaOf'> & Omit<ReturnType<typeof workflowRuns>, keyof MailCell>;
 
 function createStationEvents(state: string, bus: ReturnType<typeof createBus>, log: (line: string) => void) {
   let resolver: ((runId: string) => AutomationRunMeta | undefined) | undefined;
@@ -118,6 +118,20 @@ function createStationAutomation({ options, stationEvents, service, mailbox, bus
   return { ...stationEvents, automations };
 }
 
+function gateTryoutCleanup(mailbox: ReturnType<typeof createMailbox>, service: Sessions) {
+  let pending: Promise<void> | null | undefined;
+  const cleanup = () => {
+    if (pending === undefined) {
+      const hasOrphan = [...service.store.sessions.values()].some(session => isTryout(session) && !service.hosts.has(session.id));
+      pending = hasOrphan ? service.cleanupTryouts().finally(() => { pending = null; }) : null;
+    }
+    return pending ?? undefined;
+  };
+  const recover = mailbox.recover;
+  mailbox.recover = () => cleanup()?.then(() => recover()) ?? recover();
+  return { mailbox, cleanup };
+}
+
 export const owner = { kind: 'user' } as const;
 const goOnText = '主机刚重启过，后台任务已停。先看做到哪一步，再接着做；做完的不要重做。';
 
@@ -175,7 +189,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   } = ticketMail({
     hubs, runs: () => runs, service: () => service, mailbox: () => mailbox, waitsFor, workspaceState, protocolOf, log,
     moved: (hub, wi) => bus.publish(topics.run(hub, wi), 'member.changed', { wi }) });
-  const service: Sessions = sessions({ ...options, limits: sessionLimits,
+  const service: Sessions = sessions({ ...options, log, limits: sessionLimits,
     listeners: stationListenerOptions(options, stationEvents.events, () => mailbox, log),
     lettersWait: id => mailbox.awaits(`session:${id}`),
     wordOf: (id, letter) => mailbox.wordOf(id, letter),
@@ -227,7 +241,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   function waitsFor(id: string): string[] { return service.waited(id, handBack.open); }
   const stopStarted = (id: string, whenItCan?: true) => service.stopStarted(id, stopAgent, whenItCan && handBack.open);
-  const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules, ...formal.ports,
+  const { mailbox, cleanup: cleanupTryouts } = gateTryoutCleanup(createMailbox({ ...rules, ...formal.ports,
     taskFailed: ({ address, message, reason }) => handBack.undelivered(address.slice('session:'.length), message, reason), state: options.state, bus, projectOf,
     inProject: (id, { hub, project }) => projectsOf(id).some(own => own.hub === hub && own.project === project),
     agent: sessionNamed, turnWord: id => service.store.sessions.get(id)?.turnWord, heir: id => service.store.heir(id),
@@ -250,7 +264,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const connection = message.hub ? cells().get(message.hub) : undefined;
       const wi = message.workItem ?? message.ref?.wi;
       if (connection && wi) recheckTicket(message.hub!, connection, wi);
-    } });
+    } }), service);
   const projectsAt = (profile: string, cwd: string) => hubs.get(profile)?.projectsAt?.(cwd) ?? [];
   const roots = () => options.workspaces?.roots?.() ?? [];
   function workspaceProjects(): (dir: string) => readonly string[] {
@@ -263,7 +277,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return eachPlaceOnce(dir => byRoot.get(options.workspaces?.of(dir) ?? dir) ?? []);
   }
   function projectsFor(profile: string, session: Session, stateOf = workspaceState): string[] {
-    if (session.kind || session.dispatch || service.store.blank(session)) return [];
+    if (session.kind || session.dispatch || isInternalSession(session) || service.store.blank(session)) return [];
     if (session.agent?.id === liaisonAgent) return liaison.registers(profile, session.id) ? roots().flatMap(root => projectsAt(profile, root)) : [];
     return service.store.sessions.get(service.store.heir(session.id))!.archived || stateOf(session.cwd) !== 'active' ? [] : projectsAt(profile, session.cwd);
   }
@@ -307,7 +321,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   const drafts = createDrafts({ state: options.state, log,
     session(id) {
       const session = service.store.sessions.get(id);
-      if (!session || session.kind || session.dispatch || session.archived || workspaceState(session.cwd) !== 'active') return undefined;
+      if (!session || session.kind || session.dispatch || session.archived
+        || isInternalSession(session) || workspaceState(session.cwd) !== 'active') return undefined;
       const { name, auto } = calledBy(session);
       return name ?? auto ?? '新会话';
     },
@@ -335,7 +350,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     } });
   const directory = createDirectory(() => {
     const placeOf = eachPlaceOnce(cwd => ({ workspace: options.workspaces?.of(cwd), state: workspaceState(cwd) }));
-    const sessionRows = [...service.store.sessions.values()].filter(session => !service.store.blank(session) && !editsDraft(session)).map(session => {
+    const sessionRows = [...service.store.sessions.values()].filter(session => !service.store.blank(session) && !isInternalSession(session)).map(session => {
       const { workspace, state } = placeOf(session.cwd);
       const model = session.requested?.model;
       return {
@@ -368,16 +383,17 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   /** What a stop left unanswered, except by a session archived since. */
   async function catchUp() {
-    await reconcile();
+    await (cleanupTryouts()?.then(reconcile) ?? reconcile());
     handBackAll();
   }
   function handBackAll() { for (const { id, archived } of service.store.sessions.values()) if (!archived) handBack.attempt(id); }
   /** Called before the engine stops. A held letter is stored and not delivered; the next start delivers it. */
   function leaveGoOn() {
     for (const [id, host] of service.hosts) {
-      const { dispatch, butler } = service.store.sessions.get(id)!;
+      const session = service.store.sessions.get(id)!;
+      const { dispatch, butler } = session;
       const undelivered = mailbox.pending([`session:${id}`]).some(({ message }) => message.id.startsWith('go-on:'));
-      if ((!host.cutShort && !undelivered) || dispatch || (butler && runForWi({ hub: butler.cell, project: butler.project }, butler.wi)?.run.status === 'active')) continue;
+      if ((!host.cutShort && !undelivered) || dispatch || isTryout(session) || (butler && runForWi({ hub: butler.cell, project: butler.project }, butler.wi)?.run.status === 'active')) continue;
       void mailbox.hold(id);
       mailbox.accept({ id: `go-on:${crypto.randomUUID()}`, from: 'user:owner@localhost', to: `session:${id}`, text: goOnText,
         at: new Date().toISOString(), source: 'system' });

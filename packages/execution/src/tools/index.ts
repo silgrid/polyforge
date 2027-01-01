@@ -7,12 +7,12 @@ import { auditEnabled, frozenLane, heads, headsOf, presentRepos, rowVersion, sta
 export { auditEnabled, heads, type Heads, type Repo, type Snapshot } from './snapshot.ts';
 import { stepServices, activeStep, type StepServices } from './step.ts';
 import { projectTools, type ProjectServices } from './project.ts';
-import { gitTool, type ToolForge } from './git.ts';
+import { gitActions, type GitToolResult, type ToolForge } from './git.ts';
 export { pullRequests } from './forge.ts';
 export type { ToolForge, ForgeInput } from './git.ts';
 import { claims, stepParts, type StartOptions } from './start.ts';
-import { plan } from './plan.ts';
-export { plan, type PlanCommand } from './plan.ts';
+import { checksAction, plan } from './plan.ts';
+export { checksAction, plan, type ChecksResult, type PlanCommand, type PlannedCheck } from './plan.ts';
 export { git as readGit } from '../taskrepo/index.ts';
 import { ticketCheckOwe } from './check.ts';
 import { repoLabel, staleHeads, ticketCheckFields, ticketFieldPass, ticketJudge, ticketOwes } from './done.ts';
@@ -70,7 +70,10 @@ export function draftReason(ledger: readonly LedgerEntry[]): string | undefined 
 
 function ticketParts(options: ToolOptions): RunParts {
   return {
-    ...stepParts(options), dir: wi => capsuleDir(options.root, wi), words: ticketWords,
+    ...stepParts(options),
+    actions: { ...gitActions(options), checks: checksAction(options) },
+    dir: wi => capsuleDir(options.root, wi),
+    words: ticketWords,
     stamp: stampOf, rowVersion, show: async run => ({ heads: await heads(run) }),
     checkFields: ticketCheckFields, fieldPass: ticketFieldPass, checkOwe: ticketCheckOwe, judge: ticketJudge,
     stale: staleHeads, owed: ticketOwes(options), where: repoLabel,
@@ -113,9 +116,12 @@ export function runTools(options: ToolOptions) {
       return head ? rows.filter(e => Object.values(headsOf(e)).some(h => h.head === head)) : rows;
     },
     '/run/start': claims(options, life),
-    '/run/sync': gitTool(options, 'sync', life),
-    '/run/publish': gitTool(options, 'publish', life),
-    '/run/merge': gitTool(options, 'merge', life),
+    '/run/sync': (input: ToolInputs['/run/sync'], _: ToolPrincipal, signal?: AbortSignal) =>
+      life.runAction<ToolInputs['/run/sync'], GitToolResult>('sync', input.wi, input, signal),
+    '/run/publish': (input: ToolInputs['/run/publish'], _: ToolPrincipal, signal?: AbortSignal) =>
+      life.runAction<ToolInputs['/run/publish'], GitToolResult>('publish', input.wi, input, signal),
+    '/run/merge': (input: ToolInputs['/run/merge'], _: ToolPrincipal, signal?: AbortSignal) =>
+      life.runAction<ToolInputs['/run/merge'], GitToolResult>('merge', input.wi, input, signal),
     '/step/plan': (input: ToolInputs['/step/plan'], p: ToolPrincipal) => {
       const run = activeStep(options, p);
       return plan(frozenLane(run.lane).repos, dir(run.wi), input, auditEnabled(run, run.step));

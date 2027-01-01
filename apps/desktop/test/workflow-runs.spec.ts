@@ -23,7 +23,7 @@ test.beforeEach(({ page }) => {
 test('运行和票并排，筛得出只看哪一种；在问时红色数字对，问题和选项在输入框正上方；答了再停住，不说话点「接着跑」也行', async ({ page }) => {
   const prompts = await openPane(page, withRuns(world(ticket), { wi: 'run_7', title: '周报', state: 'waiting', changes: [asks(question, options)] }));
   await expect(cardOf(page, 'polyforge#500')).toBeVisible();
-  await expect(waiting(page).getByRole('button')).toHaveAccessibleName(/^note · run_7 周报，/);
+  await expect(waiting(page).getByRole('button')).toHaveAccessibleName(/^note，等你答复，这份周报按什么排？，周报$/);
   await expect(red(page)).toHaveText('1');
   await filterOf(pane(page)).getByRole('button', { name: /^其他工作流/ }).click();
   await expect(cardOf(page, 'polyforge#500')).toHaveCount(0);
@@ -219,10 +219,12 @@ test('右侧栏把页面挤窄时先收起工作流列表，「返回列表」�
 
 test('打开一次做完的：看得到结果，刷新卡片后还停在它上面', async ({ page }) => {
   const at = new Date(Date.now() - 600_000).toISOString();
-  await openPane(page, withRuns(world(ticket), { wi: 'run_6', title: '上周的周报', state: 'done', at, more: { why: '齐了', result: '写好了，在 **weekly.md**。', endedAt: new Date().toISOString(), openerName: '发版' } },
+  await openPane(page, withRuns(world(ticket), { wi: 'run_7', title: '本周待确认', state: 'waiting', at },
+    { wi: 'run_6', title: '上周的周报', state: 'done', at, more: { why: '齐了', result: '写好了，在 **weekly.md**。', endedAt: new Date().toISOString(), openerName: '发版' } },
     { wi: 'run_5', title: '上上周的', state: 'failed', at, session: null, more: { why: '连续 5 次没能拉起', endedAt: new Date().toISOString() } }), [], undefined, { lanes });
   await openWorkflow(page);
-  await expect(history(page).getByRole('listitem')).toHaveText([/run_6.*完成.*会话「发版」开的/, /run_5.*失败.*从「工作流」页开的.*用了 10 分/]);
+  await expect(history(page).getByRole('listitem')).toHaveText([/run_7.*等你答复/, /run_6.*完成.*会话「发版」开的/, /run_5.*失败.*从「工作流」页开的.*用了 10 分/]);
+  await expect(history(page)).not.toContainText('waiting');
   await history(page).getByRole('listitem').filter({ hasText: 'run_6' }).getByRole('button', { name: '打开' }).click();
   const result = conversation(page).locator('.run-result');
   await expect(result).toHaveText(/^结果齐了最后一次交接写好了，在 weekly.md。$/);

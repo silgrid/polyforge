@@ -11,11 +11,12 @@ import { errorText, failure, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
 import { copyRetiredDraft, migrateRetiredBuiltins, moveRetiredDraftChats } from './agent-retire.ts';
+import { agentAuthoringId } from './internal-session.ts';
 import { liaison, liaisonAgent, liaisonPicks } from './liaison-agent.ts';
 import type { SessionStore } from './store.ts';
 import { checkedText, createVersions, linesBetween, type Versions } from './versions.ts';
 
-export { liaisonAgent };
+export { agentAuthoringId, liaisonAgent };
 
 /** `handoverSince`: when `handover` last changed. `duty`: the session on duty in each workspace; there while 长期值守 is on. */
 export type AgentSettings = {
@@ -70,7 +71,6 @@ const reusableAgentId = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 
 export const maxAgentRequestBytes = 256 * 1024;
 
-export const agentAuthoringId = 'authoring';
 const officials: Official[] = [liaison];
 export const officialOf = (id: unknown) => officials.find(agent => agent.id === id);
 

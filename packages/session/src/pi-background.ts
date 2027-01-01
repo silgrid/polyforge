@@ -3,10 +3,11 @@ import { open, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { object as record } from '@polyforge/contract';
 import type { HarnessPicks } from '@polyforge/contract';
-import { failure } from '@polyforge/kernel';
+import { errorText, failure } from '@polyforge/kernel';
 import { refused } from './errors.ts';
 import type { Data } from './errors.ts';
-import { isPathSegment, polyforgeDataRoot, procStartTime, wholeCharacters } from './pi-extensions/common.ts';
+import { isPathSegment, polyforgeDataRoot, procStartTime, sameProcess, wholeCharacters } from './pi-extensions/common.ts';
+import { killGroup } from './runtime/proc/cleanup.ts';
 import { modelLabel, projectMessage } from './store.ts';
 import { toolArgs } from './tool-projection.ts';
 
@@ -71,10 +72,43 @@ export async function stopPiBackground(sessionId: string, taskId: string, kind: 
   catch { throw refused(409, '任务的进程已不在，未发送停止信号。'); }
 }
 
+export async function stopAllPiBackground(
+  sessionId: string,
+  home?: string,
+  stopGroup: (pgid: number, boundMs: number) => Promise<void> = killGroup,
+): Promise<string[]> {
+  if (!isPathSegment(sessionId)) return [];
+  const root = polyforgeDataRoot(home);
+  const failures: string[] = [];
+  const kinds = [
+    ['bg-tasks', 'task.json', 'wrapperPid', 'wrapperStart'],
+    ['subagents', 'agent.json', 'childPid', 'childStart'],
+  ] as const;
+  for (const [kind, file, pidKey, startKey] of kinds) {
+    const dir = join(root, kind, sessionId);
+    const ids = await readdir(dir).catch(() => []);
+    for (const id of ids) {
+      if (!isPathSegment(id)) continue;
+      const data = await readRecord(join(dir, id, file));
+      if (!data || data.sessionId !== sessionId) continue;
+      const pid = data[pidKey];
+      const start = data[startKey];
+      if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 1) continue;
+      if (typeof start !== 'number' || !sameProcess(pid, start)) continue;
+      try {
+        await stopGroup(pid, 2_000);
+      } catch (err) {
+        failures.push(`${kind}/${id} (pid ${pid}): ${errorText(err)}`);
+      }
+    }
+  }
+  return failures;
+}
+
 /** Only once the session's Pi has exited: its session_shutdown may still write. */
-export async function removePiBackground(sessionId: string): Promise<void> {
+export async function removePiBackground(sessionId: string, home?: string): Promise<void> {
   if (!isPathSegment(sessionId)) return;
-  const root = polyforgeDataRoot();
+  const root = polyforgeDataRoot(home);
   await Promise.all((['bg-tasks', 'subagents'] as const).map(kind =>
     rm(join(root, kind, sessionId), { recursive: true, force: true }).catch(() => {})));
 }

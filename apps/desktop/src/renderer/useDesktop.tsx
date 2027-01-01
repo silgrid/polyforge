@@ -399,7 +399,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     const { id } = row;
     dispatchPanes({ type: 'close-tab', pane, id });
     dropComposer(id);
-    for (const item of sendQueue().list(id)) sendQueue().remove(id, item.requestId);
     for (const path of filesOnlyIn(row)) fileEdits.discard(path);
     if (connection && known(id)) void deleteUnused(connection.key, row);
   }
@@ -623,6 +622,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   }, [composers, handedOver]);
 
   function dropComposer(id: string) {
+    for (const item of sendQueue().list(id)) sendQueue().remove(id, item.requestId);
     setComposers(current => {
       if (!current?.sessions.has(id)) return current;
       const sessions = new Map(current.sessions);
@@ -934,7 +934,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     groupLabel: (row: Session) => groupLabel(row, registered), placeLabel: (row: Session) => placeLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, jobLabels, filesVisible, filePlaces, fileRoots, filesKey,
     openInFiles, referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, pickable,
-    updateSessionComposer, moveDraft, openHostDialog, signIn, addedWorkspace, contextCwd, closeMobileNav, setPanel, openPanel, togglePanel, closePanel,
+    updateSessionComposer, dropComposer, moveDraft, openHostDialog, signIn, addedWorkspace, contextCwd, closeMobileNav, setPanel, openPanel, togglePanel, closePanel,
     previewOrigin, resizeSidebar, configure, closeConnect, readList, eraseSession, recordFork, forkFrom, handOver, continueSession,
     switchHarness, dispatchFromPanes, closing, closeBlank };
 }

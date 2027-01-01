@@ -78,7 +78,46 @@ test('a run returned to its draft is a draft, a finished old run makes no card, 
   assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: { waiting: false } }),
     deriveCardStatus({ aiStatus: 'ready', ready: { workflow: false, waitsOnOwner: true, read: true, blockers: [] } }),
     deriveCardStatus({ aiStatus: 'needs_owner' }), deriveCardStatus({ aiStatus: 'parked' })],
-  [{ status: 'paused', group: 'running' }, { status: 'queued', group: 'queue' },
+  [undefined, { status: 'queued', group: 'queue' },
     { status: 'awaiting_check', group: 'queue', reason: '已经做完，等你核对；核对通过后关工单' },
     { status: 'awaiting_analysis', group: 'queue' }, { status: 'parked', group: 'waiting' }]);
+});
+
+test('localRunFacts reports frozen workflow name, version, step rank, total steps, rework rewind and preparing state', () => {
+  const multiLane = {
+    project: 'p', slug: 'p#9',
+    lane_version: '20270101.2',
+    lane_pin: { source: 'workspace', name: 'custom-dev', version: 0, hash: `sha256:${'a'.repeat(64)}` },
+    header: { lane: 'custom-dev', max_rework: 2, steps: [{ id: 'build', run: 'session' }, { id: 'review', run: 'session' }, { id: 'verify', run: 'session' }] },
+  };
+  const opened: LedgerEntry = { seq: 1, at: '2026-01-01T00:00:00Z', change: { kind: 'run.opened', lane: multiLane, settings: {} } };
+  const play = (...changes: Change[]) => {
+    const ledger: LedgerEntry[] = [opened];
+    let run = project('wi_9', undefined, opened);
+    changes.forEach((change, index) => {
+      const entry = { seq: index + 2, at: '2026-01-01T00:00:01Z', change };
+      run = project('wi_9', run, entry);
+      ledger.push(entry);
+    });
+    return localRunFacts(run!, ledger, { claimed: true, projectMapped: true, openerName: '定时巡检' });
+  };
+  const preparing = play();
+  assert.deepEqual([preparing.workflow, preparing.workflowVersion, preparing.step, preparing.stepIndex, preparing.stepCount, preparing.openerName],
+    ['custom-dev', '20270101.2', undefined, undefined, 3, '定时巡检']);
+  const skippedToThird = play(
+    { kind: 'step.started', step: 'build', session: 's1' },
+    { kind: 'step.handed_off', session: 's1' },
+    { kind: 'decision', action: 'next', target: 'verify', why: 'skip review' },
+    { kind: 'step.started', step: 'verify', session: 's2' },
+  );
+  assert.deepEqual([skippedToThird.step, skippedToThird.stepIndex, skippedToThird.stepCount], ['verify', 3, 3]);
+  const rewound = play(
+    { kind: 'step.started', step: 'build', session: 's1' },
+    { kind: 'step.handed_off', session: 's1' },
+    { kind: 'decision', action: 'next', target: 'verify', why: 'skip review' },
+    { kind: 'step.started', step: 'verify', session: 's2' },
+    { kind: 'step.handed_off', session: 's2' },
+    { kind: 'decision', action: 'rework', target: 'build', why: 'fix' },
+  );
+  assert.deepEqual([rewound.step, rewound.stepIndex, rewound.stepCount], ['build', 1, 3]);
 });

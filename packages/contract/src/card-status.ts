@@ -38,11 +38,12 @@ export const displayStatusReads: Readonly<Record<WorkItemDisplayStatus, readonly
 export type QuotaWait = { step: string; until: string };
 export type LocalRunFacts = {
   wi: string; project: string; slug?: string;
+  workflow?: string; workflowVersion?: string; stepIndex?: number; stepCount?: number;
   status: 'active' | 'needs_owner' | 'done' | 'fail';
   awaiting: 'butler' | 'session' | 'tool' | 'owner' | null;
   returnedToDraft: boolean; claimed: boolean; ownerPaused: boolean;
   stuck?: boolean;
-  unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string; opener?: string;
+  unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string; opener?: string; openerName?: string;
   gated?: boolean;
   quota?: QuotaWait;
   butler?: { state: string; reason?: string; sessionId?: string };
@@ -95,6 +96,7 @@ function readyState({ workflow, waitsOnOwner, closed, blockers, read, listed, un
   return { status: 'ready', group: 'queue', ...(held ? { reason: held } : {}) };
 }
 export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined {
+  if (facts.manualState) return undefined;
   const run = facts.run;
   const local = run && !run.returnedToDraft && (run.claimed || facts.aiStatus === 'paused' || facts.aiStatus === 'parked');
   if (local && run) {
@@ -119,8 +121,6 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
     }
     if (run.status === 'active') return { status: 'running', group: 'running', ...(run.gated ? { reason: '等全套门禁跑完' } : {}), ...(run.quota ? { quota: run.quota } : {}) };
   }
-  if (facts.manualState === 'executing') return { status: 'running', group: 'running' };
-  if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };
   const unstarted = facts.ready !== undefined || facts.aiStatus === 'draft'
     || facts.aiStatus === 'needs_owner' || facts.aiStatus === 'ready';
   if (facts.missingWorkflow && unstarted && !facts.submitted?.claimed) {
@@ -143,6 +143,8 @@ export function deriveWorkItemState(facts: CardStatusFacts): { status: WorkItemD
     const reason = card.reason ?? (card.status === 'queued' ? facts.submitted?.waiting ? '等空位' : '正在开跑' : undefined);
     return { status: card.status, ...(reason ? { reason } : {}) };
   }
+  if (facts.manualState === 'executing') return { status: 'running' };
+  if (facts.manualState === 'paused') return { status: 'paused' };
   switch (facts.aiStatus) {
     case 'ready': case 'running': case 'paused': case 'parked': case 'wrapping': case 'done': case 'canceled': case 'failed':
       return { status: facts.aiStatus };

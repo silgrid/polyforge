@@ -186,10 +186,18 @@ already read the file; Claude Code, Antigravity and Codex through the step brief
 once). A ticket step also reads each repository's own rules (`repos/<repo>/AGENTS.md`, else `CLAUDE.md`) as directed by its opening, while a standalone workflow step has no repositories and receives only generic working principles (`principles.md`) and `run-step.md`. The global `AGENTS.md` in Settings is
 for interactive sessions and is not read by Pi/Claude/Codex steps or tasks, while
 Antigravity's shared HOME makes `~/.gemini/AGENTS.md` visible to its steps too. The agent uses its own shell with a
-restricted environment. A tool step calls sync, publish or merge directly.
-A [script step](reference/workflow-contract.md#your-own-script) has no agent either: the host runs a TypeScript
-file of the lane and hands off what it returns.
-If sync needs help with a conflict, the butler can open its conflict brief
+restricted environment. A tool step (`tool:<name>`) runs a registered action:
+tickets register inline `sync`, `publish` and `merge` actions that return
+directly, while background actions are dispatched with `pf agent start --role step`
+and wake the butler on `tool.done`.
+A [script step](reference/workflow-contract.md#your-own-script) has no agent either: the host resolves its declared
+`inputs`, runs a TypeScript file of the lane with `record()` for command
+evidence and `call()` for declared non-exclusive actions (with no step token,
+so `pf` refuses calls without `PF_STEP_TOKEN`), verifies `owes` when it returns
+`done`, and writes a `synthetic: true` step row that satisfies
+`{evidence: <step>}` without counting as commit verification proof before a
+merge.
+If an action declared with `brief` (such as `tool:sync`) needs help, the butler can open its brief
 as a session.
 
 ### Result delivery
@@ -325,16 +333,26 @@ also carries a `## 已定对照` section mapping each of their items to the unit
 that carries it, or to a stated reason for not taking it. If plan confirmation
 is required, seek approval first (the park comes before its first test, and
 review blocks a build that took the plan without one). Review checks
-the plan and the evidence in a fresh session. After sync, verify obtains
-`pf step plan --tier light`; the change analysis's listed tests run beside
-the plan, add-only, under the analysis's supplement cap. Incomplete scope
-can require full verification. A matching label on a different command
-does not discharge the plan.
+the plan and the evidence in a fresh session (with `fields` restricting
+`verdict` to `merge` or `redo`). After sync, `verify` runs as a script
+(`scripts/verify.ts`) calling the ticket `checks` action for the light tier;
+the change analysis's listed tests and ordinary acceptance commands (`file`
+and `marker` optional, checked when given) run beside the plan, add-only,
+under the analysis's supplement cap. Checks run in plan order by phase and
+heavy/exclusive boundaries, with light checks inside the same segment running
+up to 4 in parallel while keeping same-group checks serial. Incomplete scope
+can require full verification. A matching label on a different command does
+not discharge the plan.
 
-If a command fails, compare both runs on the same head before calling it
-flaky. To claim it was already red, reproduce the same failure on the
-baseline. Only the owner can accept a red result: keep the message ID and
-cite both the permission and the affected evidence in the decision.
+When a command fails, the `verify` script reruns it alone once before the next
+segment starts and checks both evidence versions so only a same-head pass
+counts as flaky; a second flake of the same check on the same ticket is a real
+red (rounds interrupted by a host restart do not count). Only when `verify` finishes with red checks
+does the butler dispatch the `diagnose` session step to attribute the failure
+(rework to `build`, reproduce a pre-existing failure on an isolated baseline
+worktree, or ask the owner). Only the owner can accept a red result: keep the
+message ID and cite both the permission and the affected evidence in the
+decision.
 
 ### Landed, awaiting the full gate
 

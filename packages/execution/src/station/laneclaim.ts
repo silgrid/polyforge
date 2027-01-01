@@ -1,16 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import type { LaneHeader, LanePin } from '@polyforge/contract';
+import { TICKET_ACTIONS, type LaneActionMeta, type LaneHeader, type LanePin } from '@polyforge/contract';
 import { ERROR_CODES, type api } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import { asPfError, PfError, writeAsync } from '@polyforge/kernel';
 import type { freezeSettings } from '@polyforge/workspace';
-import { LaneError } from '@polyforge/workflow/host';
+import { checkStepActions, LaneError } from '@polyforge/workflow/host';
 import { placeCapsule } from '../guard/index.ts';
 import { adoption } from './adopt.ts';
 
-interface Frozen { header: LaneHeader; pin: LanePin }
+interface Frozen { header: LaneHeader; pin: LanePin; versionLabel?: string }
 interface Lanes {
   read(name: string, pin?: LanePin): Promise<Frozen>;
   snapshot(name: string, dir: string, pin?: LanePin): Promise<Frozen>;
@@ -26,12 +26,14 @@ export interface LaneClaimOptions {
   lanes: Lanes;
   contentFactsOf(content: string): api.ContentFacts;
   settings(item: api.WorkItem): Settings | Promise<Settings>;
+  actions?(): Readonly<Record<string, LaneActionMeta>>;
   repos?(item: api.WorkItem, claim: api.SessionClaim, signal?: AbortSignal): ClaimRepo[] | Promise<ClaimRepo[]>;
 }
 interface Intent {
   session: string;
   project: string;
   pin: LanePin;
+  version?: string;
   settings: Settings;
 }
 
@@ -75,7 +77,7 @@ export function laneClaims(options: LaneClaimOptions) {
     const missingLane = () => new PfError(ERROR_CODES.ErrDaemonWorkspaceYaml,
       `WFC-123 the work item's lane ${name} is not in this daemon's lane set; nothing is claimed — ` +
       (requested ? 'restore the pinned lane' : 're-bind the queued work item to a lane it has (pf file edit <wi> --bundle <lane>)'));
-    const { header, pin } = await kept(item.id, requested) ?? await lanes.read(name, requested).catch((err: NodeJS.ErrnoException) => {
+    const readLane = () => lanes.read(name, requested).catch((err: NodeJS.ErrnoException) => {
       if (requested?.source === 'registry') throw err;
       if (err instanceof LaneError && err.code === 'lane-not-found') {
         if (requested) {
@@ -89,12 +91,14 @@ export function laneClaims(options: LaneClaimOptions) {
       if (basename(dir) !== name || lstatSync(dir, { throwIfNoEntry: false })) throw err;
       throw missingLane();
     });
+    const { header, pin, versionLabel } = await kept(item.id, requested) ?? await readLane();
+    checkStepActions(header.steps, options.actions?.() ?? TICKET_ACTIONS);
     if (!adopted && header.acceptance !== 'none') {
       const facts = options.contentFactsOf(item.content ?? '');
       const issue = !facts.acceptance ? 'missing acceptance' : !facts.analysis ? 'missing analysis' : '';
       if (issue) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${item.slug || item.id}: ${issue}`);
     }
-    return { header, pin };
+    return { header, pin, ...(versionLabel ? { versionLabel } : {}) };
   }
 
   async function submit(ref: string, explicit?: readonly string[] | null) {
@@ -111,7 +115,7 @@ export function laneClaims(options: LaneClaimOptions) {
     const item = await hub.getWorkItem(wi);
     if (item.id !== wi) throw new Error('Claim requires a canonical work item id');
     const { project } = item;
-    const { pin } = await prepare(item);
+    const { pin, versionLabel } = await prepare(item);
     const settings = structuredClone(await options.settings(item));
     if (existsSync(models(wi))) {
       settings.models = JSON.parse(readFileSync(models(wi), 'utf8'));
@@ -119,8 +123,9 @@ export function laneClaims(options: LaneClaimOptions) {
     }
     placeCapsule(root, options.workspace(project), item);
     // Freeze before the CAS: a lost reply must not leave a held ticket dependent on mutable briefs.
-    if (!await kept(wi, pin)) await lanes.snapshot(pin.name, join(root, wi, 'lane'), pin);
-    const pending = { project, settings, pin, session: randomBytes(32).toString('hex') };
+    const frozen = await kept(wi, pin) ?? await lanes.snapshot(pin.name, join(root, wi, 'lane'), pin);
+    const version = versionLabel ?? frozen.versionLabel;
+    const pending = { project, settings, pin, ...(version && { version }), session: randomBytes(32).toString('hex') };
     await writeAsync(file(wi), Buffer.from(JSON.stringify(pending)), 0o600);
     return pending;
   }
@@ -152,7 +157,8 @@ export function laneClaims(options: LaneClaimOptions) {
     if (!pending || pending.pin.name !== name || (project && pending.project !== project)) throw new Error('Claim snapshot mismatch');
     match(pending.pin, pin);
     const frozen = await lanes.frozen(destination, pending.pin);
-    return { header: frozen.header, pin: frozen.pin };
+    const versionLabel = pending.version ?? frozen.versionLabel;
+    return { header: frozen.header, pin: frozen.pin, ...(versionLabel ? { versionLabel } : {}) };
   }
 
   async function pin(wi: string, frozen: LanePin) {

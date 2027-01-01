@@ -1,4 +1,4 @@
-import { terminalWorkItemStatuses, workflowLabel, workItemDisplayStatuses } from '@polyforge/contract';
+import { sessionLane, terminalWorkItemStatuses, workedBySession, workflowLabel, workItemDisplayStatuses } from '@polyforge/contract';
 import { itemChatDraft, plainType, types, workType } from './work-item-meta.ts';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -6,9 +6,7 @@ import { createPortal } from 'react-dom';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import { defaultWorkflow, errorText } from '@polyforge/contract';
 import { JiraIssue, Note, WorkAutoRecords, WorkBody, WorkRunNotes } from './WorkDetails.tsx';
-import {
-  runningTask, taskElapsed, validWorkItem, workListing, workRow,
-} from '@polyforge/contract';
+import { runningTask, taskElapsed, validWorkItem, workListing, workRow } from '@polyforge/contract';
 import type { TicketBrief, WorkListing, WorkRow } from '@polyforge/contract';
 import { dateMinute, formatDuration, isLaneBuiltin, laneLibraryGroups, laneOptionLabel } from '@polyforge/ui/kit/browser';
 import { CheckboxSelect, ChoiceSelect, CommentThread, ListSearch } from '@polyforge/ui/kit/components';
@@ -170,7 +168,8 @@ function ItemDetail({ section, row, given, workspace, onList, onRead, onOpenRunn
   const task = section === 'tasks';
   const watchable = !task && validWorkItem(item.id);
   const status = rowStatus(item, task);
-  const canOpen = onOpenRunning && watchable && activeStatus(item.status);
+  const heldBySession = workedBySession(item.bundle) || item.currentStep === sessionLane;
+  const canOpen = onOpenRunning && watchable && activeStatus(item.status) && !heldBySession;
   const steps = watchable && runView;
   const report = task ? item.content || item.summary || row.summary : undefined;
   const updatedAt = item.updatedAt ?? row.updatedAt;

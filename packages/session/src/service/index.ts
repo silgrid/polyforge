@@ -123,6 +123,8 @@ export function sessions(options: SessionOptions) {
     stopListeners: pages.stopListeners,
     drainListeners: pages.drainListeners,
     retryEventDelivery: pages.retryEventDelivery,
+    cleanupTryouts: pages.cleanupTryouts,
+    closeTryouts: pages.closeTryouts,
     running: pages.running,
     hasAccess: (id: string, access: PresetId = 'allow-all') => sameAccess(session(id).access ?? allowAll, presets[access]),
     patch: pages.patch, erase: pages.erase, background: pages.background, worktrees: pages.worktrees, command: pages.command,

@@ -105,6 +105,22 @@ export const SKILL_DRAFT_RULES = [
   '3. 保存只由用户在页面上点「保存」，你没有保存的办法，不要说已经保存。',
 ].join('\n');
 
+export function projectPromptSuffix(project?: string): string {
+  if (!project) return '';
+  const [hub, ...name] = project.split('/');
+  return `\n\n这次做的项目：${name.join('/')}（AIHub：${hub}）。用户没说别的，就按它来；pf 命令要写项目时用它。`;
+}
+
+export function skillTryoutPrompt(skill: { name: string; slug?: string; when?: string; text: string }): string {
+  const title = skill.slug ? `${skill.name}（${skill.slug}）` : skill.name;
+  const lines = [
+    `这是技能「${title}」的试用会话。下面的技能正文是未保存的草稿；本会话中直接按这份草稿执行。`,
+    '如果本机技能目录里已经有同名的已保存版本，以这里给出的草稿正文为准，不要再去读或沿用已保存的旧版本。',
+    ...(skill.when?.trim() ? [`适用场景：${skill.when.trim()}`] : []),
+  ];
+  return `${lines.join('\n')}\n\n${skill.text}`;
+}
+
 /** Pi reads this argument as a file name first, so the rules come first and the prompt is never an argument of its own. */
 export function sessionRules(kind?: 'butler' | 'workflow', agentPrompt?: string, session = SESSION_RULES, agents: RuntimeInput['agents'] = [], carried?: string): string {
   const listed = agents.map(({ id, name, note, models }) => `\n   - \`${id}\` ${name}${models?.length ? ` [${models[0]!.harness}]` : ''}${note && `: ${note}`}`);

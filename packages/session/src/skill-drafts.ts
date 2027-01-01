@@ -6,10 +6,11 @@ import { failure, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { SKILL_DRAFT_RULES } from './adapters/session-rules.ts';
 import { born, draftNamed, namesIn, parseObject, textIn, unreadable } from './draft-files.ts';
+import { skillAuthoringId } from './internal-session.ts';
 import { checkedText, type Versions } from './versions.ts';
 
 export const skillAuthoring: Agent = {
-  id: 'skill-authoring', builtin: true, name: '编辑技能', note: '', prompt: SKILL_DRAFT_RULES, public: false,
+  id: skillAuthoringId, builtin: true, name: '编辑技能', note: '', prompt: SKILL_DRAFT_RULES, public: false,
 };
 export const skillDraftRoot = (state: string) => join(state, 'skill-drafts');
 
@@ -178,4 +179,40 @@ export function createSkillDrafts(state: string, versions: SkillVersionOps) {
   const remove = (id: string) => rmSync(dir(id), { recursive: true });
 
   return { home, dir, ids, read, readFresh, open, openFresh, write, prepareExistingSave, prepareFreshSave, remove };
+}
+
+export function tryoutSkillFrom(
+  id: string,
+  draft: SkillDraft,
+  entry: { kind: 'builtin' | 'custom'; id: string } | { kind: 'fresh' },
+  shipped: readonly { id: string; name: string; when: string; fixed?: string }[],
+): { id: string; slug?: string; name: string; when?: string; text: string } {
+  if (draft.problem) throw unreadable(draft.problem);
+  if (!draft.text.trim()) throw failure(400, '技能正文还是空的，写好以后再试用。');
+  const built = entry.kind === 'builtin' ? shipped.find(item => item.id === entry.id) : undefined;
+  const name = built?.name ?? (draft.name?.trim() || '未命名');
+  const slug = entry.kind === 'fresh' ? (draft.slug?.trim() || undefined) : entry.id;
+  const when = built?.when ?? (draft.when?.trim() || undefined);
+  return { id, ...(slug && { slug }), name, ...(when && { when }), text: draft.text };
+}
+
+export function readSkillForTryout<K extends Versions<SkillText>>(
+  id: string,
+  deps: {
+    drafts: ReturnType<typeof createSkillDrafts>;
+    shipped: readonly { id: string; name: string; when: string; fixed?: string }[];
+    load(): Record<string, K>;
+    kindOf(saved: Record<string, K>, id: unknown): { kind: 'builtin' | 'custom'; id: string } | { kind: 'fresh' };
+    inUse(kept: K): SkillInUse;
+  },
+) {
+  deps.drafts.dir(id);
+  const fixed = deps.shipped.find(entry => entry.id === id)?.fixed;
+  if (fixed) throw failure(409, fixed);
+  const saved = deps.load();
+  const entry = deps.kindOf(saved, id);
+  const draft = entry.kind === 'fresh'
+    ? deps.drafts.readFresh(id)
+    : deps.drafts.read(id, saved[entry.id]!, deps.inUse(saved[entry.id]!), entry.kind === 'builtin');
+  return tryoutSkillFrom(id, draft, entry, deps.shipped);
 }

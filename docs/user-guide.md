@@ -240,6 +240,7 @@ to any other.
   written as it is. 「放弃修改」 keeps it; 「丢弃」 on an agent never saved deletes it, and so does deleting the agent, with its versions.
   Do not type in one draft on two devices at once: the later text replaces the earlier.
   The conversation can go on with another Harness, as [any session can](#changing-the-harness-of-a-session); that changes nothing in the agent.
+  Before saving, press 「试用」 (every agent except the liaison) and pick a workspace and project to test the unsaved draft in a real session right inside the editor — using the draft's prompt, opening message, models and permissions without carrying over 「长期值守」 or 「公开」. Tryout sessions act in the chosen workspace and use quota, stay off all session lists, the dashboard and sharing, cannot start other agents, prompt 「内容已修改，重新试用」 after further edits, and are deleted when closed, saved, dropped, deleted or on host restart.
 - **Let it start by itself.** An agent of your own can have an 开场消息: 「开始会话」 sends it
   as your first message once you pick a project. Write one for every project, and another
   for a project that needs its own. Without one the agent waits for you to speak.
@@ -416,7 +417,7 @@ Claude Code, Pi, Codex and Antigravity share the six that come with the host as 
 - **Change or create one.** 聊票, 写工作流, 写智能体, 写技能 and 写自动化 have 「编辑」, and 「新建技能」 creates a skill of
   your own with a display name, a fixed call name (lowercase letters, digits and hyphens), 「什么时候用」 and the body. As with
   an agent, you talk to the AI on the left and see the text on the right, or write there yourself; on a phone they are two tabs.
-  Nothing counts until you press 「保存」. What you leave is under 「未保存」 at the top of the page. The conversation can go on
+  Nothing counts until you press 「保存」. Before saving, press 「试用」 to test the unsaved skill body in a real session inside the editor (choosing a workspace, project and Harness; the body is injected into the session prompt with precedence over any saved copy, so tryout tests the skill's effect rather than automatic triggering, and deletes itself when closed, saved, dropped, deleted or on restart). What you leave is under 「未保存」 at the top of the page. The conversation can go on
   with another Harness here too. A skill of your own can be deleted once confirmed (removing its history and links that point to
   it while leaving any link you replaced alone).
 - **What stays.** On a built-in skill, the name and 「什么时候用」 always follow the official ones: the AI finds the skill by them.
@@ -762,7 +763,7 @@ How the numbers work:
   session, ad-hoc Harness-only, timer or liaison). Handover chains count as one
   run (start time and starter from the head; state and result from the tail;
   worked duration summed across the chain). Main sessions, workflow steps,
-  ticket butlers and draft-editing sessions are excluded.
+  ticket butlers, draft-editing sessions and tryout sessions are excluded.
 - **Interrupted turns**: everywhere on the dashboard, a turn left without an
   end line (for example after a host crash) is marked 「已中断」 — it is
   never counted as 「运行中」 and adds no duration.

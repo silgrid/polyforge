@@ -2,7 +2,9 @@ import { harnessLabel } from '@polyforge/contract';
 import type { Agent, Session, ShareOrigin, Workspace } from '@polyforge/contract';
 import { filterSessions } from '../../kit/session-filter.ts';
 import type { SessionFilter } from '../../kit/session-filter.ts';
+import { projectsIn } from '../../kit/menu.ts';
 import type { ActivityOf } from '../session-activity.ts';
+export { projectsIn };
 
 export function heirOf(sessions: readonly Session[], id: string): string {
   const next = sessions.find(row => row.id === id)?.handedTo;
@@ -48,8 +50,6 @@ export function groupLabel(row: Session, workspaces: readonly Workspace[]) {
   return row.deletedWorkspace ? `${row.deletedWorkspace}（${removedWorkspaceLabel}）` : directoryLabel(row.cwd);
 }
 
-export const projectsIn = ({ bindings }: Workspace) =>
-  bindings.flatMap(({ profile, projects }) => projects.map(name => ({ key: `${profile}/${name}`, name })));
 export const projectName = (key: string) => key.slice(key.indexOf('/') + 1);
 export function projectOf(row: Session, workspaces: readonly Workspace[]) {
   const bound = workspaces.filter(item => item.path === row.workspace).flatMap(projectsIn);

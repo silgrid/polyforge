@@ -35,9 +35,11 @@ write to each other: one whose turn has not come is woken by the letter and may 
   a run may not.
 - **What it is asked**: `--text` stands in the opening of the session that runs it and of every step.
 - **Whose settings**: `--project <name>` or `<AIHub>/<name>` when the workspace has several; `--param` wins over them.
-- **What needs a ticket**: a `tool:` step, `branch`, a `hub` with verbs, and `plan-fast`,
+- **What needs a ticket**: an unregistered `tool:` step, `branch`, a `hub` with verbs, and `plan-fast`,
   `plan-light` or `plan-full` evidence. `start` names every such field at once and creates
-  nothing; use `pf submit`. Other evidence is recorded with `pf step run --label <label> -- <command>`.
+  nothing; use `pf submit`. Script steps declaring `actions` that are not provided by this run or
+  that are exclusive (`alone: true`) are also refused before anything is created. Other evidence is
+  recorded with `pf step run --label <label> -- <command>` or a script's `record()`.
   `exclusive` means one run of that lane at a time in a workspace.
 - **A question** is for the user and is sent to no session: the run waits, `status` shows what it asks,
   and `continue <run> --text "<the user's answer>"` takes it on with the answer. The user can also open the

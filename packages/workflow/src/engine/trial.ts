@@ -14,6 +14,7 @@ import { parseTrial, type TrialData, type TrialFlags, type TrialItem, type Trial
 import { check } from './check.ts';
 import { checkDone } from './done.ts';
 import { Guard } from './guard.ts';
+import { checkScriptOwes } from './inputs.ts';
 import { append, checkHandoff, handoff, stamp, type HandoffInput } from './records.ts';
 import { freezeHeader } from './snapshot.ts';
 import { Slots } from './slots.ts';
@@ -80,12 +81,9 @@ function putFile(root: string, path: string, text: string) {
 function makeGuard(root: string) {
   return new Guard({
     root, hub: TRIAL_ID, bus: { publish() {} }, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
-    stepTimeoutMs: 3_600_000, stop: async () => {}, pendingwrites: { enqueue: async () => {} }, sessionMessages: () => [],
+    stepTimeoutMs: 3_600_000, stop: async () => {}, sessionMessages: () => [],
   }, {
     dir: runId => runDir(root, runId),
-    copy: () => undefined,
-    unreachable: () => false,
-    landing: () => ({ queues: () => false, async leave() {}, async recover() {} }),
     apart: () => undefined,
   });
 }
@@ -115,17 +113,20 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
   const owed = (step.owes ?? []).map(oweKey).filter(key => !says.missing?.includes(key));
   const names = (kind: string) => owed.filter(key => key.startsWith(`${kind}:`)).map(key => key.slice(kind.length + 1));
   for (const file of names('file')) putFile(dir, file, file.endsWith('.json') ? '{}' : 'trial\n');
-  const red = script && says.status ? [step.id] : says.red ?? [];
-  for (const label of new Set([...script ? [step.id] : names('evidence'), ...red])) {
+  const red = new Set(says.red ?? []);
+  const recorded = new Set([...names('evidence'), ...red]);
+  for (const label of recorded) {
     const planned = await state.evidenceCommands?.(run, dir, step.id, label);
     const commands = planned?.length ? planned : [{ argv: ['true'], cwd: state.cwd ?? dir }];
+    const synthetic = Boolean(script && label === step.id && !planned?.length);
     for (const { argv, cwd } of commands) {
-      const failed = red.includes(label);
+      const failed = red.has(label) || (script && label === step.id && Boolean(says.status));
       append(join(dir, 'evidence.jsonl'), {
         id: `${step.id}@${run.round}`,
         ...stamp(run, now),
         ...(!script && { session }),
         label,
+        ...(synthetic && { synthetic: true }),
         ...state.evidenceExtra,
         argv,
         cwd,
@@ -133,6 +134,20 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
         passed: !failed,
       });
     }
+  }
+  if (script && !recorded.has(step.id) && !says.missing?.includes(`evidence:${step.id}`)) {
+    const failed = Boolean(says.status) || red.size > 0;
+    append(join(dir, 'evidence.jsonl'), {
+      id: `${step.id}@${run.round}`,
+      ...stamp(run, now),
+      label: step.id,
+      synthetic: true,
+      ...state.evidenceExtra,
+      argv: ['true'],
+      cwd: state.cwd ?? dir,
+      exit: failed ? 1 : 0,
+      passed: !failed,
+    });
   }
   const fieldValue = parts.defaultField ?? defaultFieldValue;
   const fields = { ...Object.fromEntries(names('handoff').map(name => [name, fieldValue(step, name)])), ...says.handoff };
@@ -159,7 +174,16 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
   if (says.status) return true;
   const short = (await check(state, guard.get(TRIAL_ID), guard.ledger(TRIAL_ID), dir, step.id))
     .filter(({ status }) => status !== 'ok').map(({ owe }) => owe);
-  return !short.length || stop('extra', `${step.id} 少交了 ${short.join('、')}，启动智能体按手册会退回去补`);
+  if (short.length) return stop('extra', `${step.id} 少交了 ${short.join('、')}，启动智能体按手册会退回去补`);
+  if (script) {
+    const bad = await checkScriptOwes(guard.get(TRIAL_ID), dir, step, read, {
+      current: now,
+      rowVersion: state.rowVersion,
+      checkOwe: state.checkOwe,
+    });
+    if (bad.length) return stop('engine', ...bad);
+  }
+  return true;
 }
 
 async function walk(

@@ -6,7 +6,8 @@ export function eventTurn(turn?: { sendId?: string }, session?: { doing?: string
   return isEventSendId(turn?.sendId) || (session?.doing !== undefined && readLetter(session.doing)?.source === 'event');
 }
 
-export function switchRefusal({ kind, dispatch, startedBy }: Session): string | undefined {
+export function switchRefusal({ kind, dispatch, startedBy, tryout }: Session): string | undefined {
+  if (tryout) return '试用会话请换完 Harness 后重新试用。';
   if (kind === 'butler' || dispatch) return '它用哪个 Harness 写在工作流里，这里不能换。';
   if (startedBy) return '这个会话是派出来的，不能换 Harness。';
   return undefined;
@@ -26,7 +27,8 @@ export function workflowRefusal({ kind, startedBy, turnWord }: Session): string 
   return undefined;
 }
 
-export function startRefusal({ kind, agent, startedBy }: Session): string | undefined {
+export function startRefusal({ kind, agent, startedBy, tryout }: Session): string | undefined {
+  if (tryout) return '试用会话不能派别的智能体。';
   if (kind === 'butler') return '这里的活由工作流派，不能另派智能体。';
   if (startedBy) return '这个会话是别的会话派出来的，不能再派别人。自己做，或者在回答里写明要派什么。';
   if (agent?.id === liaisonAgent) return '联络员不开新会话。留给用户，告诉他要做什么。';

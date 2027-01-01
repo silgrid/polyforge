@@ -1,8 +1,9 @@
 import {
-  LANE_AGENT_FILE, TICKET_ACTIONS, TICKET_EVIDENCE, errorText, scriptOf,
+  LANE_AGENT_FILE, TICKET_ACTIONS, TICKET_EVIDENCE, TICKET_LANE_FIELDS, errorText, scriptOf,
   type LaneActionMeta, type LaneAgent, type LaneFiles, type LaneHeader, type LaneOwe, type LaneRead, type LaneStep,
 } from '@polyforge/contract';
-import { oweKey, parseAgent, splitHead } from '@polyforge/workflow/model';
+import { oweKey, parseAgent, parseHeader, splitHead } from '@polyforge/workflow/model';
+import { budgetText } from '../kit/format.ts';
 import { HttpError } from '../kit/requests/index.ts';
 export function versionText(value: string | undefined) {
   if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
@@ -42,6 +43,15 @@ export function briefFiles(files: LaneFiles): LaneFiles {
   const out: LaneFiles = {};
   for (const [path, content] of Object.entries(files)) if (path !== 'LANE.md' && path !== LANE_AGENT_FILE) out[path] = content;
   return out;
+}
+export function workflowHasScripts(files: LaneFiles): boolean {
+  const lane = files['LANE.md'];
+  if (!lane) return false;
+  try {
+    return parseHeader(lane, undefined, TICKET_LANE_FIELDS).steps.some(step => Boolean(scriptOf(step)));
+  } catch {
+    return false;
+  }
 }
 export function runningConflict(error: unknown): boolean {
   return error instanceof HttpError && error.status === 409 && (/running/i.test(String(error.payload.code ?? '')) || /running session|会话.*(?:运行|回复)/i.test(errorText(error)));
@@ -115,7 +125,7 @@ function lineDiff(label: string, before: string, after: string) {
 }
 const stepInfo = (step: LaneStep, backLabel: string) => {
   const parts = [`执行 ${runText(step)}`];
-  if (step.budget) parts.push(`时限 ${step.budget}`);
+  if (step.budget) parts.push(`时限 ${budgetText(step.budget)}`);
   if (step.back?.length) parts.push(`${backLabel} ${step.back.join('、')}`);
   if (step.brief) parts.push(`说明路径 ${step.brief}`);
   const extra: Record<string, unknown> = { ...step };
@@ -151,7 +161,9 @@ export function diffContent(
     const left: Record<string, unknown> = { ...prev };
     const right: Record<string, unknown> = { ...step };
     if (prev.run !== step.run) parts.push(`执行 ${runText(prev)} → ${runText(step)}`);
-    if ((prev.budget ?? '') !== (step.budget ?? '')) parts.push(`时限 ${prev.budget || '主机默认'} → ${step.budget || '主机默认'}`);
+    if ((prev.budget ?? '') !== (step.budget ?? '')) {
+      parts.push(`时限 ${budgetText(prev.budget) || '主机默认'} → ${budgetText(step.budget) || '主机默认'}`);
+    }
     if ((prev.back ?? []).join(',') !== (step.back ?? []).join(',')) {
       parts.push(`${backLabel} ${prev.back?.join('、') || '无'} → ${step.back?.join('、') || '无'}`);
     }

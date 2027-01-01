@@ -273,7 +273,7 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
             {butlers.error && !butlers.view && <ListNote className="jobs-note" kind="error">无法读取启动智能体的提问：{butlers.error}</ListNote>}
             {panel === 'jobs' && failed}
             {cardGroups.map(({ value, label }) => value !== 'queue' && <CardGroup key={value} value={value} label={label} lines={shown(lines[value])} labels={labels}
-              pressed={phone ? undefined : row?.key ?? ''} expanded={detailRow?.key} onOpen={openLine} />)}
+              pressed={phone ? undefined : row?.key ?? ''} expanded={detailRow?.key} starter={ticketButler?.starter} onOpen={openLine} />)}
           </section>
           {conversation ? <TicketConversation key={row.key} row={row} asks={runAsks(butlers.view?.rows, row.profile, row.project, [row.wi, row.slug])}
             onAnswered={() => void reread()} onBack={phone ? back : undefined} onOpenWorkItem={onOpenWorkItem} ticketButler={ticketButler}

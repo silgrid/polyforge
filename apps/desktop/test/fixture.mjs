@@ -400,7 +400,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let settingsRead;
   let rows, streams, shellTerms, shellReattach, termSeq, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
   let skills, sharesHost, automationsFixture;
-  let agents, agentHistories, agentSerial, agentDrafts, agentTimers, hostHandover, duties;
+  let agents, agentHistories, agentSerial, agentDrafts, agentTimers, agentListeners, hostHandover, duties;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
   let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
@@ -515,10 +515,14 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       const row = draftSession(`skill/${id}`);
       if (row) row.archived = true;
     });
-    automationsFixture = createAutomationsFixture(options.automations);
+    automationsFixture = createAutomationsFixture(options.automations, id => {
+      const row = draftSession(`automation/${id}`);
+      if (row) row.archived = true;
+    });
     hostHandover = { auto: true, messages: 1800, megabytes: 300, ...options.hostHandover };
     agentDrafts = structuredClone(options.agentDrafts ?? []).map(row => ({ name: '', note: '', prompt: '', ...row }));
     agentTimers = structuredClone(options.agentTimers ?? {});
+    agentListeners = structuredClone(options.agentListeners ?? {});
     reject = options.reject ?? false;
     deleteRefusals = options.deleteRefusals ?? 0;
     background = new Map();
@@ -594,6 +598,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         origin: id => agents.find(row => row.id === id)?.origin,
       },
       skill: skills.sharePort,
+      automation: automationsFixture.sharePort,
       workflow: {
         take(name, version) {
           const lane = fixtureLanes?.find(l => l.name === name);
@@ -1073,7 +1078,14 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const save = agent && textChanged ? draftSaveChoice(draft.id, base, saved, version) : undefined;
     return { ...content, ...(fresh && { fresh }), ...(untouched && { untouched }), ...(agent && moved && { moved }), ...(save && { save }) };
   }
-  const agentsReply = saved => ({ agents, drafts: agentDrafts.map(draftView), handover: hostHandover, timers: agentTimers, ...(saved && { saved }) });
+  const agentsReply = saved => ({
+    agents,
+    drafts: agentDrafts.map(draftView),
+    handover: hostHandover,
+    timers: agentTimers,
+    listeners: agentListeners,
+    ...(saved && { saved }),
+  });
   function nextFixtureTimer(row) {
     const [hour, minute] = row.at.split(':').map(Number);
     const fmt = new Intl.DateTimeFormat('en-US', { timeZone: row.zone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
@@ -1774,9 +1786,21 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             else agentTimers[input.id] = { on: input.on, timers: rows };
             return json(response, agentsReply());
           }
+          if (input.action === 'listeners') {
+            if (input.id === 'liaison') return json(response, { error: '联络员不能设事件监听。' }, 409);
+            const topics = new Set();
+            for (const row of input.listeners) {
+              if (topics.has(row.topic)) return json(response, { error: '同一个智能体对同一个 topic 只能有一条监听。' }, 400);
+              topics.add(row.topic);
+            }
+            if (!input.on && !input.listeners.length) delete agentListeners[input.id];
+            else agentListeners[input.id] = { on: input.on, listeners: structuredClone(input.listeners) };
+            return json(response, agentsReply());
+          }
           if (input.action === 'delete') {
             if (draft >= 0) changeDraft({ action: 'draft-drop', id: input.id });
             delete agentTimers[input.id];
+            delete agentListeners[input.id];
             agents.splice(at, 1);
           } else {
             const { picks, handover, onDuty, callable, public: shared } = input.change;
@@ -1841,7 +1865,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             row.lastMessageAt = Date.now();
           }
           return json(response, {
-            sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
+            sessions: [...rows.values()].filter(row => !row.kind && !row.draft && !row.tryout)
               .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, fromStep, handedTo, handover, modelOut, running, age, createdAt, timed }) => ({ id, createdAt, cwd, harness, agent, startedBy, fromStep, handedTo, handover, age,
                 ...(timed && { timed: true }),
                 ...(latestStretchOf(id) !== id && { continued: true }),
@@ -1854,8 +1878,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
                 workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
                 ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),
             defaultCwd: workspaceRoot,
-            runningSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && (row.running || row.switching)).map(row => row.id),
-            awaitingSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && row.awaiting).map(row => row.id),
+            runningSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && !row.tryout && (row.running || row.switching)).map(row => row.id),
+            awaitingSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && !row.tryout && row.awaiting).map(row => row.id),
             workingSince: Object.fromEntries([...rows.values()].flatMap(row => {
               const tasks = [...background].filter(([slot, { task }]) => slot.startsWith(`${row.id}:`) && task.status === 'running' && task.kind !== 'cron');
               const since = row.running ? row.since : Math.min(...tasks.map(([, { task }]) => task.startedAt));
@@ -1950,9 +1974,45 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             lastMessageAt: Date.now(), counted: 2, seenAt: Date.now(), archived: false, kind: 'workflow', workflowId: copyId });
           return json(response, { success: true, sessionId: id, harness, cwd });
         }
-        if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && (input.draft !== undefined || input.skill !== undefined)) {
-          const draft = input.draft ?? `skill/${input.skill}`;
-          const open = input.draft === undefined ? skills.editing(input.skill) : agentDrafts.some(row => row.id === draft);
+        if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && input.tryout !== undefined) {
+          const { kind, id } = input.tryout ?? {};
+          if ((kind !== 'agent' && kind !== 'skill') || typeof id !== 'string') return json(response, { error: '试用请求无效。' }, 400);
+          if (disabledAt(input.cwd)) return json(response, { error: '工作空间已停用，请先在「设置 → 工作空间」启用。' }, 409);
+          for (const [sid, item] of rows) {
+            if (item.tryout?.kind === kind && item.tryout.id === id) rows.delete(sid);
+          }
+          if (kind === 'agent') {
+            if (id === 'liaison') return json(response, { error: '联络员不能试用。' }, 409);
+            const draft = agentDrafts.find(row => row.id === id);
+            if (!draft) return json(response, { error: '这份草稿已经不在了。' }, 404);
+            if (draft.problem) return json(response, { error: `设置读不出来：${draft.problem}。` }, 400);
+            if (!draft.prompt?.trim()) return json(response, { error: '提示词还是空的，写好以后再试用。' }, 400);
+            const harness = draft.models?.[0]?.harness ?? candidateHarnesses.find(isReady);
+            if (!harness || !isReady(harness)) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
+            const opening = (input.project && draft.openings?.[input.project]) || draft.opening || undefined;
+            const sid = `tryout-${++next}`, now = Date.now();
+            const agent = { id: 'tryout', name: draft.name?.trim() || '未命名', ...(input.project && { project: input.project }) };
+            rows.set(sid, { id: sid, harness, cwd: input.cwd, tryout: { kind, id }, agent, context: [], running: false, createdAt: now, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
+            return json(response, { success: true, sessionId: sid, harness, cwd: input.cwd, agent, ...(opening && { opening }) });
+          }
+          const skill = skills.draftForTryout(id);
+          if (!skill) return json(response, { error: '这份草稿已经不在了。' }, 404);
+          if (skill.problem) return json(response, { error: `设置读不出来：${skill.problem}。` }, 400);
+          if (!skill.text?.trim()) return json(response, { error: '技能正文还是空的，写好以后再试用。' }, 400);
+          const harness = input.harness ?? candidateHarnesses.find(isReady);
+          if (!harness || !isReady(harness)) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
+          const sid = `tryout-${++next}`, now = Date.now();
+          const agent = { id: 'tryout', name: skill.name, ...(input.project && { project: input.project }) };
+          rows.set(sid, { id: sid, harness, cwd: input.cwd, tryout: { kind, id }, agent, context: [], running: false, createdAt: now, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
+          return json(response, { success: true, sessionId: sid, harness, cwd: input.cwd, agent });
+        }
+        if (pathname === '/api/agent/new' && input?.type === 'ensure_session'
+          && (input.draft !== undefined || input.skill !== undefined || input.automation !== undefined)) {
+          const isAuto = input.automation !== undefined;
+          const draft = isAuto ? `automation/${input.automation}` : input.draft ?? `skill/${input.skill}`;
+          const open = isAuto
+            ? automationsFixture.editing(input.automation)
+            : input.draft === undefined ? skills.editing(input.skill) : agentDrafts.some(row => row.id === draft);
           if (!open) return json(response, { error: '这份草稿已经不在了。' }, 404);
           let row = draftSession(draft) ?? [...rows.values()].findLast(item => item.draft === draft && item.context.length);
           if (row) row.archived = false;
@@ -1960,8 +2020,10 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             const harness = candidateHarnesses.find(isReady);
             if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
             const now = Date.now();
-            row = { id: `draft-session-${++next}`, harness, draft, agent: { id: 'authoring', name: input.skill ? '编辑技能' : '编辑智能体' },
-              cwd: `/fixture/data/${input.skill ? 'skill-drafts' : 'agent-drafts'}/${input.draft ?? input.skill}`, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false };
+            const dirKind = isAuto ? 'automation-drafts' : input.skill ? 'skill-drafts' : 'agent-drafts';
+            const label = isAuto ? '编辑自动化' : input.skill ? '编辑技能' : '编辑智能体';
+            row = { id: `draft-session-${++next}`, harness, draft, agent: { id: 'authoring', name: label },
+              cwd: `/fixture/data/${dirKind}/${input.automation ?? input.draft ?? input.skill}`, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false };
             rows.set(row.id, row);
           }
           return json(response, { success: true, sessionId: row.id, harness: row.harness, cwd: row.cwd, agent: row.agent });

@@ -222,11 +222,11 @@ test('cards read real status jobs for running and owner-paused workflow runs', T
   assert.equal(cards.status, 200, JSON.stringify(cards.body));
   assert.deepEqual(cards.body, { cards: [
     { key: 'wi:default:wi_running', wi: 'wi_running', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
-      status: 'butler_starting', group: 'running', step: 'build' },
+      workflow: 'demo', stepIndex: 1, stepCount: 1, status: 'butler_starting', group: 'running', step: 'build' },
     { key: 'wi:default:wi_owner', wi: 'wi_owner', profile: 'default', workspace: ws, project: 'p', slug: 'p#2',
-      status: 'paused', group: 'running', step: 'build' },
+      workflow: 'demo', stepIndex: 1, stepCount: 1, status: 'paused', group: 'running', step: 'build' },
     { key: 'wi:default:wi_question', wi: 'wi_question', profile: 'default', workspace: ws, project: 'p', slug: 'p#3',
-      status: 'awaiting_answer', group: 'waiting', step: 'build' },
+      workflow: 'demo', stepIndex: 1, stepCount: 1, status: 'awaiting_answer', group: 'waiting', step: 'build' },
   ], failures: [] });
 });
 
@@ -365,6 +365,8 @@ async function ticketWorld(t: Parameters<typeof recordingHub>[0], { url, tickets
 
 test('a submitted ticket is claimed and opened by the host: one card through the wait for a slot, the claim and the run', T, async t => {
   const hub = await ticketHub(t, ['wi_ticket', 'wi_cancel']);
+  hub.tickets.wi_ticket.bundle_name = 'develop';
+  hub.tickets.wi_ticket.content = '## 分析\n已分析。\n\n## 验收\n- [ ] AC1: 人工核对\n';
   const { w, c, ws, card, refresh, opened } = await ticketWorld(t, hub);
   const { slots } = w.services, max = slots.max('job');
   const base = { key: 'wi:default:wi_ticket', wi: 'wi_ticket', profile: 'default', workspace: ws, project: 'p', slug: 'p#1', goal: 'g' };
@@ -378,7 +380,10 @@ test('a submitted ticket is claimed and opened by the host: one card through the
   assert.equal(await card('wi_cancel'), undefined);
   slots.setMax('job', max);
   await opened('wi_ticket');
-  assert.deepEqual(await card('wi_ticket'), { ...base, status: 'butler_starting', group: 'running' });
+  const openedCard = await card('wi_ticket');
+  assert.match(openedCard.workflowVersion, /^sha256:[0-9a-f]{12}$/);
+  assert.deepEqual(openedCard, { ...base, workflow: 'develop', workflowVersion: openedCard.workflowVersion, stepCount: 7,
+    status: 'butler_starting', group: 'running' });
   assert.deepEqual([new Set(hub.claims).size, c.starts.list(), c.claims.pending()], [1, [], []]);
 });
 
@@ -944,7 +949,7 @@ test('returned-to-draft ticket shows one taking card again after resubmission', 
   await writeFile(join(c.root, '.claims', 'wi_ticket'), JSON.stringify({ session: 'sess_ticket' }));
   await c.guard.reclaim('wi_ticket', async () => ({}));
   assert.deepEqual(await cards(), [{ key: 'wi:default:wi_ticket', wi: 'wi_ticket', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
-    status: 'butler_starting', group: 'running', step: 'work' }]);
+    workflow: 'develop', stepIndex: 1, stepCount: 1, status: 'butler_starting', group: 'running', step: 'work' }]);
 });
 
 test('cards carry the question, answer and park states from real guard and mailbox state', T, async t => {

@@ -115,6 +115,13 @@ export class Workstation {
     if (unsupported) throw new Error(unsupported);
   }
 
+  private async openTryout(state: Active, { tryout, cwd, project, harness }: Input<'tryoutSession'>) {
+    const session = await state.api.tryoutSession(tryout, cwd.trim(), { project, harness });
+    if (this.active !== state) throw hostSwitched();
+    state.sessions.set(session.id, session);
+    return session;
+  }
+
   private async perform(action: Action, input: Record<string, unknown>) {
     if (action === 'disconnect') return this.close();
     if (action === 'connect') return this.connection.connect(input as Config);
@@ -157,12 +164,11 @@ export class Workstation {
       state.sessions.set(session.id, session);
       return session;
     }
-    if (action === 'agentDraftSession' || action === 'skillDraftSession') {
-      const session = action === 'skillDraftSession' ? await state.api.skillDraftSession(input.skill as string)
-        : await state.api.agentDraftSession(input.draft as string);
-      if (this.active !== state) throw hostSwitched();
-      state.sessions.set(session.id, session);
-      return session;
+    if (action === 'agentDraftSession' || action === 'skillDraftSession' || action === 'automationDraftSession') {
+      return this.draftSession(state, action, input);
+    }
+    if (action === 'tryoutSession') {
+      return this.openTryout(state, input as Input<'tryoutSession'>);
     }
     if (action === 'butlerSession') {
       const session = await state.api.butlerSession(input.cell as string, input.project as string, input.wi as string);
@@ -352,6 +358,21 @@ export class Workstation {
         return;
       }
     }
+  }
+
+  private async draftSession(
+    state: Active,
+    action: 'agentDraftSession' | 'skillDraftSession' | 'automationDraftSession',
+    input: Record<string, unknown>,
+  ): Promise<Session> {
+    const session = action === 'skillDraftSession'
+      ? await state.api.skillDraftSession(input.skill as string)
+      : action === 'automationDraftSession'
+        ? await state.api.automationDraftSession(input.automation as string)
+        : await state.api.agentDraftSession(input.draft as string);
+    if (this.active !== state) throw hostSwitched();
+    state.sessions.set(session.id, session);
+    return session;
   }
 
   private keepCursor(state: Active, watch: Watch) {

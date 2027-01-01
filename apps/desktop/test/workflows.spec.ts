@@ -909,7 +909,7 @@ test('a step card shows its run type and budget without a model chain, and keeps
   const lines = card.locator('text[font-size="10"]');
   await expect(lines).toHaveCount(1);
   expect(await lines.evaluateAll(all => all.map(line => [...line.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join(''))))
-    .toEqual(['会话 · 30m']);
+    .toEqual(['会话 · 30 分钟']);
   const row = detail(page).getByRole('region', { name: '步骤表' }).locator('tbody tr').first();
   await expect(row).not.toContainText('本机模型链');
   await expect(row).not.toContainText('项目覆盖');

@@ -1,5 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
+import type { Workspace } from '@polyforge/contract';
+
+export const projectsIn = ({ bindings }: Workspace) =>
+  bindings.flatMap(({ profile, projects }) => projects.map(name => ({ key: `${profile}/${name}`, name })));
 
 export function roveFocus(event: KeyboardEvent, items: readonly HTMLElement[]) {
   const at = items.indexOf(document.activeElement as HTMLElement);

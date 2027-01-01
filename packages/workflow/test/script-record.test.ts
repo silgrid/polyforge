@@ -471,3 +471,80 @@ test('failing to persist launch metadata after spawn stops the waiting script ch
   await gone([spawnedPid]);
   await e.die();
 });
+
+test('settle passes end version and fresh rows to checkOwe on normal finish and restart recovery', T, async t => {
+  let rev = 'v1';
+  const seen: Array<{ current: unknown; selected: number; valid: number }> = [];
+  const on = place(t, `
+    import { writeFileSync } from 'node:fs';
+    import { join } from 'node:path';
+    export default async ({ dir, record }) => {
+      await record('suite', [process.execPath, '-e', 'console.log("ok")'], { unit: 'u1' });
+      writeFileSync(join(dir, 'artifacts', 'bump'), 'now');
+      return { status: 'done', text: 'all green' };
+    };
+  `);
+  const checkOwe = async ({ current, selected, valid }: { current: VersionMark; selected: unknown[]; valid: unknown[] }) => {
+    seen.push({ current, selected: selected.length, valid: valid.length });
+    return valid.length ? undefined : { status: 'stale' as const, why: 'head moved during run' };
+  };
+  let e = engine(on, {
+    stamp: async () => mark(existsSync(join(on.dir, 'artifacts', 'bump')) ? 'v2' : rev),
+    checkOwe,
+  });
+  await e.guard.open(id, on.lane, {});
+  await e.dispatch('verify');
+  await until(() => !e.guard.get(id).tool);
+  assert.equal(rows(on, 'handoffs.jsonl').at(-1).status, 'fail');
+  assert.match(rows(on, 'handoffs.jsonl').at(-1).body, /head moved during run/);
+  assert.deepEqual(seen, [{ current: { version: 'app=v2' }, selected: 1, valid: 0 }]);
+  await e.guard.close();
+  await e.die();
+
+  const ledgerFile = join(on.dir, 'ledger.jsonl');
+  const kept = readFileSync(ledgerFile, 'utf8').trim().split('\n').filter(line => JSON.parse(line).change.kind !== 'tool.done');
+  writeFileSync(ledgerFile, `${kept.join('\n')}\n`);
+  for (const file of ['handoffs.jsonl', 'handoff.md']) rmSync(join(on.dir, file), { force: true });
+
+  rev = 'v3';
+  e = engine(on, { stamp: async () => mark('v3'), checkOwe });
+  await e.guard.recover();
+  assert.equal(rows(on, 'handoffs.jsonl').at(-1).status, 'fail');
+  assert.equal(rows(on, 'handoffs.jsonl').at(-1).version, 'app=v2');
+  assert.deepEqual(seen.at(-1), { current: { version: 'app=v2' }, selected: 1, valid: 0 });
+  await e.die();
+});
+
+test('settle turns a throwing checkOwe into a failed tool.done both normally and on restart recovery', T, async t => {
+  const on = place(t, `
+    export default async ({ record }) => {
+      await record('suite', [process.execPath, '-e', 'console.log("ok")'], { unit: 'u1' });
+      return { status: 'done', text: 'all green' };
+    };
+  `);
+  const checkOwe = async () => {
+    throw new Error('plan directory removed');
+  };
+  let e = engine(on, { checkOwe });
+  await e.guard.open(id, on.lane, {});
+  await e.dispatch('verify');
+  await until(() => !e.guard.get(id).tool);
+  const handoff = rows(on, 'handoffs.jsonl').at(-1);
+  assert.equal(handoff.status, 'fail');
+  assert.match(handoff.body, /欠项核对出错.*plan directory removed/);
+  assert.equal(rows(on, 'ledger.jsonl').at(-1).change.cause, 'script_error');
+  await e.guard.close();
+  await e.die();
+
+  const ledgerFile = join(on.dir, 'ledger.jsonl');
+  const kept = readFileSync(ledgerFile, 'utf8').trim().split('\n').filter(line => JSON.parse(line).change.kind !== 'tool.done');
+  writeFileSync(ledgerFile, `${kept.join('\n')}\n`);
+  for (const file of ['handoffs.jsonl', 'handoff.md']) rmSync(join(on.dir, file), { force: true });
+
+  e = engine(on, { checkOwe });
+  await e.guard.recover();
+  assert.equal(e.guard.get(id).tool, undefined);
+  assert.equal(rows(on, 'ledger.jsonl').at(-1).change.cause, 'script_error');
+  assert.match(rows(on, 'handoffs.jsonl').at(-1).body, /欠项核对出错.*plan directory removed/);
+  await e.die();
+});

@@ -1,16 +1,21 @@
 import { git as readGit } from '../taskrepo/index.ts';
 import { existsSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { CapabilitiesFile, parseCapabilities, type Capability } from '@polyforge/contract/host';
+import { TICKET_ACTIONS } from '@polyforge/contract';
+import { CapabilitiesFile, ERROR_CODES, parseCapabilities, type Capability } from '@polyforge/contract/host';
 import { CapabilityCheckTimeoutMs, CheckEnvAllowlist, runCheck } from '@polyforge/hub/host';
+import { PfError } from '@polyforge/kernel';
+import type { InlineAction } from '@polyforge/workflow/host';
+import { capsuleDir } from '../guard/index.ts';
 import { doc, planDeclarations, goScope, matches, sourceTests, suites, text, type Scope } from './scope.ts';
 import { dockerPath, selfMounts, type SelfMounts } from './mounts.ts';
-import type { Repo, ToolInputs } from './index.ts';
+import { auditEnabled, frozenLane, type Repo } from './snapshot.ts';
+import type { ToolInputs, ToolOptions } from './index.ts';
 
 type Options = ToolInputs['/step/plan'];
 export type PlanCommand = {
   name: string; repo: string; cwd: string; argv: string[]; heavy: boolean; exclusive?: true; timeout?: string;
-  phase: 'fast' | 'full' | 'scoped' | 'supplement'; group?: string; requiresEnv?: string[]; requiresCmd?: string[];
+  phase: 'setup' | 'fast' | 'full' | 'scoped' | 'supplement'; group?: string; requiresEnv?: string[]; requiresCmd?: string[];
 };
 const declaration = '.polyforge/verify-scope.conf';
 function analyzer(root: string) {
@@ -61,7 +66,7 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
   const commands: PlanCommand[] = [];
   const hostCommands = new Set<PlanCommand>();
   const deferred: Deferred[] = [];
-  const counts = { fast: 0, full: 0, scoped: 0, supplement: 0 };
+  const counts = { setup: 0, fast: 0, full: 0, scoped: 0, supplement: 0 };
   function add(phase: PlanCommand['phase'], script: string, id?: string, onHost = false) {
     const name = id || `${phase}-${++counts[phase]}`;
     if (commands.some(c => c.name === name)) throw new Error(`Duplicate check: ${name}`);
@@ -124,7 +129,7 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
   else if (stack === 'python') add('fast', 'python -m compileall -q -x "/\\.?venv/" .');
   else if (stack === 'rust') add('fast', 'cargo build --all-targets');
   else if (stack === 'npm') {
-    if (!existsSync(join(root, 'node_modules'))) add('fast', install);
+    if (!existsSync(join(root, 'node_modules'))) add('setup', install);
     if (scripts.lint) add('fast', `${pm} run lint`);
     if (files.includes('tsconfig.json')) add('fast', `${tsc} --noEmit`);
     if (scripts.test) add('fast', `${pm} test`);
@@ -207,11 +212,27 @@ function supplement(repos: Repo[], dir: string, only?: string): PlanCommand[] {
     const repo = repos.find(r => r.name === test.repo);
     const name = test.id ?? `a${i + 1}`;
     const strings = (v: unknown) => typeof v === 'string' && v.trim().length;
-    if (!repo || !strings(name) || names.has(name) || !strings(test.file) || !strings(test.why) || !strings(test.marker) ||
-      !Array.isArray(test.argv) || !strings(test.argv[0]) || !test.argv.every((a: unknown) => typeof a === 'string')) throw new Error(`Invalid supplement ${name}`);
+    const hasFile = test.file !== undefined;
+    const hasMarker = test.marker !== undefined;
+    if (
+      !repo || !strings(name) || names.has(name) || !strings(test.why)
+      || (hasFile && !strings(test.file)) || (hasMarker && (!hasFile || !strings(test.marker)))
+      || !Array.isArray(test.argv) || !strings(test.argv[0]) || !test.argv.every((a: unknown) => typeof a === 'string')
+    ) throw new Error(`Invalid supplement ${name}`);
     names.add(name);
     const cwd = resolve(repo.dir, test.cwd ?? '.');
-    if (relative(repo.dir, cwd).startsWith('..') || !statSync(cwd).isDirectory() || !text(repo.dir, test.file).includes(test.marker)) throw new Error(`Missing test marker in ${test.file}`);
+    if (relative(repo.dir, cwd).startsWith('..') || !existsSync(cwd) || !statSync(cwd).isDirectory()) {
+      throw new Error(`Invalid supplement cwd in ${name}`);
+    }
+    if (hasFile) {
+      const filePath = resolve(repo.dir, test.file);
+      if (relative(repo.dir, filePath).startsWith('..') || !existsSync(filePath) || !statSync(filePath).isFile()) {
+        throw new Error(`Missing test file ${test.file}`);
+      }
+      if (hasMarker && !text(repo.dir, test.file).includes(test.marker)) {
+        throw new Error(`Missing test marker in ${test.file}`);
+      }
+    }
     if (!only || only === test.repo) result.push({ name, repo: repo.name, phase: 'supplement', argv: test.argv, cwd, heavy: false });
   }
   return result;
@@ -265,4 +286,35 @@ export async function plan(repos: Repo[], dir: string, options: Options, audit =
       noAnalyzer && !configured && !commands.some(c => c.repo === name) && !deferred.some(d => d.repo === name))
     .map(({ name }) => name);
   return { commands, diagnostics, uncovered, deferred, unconfigured };
+}
+
+export type PlannedCheck = PlanCommand & { label: string };
+export type ChecksResult = Omit<Awaited<ReturnType<typeof plan>>, 'commands'> & {
+  label: string;
+  commands: PlannedCheck[];
+};
+
+export function checksAction(options: ToolOptions): InlineAction<Options | undefined, ChecksResult> {
+  return {
+    ...TICKET_ACTIONS.checks,
+    async run({ run, step, input }) {
+      if (input !== undefined && (typeof input !== 'object' || input === null || Array.isArray(input))) {
+        throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'checks 需要对象参数');
+      }
+      const query = (input ?? {}) as Options;
+      const tier = query.tier ?? 'light';
+      const label = `plan-${tier}`;
+      const planned = await plan(
+        frozenLane(run.lane).repos,
+        capsuleDir(options.root, run.wi),
+        query,
+        auditEnabled(run, step),
+      );
+      return {
+        ...planned,
+        label,
+        commands: planned.commands.map(command => ({ ...command, label })),
+      };
+    },
+  };
 }

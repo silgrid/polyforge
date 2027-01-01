@@ -128,6 +128,7 @@ export function aggregateDrawerSessions(
 ): DrawerSessionItem[] {
   const bySession = new Map<string, { row: UsageRow; parts: TokenParts }>();
   for (const row of rows) {
+    if (row.internal) continue;
     let entry = bySession.get(row.session);
     if (!entry) {
       entry = { row, parts: emptyParts() };

@@ -1,6 +1,6 @@
 import {
-  isNonEmptyText, isRecord, isTextList, LANE_FORMAT, LANE_TOOLS, scriptOf, stepUsesSession,
-  type CoreLaneHeader, type CoreLaneStep, type LaneFields, type LaneHeader, type LaneOwe, type LaneStep,
+  actionOf, isNonEmptyText, isRecord, isTextList, knownAction, LANE_FORMAT, scriptOf, stepUsesSession,
+  type CoreLaneHeader, type CoreLaneStep, type LaneActionMeta, type LaneFields, type LaneHeader, type LaneOwe, type LaneStep,
 } from '@polyforge/contract';
 import { isMap, isNode, isPair, isScalar, isSeq, LineCounter, parse, parseDocument, stringify } from 'yaml';
 export type { LaneHeader, LaneFiles, LaneStep, LanePin, LaneFields } from '@polyforge/contract';
@@ -129,16 +129,37 @@ export function parseCopyHeader(md: string, name?: string, fields?: LaneFields):
   return readHeader(md, name, true, fields);
 }
 
-function validateStepInputs(step: LaneStep, index: number, isScript: boolean, lines: Map<string, number>) {
+function validateStepInputs(
+  step: LaneStep,
+  index: number,
+  isScript: boolean,
+  lines: Map<string, number>,
+  actions?: Readonly<Record<string, LaneActionMeta>>,
+) {
   if (!('inputs' in step)) return;
   const stepLine = lines.get(String(index));
-  check(isScript || stepUsesSession(step), atLine(stepLine, `${step.id}.inputs 只有脚本和会话步骤能写`));
+  check(isScript || stepUsesSession(step, actions), atLine(stepLine, `${step.id}.inputs 只有脚本和会话步骤能写`));
   check(isRecord(step.inputs), atLine(stepLine, `${step.id}.inputs`));
   for (const [key, value] of Object.entries(step.inputs)) {
     const line = lines.get(`${index}\0${key}`) ?? stepLine;
     check(/^[\w-]+$/.test(key), atLine(line, `${step.id}.inputs.${key}`));
     const badSource = `${step.id}.inputs.${key} 写法不对（应为 param:<参数>、handoff:<步骤>.<字段> 或 file:<路径>，末尾可加 ?）`;
     check(parseInputSource(value) !== undefined, atLine(line, badSource));
+  }
+}
+
+function validateStepActions(
+  step: LaneStep,
+  isScript: boolean,
+  actions?: Readonly<Record<string, LaneActionMeta>>,
+) {
+  if (!('actions' in step)) return;
+  check(isScript, `${step.id}.actions 只有脚本步骤能写`);
+  check(Array.isArray(step.actions), `${step.id}.actions 必须是动作名列表`);
+  for (const name of step.actions) {
+    check(isNonEmptyText(name), `${step.id}.actions 里的每一项必须是非空动作名`);
+    check(name !== 'script', `${step.id}.actions 不能声明保留动作 script`);
+    check(knownAction(name, actions), `${step.id}.actions 里的动作 ${name} 当前未登记`);
   }
 }
 
@@ -168,7 +189,8 @@ function readHeader(md: string, name: string | undefined, copy: boolean, fields?
     check(s.id !== 'butler', 'steps.id butler is reserved for the session that decides');
     ids.add(s.id);
     const script = typeof s.run === 'string' && s.run.startsWith('scripts/');
-    check(s.run === 'session' || LANE_TOOLS.some(tool => s.run === `tool:${tool}`) || (script && s.run.endsWith('.ts')), `${s.id}.run`);
+    const action = actionOf(s);
+    check(s.run === 'session' || knownAction(action, fields?.actions) || (script && s.run.endsWith('.ts')), `${s.id}.run`);
     if (script) {
       relativeFile(s.run);
       check('budget' in s, `${s.id}.budget 脚本步骤要写时限`);
@@ -181,8 +203,10 @@ function readHeader(md: string, name: string | undefined, copy: boolean, fields?
     if (s.run === 'session' || 'brief' in s) {
       check(isNonEmptyText(s.brief), `${s.id}.brief`);
       relativeFile(s.brief);
+      if (action) check(stepUsesSession(s, fields?.actions), `${s.id}.brief`);
     }
-    validateStepInputs(s, i, script, lines);
+    validateStepInputs(s, i, script, lines, fields?.actions);
+    validateStepActions(s, script, fields?.actions);
     if ('budget' in s) check(isNonEmptyText(s.budget) && /^(?:\d+(?:\.\d+)?(?:ms|s|m|h))+$/.test(s.budget)
       && /[1-9]/.test(s.budget), `${s.id}.budget`);
     if ('owes' in s) check(Array.isArray(s.owes) && s.owes.every(owe), `${s.id}.owes`);
@@ -223,7 +247,17 @@ const HEADER_KEYS = {
   format: true, lane: true, summary: true, max_rework: true, exclusive: true, params: true, done: true, steps: true,
 } satisfies Record<keyof CoreLaneHeader, true>;
 const STEP_KEYS = {
-  id: true, run: true, brief: true, budget: true, back: true, inputs: true, owes: true, fields: true, access: true, interrupt: true,
+  id: true,
+  run: true,
+  brief: true,
+  budget: true,
+  back: true,
+  inputs: true,
+  actions: true,
+  owes: true,
+  fields: true,
+  access: true,
+  interrupt: true,
 } satisfies Record<keyof CoreLaneStep, true>;
 
 function inputReferenceErrors(header: LaneHeader, lines: Map<string, number>): string[] {

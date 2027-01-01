@@ -17,7 +17,7 @@
 
 本地版本和自定义车道都独立保存，内置车道随主机升级更新时不会盖掉你的本地版本，页面会提示「官方有更新」。
 
-不建票也能跑（`pf workflow start <车道>`）的车道，步骤只用 `run: session` 和脚本，不写 `branch`、`hub`，
+不建票也能跑（`pf workflow start <车道>`）的车道，步骤只用 `run: session`、脚本或已登记的动作（`run: tool:<名字>`），不写 `branch`、`hub`，
 也不欠 `plan-fast`、`plan-light`、`plan-full` 这三种检查；步骤要用的东西由它们自己写进 `artifacts/`。
 无票运行的会话步骤只用 `pf step run` 和 `pf step handoff` 这两条步骤命令。启动智能体结束运行用 `pf run decide`，无需 `pf run wrap`。
 
@@ -29,9 +29,9 @@
 - `format` 是数字，不是字符串；`lane` 与目录同名，不以 `.` 或 `_` 开头，
   不含路径分隔符，也不能叫 `session`（保留给会话直接做的票）；`summary` 是一句非空说明。
 - `steps` 是非空列表。每项的 `id` 唯一，匹配 `[a-z][a-z0-9-]*`；`session` 和 `butler` 是保留 id。
-  `run` 只选 `session`、`tool:sync`、`tool:publish`、`tool:merge`，或自己写的脚本 `scripts/<名字>.ts`（见「自己写脚本」）。
+  `run` 选 `session`、已登记的动作 `tool:<名字>`（工单默认登记 `tool:sync`、`tool:publish`、`tool:merge`），或自己写的脚本 `scripts/<名字>.ts`（见「自己写脚本」）。用了新登记 `run: tool:<名字>` 的在跑运行不能直接退回旧版主机，升级回退前需先跑完或先停。
 - `session` 必须给 `brief`：相对车道目录、实际存在的文件，如 `steps/build.md`。
-  `tool:sync` 也可给 `brief`，供冲突时同名会话使用。
+  声明允许带说明的动作（如 `tool:sync`）也可给 `brief`，供冲突或介入时同名会话使用。
 - **列表顺序画主路径**。`back: [build]` 从本步画返工箭头到 build，
   目标必须是已有 id。两者供展示和启动智能体参考；`back` 不是跳转指令或守卫的许可表。
   何时跳过、回退或停票由正文写明。
@@ -69,9 +69,11 @@
   可选 `attrs` 也是字符串列表。不要把账户凭据写进车道。
 - `metric`（工单工作流专用）：步骤轮次填进摘要的栏目，选 `review`、`fixup` 或 `verification`。不写就没有对应统计；
   `review` 步骤的 `verdict` 只取三个判决值，其他步骤不限。
+- `inputs`：声明这一步要收的输入，三种写法：`param:<参数>`、`handoff:<步骤>.<字段>`（取那一步最后一轮且必须 `done`，不看版本）、`file:<路径>`（主机核实存在后给出绝对路径）；末尾加 `?` 表示可选。脚本步骤和会话步骤都能写；保存和校验时核对参数、步骤和产出字段都存在并指出行号，开跑前缺必填输入会拒绝并写进这一轮记录。
+- `actions`：只有脚本步骤能写，列出脚本里要通过 `call(动作, 输入)` 调用的业务动作名（工单业务默认提供 `checks`，返回某档位的结构化检查清单）。要独占整次运行的动作只能整步用（`run: tool:<名字>`），不能写在这里；业务没提供或要求独占的，开跑前就拒绝。
 - `owes`：每项只写一个键和非空值，也可写成 `"evidence:fast"` 这样的字符串。
   `file` 指胶囊中的相对产物路径，`evidence` 指命令标签，`handoff` 指交接头字段名。
-  只列每次都要交的东西；条件性的要求写在正文里。
+  只列每次都要交的东西；条件性的要求写在正文里。脚本说 `done` 时主机当场（以及重启补账时）核对 `owes`，缺项改记 `fail` 并写明缺什么。
 - `fields`：按交接头字段名限制取值和通过值，如 `{ok: {in: ["yes", "no"], pass: ["yes"]}}`。`in` 在交接时核对；`pass` 只在 `--done` 和合并前核对时生效，`pf run check` 只看交没交。
 
 ## 六节正文
@@ -170,6 +172,7 @@ steps:
     run: session
     brief: steps/review.md
     back: [build]
+    fields: {verdict: {in: [merge, redo], pass: [merge]}}
     owes:
       - file: artifacts/review.md
       - handoff: verdict
@@ -177,13 +180,17 @@ steps:
     run: tool:sync
     brief: steps/sync.md
   - id: verify
-    run: session
-    brief: steps/verify.md
+    run: scripts/verify.ts
     budget: 150m
     back: [build]
+    actions: [checks]
     owes:
       - file: artifacts/verify/report.md
       - evidence: plan-light
+  - id: diagnose
+    run: session
+    brief: steps/diagnose.md
+    back: [build]
   - id: publish
     run: tool:publish
     back: [build]
@@ -197,15 +204,16 @@ steps:
 把满足验收条件的提交合入目标分支；若项目跳过合并，交付已发布的 PR。
 
 ## 正常路径
-build → review → sync → verify → publish → merge，由启动智能体收尾。
+build → review → sync → verify → publish → merge，verify 没过才派 diagnose，由启动智能体收尾。
 
 ## 步骤
 每次会话交接后用 pf run check 核对本步。缺项退回补，过期先核对提交。
-- build：按执行表做单元，多个单元并行并逐个送 review；核对计划、每个行为改动的先红后绿和当前提交的快检，再交接。
+- build：按执行表做单元，多个单元并行并逐个送 review；把验收里的普通命令一并写进 change-analysis.json；核对计划、先红后绿和当前提交快检再交接。
 - review：看 verdict。merge 去 sync，redo 带阻断项编号退回 build；整张票同一个会话，复审只收口。
 - sync：用 pf run sync 拿落地锁并同步。冲突时开 sync 会话，交接后用
   pf run sync <票> --continue；解决不了就问人。同步完成再验证。
-- verify：核对计划中的每条命令和当前提交的结果。本票导致的红退回 build。
+- verify：脚本步骤，不带模型。done 核对报告和 plan-light 后去 publish；无 cause 的 fail 派 diagnose；带 cause 的脚本出错重派一次，第二次问人。
+- diagnose：只在 verify 有红时派。归因到本票交 fail 退回 build；早就红或归因不清交 ask 问人；原 head 用 plan-light 补跑转绿交 done，核对 evidence 后去 publish。
 - publish：验证通过后用 pf run publish；若项目跳过合并则直接收尾。
 - merge：再核对 verify 与提交，用 pf run merge；引擎先查 done 的条目和提交有没有验证过，
   缺项补齐再跑，补不上问人；人工模式等人合入再核实。
@@ -246,16 +254,31 @@ artifacts/review.md；复审只核对旧问题和修复引入的问题，其余�
 有歧义用 ask，交给启动智能体继续同步。
 ```
 
-```markdown steps/verify.md
-执行 pf step plan --tier light，按计划逐条用 pf step run --label plan-light
-留证据，重命令加 --heavy，计划标了独占的用 --exclusive。把提交、证据号、退出码和失败分析写到
-artifacts/verify/report.md；有红如实报告。
+```ts scripts/verify.ts
+import { mkdir, writeFile } from 'node:fs/promises';
+
+export default async ({ call, record }) => {
+  const { label, commands } = await call('checks', { tier: 'light' });
+  const red = [];
+  for (const c of commands) {
+    const res = await record(c.label ?? label, c.argv, { cwd: c.cwd, unit: c.name, heavy: c.heavy, exclusive: c.exclusive });
+    if (res.exit !== 0) red.push(`${c.name}（证据 ${res.id}）`);
+  }
+  await mkdir('artifacts/verify', { recursive: true });
+  await writeFile('artifacts/verify/report.md', red.length ? `没过：${red.join('、')}\n` : '全部通过\n');
+  return red.length ? { status: 'fail', text: `没过：${red.join('、')}` } : { status: 'done', text: '全部通过' };
+};
+```
+
+```markdown steps/diagnose.md
+读 artifacts/verify/report.md 和失败证据日志，不改代码。归因到本票改动交 fail 退回 build；
+基线复现出早就红或归因不清交 ask 问用户；原 head 用 plan-light 补跑转绿并更新报告交 done。
 ```
 
 ```yaml trial.yaml
 normal: [{build: {code: true}}, review, sync, verify, publish, merge]
 rework: [{build: {code: true}}, {review: {handoff: {verdict: redo}}}, {build: {code: true}}, review, sync, verify, publish, merge]
-failed: [{build: {code: true}}, review, sync, {verify: {red: [plan-light]}}, {build: {code: true}}, review, sync, verify, publish, merge]
+failed: [{build: {code: true}}, review, sync, {verify: {status: fail, red: [plan-light]}}, {diagnose: {status: fail}}, {build: {code: true}}, review, sync, {verify: {status: fail, red: [plan-light]}}, {diagnose: {status: ask}}, ask]
 empty: [build, review, sync, verify, publish, merge]
 ```
 
@@ -335,20 +358,23 @@ failed: [{collect: {status: fail}}, collect, write]
 empty: [{collect: {handoff: {count: 0}}}, write]
 ```
 
-- **收到**：`params`（值都是字符串）、`dir`（这次运行的目录，也是当前目录）、`workspace`、
+- **收到**：`params`（值都是字符串）、`inputs`（按 `inputs` 声明取好的值，可选缺项为 `undefined`，`file:` 为绝对路径）、`dir`（这次运行的目录，也是当前目录）、`workspace`、
   `last`（上一次交接 `{step, status, text, fields}`，没有就是空）、`context`（启动智能体派这一步时用 `--context` 带的话）、
-  `run(程序, 参数, {cwd})`（不经过 shell，返回输出，退出码不是 0 就抛错）、`log(...)`（写进这一步的日志）。
+  `run(程序, 参数, {cwd})`（不经过 shell，返回输出，退出码不是 0 就抛错）、
+  `record(标签, [程序, ...参数], {cwd, unit, expect, heavy, exclusive, repo})`（跑一条命令并单独留一条证据和日志、按当时版本盖戳、占用重任务/独占名额，返回 `{id, exit, log}`，退出码不是 0 也不抛错）、
+  `records()`（读这次运行到现在的全部证据）、
+  `call(动作, 输入)`（调用 `actions` 声明且业务提供的非独占动作，返回 JSON，调用记在 `scripts/<步骤>@<轮次>.calls.jsonl`，不进账本也不进证据）、`log(...)`（写进这一步的日志）。
 - **返回**：`status`（`done`、`fail`、`ask`）、`text`（一段话）、`fields`（交接头的字段，值写一行；没有就不写）。
-  抛错、返回的写法不对，都算没做成。
-- **字段**：必须写 `budget`；不写 `brief`、`access`、`hub`。
+  失败分三种：业务结论不行（`status: 'fail'`，不带 `cause`，原因写进 `fields`）；没跑成（抛错、超时、叫停、没交结果，主机记 `fail` 并带 `cause`，如 `script_error`/`step.overtime`）；要人定（`status: 'ask'`）。脚本返回 `done` 时主机当场核对 `owes`（重启补账也再核对），缺文件、缺字段或欠的命令记录没过时改记 `fail` 并说明缺什么。
+- **字段**：必须写 `budget`；可写 `inputs`、`actions`、`owes`、`fields`、`interrupt: never`；不写 `brief`、`access`、`hub`。
 - **引用**：只能引用 `scripts/` 里的 `.ts`（写全 `.ts`）和 `node:` 开头的自带模块，不能用 npm 的包；
-  项目里装好的程序用 `run` 起。类型用 `import type`，不能用 `enum`。保存和校验只看 `run` 写的文件在不在，引用写错了，跑到这一步才报错。
-- **三种系统都要能跑**：路径用 `node:path` 拼，起程序用 `run`，不写 shell 命令。
-- **要能重跑**：主机更新、断电会把它打断，由启动智能体决定重跑。写文件就整个重写，不要往后追加；
+  项目里装好的程序用 `run` 或 `record` 起。类型用 `import type`，不能用 `enum`。保存和校验只看 `run` 写的文件在不在，引用写错了，跑到这一步才报错。
+- **三种系统都要能跑**：路径用 `node:path` 拼，起程序用 `run` 或 `record`，不写 shell 命令。
+- **要能重跑**：主机更新、断电会把它打断并停掉整个进程组，由启动智能体决定重跑。写文件就整个重写，不要往后追加；
   调外部接口先查做过没有。
-- **不在脚本里用 `pf`**（建票、发信都不行）：没有东西拦着它，结果也没有保证。把结果交出来，由启动智能体做。
-- **不要放在改代码和验证之间**：脚本交 `done`，也算「这个提交验证过」。发通知这类脚本放在验证之后。
-- 超时、叫停、没交结果就退出，主机替它交接成 `fail`，写明原因和日志最后几行；主机重启打断的没有交接。
+- **不能在脚本里用 `pf`**：脚本环境没有 `PF_STEP_TOKEN`，调用 `pf`（含 `pf pause`、`pf wrap` 等）会被直接拒绝（`DAEMON-403`）。跑命令用 `record`，调主机动作用 `call`，其余结果交出来由启动智能体决定。
+- **只有 `record` 留下的记录算「验证过」**：主机仍会按步骤名代写一条标记 `synthetic: true` 的记录（旧写法 `{evidence: <步骤名>}` 照旧成立），但工单合并前和完成时核对提交是否验证过时，不认这条代写记录，也不认脚本的交接；脚本要放行合并，必须用 `record` 在最终提交上跑过并通过。
+- 超时、叫停、抛错、没交结果就退出，主机替它交接成 `fail` 并带 `cause`、原因和日志最后几行；主机重启打断的先停掉原进程组，未写完结果的没有交接。
 - `scripts/` 里只放文本文件，整个目录跟着车道一起保存。
 
 ## 试跑：假走四条路，看东西对不对得上
@@ -374,9 +400,9 @@ empty: [{collect: {handoff: {count: 0}}}, write]
 |---|---|
 | `code: true` | 这一步改了代码（仅工单工作流） |
 | `handoff: {verdict: redo}` | 交接里的字段换成这个值 |
-| `red: [plan-light]` | 这几项证据没通过 |
-| `missing: ['file:artifacts/a.md']` | 这几项没交，只能写这一步 `owes` 里有的 |
-| `status: fail` 或 `ask` | 交接写的是失败，或停下来问人；问完接着做，就把这一步再写一次。工具步骤只能写 `fail`，脚本步骤只能写它和 `handoff` |
+| `red` | `[plan-light]`：这几项证据没通过（会话和脚本步骤都能写） |
+| `missing` | `['file:artifacts/a.md']`：这几项没交，只能写这一步 `owes` 里有的（会话和脚本步骤都能写） |
+| `status` | `fail` 或 `ask`：交接写的是失败，或停下来问人；问完接着做，就把这一步再写一次。工具步骤只能写 `fail`，会话和脚本步骤还能写 `ask` |
 
 `tool:sync` 默认是目标分支有新提交、合进来了；`{sync: {code: true}}` 是带进来的就是要合的代码；
 `{sync: {code: false}}` 是什么都没带进来。`tool:publish` 和 `tool:merge` 只能写 `status: fail`。

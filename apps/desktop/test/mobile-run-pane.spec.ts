@@ -13,11 +13,11 @@ test('手机卡片排成网格：一样宽、不超过 180，不超出容器', a
   expect((await request.post('/__fixture/reset', { data: { butler, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
   const cards = [
     { key: 'wi:default:wi_take', wi: 'wi_take', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-      slug: 'polyforge#474', status: 'paused', group: 'running', goal: '停下的票' },
+      slug: 'polyforge#474', workflow: 'develop', workflowVersion: '20261231.1', stepCount: 6, status: 'paused', group: 'running', goal: '停下的票' },
     { key: 'wi:default:wi_wait', wi: 'wi_wait', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-      slug: 'polyforge#476', status: 'wrapping', group: 'running', goal: '收尾的票' },
+      slug: 'polyforge#476', workflow: 'develop', workflowVersion: '20261231.1', stepCount: 6, status: 'wrapping', group: 'running', goal: '收尾的票' },
     { key: 'wi:default:wi_run', wi: 'wi_run', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-      slug: 'polyforge#473', status: 'running', group: 'running', step: 'review', goal: '运行票' },
+      slug: 'polyforge#473', workflow: 'develop', workflowVersion: '20261231.1', status: 'running', group: 'running', step: 'review', stepIndex: 2, stepCount: 6, goal: '运行票' },
   ];
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards, failures: [] } }));
   await signIn(page);
@@ -26,7 +26,8 @@ test('手机卡片排成网格：一样宽、不超过 180，不超出容器', a
   const region = pane(page).getByRole('region', { name: '运行卡片' });
   await expect(region.getByRole('region', { name: '卡住了，等你' })).toHaveCount(0);
   const running = region.getByRole('region', { name: '运行中' });
-  await expect(running.getByRole('button', { name: /^polyforge#473/ })).toContainText('运行中');
+  await expect(running.getByRole('button', { name: /polyforge#473/ })).toContainText('运行中');
+  await expect(running.getByRole('button', { name: /polyforge#473/ })).toHaveAccessibleName(/^开发，运行中，第 2 \/ 6 步 · 审查，polyforge#473 运行票$/);
   const all = region.locator('.run-card');
   await expect(all).toHaveCount(3);
   const widths = await all.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
@@ -73,13 +74,13 @@ test('the cards fill the screen; a project picked in its AIHub\'s menu filters t
 
   const cards = pane(page).getByRole('region', { name: '运行卡片' });
   const running = pane(page).getByRole('region', { name: '运行中' });
-  const job = running.getByRole('button', { name: /^polyforge#473/ });
+  const job = running.getByRole('button', { name: /polyforge#473/ });
   await expect.soft(cards.getByRole('combobox', { name: '按项目筛选' })).toHaveCount(0, { timeout: 1500 });
-  await expect.soft(pane(page).getByRole('button', { name: /^polyforge#475/ }).locator('.work-status'))
+  await expect.soft(pane(page).getByRole('button', { name: /polyforge#475/ }).locator('.work-status'))
     .toHaveCSS('white-space', 'nowrap', { timeout: 1500 });
-  const title = job.locator('.run-card-title');
-  await expect.soft(title).toHaveCSS('-webkit-line-clamp', '2');
-  expect.soft(await title.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  const sub = job.locator('.run-card-sub');
+  await expect.soft(sub).toHaveCSS('white-space', 'normal');
+  expect.soft(await sub.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   const strip = running.locator('.run-strip');
   expect((await job.boundingBox())!.width).toBeLessThanOrEqual((await strip.boundingBox())!.width);
   await expect(conversation(page)).toHaveCount(0);
@@ -367,12 +368,15 @@ test('same-named projects fit @phone-390-only', async ({ page }) => {
 
   const named = twinCards.filter(card => card.profile === 'lab').map(card => ({ ...card, key: `${card.key}:long`, profile: long }));
   await openPane(page, { analyses: [], runs: {}, rows: hubRows([{ name: 'team', projects: ['shop'] }, { name: long, projects: ['shop'] }]),
-    cards: [...named, { ...named[0]!, key: 'running', group: 'running', status: 'running' }] }, [], [{ name: 'team', projects: ['shop'] }, { name: long, projects: ['shop'] }]);
-  for (const [name, show] of [['running', toRunning], ['queue', toQueue]] as const) {
+    cards: [...named, { ...named[0]!, key: 'running', group: 'running', status: 'running', workflow: 'develop', step: 'build', stepIndex: 2, stepCount: 6 }] },
+    [], [{ name: 'team', projects: ['shop'] }, { name: long, projects: ['shop'] }]);
+  for (const [name, show, locator] of [
+    ['running', toRunning, () => pane(page).locator('.run-card[data-card="running"] .run-card-sub:visible')],
+    ['queue', toQueue, () => pane(page).locator('.queue-card b:visible')],
+  ] as const) {
     await show(page);
-    const names = pane(page).locator('.run-card b:visible, .queue-card b:visible');
-    await expect(names.first()).toContainText(long);
-    await whole(names);
+    await expect(locator().first()).toContainText(long);
+    await whole(pane(page).locator(name === 'running' ? '.run-card-name:visible, .run-card-sub:visible' : '.queue-card b:visible'));
     await shot(page, `twins-long-${name}`);
   }
 });

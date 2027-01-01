@@ -8,6 +8,7 @@ export * from '../clipboard.ts';
 export * from '../code-highlight.ts';
 export * from '../connection-status.ts';
 export * from '../details-menu.ts';
+export * from '../event-retry.ts';
 export * from '../feedback/context.ts';
 export * from '../file-link.ts';
 export * from '../format.ts';

@@ -599,3 +599,66 @@ test('values are masked via kernel.mask, broken workflows carry masked error wit
   assert.match(modelText.stdout, /claude \(default model, effort: high\)/);
   assert.match(modelText.stdout, /claude:high/);
 });
+
+test('here report includes workflow step inputs, owes, declared actions, and registered host actions', { timeout: 30_000 }, async t => {
+  const w = await createHereWorld(t);
+  const runMeta = { notify: { label: '发通知', mode: 'inline' as const } };
+  w.services.useRuns({ guard: { actionMeta: () => runMeta } } as never);
+  const { lanes } = workflow({ factory: w.factory, custom: w.custom, fields: { actions: runMeta } });
+  const copy = await lanes.openCopy({ kind: 'new', name: 'digest' });
+  const laneFiles: LaneFiles = {
+    'LANE.md': [
+      '---',
+      'format: 1',
+      'lane: digest',
+      'summary: fetch and notify',
+      'params: {sources: "a,b"}',
+      'done: [{handoff: message}]',
+      'steps:',
+      '  - id: fetch',
+      '    run: scripts/fetch.ts',
+      '    budget: 5m',
+      '    inputs: {sources: "param:sources"}',
+      '    owes: [{file: artifacts/sources.json}, {handoff: count}]',
+      '  - id: send',
+      '    run: scripts/send.ts',
+      '    budget: 5m',
+      '    inputs: {count: "handoff:fetch.count"}',
+      '    actions: [notify]',
+      '    owes: [{handoff: message}]',
+      '---',
+      '正文',
+    ].join('\n'),
+    'scripts/fetch.ts': "export default () => ({ status: 'done', text: 'ok', fields: { count: 1 } });\n",
+    'scripts/send.ts': "export default () => ({ status: 'done', text: 'ok', fields: { message: 'm1' } });\n",
+  };
+  let hash = copy.hash ?? copy.baseHash;
+  for (const [path, content] of Object.entries(laneFiles)) {
+    const written = await lanes.writeCopy(copy.id, { path, content, ifHash: hash });
+    hash = written.hash ?? hash;
+  }
+  await lanes.saveCopy(copy.id);
+
+  const jsonRes = await w.runPfCmd(['help', 'here', '--json']);
+  assert.equal(jsonRes.code, 0, jsonRes.stderr);
+  const doc = JSON.parse(jsonRes.stdout) as HostHere;
+  assert.ok('items' in doc.workflows);
+  assert.ok(doc.actions && 'items' in doc.actions);
+  assert.deepEqual(doc.actions.items.map(a => [a.name, a.alone, a.scope]), [
+    ['notify', undefined, 'run'],
+    ['sync', true, 'ticket'],
+    ['publish', true, 'ticket'],
+    ['merge', true, 'ticket'],
+    ['checks', undefined, 'ticket'],
+  ]);
+  const digest = doc.workflows.items.find(wf => wf.name === 'digest')!;
+  assert.deepEqual(digest.steps, [
+    { id: 'fetch', kind: 'script', inputs: { sources: 'param:sources' }, owes: ['file:artifacts/sources.json', 'handoff:count'] },
+    { id: 'send', kind: 'script', inputs: { count: 'handoff:fetch.count' }, owes: ['handoff:message'], actions: ['notify'] },
+  ]);
+
+  const detail = await w.runPfCmd(['help', 'here', 'workflow', 'digest']);
+  assert.equal(detail.code, 0, detail.stderr);
+  assert.match(detail.stdout, /fetch \(script\) \[in: sources=param:sources; out: file:artifacts\/sources\.json, handoff:count\]/);
+  assert.match(detail.stdout, /send \(script\) \[in: count=handoff:fetch\.count; out: handoff:message; actions: notify\]/);
+});

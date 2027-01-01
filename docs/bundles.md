@@ -87,8 +87,10 @@ step is not formally dispatched (round 0): it may read, run checks, reply and
 write its own `artifacts/`, but does not change the code under review or commit
 and cannot hand off; only the step the butler dispatches can hand off. Say in
 the lane body who writes to whom and when, and use `--resume` on a dispatch when
-the formal round should continue the woken session. A tool step stops awake
-members while it runs, and `pf run stop` stops them only for that moment (later
+the formal round should continue the woken session. An exclusive action step
+(`alone: true`, such as ticket `sync`, `publish` and `merge`) stops awake
+members while it runs, while non-exclusive background actions and script steps
+leave awake members running; `pf run stop` stops them only for that moment (later
 mail wakes them again; pause or park the ticket to keep it stopped).
 
 The page draws the main path in array order and a return arrow for `back`.
@@ -104,7 +106,11 @@ project repo. Write the accepted exit and the response to failure into
 the lane. A failing run has evidence too. For a whole verification tier,
 ask for `plan-light` and have the agent run **each** command returned by
 `pf step plan --tier light` with that label. Use `--heavy` on heavy
-commands and `--exclusive` on those the plan marks exclusive. A Step's handoff is a formal record only and creates no private
+commands and `--exclusive` on those the plan marks exclusive. A script step
+declares any `inputs` and non-exclusive `actions` in `LANE.md` and records real
+command evidence through `record()` (returning `done` alone writes only a
+`synthetic: true` step row, which satisfies `evidence:<step>` without counting
+as merge commit verification). A Step's handoff is a formal record only and creates no private
 message; ordinary mail to a Step opens after its brief is accepted, and a
 formal owner answer precedes it only on resume, including direct recovery
 of the interrupted Step on the same claim and session.
@@ -193,9 +199,18 @@ search, not the network of its commands, as with Claude Code. An agent the step
 ## Delivery conventions
 
 - In `develop`, build works through the execution table's units (in
-  parallel worktrees when there is more than one) and sends each unit to
-  review as it finishes; review uses one session for the whole ticket and
-  returns a rejection to build — there is no fixup step. The server landing
+  parallel worktrees when there is more than one), puts ordinary acceptance
+  commands into `artifacts/build/change-analysis.json` (`file` and `marker`
+  optional, verified when given), and sends each unit to review as it finishes;
+  review uses one session for the whole ticket with
+  `fields: {verdict: {in: [merge, redo], pass: [merge]}}` and returns a
+  rejection to build — there is no fixup step. After sync, `verify` runs as a
+  script (`scripts/verify.ts`, calling the ticket `checks` action) that runs
+  light checks up to 4 in parallel while serializing heavy, exclusive and
+  same-group checks, reruns a failed check alone once (treating a second flake
+  on the same ticket as red, ignoring rounds interrupted by a host restart),
+  and writes `artifacts/verify/report.md`; `diagnose` is dispatched only when
+  `verify` finishes with red checks. The server landing
   lease protects sync through merge. It belongs to the tools, not a
   `landing_lock` header setting. If the target moves, sync again and verify
   the resulting heads before merging. The merge tool waits for the target

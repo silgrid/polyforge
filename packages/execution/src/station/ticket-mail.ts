@@ -3,9 +3,9 @@ import type { AihubClient } from '@polyforge/hub';
 import { errorText, PfError } from '@polyforge/kernel';
 import { deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailboxPorts,
   type MailDispatch, type MemberMailboxPort, type Message, type Project, type createMailbox } from '@polyforge/messaging';
-import type { Session, Sessions, TurnLimits } from '@polyforge/session/host';
+import { isTryout, type Session, type Sessions, type TurnLimits } from '@polyforge/session/host';
 import type { SessionClaims } from '@polyforge/workitem';
-import { clearsSteps, type Guard as RunGuard, type butlerSession, type speaking } from '@polyforge/workflow/host';
+import { type Guard as RunGuard, type butlerSession, type speaking } from '@polyforge/workflow/host';
 import type { Guard, Run, runTools } from '../index.ts';
 import { ownerPaused } from './card-facts.ts';
 import type { projectDrivers } from './projects.ts';
@@ -169,7 +169,7 @@ export function ticketMail({
   }
   function recheckTicket(profile: string, connection: MailCell, wi: string) {
     const run = runOf(connection, wi);
-    if (!run || run.status !== 'active' || clearsSteps(run)) return;
+    if (!run || run.status !== 'active' || connection.guard.alone(run)) return;
     const { agents, woken } = connection.guard.members(wi);
     for (const step of Object.keys(agents)) {
       const session = run.step === step && run.session ? run.session : woken[step]?.live ? woken[step].session : undefined;
@@ -200,7 +200,9 @@ export function ticketMail({
     const located = viewOf(input.id);
     const run = located ? runOf(located.connection, located.view.wi) : undefined;
     const woken = located?.view.round === 0;
-    if (!located || !run || run.status !== 'active' || (woken ? clearsSteps(run) : run.awaiting !== 'session' || run.session !== input.id)) {
+    const blocked = !located || !run || run.status !== 'active'
+      || (woken ? located.connection.guard.alone(run) : run.awaiting !== 'session' || run.session !== input.id);
+    if (blocked) {
       const stale = located && run ? { step: located.view.step, round: located.view.round, session: input.id } : undefined;
       await mailbox().expireDispatch(input.id, 'dispatch-ended', stale);
       return undefined;
@@ -215,7 +217,7 @@ export function ticketMail({
     const after = viewOf(input.id);
     const afterRun = after ? runOf(after.connection, after.view.wi) : undefined;
     if (!after || !afterRun || afterRun.status !== 'active' || after.view.round !== current.round || after.view.step !== current.step ||
-        (woken && (clearsSteps(afterRun) || after.view.session !== input.id))) {
+        (woken && (after.connection.guard.alone(afterRun) || after.view.session !== input.id))) {
       await mailbox().expireDispatch(input.id, 'dispatch-ended', current);
       return undefined;
     }
@@ -417,7 +419,7 @@ export function ticketMail({
       if (member?.kind === 'step' && run && entry && !formal) {
         const [profile, connection] = entry;
         if (run.status !== 'active') return deferMail('ticket-not-active');
-        if (clearsSteps(run)) return deferMail('tool-running');
+        if (connection.guard.alone(run)) return deferMail('tool-running');
         const id = target?.slice('session:'.length);
         const step = connection.guard.view(sessionIDOf(address) ?? '')?.step ??
           Object.entries(connection.guard.members(run.wi).agents).find(([, fixed]) => address === `session:${fixed}`)![0];
@@ -433,6 +435,7 @@ export function ticketMail({
       const session = service().store.sessions.get(id);
       if (!session) return failedMail('session-not-found');
       if (session.archived) return failedMail('session-archived');
+      if (isTryout(session)) return failedMail('session-internal');
       const workspace = session.dispatch === 'step' ? 'active' : workspaceState(session.cwd);
       if (workspace !== 'active') return failedMail(`workspace-${workspace}`);
       if (session.dispatch === 'step') return admitStepMail({ id, session, message, formal, onBoundary });

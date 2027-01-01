@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Guard, Slots, runTools, type ToolOptions } from '@polyforge/execution';
+import { Guard, Slots, runTools, type ToolForge, type ToolOptions } from '@polyforge/execution';
 import { type LaneHeader, type LanePin } from '@polyforge/contract';
 import { contentHash, formatLane, workflow } from '@polyforge/workflow/host';
 
@@ -18,6 +18,20 @@ export function commit(dir: string, title = 'fixture') {
   git(dir, 'add', '.');
   git(dir, 'commit', '-qm', title);
   return git(dir, 'rev-parse', 'HEAD');
+}
+export function forge() {
+  let published = '';
+  let merged = '';
+  let merges = 0;
+  const titles: string[] = [];
+  const service: ToolForge = {
+    async inspect() { return { published, merged, head: published }; },
+    async publish({ head, title }) { published = head; titles.push(title); return 'pr'; },
+    async merge({ head }) { merges++; merged = head; return { commit: head }; },
+    async record() {},
+    async clean() {},
+  };
+  return { service, merges: () => merges, titles };
 }
 export function world(t: { after(cleanup: () => void): void }, header: LaneHeader, more: Partial<ToolOptions> = {}) {
   const root = mkdtempSync(join(tmpdir(), 'pf-tools-'));

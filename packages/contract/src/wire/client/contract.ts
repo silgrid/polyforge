@@ -205,8 +205,10 @@ export type Connection = { key: string; address: string; claude: Availability;
   harnesses?: readonly HarnessInstallation[]; list: SessionList; device?: boolean };
 export type CardRow = {
   key: string; wi?: string; taskId?: string; profile: string; workspace: string; project: string;
-  slug?: string; goal?: string; status: CardStatusValue; group: CardGroupValue;
-  reason?: string; retry?: CardRetry; waiting?: 'taking' | 'waiting'; step?: string; model?: string; context?: ContextUsage; opener?: string; session?: string;
+  slug?: string; goal?: string; workflow?: string; workflowVersion?: string; stepIndex?: number; stepCount?: number;
+  status: CardStatusValue; group: CardGroupValue;
+  reason?: string; retry?: CardRetry; waiting?: 'taking' | 'waiting'; step?: string; model?: string; context?: ContextUsage;
+  opener?: string; openerName?: string; session?: string;
   quota?: QuotaWait;
 } & QueueCardFacts;
 export type QueueCardFacts = {
@@ -306,6 +308,11 @@ type Operations = {
   changeAgent: [{ key: string; input: AgentChange }, AgentsReply];
   agentDraftSession: [{ key: string; draft: string }, Session];
   skillDraftSession: [{ key: string; skill: string }, Session];
+  automationDraftSession: [{ key: string; automation: string }, Session];
+  tryoutSession: [
+    { key: string; tryout: { kind: 'agent' | 'skill'; id: string }; cwd: string; project?: string; harness?: Harness },
+    Session & { opening?: string },
+  ];
   butlerSession: [{ key: string; cell: string; project: string; wi: string }, Session];
   ensureWorkflowSession: [{ key: string; id: string }, Session];
   deleteSession: [{ key: string; id: string }, void];

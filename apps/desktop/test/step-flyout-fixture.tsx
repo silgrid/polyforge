@@ -51,7 +51,7 @@ export function StepFlyoutFixture({ renderStep }: { renderStep: (session: string
     <aside ref={panel} aria-label="面板" style={{ borderInlineStart: '1px solid var(--line)' }}>
       {header.steps.map(({ id }) => <button key={id} type="button" data-step={id} style={{ minHeight: 44 }} onClick={() => setShown(id)}>{stepLabel(id)}</button>)}
     </aside>
-    {step && <StepFlyout step={step} run={header.steps.find(item => item.id === step.id)!.run} ledger={ledger} waiting={query.get('waiting') === step.id}
+    {step && <StepFlyout step={step} spec={header.steps.find(item => item.id === step.id)!} ledger={ledger} waiting={query.get('waiting') === step.id}
       labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }} catalogs={catalogs} settings={settings} renderStep={renderStep} anchor={panel}
       phone={innerWidth < 700} opener={() => panel.current?.querySelector<HTMLElement>(`[data-step="${step.id}"]`)} onClose={() => setShown(undefined)} />}
   </main>;

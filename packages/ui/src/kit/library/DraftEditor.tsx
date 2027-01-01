@@ -8,9 +8,13 @@ import { shareOverwriteNote } from '../shares/shares.ts';
 import { SplitEditor } from '../SplitEditor.tsx';
 import { BackIcon } from '../ui/icons.tsx';
 import { Button, ErrorDetail, useAction } from '../ui/index.ts';
+import { TryoutPane, TryoutPlaceMenu, useDraftTryout } from './DraftTryout.tsx';
+import type { DraftTryoutConfig, DraftTryoutHost } from './DraftTryout.tsx';
 import type { DraftEditing } from './draft-editing.tsx';
 import { versionName } from './VersionHistory.tsx';
 import './library.css';
+
+export type { DraftTryoutConfig, DraftTryoutHost, TryoutHarnessOption, TryoutSession, TryoutTarget } from './DraftTryout.tsx';
 
 export type DraftSessionWiring = {
   onBusy: (busy: boolean) => void;
@@ -22,7 +26,7 @@ export type DraftSessionWiring = {
 
 export type DraftSessionPane = (session: Session, wiring: DraftSessionWiring) => ReactNode;
 
-export type DraftEditorHost = {
+export type DraftEditorHost = DraftTryoutHost & {
   ensureSession?: (draft: string) => Promise<Session>;
   renderSession?: DraftSessionPane;
   sessionShare?: number;
@@ -57,6 +61,7 @@ export type DraftEditorProps = DraftEditorHost & {
   saveChoice?: () => Promise<DraftSaveDecision>;
   saveDescribedBy?: string;
   actions?: ReactNode;
+  tryout?: DraftTryoutConfig;
   banner?: ReactNode;
   statusTick?: number;
   mobileTabs?: boolean;
@@ -88,6 +93,7 @@ export function DraftEditor({
   saveChoice,
   saveDescribedBy,
   actions,
+  tryout: tryoutConfig,
   banner,
   statusTick,
   mobileTabs = true,
@@ -98,6 +104,11 @@ export function DraftEditor({
   latestDraft,
   ensureSession,
   renderSession,
+  workspaces = [],
+  tryoutHarnesses,
+  startTryout,
+  closeTryout,
+  renderTryoutSession,
   sessionShare,
   onSessionShare,
   onSave,
@@ -110,7 +121,17 @@ export function DraftEditor({
   const untouched = draft.untouched && !unsaved;
   const [session, setSession] = useState<{ row?: Session; error?: string }>({});
   const [busy, setBusy] = useState(false);
+  const [side, setSide] = useState<'session' | 'main'>('session');
   const saving = useAction();
+  const tryout = useDraftTryout({
+    id,
+    config: tryoutConfig,
+    flush,
+    startTryout,
+    closeTryout,
+    tryoutHarnesses,
+    onOpened: () => setSide('session'),
+  });
   const allLocked = busy || saving.busy || Boolean(locked);
   const unready = busy || Boolean(locked) || !ready;
   const ensureRef = useRef(ensureSession);
@@ -204,20 +225,34 @@ export function DraftEditor({
   const onBeforeSend = async () => await flush() ? undefined : `${kind}内容还没存上，没有发送。`;
   const state = busy ? 'AI 正在回复 · 回复完才能改' : untouched ? untouchedLabel : '未保存';
   const dropdown = saveDropdown ?? Boolean(!fresh && !moved && (draft.save || unsaved));
-  const tabs = mobileTabs ? { label: '看哪边', session: '和 AI 聊', main: `${kind}内容`, leaveMain: flush } : undefined;
+  const tabs = mobileTabs ? { label: '看哪边', session: tryout.state ? '试用' : '和 AI 聊', main: `${kind}内容`, leaveMain: flush } : undefined;
+  const handleBack = () => {
+    void tryout.close();
+    onBack?.();
+  };
 
   return <section className="agents-editor" aria-label={`${kind}编辑页`}>
     <header className="agents-detail-head">
-      {onBack && <Button kind="plain" className="agents-editor-back" data-back-action="" icon={<BackIcon />} onClick={onBack}>返回列表</Button>}
+      {onBack && (
+        <Button kind="plain" className="agents-editor-back" data-back-action="" icon={<BackIcon />} onClick={handleBack}>
+          返回列表
+        </Button>
+      )}
       <h1>{title}</h1>
       <span className="pf-tag" role="status" data-tone={busy || untouched ? undefined : 'blue'}>{state}</span>
       <div className="agents-actions">
         {actions}
+        {tryoutConfig && startTryout && (
+          <Button aria-haspopup="menu" disabled={allLocked || !tryoutConfig.ready}
+            onClick={event => tryout.setAnchor(event.currentTarget)}>试用</Button>
+        )}
         <SaveMenu dropdown={dropdown} busy={saving.busy} disabled={unready || moved} aria-describedby={saveDescribedBy}
           onOpen={openSave} onChoose={overwrite => save(overwrite ? { overwrite: true } : undefined)} />
         <Button kind="danger-outline" disabled={allLocked} onClick={onDrop}>{dropLabel}</Button>
       </div>
     </header>
+    {tryout.anchor && <TryoutPlaceMenu anchor={tryout.anchor} workspaces={workspaces}
+      onPick={target => void tryout.open(target)} onClose={() => tryout.setAnchor(undefined)} />}
     {saving.error && (!moved || saving.failed === 'anyway') && <ErrorDetail className="desktop-form-error">{saving.error}</ErrorDetail>}
     {banner}
     {moved && <section className="pf-notice" aria-label="当前使用的版本已更新">
@@ -227,13 +262,18 @@ export function DraftEditor({
         <Button size="small" busy={saving.busy} disabled={unready} onClick={() => save({ anyway: true })}>保存为新版本</Button>
       </div>
     </section>}
-    <SplitEditor share={sessionShare} onShare={onSessionShare} tabs={tabs}
-      session={<aside aria-label={`编辑${kind}的会话`}>
-        {session.row && renderSession
-          ? renderSession(session.row, { onBusy: handleBusy, onChanged: reload, onBeforeSend, reopen: openSession, statusTick })
-          : session.error ? <ErrorDetail className="desktop-form-error">{session.error}</ErrorDetail>
-          : <p className="agents-empty" role="status">正在打开会话…</p>}
-      </aside>}
+    <SplitEditor share={sessionShare} onShare={onSessionShare} tabs={tabs} side={side} onSide={setSide}
+      session={tryout.state
+        ? <TryoutPane state={tryout.state} stale={tryout.stale} ready={Boolean(tryoutConfig?.ready)}
+          chooseHarness={tryoutConfig?.chooseHarness} workspaces={workspaces} harnesses={tryoutHarnesses}
+          renderSession={renderTryoutSession} onRestart={tryout.restart}
+          onSwitchHarness={tryout.switchHarness} onClose={tryout.close} />
+        : <aside aria-label={`编辑${kind}的会话`}>
+          {session.row && renderSession
+            ? renderSession(session.row, { onBusy: handleBusy, onChanged: reload, onBeforeSend, reopen: openSession, statusTick })
+            : session.error ? <ErrorDetail className="desktop-form-error">{session.error}</ErrorDetail>
+            : <p className="agents-empty" role="status">正在打开会话…</p>}
+        </aside>}
       main={<article className="agents-detail pf-inline-scope" aria-label={`${kind}内容`} inert={allLocked}>{children}</article>} />
   </section>;
 }

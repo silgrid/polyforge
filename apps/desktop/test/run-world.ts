@@ -27,7 +27,11 @@ export const headOf = (card: Locator) => card.evaluate(node => {
   const all = (selector: string) => [...node.querySelectorAll(selector)].map(box);
   return { card: box(node), title: all('.queue-card-open')[0]!, number: all('b')[0]!, tags: all('.pf-tag:not(.work-status)'), acts: all('.desktop-button') };
 });
-export const cardOf = (page: Page, ref: string) => pane(page).getByRole('button', { name: new RegExp(`^${ref}`) });
+export const cardOf = (page: Page, ref: string) => {
+  const run = /· (run_\d+)$/.exec(ref)?.[1];
+  return run ? pane(page).locator(`.run-card[data-card="@runs/${run}"]`)
+    : pane(page).getByRole('region', { name: '运行卡片' }).getByRole('button', { name: ref });
+};
 export const at = (minutes: number) => new Date(Date.UTC(2026, 11, 23, 10, minutes)).toISOString();
 
 export const header = { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'build', run: 'session', budget: '60m' },
@@ -41,7 +45,10 @@ export type Ticket = {
 };
 const projectOf = (ticket: Ticket) => (ticket.slug ?? 'polyforge#500').split('#')[0]!;
 export function cardFor({ wi, slug = 'polyforge#500', goal = '登录页修复', card, waiting, pending = [] }: Ticket) {
-  return { key: `wi:default:${wi}`, wi, profile: 'default', workspace: '/fixture/work', project: slug.split('#')[0], slug, goal, step: 'build',
+  const step = card && 'step' in card ? card.step as string | undefined : 'build';
+  const atIndex = step ? header.steps.findIndex(item => item.id === step) : -1;
+  return { key: `wi:default:${wi}`, wi, profile: 'default', workspace: '/fixture/work', project: slug.split('#')[0], slug, goal,
+    workflow: 'develop', workflowVersion: '20261231.1', step, ...(atIndex >= 0 ? { stepIndex: atIndex + 1 } : {}), stepCount: header.steps.length,
     ...(waiting || pending.length ? { status: 'awaiting_answer', group: 'waiting' } : { status: 'running', group: 'running' }), ...card };
 }
 const waits = (wi: string, slug: string, status: string, goal: string, more: Change = {}) => ({ key: `wi:default:${wi}`, wi, slug, goal, status, group: 'queue',

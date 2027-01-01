@@ -2,7 +2,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { LANE_AGENT_FILE, LANE_TRIAL_FILE, scriptOf, type LaneFields, type LaneFiles, type LaneHeader, type LaneVersionRecord, type ShareMark, type ShareOrigin } from '@polyforge/contract';
+import {
+  LANE_AGENT_FILE, LANE_TRIAL_FILE, scriptOf, shortLaneHash,
+  type LaneFields, type LaneFiles, type LaneHeader, type LaneVersionRecord, type ShareMark, type ShareOrigin,
+} from '@polyforge/contract';
 import { errorText, writeAsync } from '@polyforge/kernel';
 import { parseAgent } from '../model/agent.ts';
 import { laneName, parseHeader, relativeFile, validateHeader } from '../model/header.ts';
@@ -47,10 +50,7 @@ export function contentPath(root: string, hash: string) {
   return join(contentDir(root), hex);
 }
 
-export function shortHash(hash: string) {
-  const hex = hash.startsWith('sha256:') ? hash.slice(7) : hash;
-  return `sha256:${hex.slice(0, 12)}`;
-}
+export const shortHash = shortLaneHash;
 
 export function contentHash(files: LaneFiles) {
   const hash = createHash('sha256');

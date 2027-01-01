@@ -1,7 +1,7 @@
 import { failure as refused } from '@polyforge/kernel';
 import { harnessFacts, reloadable } from '@polyforge/contract';
 import { isHarness, validId, type Harness, type Session, type SessionStore } from '../store.ts';
-import { editsDraft } from '../agent-drafts.ts';
+import { isInternalSession, isTryout } from '../internal-session.ts';
 import { switchRefusal } from '../refusals.ts';
 import type { ImageAttachment } from '../adapters/types.ts';
 import { forkSession, rewindSession } from '../fork.ts';
@@ -160,6 +160,7 @@ export function createCommand({
       }
       case 'fork': {
         if (session.kind === 'workflow') throw refused(400, '工作流会话不能分叉。', { accepted: false });
+        if (isTryout(session)) throw refused(400, '试用会话不能分叉。', { accepted: false });
         const facts = harnessFact(session.harness);
         if (!facts.features.fork) throw refused(400, `${facts.displayName} does not support fork.`, { accepted: false });
         const { entryId } = input;
@@ -174,7 +175,7 @@ export function createCommand({
       }
       case 'handover': {
         const { text, harness = session.harness } = input;
-        if (session.kind || editsDraft(session)) throw refused(400, '此会话不能交接。', { accepted: false });
+        if (session.kind || isInternalSession(session)) throw refused(400, '此会话不能交接。', { accepted: false });
         if (text === undefined) {
           auto.start(session);
           return { success: true };

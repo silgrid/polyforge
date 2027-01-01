@@ -1,19 +1,29 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { LaneStep } from '@polyforge/contract';
+import type { LaneActionMeta, LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { parseInputSource } from '../model/header.ts';
 import { lastRound, type LedgerEntry, type Run, type StepStarted } from '../model/run.ts';
-import { checkKey, hasFile, oweParts, owesOf } from './check.ts';
+import { checkKey, hasFile, isFresh, oweParts, owesOf } from './check.ts';
 import { commandText } from './done.ts';
-import { evidence, handoffs, passed } from './records.ts';
-import type { StepSettings } from './step.ts';
+import { evidence, handoffs, passed, type Stamp, type VersionMark } from './records.ts';
+import type { RunParts, StepSettings } from './step.ts';
+
+export type InputFacts = {
+  run: Run;
+  ledger: readonly LedgerEntry[];
+  dir: string;
+  actions: Readonly<Record<string, LaneActionMeta>>;
+};
+
+type InputSource = { ledger(runId: string): LedgerEntry[]; actionMeta(): InputFacts['actions'] };
+
+export const inputFacts = (guard: InputSource, run: Run, dir: string): InputFacts =>
+  ({ run, ledger: guard.ledger(run.wi), dir, actions: guard.actionMeta() });
 
 export function resolveInputs(
-  run: Run,
-  ledger: readonly LedgerEntry[],
-  dir: string,
+  { run, ledger, dir, actions }: InputFacts,
   spec: LaneStep | undefined,
   params: Readonly<Record<string, string>>,
 ): Record<string, string> | undefined {
@@ -37,7 +47,7 @@ export function resolveInputs(
         if (!parsed.optional) missing.push(`${key}（步骤 ${parsed.step} 已跳过）`);
         continue;
       }
-      const round = lastRound(run.wi, ledger, id => id === parsed.step);
+      const round = lastRound(run.wi, ledger, id => id === parsed.step, actions);
       const handed = round > 0 ? allHandoffs.findLast(row => row.step === parsed.step && row.round === round) : undefined;
       const value = handed?.status === 'done' ? handed.header[parsed.field] : undefined;
       if (value !== undefined && value !== '') {
@@ -130,13 +140,22 @@ export function formatStepBrief(input: {
   return head ? `${head}\n\n${body}` : body;
 }
 
-export function checkScriptOwes(
+export type ScriptOweOptions = {
+  current?: VersionMark;
+  rowVersion?: RunParts['rowVersion'];
+  checkOwe?: RunParts['checkOwe'];
+};
+
+export async function checkScriptOwes(
   run: Run,
   dir: string,
   spec: LaneStep | undefined,
   fields: Readonly<Record<string, string>>,
-): string[] {
+  opts: ScriptOweOptions = {},
+): Promise<string[]> {
   if (!spec?.owes?.length) return [];
+  const current = opts.current ?? {};
+  const versionOf = (row: Stamp) => opts.rowVersion?.(row) ?? row.version;
   const missing: string[] = [];
   for (const owe of owesOf(spec)) {
     const { kind, name } = oweParts(owe);
@@ -148,12 +167,27 @@ export function checkScriptOwes(
       if (!value) missing.push(`缺 ${owe}：没写 ${name}`);
       else if (pass && !pass.includes(value)) missing.push(`缺 ${owe}：${name} 是 ${value}，不算通过`);
     } else if (kind === 'evidence') {
-      const ran = evidence(dir, { step: run.step, label: name }).filter(row => row.round === run.round);
-      if (!ran.length) {
+      const selected = evidence(dir, { step: run.step, label: name }).filter(row => row.round === run.round);
+      const valid = selected.filter(row => isFresh(current.version, versionOf(row)));
+      const custom = await opts.checkOwe?.({ run, dir, step: run.step, owe, kind, name, current, selected, valid });
+      if (custom) {
+        if (custom.status === 'stale') {
+          missing.push(`缺 ${owe}：${custom.why ?? '证据已过期，版本已变动'}`);
+          continue;
+        }
+        if (custom.status === 'missing') {
+          missing.push(`缺 ${owe}：${custom.why ?? (selected.length ? '计划里的检查没有跑全' : '没有跑过')}`);
+          continue;
+        }
+        if (!valid.length) continue;
+      } else if (!selected.length) {
         if (name !== run.step) missing.push(`缺 ${owe}：没有跑过`);
         continue;
+      } else if (!valid.length) {
+        missing.push(`缺 ${owe}：证据已过期，版本已变动`);
+        continue;
       }
-      const latest = [...new Map(ran.map(row => [row.unit ? `unit ${row.unit}` : checkKey(row), row])).values()];
+      const latest = [...new Map(valid.map(row => [row.unit ? `unit ${row.unit}` : checkKey(row), row])).values()];
       const bad = latest.filter(row => !passed(row));
       if (bad.length) {
         const detail = bad.map(row => `${commandText(row.argv)} 没通过（退出码 ${row.exit}，证据 ${row.id}）`).join('；');

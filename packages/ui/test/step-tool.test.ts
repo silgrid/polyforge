@@ -21,9 +21,25 @@ test('a program step reads its own last run of the ledger, undefined while that 
 test('a script says whether it ran to its end, and why not', () => {
   const end = (status: 'done' | 'fail' | 'ask', cause?: string, text = 't') => toolLines({ kind: 'tool.done', tool: 'script', ...(cause && { cause }),
     result: { status, exit: 0, text, fields: {}, log: '', output: '' } })[0]!.text;
-  assert.deepEqual([end('done'), end('fail'), end('ask'), end('fail', 'step.overtime', '没跑完：超过了时长上限'), end('fail', 'no_result', '没跑完：没交结果就退出了（退出码 4）')],
-    ['已完成。', '失败。', '停下来问。', '没跑完：超过了时长上限。', '没跑完：没交结果就退出了（退出码 4）。']);
+  assert.deepEqual([
+    end('done'),
+    end('fail'),
+    end('ask'),
+    end('fail', 'step.overtime', '没跑完：超过了时长上限'),
+    end('fail', 'no_result', '没跑完：没交结果就退出了（退出码 4）'),
+    end('fail', 'script_error', '没跑完：脚本报错了（TypeError: boom）'),
+    end('fail', 'stopped', '没跑完：被停下了'),
+  ], [
+    '已完成。',
+    '失败。',
+    '停下来问。',
+    '没跑完：超过了时长上限。',
+    '没跑完：没交结果就退出了（退出码 4）。',
+    '没跑完：脚本报错了（TypeError: boom）。',
+    '没跑完：被停下了。',
+  ]);
   assert.equal(toolLines({ kind: 'tool.done', tool: 'script', cause: 'station_restart' })[0]!.text, '未完成：主机重启。');
+  assert.equal(toolLines({ kind: 'tool.done', tool: 'script', cause: 'script_error' })[0]!.text, '未完成：脚本报错了。');
 });
 
 test('the recorded result reads in words, a line for each repository', () => {

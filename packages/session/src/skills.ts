@@ -8,10 +8,13 @@ import {
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { createDraftChats } from './draft-chat.ts';
-import { textIn } from './draft-files.ts';
+import { textIn, unreadable } from './draft-files.ts';
 import { retireSavedSkills, settleRetiredSkills } from './retired-skills.ts';
 import { findSkillConflicts, linkSessionSkills, skillProblems, unlinkCustomSkill, type SkillLink, type SkillProblem } from './session-skills.ts';
-import { checkedSkillContent, checkedSlug, createSkillDrafts, skillAuthoring, skillDraftRoot, type SkillInUse } from './skill-drafts.ts';
+import {
+  checkedSkillContent, checkedSlug, createSkillDrafts, readSkillForTryout,
+  skillAuthoring, skillDraftRoot, type SkillInUse,
+} from './skill-drafts.ts';
 import type { Harness, SessionStore } from './store.ts';
 import { createVersions, linesBetween, type Versions } from './versions.ts';
 
@@ -99,7 +102,7 @@ function inUse(kept: Kept): SkillInUse {
   return { ...pickText(content), ...(kept.using && { version: kept.using }) };
 }
 
-export function createSkills<Principal>({ state, skill, home = '', store, start, archive, restore, erase }: {
+export function createSkills<Principal>({ state, skill, home = '', store, start, archive, restore, erase, eraseTryouts }: {
   state: string;
   skill?: string;
   home?: string;
@@ -108,6 +111,7 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
   archive(principal: Principal, id: string): Promise<unknown>;
   restore(principal: Principal, id: string): Promise<unknown>;
   erase(principal: Principal, id: string): Promise<unknown>;
+  eraseTryouts?: (principal: Principal, id: string, after?: () => void | Promise<void>) => Promise<void>;
 }) {
   const file = join(state, 'skills.json');
   const shipped = skill && home ? shippedIn(dirname(skill)) : [];
@@ -245,13 +249,19 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     const first = drafts.prepareFreshSave(draftId, overwrite);
     await ensureNoConflict(load(), first.slug);
     await chats.eraseChats(principal, draftId);
-    const { slug, text } = drafts.prepareFreshSave(draftId, overwrite);
-    const saved = load();
-    await ensureNoConflict(saved, slug);
-    saved[slug] = addVersion({}, text);
-    await apply(saved);
-    drafts.remove(draftId);
-    return slug;
+    let savedSlug = '';
+    const finish = async () => {
+      const { slug, text } = drafts.prepareFreshSave(draftId, overwrite);
+      const saved = load();
+      await ensureNoConflict(saved, slug);
+      saved[slug] = addVersion({}, text);
+      await apply(saved);
+      drafts.remove(draftId);
+      savedSlug = slug;
+    };
+    if (eraseTryouts) await eraseTryouts(principal, draftId, finish);
+    else await finish();
+    return savedSlug;
   }
 
   async function saveExisting(
@@ -264,12 +274,16 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     const before = load()[id]!;
     drafts.prepareExistingSave(id, before, inUse(before), builtin, anyway, overwrite);
     await chats.putAway(principal, id);
-    const saved = load();
-    const kept = saved[id]!;
-    const text = drafts.prepareExistingSave(id, kept, inUse(kept), builtin, anyway, overwrite);
-    if (text !== undefined) saved[id] = overwrite === true ? replaceVersion(kept, text) : addVersion(kept, text);
-    await apply(saved);
-    drafts.remove(id);
+    const finish = async () => {
+      const saved = load();
+      const kept = saved[id]!;
+      const text = drafts.prepareExistingSave(id, kept, inUse(kept), builtin, anyway, overwrite);
+      if (text !== undefined) saved[id] = overwrite === true ? replaceVersion(kept, text) : addVersion(kept, text);
+      await apply(saved);
+      drafts.remove(id);
+    };
+    if (eraseTryouts) await eraseTryouts(principal, id, finish);
+    else await finish();
     return id;
   }
 
@@ -277,7 +291,9 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     drafts.dir(id);
     if (fresh) await chats.eraseChats(principal, id as string);
     else await chats.putAway(principal, id as string);
-    drafts.remove(id as string);
+    const finish = () => drafts.remove(id as string);
+    if (eraseTryouts) await eraseTryouts(principal, id as string, finish);
+    else finish();
   }
 
   async function use(id: string, builtin: boolean, version: unknown): Promise<void> {
@@ -305,12 +321,16 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     const saved = load();
     if (!Object.hasOwn(saved, id)) throw failure(404, '没有这个技能。');
     await chats.eraseChats(principal, id);
-    if (home) await unlinkCustomSkill(home, state, id);
-    rmSync(join(state, 'skills', id), { recursive: true, force: true });
-    delete saved[id];
-    write(saved);
-    links = links.filter(link => basename(link.target) !== id);
-    if (drafts.ids().includes(id)) drafts.remove(id);
+    const finish = async () => {
+      if (home) await unlinkCustomSkill(home, state, id);
+      rmSync(join(state, 'skills', id), { recursive: true, force: true });
+      delete saved[id];
+      write(saved);
+      links = links.filter(link => basename(link.target) !== id);
+      if (drafts.ids().includes(id)) drafts.remove(id);
+    };
+    if (eraseTryouts) await eraseTryouts(principal, id, finish);
+    else await finish();
   }
 
   async function change(principal: Principal, input: Record<string, unknown>): Promise<SkillsReply> {
@@ -463,8 +483,13 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
 
   return {
     read, versions, problems, shares,
+    readForTryout: (id: string) => readSkillForTryout(id, { drafts, shipped, load, kindOf, inUse }),
     ready: () => settled,
     change: (principal: Principal, input: Record<string, unknown>) => serial(() => change(principal, input)),
-    ensure: (principal: Principal, id: unknown) => serial(async () => await chats.ensure(principal, id)),
+    ensure: (principal: Principal, id: unknown) => serial(async () => {
+      drafts.dir(id);
+      await eraseTryouts?.(principal, id as string);
+      return await chats.ensure(principal, id);
+    }),
   };
 }
