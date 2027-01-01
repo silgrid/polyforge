@@ -9,7 +9,7 @@ if (env.TMPDIR && lstatSync(env.TMPDIR, { throwIfNoEntry: false })?.isSymbolicLi
 }
 
 // A step session's own variables change what a test's Claude Code does, and make a test's host look like a step.
-for (const name of Object.keys(env)) if (/^(ANTHROPIC|CLAUDE|PF_STEP)/.test(name)) delete env[name];
+for (const name of Object.keys(env)) if (/^(ANTHROPIC|CLAUDE|PF_STEP(_(ACCESS|TOKEN|WORKSPACE_RULES))?$)/.test(name)) delete env[name];
 
 // A station a test starts would otherwise run the account's own Pi, Claude Code, Antigravity and Codex, signed in as it is.
 for (const name of ['PF_STATION_PI', 'PF_STATION_CLAUDE', 'PF_STATION_AGY', 'PF_STATION_CODEX']) env[name] ??= '/nonexistent/harness';
