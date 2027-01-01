@@ -118,6 +118,20 @@ function createStationAutomation({ options, stationEvents, service, mailbox, bus
   return { ...stationEvents, automations };
 }
 
+function gateTryoutCleanup(mailbox: ReturnType<typeof createMailbox>, service: Sessions) {
+  let pending: Promise<void> | null | undefined;
+  const cleanup = () => {
+    if (pending === undefined) {
+      const hasOrphan = [...service.store.sessions.values()].some(session => isTryout(session) && !service.hosts.has(session.id));
+      pending = hasOrphan ? service.cleanupTryouts().finally(() => { pending = null; }) : null;
+    }
+    return pending ?? undefined;
+  };
+  const recover = mailbox.recover;
+  mailbox.recover = () => cleanup()?.then(() => recover()) ?? recover();
+  return { mailbox, cleanup };
+}
+
 export const owner = { kind: 'user' } as const;
 const goOnText = '主机刚重启过，后台任务已停。先看做到哪一步，再接着做；做完的不要重做。';
 
@@ -227,7 +241,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   function waitsFor(id: string): string[] { return service.waited(id, handBack.open); }
   const stopStarted = (id: string, whenItCan?: true) => service.stopStarted(id, stopAgent, whenItCan && handBack.open);
-  const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules, ...formal.ports,
+  const { mailbox, cleanup: cleanupTryouts } = gateTryoutCleanup(createMailbox({ ...rules, ...formal.ports,
     taskFailed: ({ address, message, reason }) => handBack.undelivered(address.slice('session:'.length), message, reason), state: options.state, bus, projectOf,
     inProject: (id, { hub, project }) => projectsOf(id).some(own => own.hub === hub && own.project === project),
     agent: sessionNamed, turnWord: id => service.store.sessions.get(id)?.turnWord, heir: id => service.store.heir(id),
@@ -250,7 +264,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const connection = message.hub ? cells().get(message.hub) : undefined;
       const wi = message.workItem ?? message.ref?.wi;
       if (connection && wi) recheckTicket(message.hub!, connection, wi);
-    } });
+    } }), service);
   const projectsAt = (profile: string, cwd: string) => hubs.get(profile)?.projectsAt?.(cwd) ?? [];
   const roots = () => options.workspaces?.roots?.() ?? [];
   function workspaceProjects(): (dir: string) => readonly string[] {
@@ -369,8 +383,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   /** What a stop left unanswered, except by a session archived since. */
   async function catchUp() {
-    await service.cleanupTryouts();
-    await reconcile();
+    await (cleanupTryouts()?.then(reconcile) ?? reconcile());
     handBackAll();
   }
   function handBackAll() { for (const { id, archived } of service.store.sessions.values()) if (!archived) handBack.attempt(id); }

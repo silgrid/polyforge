@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ComponentProps } from 'react';
-import { randomUuid } from '@polyforge/contract';
+import { errorText, randomUuid } from '@polyforge/contract';
 import type { Connection, Harness, Session } from '@polyforge/contract';
 import { call } from '@polyforge/ui/kit/browser';
 import type { DraftTryoutHost } from '@polyforge/ui/kit/components';
@@ -131,7 +131,13 @@ export function draftEditorSessionProps({
       return row;
     },
     async closeTryout(id: string) {
-      await call(transport, 'deleteSessionWithHistory', { key: connection!.key, id });
+      try {
+        await call(transport, 'deleteSessionWithHistory', { key: connection!.key, id });
+      } catch (error) {
+        const gone = (error as { status?: number })?.status === 404
+          || /Session not found|会话不在当前主机的列表中/.test(errorText(error));
+        if (!gone) throw error;
+      }
       dropComposer(id);
     },
     renderTryoutSession: (session, reopen) => (connection

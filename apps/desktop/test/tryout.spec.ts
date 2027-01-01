@@ -216,7 +216,8 @@ test('phone 390px wide supports tryout on both agent and skill editors', async (
 
 test('failed tryout close keeps pane open with error for retry and closing clears queued messages', async ({ page }) => {
   await openAgents(page);
-  let failDelete = true;
+  let deleteStatus = 409;
+  let promptStatus = 503;
   let trySessionId = '';
   page.on('response', async response => {
     const req = response.request();
@@ -227,12 +228,13 @@ test('failed tryout close keeps pane open with error for retry and closing clear
     if (json?.sessionId) trySessionId = json.sessionId;
   });
   await page.route('**/api/sessions/*/delete', async route => {
-    if (failDelete) {
-      failDelete = false;
+    if (deleteStatus) {
+      const status = deleteStatus;
+      deleteStatus = status === 409 ? 404 : 0;
       return route.fulfill({
-        status: 409,
+        status,
         contentType: 'application/json',
-        body: JSON.stringify({ error: '会话正在停止，请重试。' }),
+        body: JSON.stringify(status === 409 ? { error: '会话正在停止，请重试。' } : { ok: false, outcome: 'refused', error: 'Session not found.' }),
       });
     }
     return route.fallback();
@@ -242,7 +244,7 @@ test('failed tryout close keeps pane open with error for retry and closing clear
     if (path !== '/api/agent/new' && route.request().method() === 'POST') {
       const body = route.request().postDataJSON() as Record<string, unknown> | null;
       if (body?.type === 'prompt' && trySessionId && path === `/api/agent/${trySessionId}`) {
-        return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'busy' }) });
+        return route.fulfill({ status: promptStatus, contentType: 'application/json', body: JSON.stringify(promptStatus === 404 ? { ok: false, outcome: 'refused', error: 'Session not found.' } : { error: 'busy' }) });
       }
     }
     return route.fallback();
@@ -274,4 +276,11 @@ test('failed tryout close keeps pane open with error for retry and closing clear
   await pane.getByRole('button', { name: '关闭试用', exact: true }).click();
   await expect(pane).toHaveCount(0);
   expect(await queuedCount(trySessionId)).toBe(0);
+
+  promptStatus = 404;
+  const prevId = trySessionId;
+  await ed.locator('header').getByRole('button', { name: '试用', exact: true }).click();
+  await page.getByRole('menu', { name: '在哪里试用？' }).getByRole('menuitem', { name: /^polyforge/ }).click();
+  await expect.poll(() => trySessionId).not.toBe(prevId);
+  await expect.poll(() => queuedCount(trySessionId)).toBe(0);
 });

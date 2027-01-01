@@ -170,6 +170,7 @@ export function createTryouts({
     if (id === liaisonAgent) throw refused(409, '联络员不能试用。');
     resolveCwd(rawCwd);
     const draft = agentDrafts.readForTryout(id);
+    const opening = (project && draft.openings?.[project]) || draft.opening || undefined;
     const synthetic: Agent = {
       id: tryoutAgentId,
       builtin: false,
@@ -182,8 +183,7 @@ export function createTryouts({
     };
     const { harness, start, place } = await agentStart(synthetic, project);
     const cwd = resolveCwd(rawCwd);
-    const latest = agentDrafts.readForTryout(id);
-    const opening = (project && latest.openings?.[project]) || latest.opening || undefined;
+    agentDrafts.readForTryout(id);
     await eraseMatching(principal, 'agent', id);
     const created = store.create(harness, cwd, { ...start, public: false, tryout: { kind: 'agent', id } });
     if (place) setPlace(created.id, place);
@@ -202,7 +202,7 @@ export function createTryouts({
       throw refused(400, `没有这个 Harness：${wantedHarness}`);
     }
     resolveCwd(rawCwd);
-    skills.readForTryout(id);
+    const skill = skills.readForTryout(id);
     let harness: Harness | undefined;
     if (wantedHarness !== undefined) {
       if (!await harnessAvailable(wantedHarness)) {
@@ -214,7 +214,7 @@ export function createTryouts({
     }
     if (!harness) throw refused(409, '没有可用的 Harness，请先在设置中安装');
     const cwd = resolveCwd(rawCwd);
-    const skill = skills.readForTryout(id);
+    skills.readForTryout(id);
     const defaults = options.initialOptions?.(harness);
     const prompt = skillTryoutPrompt(skill) + projectPromptSuffix(project);
     await eraseMatching(principal, 'skill', id);

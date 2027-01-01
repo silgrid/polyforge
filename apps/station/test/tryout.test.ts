@@ -1,5 +1,6 @@
 // carries: apps/station/src/services.ts, apps/station/src/station.ts, apps/station/src/faces/sessions.ts, packages/execution/src/station/ticket-mail.ts, packages/session/src/service/pages.ts, packages/session/src/service/tryout.ts, packages/session/src/internal-session.ts, packages/session/src/pi-background.ts
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,7 +12,7 @@ import { fixtureKey, nativeHost, repo } from './fixtures/native-host.ts';
 import { owner } from '../src/services.ts';
 
 test('station hides tryout sessions from pf agent list, AIHub reporting, blocks pf agent start and rejects mail replies to tryout', { timeout: 30_000 }, async t => {
-  const { root, services, pf, session, makeAgent, latest } = await agentWorld(t, { projects: ['default/polyforge'] });
+  const { root, services, pf, session, makeAgent, latest, restart } = await agentWorld(t, { projects: ['default/polyforge'] });
   const peerId = await session();
   const id = await makeAgent({ name: '草稿测试员', prompt: '旧版提示词。' });
   await services.sessions.agents.change(owner, { action: 'draft', id });
@@ -52,6 +53,14 @@ test('station hides tryout sessions from pf agent list, AIHub reporting, blocks 
   assert.notEqual(replied.code, 0, 'reply delivery to tryout session must fail at delivery entry');
   assert.match(replied.stderr, /session-internal/);
   assert.equal(latest(tryId).prompts.length, tryPromptsBefore, 'tryout session must never be woken by mail reply');
+
+  const editId = (await services.sessions.ensure(owner, { type: 'ensure_session', draft: id })).sessionId;
+  services.sessions.hostFor(services.sessions.store.sessions.get(editId)!);
+  void services.sessions.turn(owner, { id: editId, text: '帮我改草稿' }).catch(() => {});
+  await eventually(() => assert.equal(latest(editId)?.prompts.length, 1));
+  services.leaveGoOn();
+  await restart({ stop: true });
+  await eventually(() => assert.match(latest(editId).prompts.at(-1)!, /主机刚重启过/));
 });
 
 test('workspace deregistration ignores tryout session count and deletes tryout sessions without touching workspace files', { timeout: 30_000 }, async t => {
@@ -74,26 +83,32 @@ test('workspace deregistration ignores tryout session count and deletes tryout s
 });
 
 test('real station SIGKILL with running Pi tryout background task cleans process group before catchUp on restart', { timeout: 60_000 }, async t => {
-  const { dir, state, home, ws, env, start } = await nativeHost(t, false);
-  const bgInfoFile = join(dir, 'bg-info.json');
+  const { dir, state, home, ws, current, env, start } = await nativeHost(t, false);
+  const bgInfoFile = join(dir, 'bg-info.json'), orderFile = join(dir, 'wake-order.json');
   const piWrapper = join(dir, 'pi-tryout-wrapper.mjs');
   const piFixture = join(repo, 'packages/session/src/adapters/fixtures/pi.mjs');
   const commonPath = join(repo, 'packages/session/src/pi-extensions/common.ts');
   await writeFile(piWrapper, `#!/usr/bin/env node
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { polyforgeDataRoot, procStartTime } from ${JSON.stringify(commonPath)};
 
 const args = process.argv.slice(2);
 const sidIndex = args.indexOf('--session-id');
 const sessionId = sidIndex >= 0 ? args[sidIndex + 1] : undefined;
-if (sessionId && !args.includes('--no-session') && !existsSync(${JSON.stringify(bgInfoFile)})) {
+const bgInfo = existsSync(${JSON.stringify(bgInfoFile)}) ? JSON.parse(readFileSync(${JSON.stringify(bgInfoFile)}, 'utf8')) : undefined;
+if (sessionId && !args.includes('--no-session') && process.env.PF_TRYOUT_BOOT === '2' && bgInfo && !existsSync(${JSON.stringify(orderFile)})) {
+  let bgAlive = false;
+  try { process.kill(-bgInfo.pgid, 0); bgAlive = true; } catch {}
+  writeFileSync(${JSON.stringify(orderFile)}, JSON.stringify({ tryoutExists: existsSync(join(${JSON.stringify(state)}, 'sessions', bgInfo.sessionId)), bgAlive }));
+}
+if (sessionId && !args.includes('--no-session') && !bgInfo && JSON.parse(readFileSync(join(${JSON.stringify(state)}, 'sessions', sessionId, 'meta.json'), 'utf8')).tryout) {
   const taskId = randomUUID();
   const taskDir = join(polyforgeDataRoot(process.env.HOME), 'bg-tasks', sessionId, taskId);
   mkdirSync(taskDir, { recursive: true });
-  const bg = spawn(process.execPath, ['-e', 'const { spawn } = require("node:child_process"); spawn("/bin/sleep", ["300"], { stdio: "ignore" }); setInterval(() => {}, 1000);'], {
+  const bg = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => setTimeout(() => process.exit(0), 300)); setInterval(() => {}, 1000);'], {
     detached: true,
     stdio: 'ignore',
     env: { ...process.env, PF_STATION_SESSION: sessionId },
@@ -133,6 +148,8 @@ await import(${JSON.stringify(piFixture)});
   t.after(() => { if (pgid > 1) try { process.kill(-pgid, 'SIGKILL'); } catch {} });
 
   let end = await boot();
+  const normalRes = await (await post('/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd: ws })).json() as { sessionId: string };
+  await post(`/api/agent/${normalRes.sessionId}`, { type: 'prompt', message: 'hold' });
   const draftRes = await (await post('/api/settings/agents', { action: 'draft' })).json() as { saved: string };
   await post('/api/settings/agents', { action: 'draft-change', id: draftRes.saved, change: { name: '真机崩溃测试' } });
   await post('/api/settings/agents', { action: 'draft-change', id: draftRes.saved, change: { prompt: '执行后台命令。' } });
@@ -150,14 +167,16 @@ await import(${JSON.stringify(piFixture)});
   assert.equal(await groupEmpty(pgid), false);
   assert.equal(existsSync(join(state, 'sessions', tryRes.sessionId, 'meta.json')), true);
 
+  const sent = spawnSync(join(current, 'bin/pf'), ['msg', 'send', '--to', `agent:${normalRes.sessionId}@localhost`, '--text', 'wake-after-crash'],
+    { cwd: ws, env: { ...env, PF_STATION_SESSION: normalRes.sessionId }, encoding: 'utf8' });
+  assert.equal(sent.status, 0, sent.stderr);
   await end('SIGKILL');
   assert.equal(await groupEmpty(pgid), false, 'background process group survives station SIGKILL');
-
+  Object.assign(env, { PF_TRYOUT_BOOT: '2' });
   end = await boot();
-  await eventually(async () => {
-    assert.equal(await groupEmpty(pgid), true, 'restarted station must kill orphaned Pi tryout process group');
-    assert.equal(existsSync(join(state, 'sessions', tryRes.sessionId)), false, 'restarted station must erase orphaned tryout session');
-    assert.equal(existsSync(join(home, '.pi', 'agent', 'polyforge', 'bg-tasks', tryRes.sessionId)), false, 'restarted station must erase Pi bg-tasks dir');
-  });
+  await eventually(() => assert.equal(existsSync(orderFile), true, 'catchUp must wake ordinary session on restart'));
+  assert.deepEqual(JSON.parse(await readFile(orderFile, 'utf8')), { tryoutExists: false, bgAlive: false });
+  assert.equal(await groupEmpty(pgid), true);
+  assert.equal(existsSync(join(home, '.pi', 'agent', 'polyforge', 'bg-tasks', tryRes.sessionId)), false);
   await end();
 });
