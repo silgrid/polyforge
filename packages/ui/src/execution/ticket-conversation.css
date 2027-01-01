@@ -16,7 +16,7 @@
 .run-result { padding: 12px 14px; border: var(--hair) solid var(--line); border-radius: var(--r12); background: var(--sub); }
 .run-result[data-state='failed'] { border-color: color-mix(in srgb, var(--red) 45%, transparent); }
 .run-result :is(h4, h5) { margin: 0 0 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
-.run-result h5 { margin-top: 10px; color: var(--mut); }
+.run-result h5 { margin-top: 10px; color: var(--muted); }
 
 .run-conv-steps { position: relative; display: grid; flex: none; grid-auto-flow: column; grid-auto-columns: minmax(62px, 1fr); padding: 0 8px;
   border-bottom: var(--hair) solid var(--line); overflow-x: auto; overscroll-behavior-x: contain; }
