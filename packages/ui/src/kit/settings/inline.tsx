@@ -106,7 +106,7 @@ type GroupContextValue = {
   readOnly: boolean;
   adding: boolean;
   save: () => void;
-  single?: { status: ReactNode; error: string; layout: InlineLayout };
+  single?: { status: ReactNode; error: string; layout: InlineLayout; hint?: string };
 };
 
 const GroupContext = createContext<GroupContextValue | undefined>(undefined);
@@ -253,7 +253,7 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
   const context: GroupContextValue = {
     draft: current, set, register, fieldError: name => fieldErrors[name] ?? (name === hostField ? error : undefined),
     saving: phase === 'saving', readOnly, adding, save: () => { void save(); },
-    single: single ? { status, error, layout } : undefined,
+    single: single ? { status, error, layout, hint: dirty && !readOnly && phase !== 'saving' ? hint : undefined } : undefined,
   };
   const classes = ['pf-inline', single ? 'pf-inline-single' : 'pf-inline-group', single && layout === 'row' ? 'pf-settings-row pf-inline-row' : '', className]
     .filter(Boolean).join(' ');
@@ -286,11 +286,12 @@ type TextOptions = {
   layout?: InlineLayout;
 };
 
-function FieldShell({ id, label, description, layout, control, error, status }: {
-  id: string; label: string; description?: ReactNode; layout: InlineLayout; control: ReactNode; error?: string; status?: ReactNode;
+function FieldShell({ id, label, description, layout, control, error, status, hint }: {
+  id: string; label: string; description?: ReactNode; layout: InlineLayout; control: ReactNode;
+  error?: string; status?: ReactNode; hint?: string;
 }) {
   const errorId = `${id}-error`;
-  const box = <span className="pf-inline-control">{control}{status}</span>;
+  const box = <><span className="pf-inline-control">{control}{status}</span>{hint && <small className="pf-inline-hint">{hint}</small>}</>;
   if (layout === 'bare') return <>{box}<InlineError id={errorId} message={error} /></>;
   if (layout === 'row') {
     const parts = <>
@@ -317,13 +318,13 @@ function useField(name: string, entry: FieldEntry, ownId?: string) {
   const helpId = useRowHelpId();
   const error = group.fieldError(name) ?? group.single?.error;
   const layout = group.single?.layout;
-  return { group, id, helpId, error, layout, status: group.single?.status };
+  return { group, id, helpId, error, layout, status: group.single?.status, hint: group.single?.hint };
 }
 
-export function GroupField({ id: ownId, name, validate, label, description, placeholder, multiline, mono, type = 'text', inputMode, maxLength,
-  autoComplete = 'off', trim, layout: own }: TextOptions & { name: string; validate?: InlineCheck }) {
+export function GroupField({ id: ownId, name, validate, label, description, placeholder, multiline, mono, type = 'text', inputMode,
+  maxLength, autoComplete = 'off', trim, layout: own }: TextOptions & { name: string; validate?: InlineCheck }) {
   const check = validate && ((value: unknown) => validate(typeof value === 'string' ? value : ''));
-  const { group, id, helpId, error, layout = own ?? 'stack', status } = useField(name, { check, trim }, ownId);
+  const { group, id, helpId, error, layout = own ?? 'stack', status, hint } = useField(name, { check, trim }, ownId);
   const value = String(group.draft[name] ?? '');
   const common = {
     id, value, placeholder, maxLength, spellCheck: false, autoComplete, 'data-inline-name': name,
@@ -334,7 +335,8 @@ export function GroupField({ id: ownId, name, validate, label, description, plac
   const control = multiline
     ? <textarea {...common} rows={Math.min(8, Math.max(2, value.split('\n').length))} onChange={event => group.set(name, event.target.value)} />
     : <input {...common} type={type} inputMode={inputMode} onChange={event => group.set(name, event.target.value)} />;
-  return <FieldShell id={id} label={label} description={description} layout={layout} control={control} error={error} status={status} />;
+  return <FieldShell id={id} label={label} description={description} layout={layout} control={control}
+    error={error} status={status} hint={hint} />;
 }
 
 export function GroupSecret({ id: ownId, name, configured, validate, label, description, placeholder, layout: own, trim }: {
@@ -375,7 +377,8 @@ export function InlineField({ value, onSave, validate, layout = 'row', className
   adding?: boolean; onCancel?: (left: boolean) => void; autoFocus?: boolean;
 }) {
   return <InlineGroup single label={options.label} layout={layout} className={className} values={{ value }}
-    adding={adding} onCancel={onCancel} autoFocus={autoFocus} onSave={onSave && (draft => onSave(String(draft.value)))}>
+    adding={adding} onCancel={onCancel} autoFocus={autoFocus} hint={adding ? undefined : 'Enter 保存 · Esc 撤销'}
+    onSave={onSave && (draft => onSave(String(draft.value)))}>
     <GroupField name="value" validate={validate} {...options} layout={layout} />
   </InlineGroup>;
 }
