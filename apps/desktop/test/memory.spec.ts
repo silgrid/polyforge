@@ -388,7 +388,7 @@ test('a memory read without an answer is the connection bar\'s alone; one the ho
   await memoryList(page).getByRole('button', { name: '重试', exact: true }).click();
   await proxied;
   await expect(memoryList(page).getByRole('alert')).toHaveCount(0);
-  await expect(memoryList(page)).not.toContainText('主机服务暂时连不上');
+  await expect(memoryList(page)).not.toContainText('主机服务暂时无法连接');
 });
 
 test('workspaces read without an answer: the page waits without a word of its own and lists by itself, one already read lists at once', async ({ page }) => {

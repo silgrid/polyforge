@@ -245,7 +245,7 @@ test('a reply that ends during a 20 s outage stays on screen, then shows whole a
   expect(await page.evaluate(() => [...new Set((window as Window & { __pfWrong?: string[] }).__pfWrong)]), 'what showed wrong meanwhile').toEqual([]);
 });
 
-const networkWords = /主机请求超时或已取消|主机无响应|无法连接主机|主机服务暂时连不上|主机已断开/;
+const networkWords = /主机请求超时或已取消|主机无响应|无法连接主机|主机服务暂时无法连接|主机已断开/;
 const networkNotices = (page: Page) => page.getByRole('alert').filter({ hasText: networkWords });
 
 test('offline, only the connection bar says so: no notice above the composer or in the sidebar, and a message sent meanwhile goes once', async ({ page }) => {
