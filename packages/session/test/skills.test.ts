@@ -13,7 +13,7 @@ import { createSkills } from '../src/skills.ts';
 
 const owner = { kind: 'user' } as const;
 const idle: Adapter = { available: async () => true, start: async () => { throw new Error('no session starts here'); } };
-const editable = ['ticket-talk', 'output-format', 'lane-authoring', 'agent-authoring', 'skill-authoring', 'project-onboarding'];
+const editable = ['ticket-talk', 'output-format', 'lane-authoring', 'agent-authoring', 'skill-authoring', 'automation-authoring', 'project-onboarding'];
 const fixed = ['polyforge', 'polyforge-feedback'];
 const all = [...editable, ...fixed];
 const bases = ['.claude/skills', '.pi/agent/skills', '.agents/skills'];
@@ -292,6 +292,28 @@ test('editing the skill authoring skill updates what a newly opened skill editin
     const link = w.target('skill-authoring', base);
     assert.equal(readlinkSync(link), w.officialDir('skill-authoring'));
     assert.equal(readFileSync(join(link, 'SKILL.md'), 'utf8'), officialText('skill-authoring'));
+  }
+});
+
+test('editing the automation authoring skill updates its harness links and switches back to official', async t => {
+  const w = world(t);
+  await w.ready();
+  assert.equal(w.row('automation-authoring').name, '写自动化');
+  assert.equal(w.row('automation-authoring').fixed, undefined);
+  const edited = '# 写自动化\n\n先问清楚编号怎么定。\n';
+  await w.save('automation-authoring', edited);
+
+  for (const base of bases) {
+    const link = w.target('automation-authoring', base);
+    assert.equal(readlinkSync(link), join(w.state, 'skills', 'automation-authoring'));
+    assert.equal(readFileSync(join(link, 'SKILL.md'), 'utf8'), `${headerOf('automation-authoring')}\n${edited}`);
+  }
+
+  await w.act({ action: 'use', id: 'automation-authoring' });
+  for (const base of bases) {
+    const link = w.target('automation-authoring', base);
+    assert.equal(readlinkSync(link), w.officialDir('automation-authoring'));
+    assert.equal(readFileSync(join(link, 'SKILL.md'), 'utf8'), officialText('automation-authoring'));
   }
 });
 

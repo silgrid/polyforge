@@ -15,7 +15,8 @@
       "./skills/polyforge-feedback",
       "./skills/project-onboarding",
       "./skills/agent-authoring",
-      "./skills/skill-authoring"
+      "./skills/skill-authoring",
+      "./skills/automation-authoring"
     ]
   },
   "workspaces": [

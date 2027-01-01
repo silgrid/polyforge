@@ -1,4 +1,4 @@
-// carries: packages/session/src/session-skills.ts, packages/session/src/skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, skills/skill-authoring/SKILL.md, skills/polyforge/verbs/workflow-format.md, skills/polyforge/verbs/checks-format.md, skills/polyforge/verbs/agent-format.md, skills/polyforge/verbs/agents.md, skills/polyforge/verbs/workflow.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/submit.md, docs/reference/config.md, skills/polyforge/SKILL.md
+// carries: packages/session/src/session-skills.ts, packages/session/src/skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, skills/skill-authoring/SKILL.md, skills/automation-authoring/SKILL.md, skills/polyforge/verbs/workflow-format.md, skills/polyforge/verbs/checks-format.md, skills/polyforge/verbs/agent-format.md, skills/polyforge/verbs/agents.md, skills/polyforge/verbs/workflow.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/submit.md, docs/reference/config.md, skills/polyforge/SKILL.md
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -185,7 +185,7 @@ test("an operator's own output-format skill is kept, named for the health check,
   assert.equal(await readlink(agyFormat), own);
 });
 
-for (const name of ['lane-authoring', 'ticket-talk', 'polyforge-feedback', 'project-onboarding', 'agent-authoring', 'skill-authoring']) test(`the ${name} skill is linked for Claude, Pi and Antigravity at their user-level skill directories`, async t => {
+for (const name of ['lane-authoring', 'ticket-talk', 'polyforge-feedback', 'project-onboarding', 'agent-authoring', 'skill-authoring', 'automation-authoring']) test(`the ${name} skill is linked for Claude, Pi and Antigravity at their user-level skill directories`, async t => {
   const { home, release } = await setup(t);
   const skill = await release('talk');
   const dir = join(skill, '..', name);
@@ -272,6 +272,42 @@ test('the skill authoring skill guides ordinary sessions to the skills page and 
   assert.match(skill, /不要把帮助.*抄进正文/);
   assert.match(skill, /保存只由用户在页面上点/);
   assert.doesNotMatch(skill, /pf skill draft/);
+});
+
+test('the automation authoring skill covers dedup id, topics, schedules, data/, credentials, trial, and both examples', async () => {
+  const read = (rel: string) => readFile(fileURLToPath(new URL(`../../../skills/${rel}`, import.meta.url)), 'utf8');
+  const skill = await read('automation-authoring/SKILL.md');
+  const description = /^description: (.+)$/m.exec(skill)![1];
+  assert.ok(description.length <= 1024);
+  for (const words of ['帮我写个自动化', 'create an automation', '不触发']) assert.ok(description.includes(words), words);
+  assert.match(await read('polyforge/SKILL.md'), /帮我写个自动化.*`skills\/automation-authoring\/SKILL\.md`/);
+  for (const expected of [
+    /必须问用户/,
+    /去重/,
+    /专门/,
+    /repeat/,
+    /once/,
+    /continuous/,
+    /"days": \[1, 3, 5\]/,
+    /不能以连字符开头、结尾或连续出现/,
+    /连续起不来 6 次就停用并提醒/,
+    /先.*监听.*再启用/,
+    /保存已启用的任务时/,
+    /--limit/,
+    /SIGTERM/,
+    /data\//,
+    /各工具自己的登录/,
+    /不要自己运行/,
+    /试跑/,
+    /保存只由用户在页面上点/,
+    /pf help event/,
+    /pf event send/,
+  ]) {
+    assert.match(skill, expected);
+  }
+  assert.doesNotMatch(skill, /pf automation draft/);
+  assert.equal((skill.match(/```json/g) ?? []).length >= 2, true);
+  assert.equal((skill.match(/```ts/g) ?? []).length >= 2, true);
 });
 
 test('skills and help route scheduled runs to an agent timer set on the page', async () => {
@@ -406,7 +442,7 @@ test('what moved out of a skill is only in the help article the skill points to'
 
 test('no skill or help article cites a section of a skill by number', async () => {
   const skills = fileURLToPath(new URL('../../../skills/', import.meta.url));
-  const skillName = /ticket-talk|lane-authoring|project-onboarding|agent-authoring|skill-authoring|output-format|polyforge-feedback/;
+  const skillName = /ticket-talk|lane-authoring|project-onboarding|agent-authoring|skill-authoring|automation-authoring|output-format|polyforge-feedback/;
   const sectionNumber = /第\s*[\d一二三四五六七八九十]+\s*[节步]|\b(?:step|section)\s+\d/i;
   for (const file of await readdir(skills, { recursive: true })) {
     if (!file.endsWith('.md')) continue;
