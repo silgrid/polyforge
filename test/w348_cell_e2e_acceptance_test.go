@@ -1029,7 +1029,7 @@ func TestStepAgentNamingAnotherCellIsRefused(t *testing.T) { // suite: entry
 	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
 	h.start(30 * time.Second)
 	mid := w348CellMachineID(t, h, "default")
-	stepEnv := []string{"PF_WI_ID=wi_w348_cross", "PF_DAEMON_ID=" + mid}
+	stepEnv := []string{"PF_WI_ID=wi_w348_cross", "PF_DAEMON_ID=" + mid, "PF_STEP_TOKEN=pfst_w348_test"}
 
 	out, code := h.pfEnv(stepEnv, "", "--profile", "alpha", "watch", "wi_w348_cross", "--once")
 	if code == 0 || !strings.Contains(out, "DAEMON-403") || !strings.Contains(strings.ToLower(out), "owning cell") {
@@ -1043,8 +1043,8 @@ func TestStepAgentNamingAnotherCellIsRefused(t *testing.T) { // suite: entry
 		t.Fatalf("the refused cross-Cell request reached alpha's Hub")
 	}
 	out, _ = h.pfEnv(stepEnv, "", "watch", "wi_w348_cross", "--once")
-	if strings.Contains(out, "DAEMON-403") {
-		t.Fatalf("the owning Cell's own read was refused as cross-Cell: %q", out)
+	if strings.Contains(strings.ToLower(out), "owning cell") || !strings.Contains(out, "names no live dispatch") {
+		t.Fatalf("the owning Cell's own read should reach the station without cross-Cell refusal: %q", out)
 	}
 }
 

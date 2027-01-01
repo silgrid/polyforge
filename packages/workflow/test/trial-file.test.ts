@@ -198,3 +198,32 @@ test('trial data names the wrong key, step or item and lists what may be written
   assert.match(parseTrial('normal: [', header).problems.join(), /trial\.yaml 读不出来/);
   assert.match(parseTrial('- work', header).problems.join(), /trial\.yaml 要写/);
 });
+
+test('trial data allows red and missing on script steps and checks missing against script owes', () => {
+  const scriptLane = parseHeader(`---
+format: 1
+lane: digest
+summary: digest
+steps:
+  - {id: fetch, run: scripts/fetch.ts, budget: 5m, owes: [{file: artifacts/sources.json}, {evidence: fetch}, {evidence: schema}]}
+---
+`);
+  const parsed = parse(`
+normal: [fetch]
+rework: no rework
+failed: [{fetch: {red: [fetch], status: fail}}, ask]
+empty: [{fetch: {missing: ['file:artifacts/sources.json', 'evidence:schema']}}, ask]
+`, scriptLane);
+  assert.deepEqual(parsed.problems, []);
+  assert.deepEqual(parsed.paths.failed, {
+    items: [{ step: 'fetch', says: { red: ['fetch'], status: 'fail' } }],
+    end: 'ask',
+  });
+  assert.deepEqual(parsed.paths.empty, {
+    items: [{ step: 'fetch', says: { missing: ['file:artifacts/sources.json', 'evidence:schema'] } }],
+    end: 'ask',
+  });
+  const bad = parse("normal: [{fetch: {missing: ['evidence:unknown']}}]", scriptLane).paths.normal!;
+  assert.ok('error' in bad);
+  assert.match(bad.error, /fetch 不欠 evidence:unknown/);
+});
