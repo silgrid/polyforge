@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import type { LaneHeader, LaneStep, LaneTrial, LaneTrialRow, LaneTrialWords } from '@polyforge/contract';
 import {
   parseTrial, runTrial as runEngineTrial, TRIAL_ID,
-  type Guard, type TrialParts, type TrialPasses, type TrialSays, type TrialSession, type TrialStop,
+  type Guard, type TrialData, type TrialParts, type TrialPasses, type TrialSays, type TrialSession, type TrialStop,
 } from '@polyforge/workflow/host';
 import { ticketWords } from '../butler/words.ts';
 import type { Tool } from '../guard/index.ts';
@@ -97,23 +97,41 @@ async function openTicket(root: string, dir: string, guard: Guard): Promise<Tria
   };
 }
 
+const reviewDefault = (step: LaneStep, name: string) =>
+  step.metric === 'review' && name === 'verdict' ? 'merge' : 'trial';
+
+const reviewFailing = (step: LaneStep, { status, red, handoff }: TrialSays) =>
+  status === 'fail' || !!red?.length || (step.metric === 'review' && !!handoff?.verdict && handoff.verdict !== 'merge');
+
+const plainTrial: TrialParts = {
+  defaultField: reviewDefault,
+  failing: reviewFailing,
+};
+
 const ticketTrial: TrialParts = {
   flags: { session: ['code'], 'tool:sync': ['code'] },
   words: TICKET_TRIAL_WORDS,
   reworkWord: '返工',
+  defaultField: (_step, name) => name === 'verdict' ? 'merge' : 'trial',
+  failing: (_step, { status, red, handoff }) =>
+    status === 'fail' || !!red?.length || (!!handoff?.verdict && handoff.verdict !== 'merge'),
   noFailWhy: '这条路没有一步失败：至少一步写 status: fail、red，或 verdict 不是 merge',
   open: openTicket,
 };
 
-function usesTicketTrial(header: LaneHeader, trial?: string): boolean {
-  if (ticketOnly.needs(header)) return true;
-  if (trial === undefined) return false;
-  const { paths } = parseTrial(trial, header, ticketTrial.flags);
-  return Object.values(paths).some(script =>
-    'items' in script && script.items.some(({ says }) => says.flags?.code !== undefined || !!says.red?.length),
+function hasCodeFlag(parsed: TrialData): boolean {
+  return Object.values(parsed.paths).some(script =>
+    script !== undefined && (
+      ('items' in script && script.items.some(({ says }) => says.flags?.code !== undefined))
+      || ('error' in script && script.flag === 'code')
+    ),
   );
 }
 
-export async function runTrial(lane: { header: LaneHeader; trial?: string }): Promise<LaneTrial> {
-  return usesTicketTrial(lane.header, lane.trial) ? runEngineTrial(lane, ticketTrial) : runEngineTrial(lane);
+export async function runTrial({ header, trial }: { header: LaneHeader; trial?: string }): Promise<LaneTrial> {
+  const ticketLane = ticketOnly.needs(header);
+  if (trial === undefined) return runEngineTrial({ header }, ticketLane ? ticketTrial : plainTrial);
+  const parsed = parseTrial(trial, header, ticketTrial.flags);
+  const parts = ticketLane || hasCodeFlag(parsed) ? ticketTrial : plainTrial;
+  return runEngineTrial({ header, trial: parsed }, parts);
 }

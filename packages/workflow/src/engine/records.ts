@@ -44,9 +44,6 @@ export function stamp(run: Run, heads: Heads): Stamp {
 
 const invalid = (message: string) => new PfError(ERROR_CODES.ErrDaemonBadInput, message);
 
-export const defaultHandoffValue = (name: string) => name === 'verdict' ? LANE_VERDICTS[0] : 'trial';
-export const failingHandoff = (header?: Record<string, string>) => !!header?.verdict && header.verdict !== LANE_VERDICTS[0];
-
 export function checkHandoff({ status, body }: HandoffInput, fields: Record<string, unknown> = {}, metric?: LaneStep['metric']) {
   if (!['done', 'fail', 'ask'].includes(status) || typeof body !== 'string' || !body.trim()) throw invalid('Invalid status or empty handoff');
   const header: Record<string, string> = {};

@@ -137,7 +137,7 @@ choose a next step without guessing?
 
 A trial run walks the lane on paper in a few seconds: no session, no model,
 no real repository or ticket. Lanes that require a ticket or whose `trial.yaml`
-uses `code` or `red` use a throwaway Git repository and the merge, completion
+uses `code` use a throwaway Git repository and the merge, completion
 and rework checks a real ticket meets; other lanes run the engine's completion
 and rework checks without creating a Git repository.
 It finds what a format check cannot: a file one of the

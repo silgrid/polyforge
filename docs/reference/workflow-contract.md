@@ -692,7 +692,7 @@ records on the normal path and a checked note in the work item.
 
 `trial.yaml` beside `LANE.md` is optional. `pf workflow trial <lane|lane-dir>`
 and the page's 「试跑」 walk it through the engine's completion and rework
-checks; lanes that require a ticket or whose `trial.yaml` uses `code` or `red`
+checks; lanes that require a ticket or whose `trial.yaml` uses `code`
 also create a throwaway Git repository and run their merge checks, while other
 lanes create no Git repository. It is not part of
 the lane's content hash: changing it alone saves without a new version, and no

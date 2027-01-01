@@ -10,11 +10,11 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { oweKey } from '../model/header.ts';
 import type { Run, ScriptEnd } from '../model/run.ts';
-import { parseTrial, type TrialFlags, type TrialItem, type TrialSays, type TrialScript } from '../model/trial.ts';
+import { parseTrial, type TrialData, type TrialFlags, type TrialItem, type TrialSays, type TrialScript } from '../model/trial.ts';
 import { check } from './check.ts';
 import { checkDone } from './done.ts';
 import { Guard } from './guard.ts';
-import { append, checkHandoff, defaultHandoffValue, failingHandoff, handoff, type HandoffInput } from './records.ts';
+import { append, checkHandoff, handoff, type HandoffInput } from './records.ts';
 import { freezeHeader } from './snapshot.ts';
 import { Slots } from './slots.ts';
 import type { RunParts } from './step.ts';
@@ -42,7 +42,8 @@ export type TrialParts = {
   flags?: TrialFlags;
   words?: LaneTrialWords;
   reworkWord?: string;
-  failing?(says: TrialSays): boolean;
+  defaultField?(step: LaneStep, name: string): string;
+  failing?(step: LaneStep, says: TrialSays): boolean;
   noFailWhy?: string;
   open?(root: string, dir: string, guard: Guard): Promise<TrialSession>;
 };
@@ -51,10 +52,12 @@ type WalkContext = {
   dir: string;
   guard: Guard;
   state: TrialSession;
+  parts: TrialParts;
   stop: TrialStop;
 };
 
-const defaultFailing = ({ status, red, handoff: fields }: TrialSays) => status === 'fail' || !!red?.length || failingHandoff(fields);
+const defaultFieldValue = () => 'trial';
+const defaultFailing = (_step: LaneStep, { status, red }: TrialSays) => status === 'fail' || !!red?.length;
 
 function putFile(root: string, path: string, text: string) {
   const file = join(root, path);
@@ -89,7 +92,7 @@ async function moveStep(header: LaneHeader, guard: Guard, step: LaneStep, rework
 }
 
 async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Promise<boolean> {
-  const { dir, guard, state, stop } = ctx;
+  const { dir, guard, state, parts, stop } = ctx;
   const heads = state.heads ?? emptyHeads;
   const plan = state.plan ?? noPlan;
   const script = scriptOf(step);
@@ -121,7 +124,8 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
       });
     }
   }
-  const fields = { ...Object.fromEntries(names('handoff').map(name => [name, defaultHandoffValue(name)])), ...says.handoff };
+  const fieldValue = parts.defaultField ?? defaultFieldValue;
+  const fields = { ...Object.fromEntries(names('handoff').map(name => [name, fieldValue(step, name)])), ...says.handoff };
   const input: HandoffInput = { status: says.status ?? 'done', body: 'trial' };
   let read: Record<string, string>;
   try {
@@ -175,7 +179,7 @@ async function walk(
         return stop('engine', ...lines);
       }
     };
-    const ctx: WalkContext = { dir, guard, state, stop };
+    const ctx: WalkContext = { dir, guard, state, parts, stop };
     for (const { step: id, says } of items) {
       const step = header.steps.find(s => s.id === id)!;
       if (!await moveStep(header, guard, step, reworkWord, stop)) return;
@@ -205,7 +209,7 @@ async function walk(
       stop('extra', `这条路没有${reworkWord}：要有一步往回走到会话步骤`);
     }
     const failing = parts.failing ?? defaultFailing;
-    if (row.path === 'failed' && !items.some(({ says }) => failing(says))) {
+    if (row.path === 'failed' && !items.some(({ step: id, says }) => failing(header.steps.find(s => s.id === id)!, says))) {
       stop('extra', parts.noFailWhy ?? '这条路没有一步失败：至少一步写 status: fail 或 red');
     }
   } finally {
@@ -236,10 +240,15 @@ async function trialRow(header: LaneHeader, path: LaneTrialPath, script: TrialSc
   return row;
 }
 
-export async function runTrial({ header, trial }: { header: LaneHeader; trial?: string }, parts: TrialParts = {}): Promise<LaneTrial> {
+export async function runTrial(
+  { header, trial }: { header: LaneHeader; trial?: string | TrialData },
+  parts: TrialParts = {},
+): Promise<LaneTrial> {
   const words = parts.words ? { words: parts.words } : {};
   if (trial === undefined) return { ok: false, missing: true, paths: [], problems: [], ...words };
-  const { paths: scripts, problems } = parseTrial(trial, header, parts.flags);
+  const parsed = typeof trial === 'string' ? parseTrial(trial, header, parts.flags) : trial;
+  const { paths: scripts } = parsed;
+  const problems = [...parsed.problems];
   const names = (Object.keys(LANE_TRIAL_PATHS) as LaneTrialPath[]).filter(name => scripts[name]);
   const paths = await Promise.all(names.map(name => trialRow(header, name, scripts[name]!, parts)));
   const read = Object.values(scripts);

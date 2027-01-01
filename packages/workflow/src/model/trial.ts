@@ -12,14 +12,19 @@ export type TrialSays = {
   status?: 'fail' | 'ask';
 };
 export type TrialItem = { step: string; says: TrialSays };
-export type TrialScript = { items: TrialItem[]; end: 'done' | 'ask' | 'fail' } | { reason: string } | { at?: string; error: string };
+export type TrialScript =
+  | { items: TrialItem[]; end: 'done' | 'ask' | 'fail' }
+  | { reason: string }
+  | { at?: string; error: string; flag?: string };
 export type TrialData = { paths: Partial<Record<LaneTrialPath, TrialScript>>; problems: string[] };
 
 class TrialError extends Error {
   readonly at?: string;
-  constructor(message: string, at?: string) {
+  readonly flag?: string;
+  constructor(message: string, at?: string, flag?: string) {
     super(message);
     this.at = at;
+    this.flag = flag;
   }
 }
 
@@ -41,7 +46,7 @@ function readSays(step: LaneStep, value: unknown, extra: TrialFlags): TrialSays 
   const flags: Record<string, boolean> = {};
   for (const key of flagKeys) {
     if (value[key] === undefined) continue;
-    if (typeof value[key] !== 'boolean') throw fail(`的 ${key} 只能写 true、false`);
+    if (typeof value[key] !== 'boolean') throw new TrialError(`${step.id} 的 ${key} 只能写 true、false`, step.id, key);
     flags[key] = value[key];
   }
   const { handoff, red, missing, status } = value;
@@ -82,7 +87,9 @@ function readPath(name: LaneTrialPath, value: unknown, header: LaneHeader, extra
       else return { items, end: item };
     }
   } catch (error) {
-    if (error instanceof TrialError) return { error: error.message, ...(error.at !== undefined && { at: error.at }) };
+    if (error instanceof TrialError) {
+      return { error: error.message, ...(error.at !== undefined && { at: error.at }), ...(error.flag !== undefined && { flag: error.flag }) };
+    }
     throw error;
   }
   return { items, end: 'done' };
