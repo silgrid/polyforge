@@ -12,6 +12,7 @@ import { useHighlightedCode } from './code-highlight.ts';
 import { sessionFileDownloadUrl } from './file-download.ts';
 import { ImageZoom } from './ImageZoom.tsx';
 import { markdownImage } from './image-zoom.ts';
+import { isFenceClosed } from './diagram-stream.ts';
 import { MarkdownDiagram } from './MarkdownDiagram.tsx';
 import { atPreviewOrigin, previewHref, previewTarget, remarkPreviewLinks } from './preview-link.ts';
 import { usePhone } from './mobile-shell.ts';
@@ -57,6 +58,7 @@ const ImageSession = createContext<string | undefined>(undefined);
 const InsideLink = createContext(false);
 /** Off where another host's words stand: a preview address in them would open this host's port. */
 const Previews = createContext(true);
+const StreamingSource = createContext<string | undefined>(undefined);
 
 function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   const sessionId = useContext(ImageSession);
@@ -126,6 +128,24 @@ function CodeBlock({ code, language, highlight, actions, note }: {
   </div>;
 }
 
+function DiagramPre({ node, children, highlight }: { node?: Element; children?: ReactNode; highlight: boolean }) {
+  const streamingText = useContext(StreamingSource);
+  const code = node?.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code');
+  if (!code) return <pre tabIndex={0}>{children}</pre>;
+  const classes = code.properties.className;
+  const list = Array.isArray(classes) ? classes.map(String) : [];
+  const language = list.find(name => name.startsWith('language-'))?.slice(9);
+  const text = nodeText(code);
+  const diagram = language?.toLowerCase();
+  if (diagram !== 'svg' && diagram !== 'mermaid' && diagram !== 'visual') {
+    return <CodeBlock code={text} language={language} highlight={highlight} />;
+  }
+  const pending = streamingText !== undefined
+    && !isFenceClosed(streamingText, node?.position?.start?.offset, node?.position?.end?.offset);
+  return <MarkdownDiagram code={text} language={diagram} pending={pending} source={({ actions, note }) =>
+    <CodeBlock code={text} language={diagram} highlight={highlight} actions={actions} note={note} />} />;
+}
+
 function markdownComponents(highlight: boolean): Components {
   return {
     a: MarkdownLink,
@@ -134,15 +154,7 @@ function markdownComponents(highlight: boolean): Components {
       return <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} />;
     },
     pre({ node, children }) {
-      const code = node?.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code');
-      if (!code) return <pre tabIndex={0}>{children}</pre>;
-      const classes = code.properties.className;
-      const language = (Array.isArray(classes) ? classes : []).map(String).find(name => name.startsWith('language-'))?.slice(9);
-      const text = nodeText(code);
-      const diagram = language?.toLowerCase();
-      if (diagram !== 'svg' && diagram !== 'mermaid' && diagram !== 'visual') return <CodeBlock code={text} language={language} highlight={highlight} />;
-      return <MarkdownDiagram code={text} language={diagram} streaming={!highlight} source={({ actions, note }) =>
-        <CodeBlock code={text} language={diagram} highlight={highlight} actions={actions} note={note} />} />;
+      return <DiagramPre node={node} highlight={highlight}>{children}</DiagramPre>;
     },
     span({ node, children }) {
       const reference = node?.properties.dataWorkRef;
@@ -193,11 +205,17 @@ export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, str
   }, [on, project, named, asWritten]);
   if (text.length > MAX_MARKDOWN_CHARS) return <RawMessage text={text} />;
   return <MarkdownBoundary key={streaming ? null : text} text={text}>
-    <ImageSession.Provider value={sessionId}><Previews.Provider value={!asWritten}><FileLinkProvider value={asWritten ? undefined : links}>
-      <div className="session-markdown" data-as-written={asWritten || undefined}>
-        <ReactMarkdown components={streaming ? streamingComponents : settledComponents} remarkPlugins={plugins}
-          urlTransform={urlTransform}>{text}</ReactMarkdown>
-      </div>
-    </FileLinkProvider></Previews.Provider></ImageSession.Provider>
+    <StreamingSource.Provider value={streaming ? text : undefined}>
+      <ImageSession.Provider value={sessionId}>
+        <Previews.Provider value={!asWritten}>
+          <FileLinkProvider value={asWritten ? undefined : links}>
+            <div className="session-markdown" data-as-written={asWritten || undefined}>
+              <ReactMarkdown components={streaming ? streamingComponents : settledComponents} remarkPlugins={plugins}
+                urlTransform={urlTransform}>{text}</ReactMarkdown>
+            </div>
+          </FileLinkProvider>
+        </Previews.Provider>
+      </ImageSession.Provider>
+    </StreamingSource.Provider>
   </MarkdownBoundary>;
 });

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/svg-sanitize.ts, packages/ui/src/kit/visual-sanitize.ts, packages/ui/src/kit/mermaid-render.ts, apps/desktop/src/renderer/elk-unsupported.ts, packages/ui/src/kit/markdown-diagram.css, packages/ui/src/kit/SafeSessionMarkdown.tsx, apps/desktop/src/renderer/ThemeMenu.tsx
+// carries: packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/diagram-stream.ts, packages/ui/src/kit/svg-sanitize.ts, packages/ui/src/kit/visual-sanitize.ts, packages/ui/src/kit/mermaid-render.ts, apps/desktop/src/renderer/elk-unsupported.ts, packages/ui/src/kit/markdown-diagram.css, packages/ui/src/kit/SafeSessionMarkdown.tsx, apps/desktop/src/renderer/ThemeMenu.tsx
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
@@ -305,30 +305,73 @@ test('「SVG」 saves the picture as shown: image.svg for an svg fence, mermaid-
   expect(chart.text).toContain('<style>');
 });
 
-test('while the reply streams a diagram fence is its code, 预览 disabled until the reply ends', async ({ page, request }) => {
+test('streaming diagrams show 正在画图… while open, draw once their fence closes, and settle without redraw or flash', async ({ page, request }) => {
   await reply(page, '先看结构。');
-  await page.getByLabel('消息', { exact: true }).fill('画一张图');
+  await page.getByLabel('消息', { exact: true }).fill('画三张图');
   await page.getByLabel('消息', { exact: true }).press('Enter');
   const streaming = page.locator('article[data-streaming]');
   await expect(streaming).toContainText('流式');
-  const svg = '<svg viewBox="0 0 120 30"><text x="4" y="20">流式图</text></svg>';
-  await emit(request, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: `\n\n${fence('svg', svg)}\n` } });
-  const card = streaming.locator('.session-diagram');
-  const head = await cardHead(card, 'svg');
-  await expect(head.getByRole('button')).toHaveText(['预览', '复制']);
-  const toggle = head.getByRole('button', { name: '预览', exact: true });
-  await expect(toggle).toBeDisabled();
-  await expect(toggle).toHaveAttribute('title', '流式输出完成后可预览');
-  await expect(card.getByRole('img')).toHaveCount(0);
-  await expect(card.locator('pre')).toHaveText(`${svg}\n`);
 
-  const text = `流式\n\n${fence('svg', svg)}\n`;
-  await history(page, [['画图', '先看结构。'], ['画一张图', text]]);
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', reply: { role: 'assistant', content: [{ type: 'text', text }] } } })).ok()).toBe(true);
+  const visual = '<div class="v">流式卡片</div>';
+  const svg = '<svg viewBox="0 0 120 30"><text x="4" y="20">流式图</text></svg>';
+  const flow = 'graph LR\n  A[甲] --> B[乙]';
+
+  const openChunk = '\n\n```visual\n<div class="v">流式';
+  await emit(request, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: openChunk } });
+  const pendingVisual = streaming.locator('.session-diagram[data-language="visual"]');
+  await expect(pendingVisual.getByRole('status')).toHaveText('正在画图…');
+  await expect(pendingVisual.locator('pre')).toHaveCount(0);
+  await expect(pendingVisual.locator('.visual-picture-host')).toHaveCount(0);
+
+  const closeAll = `卡片</div>\n\`\`\`\n\n${fence('svg', svg)}\n\n${fence('mermaid', flow)}\n\n继续说明`;
+  await emit(request, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: closeAll } });
+
+  const visualHost = streaming.locator('.session-diagram[data-language="visual"] .visual-picture-host');
+  const svgHost = streaming.locator('.session-diagram[data-language="svg"] .svg-picture-host');
+  const mermaidHost = streaming.locator('.session-diagram[data-language="mermaid"] .svg-picture-host');
+  await expect(visualHost).toBeVisible();
+  await expect(svgHost.locator('text')).toHaveText('流式图');
+  await expect(mermaidHost.locator('text').filter({ hasText: '乙' })).toHaveCount(1, { timeout: 15_000 });
+
+  await Promise.all([
+    visualHost.evaluate(el => { (el.shadowRoot as ShadowRoot & { __stamp?: number }).__stamp = 1; }),
+    svgHost.evaluate(el => { (el.shadowRoot as ShadowRoot & { __stamp?: number }).__stamp = 2; }),
+    mermaidHost.evaluate(el => { (el.shadowRoot as ShadowRoot & { __stamp?: number }).__stamp = 3; }),
+  ]);
+
+  const tail = '，后面还有更多正文。';
+  await emit(request, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: tail } });
+  await expect(streaming).toContainText('后面还有更多正文');
+  expect(await visualHost.evaluate(el => (el.shadowRoot as ShadowRoot & { __stamp?: number }).__stamp)).toBe(1);
+  expect(await svgHost.evaluate(el => (el.shadowRoot as ShadowRoot & { __stamp?: number }).__stamp)).toBe(2);
+  expect(await mermaidHost.evaluate(el => (el.shadowRoot as ShadowRoot & { __stamp?: number }).__stamp)).toBe(3);
+
+  await page.evaluate(() => {
+    const seen = window as unknown as { __pendingSeen: number; __pendingStop?: () => void };
+    seen.__pendingSeen = 0;
+    const thread = document.querySelector('[aria-label="会话历史"]')!;
+    const observer = new MutationObserver(() => {
+      if (thread.querySelector('.session-diagram-pending')) seen.__pendingSeen++;
+    });
+    observer.observe(thread, { childList: true, subtree: true });
+    seen.__pendingStop = () => observer.disconnect();
+  });
+
+  const full = `流式${openChunk}${closeAll}${tail}`;
+  await history(page, [['画图', '先看结构。'], ['画三张图', full]]);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', reply: { role: 'assistant', content: [{ type: 'text', text: full }] } } })).ok()).toBe(true);
   await expect(streaming).toHaveCount(0);
-  const settled = page.getByRole('region', { name: '会话历史' }).locator('.session-diagram').last();
-  await expect(settled.getByRole('img', { name: 'SVG 图' }).locator('text')).toHaveText('流式图');
-  await expect(settled.getByRole('button', { name: '源代码', exact: true })).toBeEnabled();
+
+  const settled = page.getByRole('region', { name: '会话历史' }).locator('.session-markdown').last();
+  await expect(settled.locator('.session-diagram[data-language="visual"] .visual-picture-host')).toBeVisible();
+  await expect(settled.locator('.session-diagram[data-language="svg"] .svg-picture-host text')).toHaveText('流式图');
+  await expect(settled.locator('.session-diagram[data-language="mermaid"] .svg-picture-host text').filter({ hasText: '乙' })).toHaveCount(1);
+  const pendingSeen = await page.evaluate(() => {
+    const seen = window as unknown as { __pendingSeen: number; __pendingStop?: () => void };
+    seen.__pendingStop?.();
+    return seen.__pendingSeen;
+  });
+  expect(pendingSeen).toBe(0);
 });
 
 const cardSvg = '<svg viewBox="0 0 420 120"><rect x="10" y="20" width="120" height="60" rx="8" fill="none" stroke="currentColor"/>'

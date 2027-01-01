@@ -23,7 +23,9 @@ const fragmentUrl = /url\(\s*(["']?)#[^"'()\s]*\1\s*\)/gi;
 export const externalUrl = (value: string) => /(?:url|image-set)\s*\(/i.test(value.replace(fragmentUrl, ''));
 
 // A backslash there could spell url( in a CSS escape.
-export const urlAttributes = new Set(['fill', 'stroke', 'filter', 'clip-path', 'mask', 'marker-start', 'marker-mid', 'marker-end', 'cursor']);
+export const urlAttributes = new Set([
+  'fill', 'stroke', 'filter', 'clip-path', 'mask', 'marker-start', 'marker-mid', 'marker-end', 'cursor',
+]);
 
 export function cleanDeclarations(style: CSSStyleDeclaration) {
   for (let index = style.length - 1; index >= 0; index--) {

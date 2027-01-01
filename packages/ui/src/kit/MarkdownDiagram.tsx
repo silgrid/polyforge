@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { createPictureCache, pictureKey } from './diagram-stream.ts';
 import { PictureZoom } from './ImageZoom.tsx';
 import { saveFile } from './save-file.ts';
 import type { SvgFailure, SvgPicture } from './svg-sanitize.ts';
@@ -79,12 +80,16 @@ async function mermaidPicture(code: string, dark: boolean, width: number | undef
   }
 }
 
+const pictureCache = createPictureCache<Picture>();
+
+const readDark = (element: Element) => getComputedStyle(element).colorScheme.split(' ').includes('dark');
+
 function useDarkScope(ref: RefObject<HTMLElement | null>, wanted: boolean) {
-  const [dark, setDark] = useState<boolean>();
+  const [dark, setDark] = useState<boolean | undefined>(() => wanted ? readDark(document.documentElement) : undefined);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!wanted || !element) return;
-    const read = () => setDark(getComputedStyle(element).colorScheme.split(' ').includes('dark'));
+    const read = () => setDark(readDark(element));
     read();
     const observer = new MutationObserver(read);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'], subtree: true });
@@ -106,18 +111,21 @@ function makePicture(code: string, language: DiagramLanguage, theme: boolean, wi
 }
 
 function usePicture(code: string, language: DiagramLanguage, dark: boolean | undefined, frame?: RefObject<HTMLElement | null>) {
-  const [made, setMade] = useState<{ code: string; picture: Picture }>();
   const theme = language === 'mermaid' ? dark : false;
+  const key = theme === undefined ? undefined : pictureKey(language, theme, code);
+  const cached = key ? pictureCache.get(key) : undefined;
+  const [made, setMade] = useState<{ key: string; picture: Picture }>();
   useEffect(() => {
-    if (theme === undefined) return;
+    if (!key || theme === undefined || pictureCache.get(key)) return;
     let live = true;
     const making = makePicture(code, language, theme, contentWidth(frame?.current ?? null));
     void making.then(picture => {
-      if (live) setMade({ code, picture });
+      pictureCache.set(key, picture);
+      if (live) setMade({ key, picture });
     });
     return () => { live = false; };
-  }, [code, language, theme, frame]);
-  return made?.code === code ? made.picture : undefined;
+  }, [code, language, theme, key, frame]);
+  return cached ?? (made?.key === key ? made.picture : undefined);
 }
 
 export const useSvgPicture = (code: string) => usePicture(code, 'svg', false) as SvgReady | PictureError | undefined;
@@ -179,21 +187,21 @@ async function saveSvg(markup: string, name: string): Promise<string | undefined
   return saved.ok || saved.code === 'cancelled' ? undefined : saved.message;
 }
 
-function PreviewToggle({ language, picture, streaming = false, onToggle }: {
-  language: DiagramLanguage; picture: boolean; streaming?: boolean; onToggle?: () => void;
+function PreviewToggle({ language, picture, onToggle }: {
+  language: DiagramLanguage; picture: boolean; onToggle: () => void;
 }) {
   const titles = toggleTitles[language];
-  return <button type="button" className="session-code-action" data-active={picture || undefined} disabled={streaming}
-    title={streaming ? '流式输出完成后可预览' : picture ? titles.source : titles.picture} onClick={onToggle}>
+  return <button type="button" className="session-code-action" data-active={picture || undefined}
+    title={picture ? titles.source : titles.picture} onClick={onToggle}>
     {picture ? '源代码' : '预览'}</button>;
 }
 
-export function MarkdownDiagram({ code, language, streaming = false, source }: {
-  code: string; language: DiagramLanguage; streaming?: boolean; source: SourceCard;
+export function MarkdownDiagram({ code, language, pending = false, source }: {
+  code: string; language: DiagramLanguage; pending?: boolean; source: SourceCard;
 }) {
-  if (!streaming) return <DiagramCard code={code} language={language} source={source} />;
-  return <div className="session-diagram" data-language={language}>
-    {source({ actions: <PreviewToggle language={language} picture={false} streaming /> })}
+  if (!pending) return <DiagramCard code={code} language={language} source={source} />;
+  return <div className="session-diagram" data-language={language} data-pending>
+    <p className="session-diagram-pending" role="status">正在画图…</p>
   </div>;
 }
 
