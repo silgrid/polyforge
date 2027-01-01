@@ -43,7 +43,7 @@ export function FollowChain({ label, own, source, catalogs, pending, addLabel, r
     try { await onWrite(undefined); setExpanded(false); } catch (failure) { setError(errorText(failure)); }
   }
   const empty = own === undefined
-    ? <p className="pf-set-value">还没选模型，现在仍跟随{source.label}。</p>
+    ? <p className="pf-set-value">尚未选择模型，当前仍跟随{source.label}。</p>
     : <p className="pf-set-value">没有模型：直接用 Pi 默认模型，不跟随{source.label}。</p>;
   return <>
     <SettingRow label={label} error={error}>
@@ -215,7 +215,7 @@ function ProjectRow({ project, state, name, header, models, settings, open, onOp
   const { note, models: own } = flow?.agent ?? {};
   const changed = header.steps.filter(({ id }) => flow?.step?.[id]).map(({ id }) => id);
   const chain = own && (own[0] ? chainText(own[0], catalogs) : piDefault);
-  const facts = [note && '有补充说明', !open && kept.note !== undefined && '补充说明还没保存', chain, changed.length && `改了 ${changed.join('、')}`].filter(Boolean).join(' · ');
+  const facts = [note && '有补充说明', !open && kept.note !== undefined && '补充说明未保存', chain, changed.length && `已修改 ${changed.join('、')}`].filter(Boolean).join(' · ');
   async function attempt(label: string, save: () => Promise<void>) {
     try {
       await save();
@@ -246,13 +246,13 @@ function ProjectRow({ project, state, name, header, models, settings, open, onOp
   const title = <span>
     {project.label}
     <small><Dotted text={facts || '还没改什么'} /></small>
-    {failures.map(([label, why]) => <small key={label} className="wf-own-failed" role="alert">{label} 没保存：{why}</small>)}
+    {failures.map(([label, why]) => <small key={label} className="wf-own-failed" role="alert">{label} 保存失败：{why}</small>)}
   </span>;
   return <FoldRow role="group" aria-label={project.label} name={title} open={open} onToggle={() => onOpen(!open)}>
     <NoteField stored={note ?? ''} draft={kept.note} saving={saving} onDraft={draft => onKeep(held => ({ ...held, note: draft }))}
       onSave={written => void saveNote(written)} />
     <div role="group" className="wf-own-model" aria-label="智能体的模型">
-      <FollowChain label={<>智能体的模型<small>新的运行用它；在跑的，手动重启它才换。</small></>} own={own} source={{ label: '默认', models }}
+      <FollowChain label={<>智能体的模型<small>新的运行使用此配置；运行中的需手动重启后生效。</small></>} own={own} source={{ label: '默认', models }}
         catalogs={catalogs} pending={saving} addLabel="添加模型" removeTitle="从智能体的模型里删除？"
         onWrite={next => saveAgent('智能体的模型', { models: next && [...next] })} onOpenConnections={onOpenConnections} />
     </div>
@@ -309,7 +309,7 @@ export function WorkflowProjects({ name, header, models, lanes, settings, data }
   }));
   return <section className="wf-agent" aria-label="按项目单独设置">
     <h2>按项目单独设置</h2>
-    <p className="wf-muted">没写的都用默认的。只存在这台主机上，不进工作流版本，没有工单的运行也用这些。补充说明要点「保存」，别的改了马上存。</p>
+    <p className="wf-muted">未填写的均使用默认设置。仅保存在此主机上，不进工作流版本，无工单运行同样适用。补充说明需点击「保存」，其他修改立即保存。</p>
     {cells.map(cell => cell.issue && <p key={cell.profile} className="wf-muted">{cell.profile}：{cell.issue.error}</p>)}
     {!current?.data || read.length < projects.length
       ? <ReadState loading={loading || !current?.failure} error={current?.failure} what="项目设置" onRetry={refresh} />
@@ -319,7 +319,7 @@ export function WorkflowProjects({ name, header, models, lanes, settings, data }
           settings={settings} open={project.key === open} onOpen={next => setOpen(next ? project.key : undefined)} />)}
         {rest.length > 0 && <>
           <SettingBlock><p className="pf-set-value">{shown.length ? `${rest.map(({ project }) => project.label).join('、')} 没单独设置，用默认的。`
-            : '还没有项目单独设置，都用默认的。'}</p></SettingBlock>
+            : '暂无项目单独设置，均使用默认设置。'}</p></SettingBlock>
           <AddRow label="给一个项目单独设置" values={{ project: '' }} onSave={draft => setOpen(draft.project)}>
             <GroupSelect name="project" label="项目" layout="bare" options={rest.map(({ project }) => ({ value: project.key, label: project.label }))}
               validate={value => value ? undefined : '请选择项目。'} />

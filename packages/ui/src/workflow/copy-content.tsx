@@ -54,8 +54,8 @@ export function WorkflowCopyContent({ state, origin, locked, onAskTrial, renderO
   const markdown = active.endsWith('.md');
   const fixedName = Boolean(copy.builtin || origin);
   const nameHint = copy.builtin
-    ? '内置工作流不能改名；要换名字请点「复制一份」。'
-    : origin ? '从 AIHub 安装的工作流不能改名；要换名字请点「复制一份」。' : undefined;
+    ? '内置工作流不能改名；如需更名请点击「复制一份」。'
+    : origin ? '从 AIHub 安装的工作流不能改名；如需更名请点击「复制一份」。' : undefined;
   const onFileInput = (path: string) => (event: ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) =>
     edit(path, event.target.value);
 
@@ -80,7 +80,7 @@ export function WorkflowCopyContent({ state, origin, locked, onAskTrial, renderO
       <section className="wf-copy-graph" aria-label="步骤图编辑">
         <h2>步骤图</h2>
         {noSteps
-          ? <p className="wf-empty">还没有步骤，在左边告诉 AI 你想要什么流程</p>
+          ? <p className="wf-empty">暂无步骤，在左侧告诉 AI 你想要什么流程</p>
           : <LaneGraph steps={steps} trial={trial.row} backLabel={ticket ? '返工' : '退回'} />}
       </section>
     </>}

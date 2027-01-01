@@ -394,7 +394,7 @@ export function useWorkflowCopy({
         }
       }
       const message = failedText('保存失败', caught);
-      if (pendingSave(caught)) throw new Error(`${message}。存在待完成保存，请先重存或处理冲突。`);
+      if (pendingSave(caught)) throw new Error(`${message}。存在待完成保存，请先重新保存或处理冲突。`);
       throw new Error(message);
     }
   }

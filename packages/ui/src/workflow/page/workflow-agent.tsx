@@ -33,7 +33,7 @@ function AgentForm({ agent, settings: { catalogs, hostModels, onOpenConnections 
       <FollowChain label="模型" own={agent.models} source={{ label: '主机', models: hostModels }} catalogs={catalogs} pending={locked}
         addLabel="添加模型" removeTitle="从启动智能体的模型里删除？"
         onWrite={async next => change({ models: next && [...next] })} onOpenConnections={onOpenConnections} />
-      <SettingRow label={<>权限<small>「只看」只拦改文件的工具，命令里写的文件拦不住。</small></>}>
+      <SettingRow label={<>权限<small>「只读」只拦改文件的工具，命令里写的文件拦不住。</small></>}>
         <InlineSelect label="权限" layout="bare" value={agent.access ?? 'allow-all'} options={choices(Object.entries(agentAccess))} disabled={locked}
           onChange={value => change({ access: value === 'look' ? value : undefined })} />
       </SettingRow>
@@ -43,7 +43,7 @@ function AgentForm({ agent, settings: { catalogs, hostModels, onOpenConnections 
 
 function BrokenAgent({ md, locked, onChange }: { md: string; locked?: boolean; onChange?: (md: string) => void }) {
   if (!onChange) return <pre className="wf-agent-file">{md}</pre>;
-  return <Field label="AGENT.md 原文" hint="改好开头两个 --- 之间的部分，就能接着分项改。">
+  return <Field label="AGENT.md 原文" hint="修好开头两个 --- 之间的部分即可继续分项编辑。">
     <textarea aria-label="AGENT.md 原文" rows={12} disabled={locked} value={md} onChange={event => onChange(event.target.value)} />
   </Field>;
 }
@@ -54,7 +54,7 @@ export function WorkflowAgent({ md = '', settings, locked, ticket = true, onChan
   const { agent, error } = readAgent(md);
   return <section className="wf-agent" aria-label="启动智能体">
     <h2>启动智能体</h2>
-    <p className="wf-muted">每次运行这个工作流都由它来跑。流水线怎么并行、什么时候{ticket ? '返工' : '退回'}，写在这里。</p>
+    <p className="wf-muted">每次运行这个工作流都由它负责调度。流水线怎么并行、什么时候{ticket ? '返工' : '退回'}，写在这里。</p>
     {error && <ErrorDetail className="wf-error">{error}</ErrorDetail>}
     {!agent && <BrokenAgent md={md} locked={locked} onChange={onChange} />}
     {agent && !onChange && <AgentView agent={agent} settings={settings} />}

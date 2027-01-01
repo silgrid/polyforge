@@ -23,13 +23,13 @@ function Props({ header, ticket }: { header: LaneHeader; ticket: boolean }) {
   const parts = ticket ? [
     `最多返工 ${header.max_rework ?? 2} 次`,
     header.acceptance === 'none' ? '不需要验收' : '需要验收',
-    header.exclusive ? '同项目一次只跑一张工单' : '同项目可同时跑多张工单',
+    header.exclusive ? '同项目同时仅执行一张工单' : '同项目可同时执行多张工单',
     ...(header.branch ? [`子工单分支 ${header.branch}`] : []),
     ...(header.fits?.conf_paths ? [`只用于 ${header.fits.conf_paths} 声明的路径`] : []),
     ...(keys.length ? [`可调参数：${keys.join('、')}`] : []),
   ] : [
     `最多退回 ${header.max_rework ?? 2} 次`,
-    header.exclusive ? '同一工作空间一次只跑一个' : '同一工作空间可同时跑多个',
+    header.exclusive ? '同一工作空间同时仅执行一个' : '同一工作空间可同时执行多个',
     ...(keys.length ? [`可调参数：${keys.join('、')}`] : []),
   ];
   return <p className="wf-rules">{parts.join(' · ')}</p>;
@@ -286,8 +286,8 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   const versionTag = official || entry.pending ? undefined : label || undefined;
   const useActionControl = runs && header && (entry.ticketOnly
     ? <>
-      <span className="wf-need-ticket">要有工单才能跑</span>
-      <Button onClick={runs.onQueue}>去票队列</Button>
+      <span className="wf-need-ticket">需要工单才能执行</span>
+      <Button onClick={runs.onQueue}>去工单队列</Button>
     </>
     : <StartRun key={entry.name} {...runs} name={entry.name} params={header.params} />);
   const extraActions = <>
@@ -298,7 +298,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   const backLabel = ticket ? '返工' : '退回';
   const deletePoints = [
     ticket ? '删除后，新工单不能再选它。' : '删除后，不能再开新的运行。',
-    ...(publishedOnline ? ['AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。'] : []),
+    ...(publishedOnline ? ['AIHub 上公开的版本仍在，如需取消公开请到「AIHub 公开」。'] : []),
   ];
 
   return <section className="wf-detail-pane" aria-label="工作流详情">
@@ -318,7 +318,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     {hasOfficialNews && <section className="pf-notice" aria-label="官方有更新">
       <span role="status">官方有更新，你改的没有动。</span>
       <div>
-        <Button kind="plain" size="small" disabled={anyVersionBusy} onClick={() => openCompare('official')}>看改了什么</Button>
+        <Button kind="plain" size="small" disabled={anyVersionBusy} onClick={() => openCompare('official')}>查看改动</Button>
         {!readOnly && <>
           <Button size="small" disabled={anyVersionBusy} busy={versionAction.isBusy('official')} onClick={() => void useVersion()}>改用官方</Button>
           <Button size="small" disabled={anyVersionBusy} busy={versionAction.isBusy('keep')} onClick={keepMine}>继续用我的</Button>
@@ -332,7 +332,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     {detail.loading && !header ? <p className="wf-muted" role="status">正在读取工作流…</p>
       : error || !header ? <div className="wf-detail-error" role="alert">
         <ErrorDetail>{error || '无法读取工作流。'}</ErrorDetail>
-        {entry.error && !official && !readOnly && <p className="wf-muted">点「编辑」，改好后点「保存」，就能恢复。</p>}
+        {entry.error && !official && !readOnly && <p className="wf-muted">点击「编辑」，修复后点击「保存」即可恢复。</p>}
         <div className="wf-detail-actions"><Button onClick={onRetry}>重试读取</Button></div>
       </div>
       : <>

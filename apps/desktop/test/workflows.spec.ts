@@ -835,7 +835,7 @@ test('workflow rules render as one line of effective values without unset cards'
   await fakeHost(page); await page.goto(url);
   await list(page).getByRole('button', { name: /^develop/ }).click();
   const rules = detail(page).locator('.wf-rules');
-  await expect(rules).toHaveText('最多返工 2 次 · 需要验收 · 同项目一次只跑一张工单 · 子工单分支 work/wf · 只用于 docs_path 声明的路径 · 可调参数：slug、note');
+  await expect(rules).toHaveText('最多返工 2 次 · 需要验收 · 同项目同时仅执行一张工单 · 子工单分支 work/wf · 只用于 docs_path 声明的路径 · 可调参数：slug、note');
   await expect(detail(page)).not.toContainText('未设置');
   const lines = await rules.evaluate(el => new Set([...(() => {
     const range = document.createRange(); range.selectNodeContents(el); return [...range.getClientRects()];
@@ -847,7 +847,7 @@ test('a lane without ticket fields shows standalone rules without acceptance or 
   await fakeHost(page, { bareLane: true }); await page.goto(url);
   await list(page).getByRole('button', { name: /^bare/ }).click();
   const rules = detail(page).locator('.wf-rules');
-  await expect(rules).toHaveText('最多退回 2 次 · 同一工作空间可同时跑多个');
+  await expect(rules).toHaveText('最多退回 2 次 · 同一工作空间可同时执行多个');
   await expect(detail(page)).not.toContainText('未设置');
   await expect(detail(page)).not.toContainText('需要验收');
   await expect(detail(page)).not.toContainText('返工');
@@ -857,13 +857,13 @@ test('a lane without ticket fields shows standalone rules without acceptance or 
 test('a lane with acceptance none says it needs no acceptance', async ({ page }) => {
   await fakeHost(page, { noneAcceptanceLane: true }); await page.goto(url);
   await list(page).getByRole('button', { name: /^no-acceptance/ }).click();
-  await expect(detail(page).locator('.wf-rules')).toHaveText('最多返工 2 次 · 不需要验收 · 同项目可同时跑多张工单');
+  await expect(detail(page).locator('.wf-rules')).toHaveText('最多返工 2 次 · 不需要验收 · 同项目可同时执行多张工单');
 });
 
 test('standalone weekly lane with acceptance none uses standalone wording across detail, history, diff and editor', async ({ page }) => {
   await fakeHost(page, { weeklyLane: true }); await page.goto(url);
   await list(page).getByRole('button', { name: /^weekly/ }).click();
-  await expect(detail(page).locator('.wf-rules')).toHaveText('最多退回 2 次 · 同一工作空间可同时跑多个 · 可调参数：since、repo');
+  await expect(detail(page).locator('.wf-rules')).toHaveText('最多退回 2 次 · 同一工作空间可同时执行多个 · 可调参数：since、repo');
   await expect(detail(page).getByRole('img', { name: '主路径与退回' })).toBeVisible();
   await expect(detail(page)).not.toContainText('需要验收');
   await expect(detail(page)).not.toContainText('不需要验收');
@@ -988,7 +988,7 @@ test.describe('on a phone, workflows are read-only single column with back', () 
 });
 
 const wait = { timeout: 20_000 };
-const noStepsHint = '还没有步骤，在左边告诉 AI 你想要什么流程';
+const noStepsHint = '暂无步骤，在左侧告诉 AI 你想要什么流程';
 const editor = (page: Page) => page.getByRole('region', { name: '工作流编辑页' });
 const detailPane = (page: Page) => page.getByRole('region', { name: '工作流详情' });
 const setStatus = (page: Page, next: object, kind: 'activity' | 'settled' = 'activity') => page.evaluate(([value, event]) => {
@@ -1109,7 +1109,7 @@ test('a broken header still shows its error and the raw LANE.md', async ({ page 
   await expect(editor(page).getByText(noStepsHint)).toHaveCount(0);
 });
 
-const repairHint = '点「编辑」，改好后点「保存」，就能恢复。';
+const repairHint = '点击「编辑」，修复后点击「保存」即可恢复。';
 test('a broken workflow says how to repair it', async ({ page }, info) => {
   await fakeHost(page, { brokenLanes: true }); await page.goto(url);
   await list(page).getByRole('button', { name: /^shipped/ }).click();
@@ -1482,23 +1482,23 @@ test('未保存 list: continue editing, pending resave, discard conflict and dis
   expect(await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls)).toEqual([
     { id: fresh.id }]);
   await editor.getByRole('button', { name: '返回列表' }).click();
-  await expect(drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '重存' })).toBeVisible();
-  await drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '重存' }).click();
+  await expect(drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '重新保存' })).toBeVisible();
+  await drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '重新保存' }).click();
   await expect.poll(() => bodies.filter(item => item.path === `/api/lanes/copies/${copy.id}/save`).length).toBe(1);
   await expect(drafts.locator(`[data-copy="${copy.id}"]`)).toHaveCount(0);
-  await drafts.locator(`[data-copy="${fresh.id}"]`).getByRole('button', { name: '丢弃' }).click();
+  await drafts.locator(`[data-copy="${fresh.id}"]`).getByRole('button', { name: '删除草稿' }).click();
   let dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('副本和它的会话会一起移除');
-  await dialog.getByRole('button', { name: '丢弃' }).click();
+  await expect(dialog).toContainText('草稿副本和会话会一并删除');
+  await dialog.getByRole('button', { name: '删除草稿' }).click();
   await expect(dialog.getByRole('alert')).toContainText('待完成保存');
-  await dialog.getByRole('button', { name: '重存' }).click();
+  await dialog.getByRole('button', { name: '重新保存' }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(() => bodies.filter(item => item.path === `/api/lanes/copies/${fresh.id}/save`).length).toBe(1);
   await expect(drafts.locator(`[data-copy="${fresh.id}"]`)).toHaveCount(0);
-  await drafts.locator(`[data-copy="${broken.id}"]`).getByRole('button', { name: '丢弃' }).click();
+  await drafts.locator(`[data-copy="${broken.id}"]`).getByRole('button', { name: '放弃修改' }).click();
   dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('丢弃后回到已保存的内容');
-  await dialog.getByRole('button', { name: '丢弃' }).click();
+  await expect(dialog).toContainText('放弃后将恢复为已保存的内容');
+  await dialog.getByRole('button', { name: '放弃修改' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(drafts).toHaveCount(0);
   await expect.poll(() => bodies.filter(item => item.method === 'DELETE').map(item => item.path))
@@ -1519,22 +1519,22 @@ test('discard dialog shares busy state and error between discard and resave', as
   });
   await page.goto(url);
   const drafts = list(page).getByRole('region', { name: '未保存', exact: true });
-  await drafts.locator(`[data-copy="${fresh.id}"]`).getByRole('button', { name: '丢弃' }).click();
+  await drafts.locator(`[data-copy="${fresh.id}"]`).getByRole('button', { name: '删除草稿' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: '丢弃', exact: true }).click();
+  await dialog.getByRole('button', { name: '删除草稿', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveCount(1);
   await expect(dialog.getByRole('alert')).toContainText('待完成保存');
 
-  await dialog.getByRole('button', { name: '重存', exact: true }).click();
+  await dialog.getByRole('button', { name: '重新保存', exact: true }).click();
   await expect.poll(() => saveCalls).toBe(1);
-  await expect(dialog.getByRole('button', { name: '丢弃', exact: true })).toBeDisabled();
-  await expect(dialog.getByRole('button', { name: '重存', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '删除草稿', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '重新保存', exact: true })).toBeDisabled();
 
   gate.resolve();
   await expect(dialog.getByRole('alert')).toHaveCount(1);
-  await expect(dialog.getByRole('alert')).toContainText('重存失败');
+  await expect(dialog.getByRole('alert')).toContainText('重新保存失败');
   await expect(dialog.getByRole('alert')).toContainText('磁盘空间不足');
-  await expect(dialog.getByRole('button', { name: '丢弃', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: '删除草稿', exact: true })).toBeEnabled();
 });
 
 test('a saved lane waiting to finish saving shows 待完成保存 and resaves from its list row', async ({ page }) => {
@@ -1546,7 +1546,7 @@ test('a saved lane waiting to finish saving shows 待完成保存 and resaves fr
   await expect(row.locator('.wf-item-meta')).not.toContainText('待完成保存');
   await row.getByRole('button', { name: /^team-review/ }).click();
   await expect(detail(page).locator('.agents-detail-head .pf-tag')).toHaveText(['待完成保存']);
-  await row.getByRole('button', { name: '重存' }).click();
+  await row.getByRole('button', { name: '重新保存' }).click();
   await expect.poll(() => bodies.filter(item => item.path === '/api/lanes/copies/wf_1111111111111111/save').length).toBe(1);
   await expect(row).not.toContainText('待完成保存');
   await expect(row.getByRole('button', { name: /^team-review/ })).toContainText('20261220.2');
@@ -1565,7 +1565,7 @@ test('history refreshes when resave changes the lane entry', async ({ page }) =>
   const host = await fakeHost(page, { pendingLane: true, versions: { 'team-review': [] } }); await page.goto(url);
   await list(page).getByRole('button', { name: /^team-review/ }).click();
   const reads = () => host.requests.filter(item => item.path === '/api/lanes/versions').length; await expect.poll(reads).toBeGreaterThan(0); const before = reads();
-  await list(page).locator('.wf-item-row').filter({ hasText: 'team-review' }).getByRole('button', { name: '重存' }).click();
+  await list(page).locator('.wf-item-row').filter({ hasText: 'team-review' }).getByRole('button', { name: '重新保存' }).click();
   await expect.poll(reads).toBeGreaterThan(before);
 });
 
@@ -1728,34 +1728,34 @@ test('built-in workflow edit uses the save dropdown without diff dialog, support
   await group(page).getByRole('button', { name: /^develop/ }).click();
   await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
   await expect(editor(page).getByRole('textbox', { name: '工作流名称' })).toBeDisabled();
-  await expect(editor(page)).toContainText('内置工作流不能改名；要换名字请点「复制一份」。');
+  await expect(editor(page)).toContainText('内置工作流不能改名；如需更名请点击「复制一份」。');
   await editor(page).getByRole('textbox', { name: '工作流说明' }).fill('改过的开发流程');
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
   const menu = page.getByRole('menu', { name: '保存方式', exact: true });
-  await expect(menu.getByRole('menuitem')).toHaveText(['新版本本地 20261231.1']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['新版本自定义 20261231.1']);
   await expect(menu).toContainText('保留官方原版，不能覆盖');
   await menu.getByRole('menuitem', { name: /^新版本/ }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(editor(page)).toHaveCount(0);
   await expect(group(page, '已安装').getByRole('button', { name: /^develop/ }).locator('.pf-tag')).toHaveText(['内置', '已修改']);
-  await expect(detailPane(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '已修改', '本地 20261231.1']);
+  await expect(detailPane(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '已修改', '自定义 20261231.1']);
   await expect(detailPane(page).getByRole('button', { name: '删除' })).toHaveCount(0);
 
   await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
   await editor(page).getByRole('textbox', { name: '工作流说明' }).fill('再次覆盖开发流程');
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
-  await expect(menu.getByRole('menuitem')).toHaveText(['覆盖本地 20261231.1', '新版本本地 20261231.2']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['覆盖自定义 20261231.1', '新版本自定义 20261231.2']);
   await menu.getByRole('menuitem', { name: /^覆盖/ }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(editor(page)).toHaveCount(0);
   expect(bodies.filter(item => item.path.endsWith('/save')).at(-1)?.body).toEqual({ overwrite: true, ifHash: expect.any(String) });
-  await expect(detailPane(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '已修改', '本地 20261231.1']);
+  await expect(detailPane(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '已修改', '自定义 20261231.1']);
 
   const history = detailPane(page).getByRole('region', { name: '历史版本' });
   await history.locator('[data-version="official"]').getByRole('button', { name: '用这个版本' }).click();
   await expect(detailPane(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置']);
   await history.locator('[data-version="20261231.1"]').getByRole('button', { name: '用这个版本' }).click();
-  await expect(detailPane(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '已修改', '本地 20261231.1']);
+  await expect(detailPane(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '已修改', '自定义 20261231.1']);
 });
 
 test('built-in workflow official update shows diff, keeps mine, or switches to official', async ({ page }) => {
@@ -1763,10 +1763,10 @@ test('built-in workflow official update shows diff, keeps mine, or switches to o
   await page.goto(url);
   await expect(group(page, '已安装').getByRole('button', { name: /^develop/ }).locator('.pf-tag')).toHaveText(['内置', '已修改', '有更新']);
   await group(page, '已安装').getByRole('button', { name: /^develop/ }).click();
-  await expect(detailPane(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '已修改', '有更新', '本地 20261231.1']);
+  await expect(detailPane(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '已修改', '有更新', '自定义 20261231.1']);
   const notice = detailPane(page).getByRole('region', { name: '官方有更新' });
   await expect(notice).toContainText('官方有更新，你改的没有动。');
-  await notice.getByRole('button', { name: '看改了什么' }).click();
+  await notice.getByRole('button', { name: '查看改动' }).click();
   const dialog = page.getByRole('dialog', { name: '「develop」官方有更新' });
   await expect(dialog).toContainText('说明：旧官方流程 → 开发流程');
   await dialog.getByRole('button', { name: '和我的对照' }).click();
@@ -2023,7 +2023,7 @@ for (const from of ['notice', 'dialog'] as const) {
     if (from === 'notice') {
       await notice.getByRole('button', { name: '改用官方' }).click();
     } else {
-      await notice.getByRole('button', { name: '看改了什么' }).click();
+      await notice.getByRole('button', { name: '查看改动' }).click();
       await page.getByRole('dialog', { name: '「develop」官方有更新' }).getByRole('button', { name: '改用官方' }).click();
     }
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -2048,7 +2048,7 @@ test.describe('on a phone, history is readable but copies and edit entries are a
     const history = detail(page).getByRole('region', { name: '历史版本' });
     await expect(history.locator('[data-version="20261219.1"]')).toBeVisible();
     await expect(history.getByRole('button', { name: '以此版本开始编辑' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /^(继续编辑|丢弃|重存)$/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(继续编辑|删除草稿|放弃修改|重新保存)$/ })).toHaveCount(0);
     await history.getByRole('button', { name: '查看内容' }).click();
     await expect(history.getByRole('region', { name: '版本内容' })).toContainText('旧正文');
     await history.getByRole('button', { name: '与当前对比' }).click();

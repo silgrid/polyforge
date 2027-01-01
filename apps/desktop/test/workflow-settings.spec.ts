@@ -73,7 +73,7 @@ test('the start agent is changed in the edit page: the preview tells it alone, s
   await openFlow(page, { lanes: teamLanes() }, 'team');
   await expect(startAgent(page)).toContainText('先跑测试。');
   await expect(rowOf(page, '模型')).toContainText('Fast Model · fixture');
-  await expect(rowOf(page, '权限')).toContainText('只看');
+  await expect(rowOf(page, '权限')).toContainText('只读');
   await expect(startAgent(page).getByRole('textbox')).toHaveCount(0);
   await expect(detail(page).getByRole('region', { name: '步骤说明' })).not.toContainText('AGENT.md');
 
@@ -88,8 +88,8 @@ test('the start agent is changed in the edit page: the preview tells it alone, s
   await prompt.pressSequentially('再开工 。 ');
   await expect(prompt).toHaveValue('先跑测试，再开工 。 ');
   const access = startAgent(page).getByRole('combobox', { name: '权限', exact: true });
-  await expect(access.locator('option')).toHaveText(['全部放行（默认）', '只看']);
-  await expect(startAgent(page)).toContainText('「只看」只拦改文件的工具，命令里写的文件拦不住。');
+  await expect(access.locator('option')).toHaveText(['全部放行（默认）', '只读']);
+  await expect(startAgent(page)).toContainText('「只读」只拦改文件的工具，命令里写的文件拦不住。');
   await access.selectOption({ label: '全部放行（默认）' });
   await startAgent(page).getByRole('button', { name: '添加模型', exact: true }).click();
   await startAgent(page).getByRole('checkbox', { name: /^Gateway Model/ }).check();
@@ -111,7 +111,7 @@ test('the start agent is changed in the edit page: the preview tells it alone, s
   await first.getByRole('button', { name: '与当前对比' }).click();
   await expect(page.getByRole('region', { name: '与当前对比' }).getByRole('listitem')).toHaveText([
     '启动智能体的模型：pi:fixture/swift → pi:fixture/swift，再 pi:gateway-fixture/swift',
-    '启动智能体的权限：只看 → 全部放行（默认）',
+    '启动智能体的权限：只读 → 全部放行（默认）',
     '启动智能体的提示词 第 1 行：先跑测试。 → 先跑测试，再开工 。',
   ]);
 });
@@ -213,13 +213,13 @@ test('a project\'s own note, model and step settings are kept apart from other p
 
   await page.reload();
   await showFlow(page);
-  await expect(foldOf(page)).toContainText('有补充说明 · Fast Model · fixture · 改了 build');
+  await expect(foldOf(page)).toContainText('有补充说明 · Fast Model · fixture · 已修改 build');
   await expect(own(page)).toContainText('workbench 没单独设置，用默认的。');
   await foldOf(page).click();
   await expect(note(page)).toHaveValue('只改 packages/ui。');
   await expect(step(page, 'build').getByLabel('audit', { exact: true })).toHaveValue('off');
   await showFlow(page, 'demo');
-  await expect(foldOf(page)).toContainText('有补充说明 · 改了 build');
+  await expect(foldOf(page)).toContainText('有补充说明 · 已修改 build');
   await foldOf(page).click();
   await expect(note(page)).toHaveValue('另一条');
   await expect(detail(page).locator('.agents-detail-head')).toContainText('v1');
@@ -526,7 +526,7 @@ test('expanding an empty host default chain on a step adds a model and removing 
   const build = await openStep(page, effortCatalogs, undefined, [{ id: 'default', name: 'default', candidates: [] }]);
   await expect(build.locator('[data-follow]')).toHaveText('跟随主机 · Pi 默认模型');
   await build.getByRole('button', { name: '单独设置', exact: true }).click();
-  await expect(build.getByText('还没选模型，现在仍跟随主机。')).toBeVisible();
+  await expect(build.getByText('尚未选择模型，当前仍跟随主机。')).toBeVisible();
   await expect(build.getByText(/^没有模型/)).toHaveCount(0);
   await build.getByRole('button', { name: '添加模型', exact: true }).click();
   const add = build.getByRole('group', { name: '添加模型', exact: true });
@@ -547,7 +547,7 @@ test('expanding an unread host default chain on a step adds a model and removing
   const build = await openStep(page);
   await expect(build.locator('[data-follow]')).toHaveText('跟随主机');
   await build.getByRole('button', { name: '单独设置', exact: true }).click();
-  await expect(build.getByText('还没选模型，现在仍跟随主机。')).toBeVisible();
+  await expect(build.getByText('尚未选择模型，当前仍跟随主机。')).toBeVisible();
   await expect(build.getByText(/^没有模型/)).toHaveCount(0);
   await build.getByRole('button', { name: '添加模型', exact: true }).click();
   const add = build.getByRole('group', { name: '添加模型', exact: true });
@@ -678,7 +678,7 @@ test('two workflows keep same-named steps apart, the steps switch one card, and 
   const demo = { agent: { note: '另一条', models: ['pi:fixture/swift'] } };
   const puts = settingsPuts(page);
   await openOwn(page, { lanes, settings: { workflows: { develop, demo: { ...demo, step: { build: { params: { mode: 'local' } } } } } } });
-  await expect(foldOf(page)).toContainText('有补充说明 · 改了 build、review');
+  await expect(foldOf(page)).toContainText('有补充说明 · 已修改 build、review');
   await expect(step(page, 'build').getByRole('switch', { name: '跳过', exact: true })).toBeChecked();
   await expect(step(page, 'build').getByLabel('mode', { exact: true })).toHaveCount(0);
   await expect(own(page).getByRole('button', { name: '步骤 review', exact: true })).toHaveAttribute('data-marked', 'true');
@@ -810,16 +810,16 @@ test('two quick changes and a change from another window: neither is written ove
   expect((await seedProject(page, theirs, 7)).ok()).toBe(true);
   release();
   const row = foldOf(page);
-  await expect(row).toContainText('步骤 build 没保存：项目设置已被他人修改，已重新读取，请重试。');
-  await expect(row).toContainText('步骤 merge 没保存：项目设置已被他人修改，已重新读取，请重试。');
+  await expect(row).toContainText('步骤 build 保存失败：项目设置已被他人修改，已重新读取，请重试。');
+  await expect(row).toContainText('步骤 merge 保存失败：项目设置已被他人修改，已重新读取，请重试。');
   await expect(step(page, 'merge').getByRole('switch', { name: '人工合并', exact: true })).toBeChecked();
   expect(puts.map(put => put.expected_rev)).toEqual(['2']);
 
   await pick(page, 'build');
   await turnAuditOff(page, 'build');
   await expect.poll(() => puts[1]).toEqual({ settings: { workflows: { develop: { step: { merge: { by: 'human' }, build: { params: { audit: 'off' } } } } } }, expected_rev: '7' });
-  await expect(row).not.toContainText('步骤 build 没保存');
-  await expect(row).toContainText('步骤 merge 没保存');
+  await expect(row).not.toContainText('步骤 build 保存失败');
+  await expect(row).toContainText('步骤 merge 保存失败');
 });
 
 test('one switch pressed twice while another window changes it: the other window\'s setting stays', async ({ page }) => {
@@ -834,7 +834,7 @@ test('one switch pressed twice while another window changes it: the other window
   const theirs = { workflows: { develop: { step: { merge: { by: 'human' } } } } };
   expect((await seedProject(page, theirs, 7)).ok()).toBe(true);
   release();
-  await expect(foldOf(page)).toContainText('步骤 merge 没保存：项目设置已被他人修改，已重新读取，请重试。');
+  await expect(foldOf(page)).toContainText('步骤 merge 保存失败：项目设置已被他人修改，已重新读取，请重试。');
   await expect(human).toBeEnabled();
   await expect(human).toBeChecked();
   expect(puts.map(put => put.expected_rev)).toEqual(['2']);
@@ -846,10 +846,10 @@ test('a change that could not be saved stays named on its project after another 
     ? route.fulfill({ status: 500, json: { error: '磁盘满了。' } }) : route.fallback());
   await skip(page, 'build').click();
   await pick(page, 'merge');
-  await expect(foldOf(page)).toContainText('步骤 build 没保存：磁盘满了。');
+  await expect(foldOf(page)).toContainText('步骤 build 保存失败：磁盘满了。');
   await foldOf(page).click();
   await expect(note(page)).toHaveCount(0);
-  await expect(foldOf(page)).toContainText('步骤 build 没保存：磁盘满了。');
+  await expect(foldOf(page)).toContainText('步骤 build 保存失败：磁盘满了。');
 });
 
 test('settings this host no longer has that cannot be deleted say why in the question, which can be answered again', async ({ page }) => {
@@ -885,7 +885,7 @@ test('a note is saved by its button only, and one not saved yet is still there a
   await note(page).press('Enter');
   await note(page).pressSequentially('第二行');
   await foldOf(page).click();
-  await expect(foldOf(page)).toContainText('补充说明还没保存');
+  await expect(foldOf(page)).toContainText('补充说明未保存');
   await addProject(page, 'workbench');
   await expect(note(page)).toHaveValue('');
   await foldOf(page).click();

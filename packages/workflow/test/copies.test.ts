@@ -240,7 +240,7 @@ test('rename crash between the new and old published directories reruns to one l
   const before = JSON.parse(await readFile(manifestPath, 'utf8'));
   assert.equal('custom' in before.lanes, false);
   assert.equal(before.lanes.renamed.versions.length, 2);
-  await assert.rejects(lanes.discardCopy(edit.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict' && /待完成保存，请先重跑保存或删除/.test(err.message));
+  await assert.rejects(lanes.discardCopy(edit.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict' && /待完成保存，请先重新保存或删除/.test(err.message));
   const saved = await lanes.saveCopy(edit.id);
   assert.equal(saved.header.lane, 'renamed');
   assert.equal(existsSync(join(local, 'custom')), false);
@@ -503,7 +503,7 @@ test('discard refuses a saved copy whose active version does not match the forma
   doc.lanes.custom.versions.push({ label: '20990101.1', hash: contentHash({ ...laneFiles('custom'), 'steps/work.md': 'changed\n' }), savedAt: '2099-01-01T00:00:00Z' });
   doc.lanes.custom.using = '20990101.1';
   await writeFile(manifestPath, JSON.stringify(doc));
-  await assert.rejects(lanes.discardCopy(edit.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict' && /待完成保存，请先重跑保存或删除/.test(err.message));
+  await assert.rejects(lanes.discardCopy(edit.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict' && /待完成保存，请先重新保存或删除/.test(err.message));
 });
 
 test('save and remove keep old-name directories owned by another lane', async t => {

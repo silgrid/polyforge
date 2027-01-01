@@ -133,7 +133,7 @@ export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, on
     {onImprove && !readOnly && analysis?.state === 'done' && analysis.suggestions.length > 0 &&
       <Button kind="primary" disabled={!picked.length} onClick={() => onImprove(place, picked)}>改进（{picked.length} 条）</Button>}
   </>}>
-    <p className="wf-muted">统计这条工作流在所选时间里跑过的工单（所有主机的都算），先由程序算出发现，再请模型只就有证据的发现给改进意见。</p>
+    <p className="wf-muted">统计这条工作流在所选时间段内执行过的工单（含所有主机），先由程序算出发现，再请模型仅就有证据的发现给出改进意见。</p>
     <div className="wf-analysis-controls">
       {places.length > 1 && <Field label="项目"><select aria-label="项目" value={at} onChange={event => setAt(Number(event.target.value))}>
         {places.map((row, i) => <option key={`${row.profile}:${row.project}`} value={i}>{new Set(places.map(item => item.profile)).size > 1 ? row.label : row.project}</option>)}</select></Field>}

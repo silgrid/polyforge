@@ -9,7 +9,7 @@ export function StepStrip({ steps, marked, selected, onSelect }: {
     {steps.map((step, index) => <Fragment key={step.id}>
       {index > 0 && <span aria-hidden="true">→</span>}
       <button type="button" aria-label={`步骤 ${step.id}`} aria-pressed={index === selected} data-marked={marked[index] || undefined}
-        title={marked[index] ? '改过' : undefined} onClick={() => onSelect(index)}>{step.id}</button>
+        title={marked[index] ? '已修改' : undefined} onClick={() => onSelect(index)}>{step.id}</button>
     </Fragment>)}
   </div>;
 }

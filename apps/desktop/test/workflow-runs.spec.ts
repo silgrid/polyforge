@@ -115,7 +115,7 @@ async function startOne(page: Page, starting: object, bindings: object[] = []) {
 
 test('开一次：右侧打开它，先写正在启动，起来后进它的会话，要做的和参数都在里面；没有绑项目的工作空间也能开', async ({ page }) => {
   await startOne(page, { session: null });
-  const where = dialog(page).getByRole('combobox', { name: '在哪个工作空间跑' });
+  const where = dialog(page).getByRole('combobox', { name: '运行工作空间' });
   await expect(where.locator('option')).toHaveText(['work', '说明书']);
   await where.selectOption('说明书');
   await expect(dialog(page).getByRole('combobox', { name: '哪个项目' })).toHaveCount(0);
@@ -135,7 +135,7 @@ test('开一次：右侧打开它，先写正在启动，起来后进它的会�
 
 test('开一次：绑了两个项目的多出「哪个项目」，选了就带过去；起不来时写原因', async ({ page }) => {
   await startOne(page, { session: null, reason: '没有可用的模型' }, [{ profile: 'default', projects: ['docs'] }, { profile: 'lab', projects: ['site'] }]);
-  await dialog(page).getByRole('combobox', { name: '在哪个工作空间跑' }).selectOption('说明书');
+  await dialog(page).getByRole('combobox', { name: '运行工作空间' }).selectOption('说明书');
   const project = dialog(page).getByRole('combobox', { name: '哪个项目' });
   await expect(project.locator('option')).toHaveText(['不指定（用默认设置）', 'default/docs', 'lab/site']);
   await expect(dialog(page).getByText('没改的参数，按这个项目单独设过的来')).toBeVisible();
@@ -151,8 +151,8 @@ test('要有票才能跑的工作流写明原因，「去票队列」打开右�
   await expect(detail.getByRole('button', { name: '试跑' })).toBeVisible();
   await expect(detail.getByRole('button', { name: '开一次' })).toHaveCount(0);
   await expect(history(page)).toHaveCount(0);
-  const reason = detail.getByText('要有工单才能跑');
-  const queue = detail.getByRole('button', { name: '去票队列' });
+  const reason = detail.getByText('需要工单才能执行');
+  const queue = detail.getByRole('button', { name: '去工单队列' });
   const close = page.getByRole('button', { name: '关闭票队列' });
   await expect(reason).toBeVisible();
   for (let i = 0; i < 2; i++) {
@@ -212,7 +212,7 @@ test('右侧栏把页面挤窄时先收起工作流列表，「返回列表」�
   await tool(page, '工单队列').click();
   await expect(title).toBeVisible();
   await expect(list).toBeVisible();
-  await detail.getByRole('button', { name: '去票队列' }).click();
+  await detail.getByRole('button', { name: '去工单队列' }).click();
   await expect(list).toBeHidden();
   await expect(title).toBeVisible();
 });

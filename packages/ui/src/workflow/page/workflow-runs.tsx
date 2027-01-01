@@ -33,11 +33,11 @@ export function StartRun({ name, params = {}, workspaces, onOpen }: Pick<RunsPor
         <Button type="submit" kind="primary" busy={action.busy} disabled={!workspace}>开始</Button></>}>
       <Field label="这次要做什么"><textarea name="text" rows={3} placeholder="可以不写" /></Field>
       {Object.entries(params).map(([key, value]) => <Field key={key} label={<code>{key}</code>}><input value={given[key] ?? value} onChange={event => setGiven({ ...given, [key]: event.target.value })} /></Field>)}
-      <Field label="在哪个工作空间跑"><select value={workspace?.path} onChange={event => setCwd(event.target.value)}>
+      <Field label="运行工作空间"><select value={workspace?.path} onChange={event => setCwd(event.target.value)}>
         {workspaces.map(({ path, name }) => <option key={path} value={path}>{name}</option>)}</select></Field>
-      {projects.length > 1 && <Field key={workspace!.path} label="哪个项目" hint={Object.keys(params).length > 0 && '没改的参数，按这个项目单独设过的来'}><select name="project"><option value="">不指定（用默认设置）</option>
+      {projects.length > 1 && <Field key={workspace!.path} label="哪个项目" hint={Object.keys(params).length > 0 && '未修改的参数按此项目单独设置生效'}><select name="project"><option value="">不指定（用默认设置）</option>
         {projects.map(project => <option key={project}>{project}</option>)}</select></Field>}
-      <p className="wf-muted">点「开始」，直接进这个工作流的会话。有拿不准的事，它在那里问你。</p>
+      <p className="wf-muted">点击「开始」将进入此工作流的会话；需要确认的事项会在会话中提问。</p>
       {action.error && <p className="wf-error" role="alert">{action.error}</p>}
     </Dialog>}
   </>;
@@ -49,7 +49,7 @@ export function RunHistory({ name, status, onOpen }: Omit<RunsPort, 'workspaces'
     runs => setRead({ runs }), error => { if (!signal.aborted) setRead({ error: errorText(error) }); }), [name]);
   return <section aria-label="运行记录"><h2>运行记录</h2>
     {read.error ? <div className="wf-detail-error"><ErrorDetail>{`运行记录读取失败：${read.error}`}</ErrorDetail></div>
-      : !read.runs ? <p className="wf-muted" role="status">正在读取运行记录…</p> : !read.runs.length ? <p className="wf-muted">还没跑过。</p>
+      : !read.runs ? <p className="wf-muted" role="status">正在读取运行记录…</p> : !read.runs.length ? <p className="wf-muted">暂无运行记录。</p>
       : <ol className="wf-versions">{read.runs.toSorted((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true })).map(({ id, title, state, opener, openerName, at, endedAt }) => <li key={id} className="wf-version-row">
         <div className="wf-version-main"><strong>{id}</strong>{status({ value: state, wi: id })}<span className="wf-run-title">{title}</span>
           <span className="wf-item-meta">{[openerName ? `会话「${openerName}」开的` : opener ? '会话里开的' : '从「工作流」页开的', dateMinute(at),

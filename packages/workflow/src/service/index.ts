@@ -779,7 +779,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
           return;
         }
         if (formalName !== meta.lastSavedName || !formalName || !hasCustom) {
-          throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重跑保存或删除`);
+          throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重新保存或删除`);
         }
         resetName = formalName;
         resetEntry = entry;
@@ -795,7 +795,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
       const dirHash = contentHash(content);
       const used = resetEntry?.using ? versionByLabel(resetEntry, resetEntry.using) : undefined;
       if (used && used.hash !== dirHash) {
-        throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重跑保存或删除`);
+        throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重新保存或删除`);
       }
       const began = resolveUsing(resetEntry, dirHash)?.label;
       await writeCopyTree(custom, id, formalFiles, {
@@ -872,7 +872,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
       await assertCopyNameFree(name, { id, lanes: doc, allowedFormal: oldNames, allowBuiltin: Boolean(builtinOwner && name === builtinOwner) });
       const state = await resolveCopyState(id, meta, raw, doc);
       if (options?.overwrite && !state.canOverwrite) {
-        throw new LaneError('lane-conflict', '当前不能覆盖，请存成新版本或重新编辑');
+        throw new LaneError('lane-conflict', '当前不能覆盖，请保存为新版本或重新编辑');
       }
       const newHash = contentHash(files);
       await writeContent(custom, files);
@@ -1011,7 +1011,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
       files = await readLane(customDir(name), name, custom);
       checkFiles(name, files);
     } catch {
-      throw new LaneError('lane-conflict', `工作流 ${name} 读不出来，请先点「编辑」修好再切换`);
+      throw new LaneError('lane-conflict', `工作流 ${name} 无法读取，请先点击「编辑」修复后再切换`);
     }
     return { files, trial: await loadTrial(customDir(name)) };
   }

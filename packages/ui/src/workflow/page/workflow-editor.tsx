@@ -48,7 +48,7 @@ export function WorkflowEditor({
   });
 
   const fresh = Boolean(state.copy && !state.copy.lastSavedName);
-  const dropLabel = fresh ? '丢弃' : '放弃修改';
+  const dropLabel = fresh ? '删除草稿' : '放弃修改';
   const locked = discarding.busy || restarting.busy || Boolean(state.conflict) || !client;
   const draft = {
     id: copyId,
@@ -85,9 +85,9 @@ export function WorkflowEditor({
         )} />
         : <p className="wf-muted" role="status">副本编辑器不可用。</p>}
     </DraftEditor>
-    <ConfirmActionDialog action={discarding} title={fresh ? '丢弃副本？' : '放弃修改？'} confirmLabel={dropLabel}
-      points={[fresh ? '这份副本和它的会话都会删掉。' : '未保存的修改会删掉，已保存的不受影响。']} onConfirm={state.discard} />
+    <ConfirmActionDialog action={discarding} title={fresh ? '删除草稿？' : '放弃修改？'} confirmLabel={dropLabel}
+      points={[fresh ? '草稿副本和会话都会删除。' : '未保存的修改会删除，已保存的不受影响。']} onConfirm={state.discard} />
     <ConfirmActionDialog action={restarting} title={`重新编辑「${state.copy?.lastSavedName ?? ''}」？`} confirmLabel="重新编辑"
-      points={['未保存的修改会删掉，从当前使用的版本开始。']} onConfirm={state.restart} />
+      points={['未保存的修改会删除，从当前使用的版本开始。']} onConfirm={state.restart} />
   </>;
 }

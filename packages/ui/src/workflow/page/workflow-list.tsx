@@ -69,7 +69,7 @@ export function WorkflowEntryRow({ entry, selected, readOnly, shares, resaveBusy
       {entry.error && <small className="wf-error">{entry.error}</small>}
     </button>
     {!readOnly && entry.pending && entry.id && <div className="wf-item-side">
-      <Button size="small" busy={resaveBusy === entry.id} disabled={!!resaveBusy} onClick={() => onResave(entry.id!)}>重存</Button>
+      <Button size="small" busy={resaveBusy === entry.id} disabled={!!resaveBusy} onClick={() => onResave(entry.id!)}>重新保存</Button>
     </div>}
   </div>;
 }
@@ -105,9 +105,11 @@ export function WorkflowDraftRows({ copiesError, unsaved, pendingIds, resaveBusy
         </div>
         <div className="wf-version-actions">
           {pending && <Button size="small" busy={resaveBusy === copy.id} disabled={!!resaveBusy}
-            onClick={() => onResave(copy.id)}>重存</Button>}
+            onClick={() => onResave(copy.id)}>重新保存</Button>}
           <Button size="small" onClick={() => onEdit(copy)}>继续编辑</Button>
-          <Button size="small" kind="danger-outline" disabled={discardBusy} onClick={() => onDiscard(copy)}>丢弃</Button>
+          <Button size="small" kind="danger-outline" disabled={discardBusy} onClick={() => onDiscard(copy)}>
+            {copy.lastSavedName ? '放弃修改' : '删除草稿'}
+          </Button>
         </div>
       </div>;
     })}

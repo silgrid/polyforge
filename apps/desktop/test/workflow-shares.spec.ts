@@ -134,7 +134,7 @@ test('workflow: publish, block overwrite, install, rename on conflict, clone/new
   await dialog(page).getByRole('button', { name: '放弃修改', exact: true }).click();
 
   await detail(page).getByRole('button', { name: '删除', exact: true }).click();
-  await expect(dialog(page)).toContainText('AIHub 上公开的那份还在，要撤下请到「AIHub 公开」');
+  await expect(dialog(page)).toContainText('AIHub 上公开的版本仍在，如需取消公开请到「AIHub 公开」');
   await dialog(page).getByRole('button', { name: '取消', exact: true }).click();
 
   await tab(page, 'AIHub 公开').click();
@@ -198,19 +198,19 @@ test('workflow: publish, block overwrite, install, rename on conflict, clone/new
   await dialog(page).getByRole('button', { name: '创建副本', exact: true }).click();
   await expect(main(page).getByRole('textbox', { name: '工作流名称' })).toBeEnabled();
   await expect(main(page)).not.toContainText('从 AIHub 安装的工作流不能改名');
-  await main(page).getByRole('button', { name: '丢弃', exact: true }).click();
-  await dialog(page).getByRole('button', { name: '丢弃', exact: true }).click();
+  await main(page).getByRole('button', { name: '删除草稿', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '删除草稿', exact: true }).click();
 
   await main(page).getByRole('button', { name: '新建工作流', exact: true }).click();
   await dialog(page).getByRole('textbox', { name: '名称', exact: true }).fill('fresh-lane');
   await dialog(page).getByRole('button', { name: '创建副本', exact: true }).click();
   await expect(main(page).getByRole('textbox', { name: '工作流名称' })).toBeEnabled();
   await expect(main(page)).not.toContainText('从 AIHub 安装的工作流不能改名');
-  await main(page).getByRole('button', { name: '丢弃', exact: true }).click();
-  await dialog(page).getByRole('button', { name: '丢弃', exact: true }).click();
+  await main(page).getByRole('button', { name: '删除草稿', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '删除草稿', exact: true }).click();
 
   await nav(page).getByRole('region', { name: '自定义', exact: true }).getByRole('button', { name: /^release-check/ }).click();
-  await history(page).locator('[data-version="20261230.1"]').getByRole('button', { name: '撤下', exact: true }).click();
+  await history(page).locator('[data-version="20261230.1"]').getByRole('button', { name: '取消公开', exact: true }).click();
   await dialog(page).getByRole('button', { name: '撤下', exact: true }).click();
   await expect(history(page).locator('[data-version="20261230.1"]')).not.toContainText('已公开');
   await expect(detail(page).locator('.agents-detail-head .pf-tag[data-tone="green"]')).toHaveCount(0);
@@ -243,7 +243,7 @@ test('workflow upstream news: keep mine, adopt newer version, and hub degradatio
   const docsRow = nav(page).getByRole('button', { name: /^docs-review/ });
   await expect(docsRow.locator('.pf-tag')).toHaveText(['AIHub · 小满', '已修改', '有更新']);
   await docsRow.click();
-  await expect(detail(page).locator('.agents-detail-head .pf-tag')).toHaveText(['AIHub · 小满', '已修改', '有更新', '本地 20261230.2']);
+  await expect(detail(page).locator('.agents-detail-head .pf-tag')).toHaveText(['AIHub · 小满', '已修改', '有更新', '自定义 20261230.2']);
   const banner = detail(page).getByRole('region', { name: 'AIHub 有新版本' });
   await expect(banner).toContainText('小满公开了新版本（20261231.2），你现在用的没有动');
   await banner.getByRole('button', { name: '看改了什么', exact: true }).click();

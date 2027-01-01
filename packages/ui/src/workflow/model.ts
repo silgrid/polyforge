@@ -10,7 +10,7 @@ export function versionText(value: string | undefined) {
 }
 export function laneVersionName(builtin: boolean | undefined, label: string | undefined) {
   if (label === 'official') return '官方';
-  return builtin ? `本地 ${versionText(label)}` : versionText(label);
+  return builtin ? `自定义 ${versionText(label)}` : versionText(label);
 }
 export type VersionRecord = { label: string; hash: string };
 const hashHex = (value: string) => value.replace(/^sha256:/i, '').toLowerCase();
@@ -105,7 +105,7 @@ export function contentDiff(content: Pick<LaneRead, 'header' | 'files'>): Conten
     files: briefFiles(content.files),
   };
 }
-export const agentAccess = { 'allow-all': '全部放行（默认）', look: '只看' } as const;
+export const agentAccess = { 'allow-all': '全部放行（默认）', look: '只读' } as const;
 export const piDefault = 'Pi 默认模型';
 const modelsText = (models?: readonly string[]) => {
   if (!models) return '跟随主机';

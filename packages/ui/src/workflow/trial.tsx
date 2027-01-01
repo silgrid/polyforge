@@ -24,9 +24,9 @@ export function useTrial(hash: string | undefined) {
 }
 
 function headline({ ok, missing, paths, problems }: LaneTrial) {
-  if (missing) return '还没有试跑数据';
+  if (missing) return '暂无试跑数据';
   if (ok) return '试跑：四种情况都对得上';
-  if (!paths.length) return '试跑：试跑数据读不出来';
+  if (!paths.length) return '试跑：无法读取试跑数据';
   const counts = (['pass', 'fail', 'na'] as const).flatMap(status => {
     const count = paths.filter(item => item.status === status).length;
     return count ? [`${count} 条${statusText[status]}`] : [];
@@ -42,7 +42,7 @@ function Reasons({ title, lines }: { title: string; lines: string[] }) {
 export function TrialResult({ run, onPath, onAsk, readOnly }: {
   run: TrialRun | undefined; onPath: (path: LaneTrialPath) => void; onAsk?: (trial: LaneTrial) => void; readOnly?: boolean;
 }) {
-  if (run?.error) return <ErrorDetail>{`试跑没有跑完：${run.error}`}</ErrorDetail>;
+  if (run?.error) return <ErrorDetail>{`试跑未完成：${run.error}`}</ErrorDetail>;
   if (!run?.trial) return null;
   const { trial } = run, row = trial.paths.find(item => item.path === run.path);
   const words = laneTrialWords(trial);
