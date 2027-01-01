@@ -20,7 +20,6 @@ export type ToolForge = {
   merge(input: ForgeInput, signal?: AbortSignal): Promise<MergeResult>;
   record(input: ForgeInput, commit: string): Promise<void>;
   clean(input: ForgeInput): Promise<void>;
-  mark(repo: Repo, sha: string): Promise<void>;
 };
 export async function git(repo: Repo, ...args: string[]) {
   return runGit(repo.dir, { error: gitStderr }, ...args);

@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { errorText, onlineMark } from '@polyforge/contract';
+import { errorText, onlineMark, skillSlugPattern } from '@polyforge/contract';
 import type {
   ShareAction,
   ShareContentReply,
@@ -18,7 +18,10 @@ export const shareKindLabels: Record<ShareKind, string> = {
   agent: '智能体',
   skill: '技能',
   workflow: '工作流',
+  automation: '自动化任务',
 };
+
+export const shareUsesSlug = (kind: ShareKind): boolean => kind === 'skill' || kind === 'automation';
 
 export const shareHistoryNote = '自己的版本能公开到 AIHub；公开过的不能覆盖保存。';
 
@@ -27,6 +30,58 @@ export const shareRowKey = (row: Pick<ShareRow, 'hub' | 'user_id' | 'item'>) =>
 
 export const isTakenError = (error: unknown): boolean =>
   error instanceof HostError && error.status === 409 && error.body.reason === 'taken';
+
+export const isChangedError = (error: unknown): boolean =>
+  error instanceof HostError && error.status === 409 && error.body.reason === 'changed';
+
+export function suggestShareAlias(kind: ShareKind, row: Pick<ShareRow, 'item' | 'name' | 'user_name'>, taken: ReadonlySet<string>): string {
+  const bySlug = shareUsesSlug(kind);
+  const base = bySlug ? row.item : row.name;
+  const withAuthor = kind === 'agent' ? `${base}（${row.user_name}）` : '';
+  if (withAuthor && !taken.has(withAuthor)) return withAuthor;
+  for (let index = 2; ; index += 1) {
+    const suffix = `-${index}`;
+    const prefix = bySlug
+      ? base.slice(0, Math.max(1, 64 - suffix.length)).replace(/-+$/, '') || 'a'
+      : base;
+    const candidate = `${prefix}${suffix}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+export function shareAliasProblem(kind: ShareKind, raw: string, taken: ReadonlySet<string>): string {
+  const value = raw.trim();
+  if (!value) return shareUsesSlug(kind) ? '写个调用名再安装。' : '写个名字再安装。';
+  if (shareUsesSlug(kind)) {
+    if (value.length > 64 || !skillSlugPattern.test(value)) {
+      return '调用名只能用小写字母、数字和连字符，不能以连字符开头或结尾。';
+    }
+    return taken.has(value) ? `本机已经有调用名「${value}」的${shareKindLabels[kind]}，换一个。` : '';
+  }
+  if (kind === 'workflow' && (/[\\/]/.test(value) || value.startsWith('.') || value.startsWith('_'))) {
+    return '名字不能包含斜杠，也不能以点或下划线开头。';
+  }
+  return taken.has(value) ? `本机已经有叫「${value}」的${shareKindLabels[kind]}，换一个。` : '';
+}
+
+export async function adoptAutomationWithHash(
+  shares: Pick<SharesState, 'act' | 'reload'>,
+  id: string,
+  hash: string,
+  onChanged: (message: string) => void,
+): Promise<boolean> {
+  try {
+    await shares.act({ action: 'adopt', kind: 'automation', id, hash });
+    return true;
+  } catch (caught) {
+    if (isChangedError(caught)) {
+      onChanged(errorText(caught));
+      shares.reload();
+      return false;
+    }
+    throw caught;
+  }
+}
 
 export function readShares(kind: ShareKind, signal?: AbortSignal): Promise<SharesReply> {
   return hostJson(`/api/shares?kind=${encodeURIComponent(kind)}`, { signal }) as Promise<SharesReply>;

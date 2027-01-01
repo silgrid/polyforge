@@ -1,0 +1,90 @@
+// carries: packages/ui/src/automation/*, apps/desktop/src/renderer/pages/SessionNavigation.tsx, apps/desktop/src/renderer/app-shell.css
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
+
+const main = (page: Page) => page.getByRole('main', { name: '自动化', exact: true });
+const list = (page: Page) => main(page).getByRole('navigation', { name: '自动化列表' });
+const detail = (page: Page) => main(page).getByRole('region', { name: '自动化详情' });
+const longTopic = 'github.pull-request.review-requested.long-topic-segment-01234567';
+
+async function openMobileAutomations(page: Page, options: Record<string, unknown> = {}) {
+  expect((await page.request.post('/__fixture/reset', { data: options })).ok()).toBe(true);
+  await signIn(page);
+  await page.getByRole('button', { name: /^会话导航/ }).click();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '自动化', exact: true }).click();
+  await expect(main(page)).toBeVisible({ timeout: 20_000 });
+}
+
+test('automation list, detail, and 64-char topic fit narrow phone screens without horizontal overflow', async ({ page }) => {
+  await openMobileAutomations(page);
+  await expect(list(page)).toBeVisible();
+  await expect(detail(page)).toBeHidden();
+  const listOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(listOverflow).toBeLessThanOrEqual(1);
+
+  await list(page).getByRole('button', { name: /^检查待审 PR/ }).click();
+  await expect(detail(page)).toBeVisible();
+  await expect(list(page)).toBeHidden();
+  const detailOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(detailOverflow).toBeLessThanOrEqual(1);
+
+  await openMobileAutomations(page, {
+    automations: {
+      rows: [{
+        automation: {
+          id: 'long-topic-mobile',
+          name: '长主题检查',
+          note: '手机断行测试',
+          script: 'console.log("ok");',
+          schedule: { kind: 'repeat', everyMinutes: 5 },
+          topics: [longTopic],
+          enabled: true,
+          running: false,
+        },
+        runs: [],
+        events: [{
+          eventId: 'evt-mobile-1',
+          topic: longTopic,
+          id: 'item-1',
+          title: '超长 topic 事件',
+          at: Date.now(),
+          source: 'automation',
+          automationId: 'long-topic-mobile',
+          noListener: true,
+          deliveries: [],
+        }],
+        pendingEvents: [],
+      }],
+    },
+  });
+  await list(page).getByRole('button', { name: /^长主题检查/ }).click();
+  const topicTag = detail(page).getByRole('region', { name: '计划和 topic', exact: true }).locator('.automation-topic');
+  await expect(topicTag).toHaveText(longTopic);
+  const fits = await topicTag.evaluate(tag => {
+    const card = tag.closest('.automation-card')!.getBoundingClientRect();
+    const rect = tag.getBoundingClientRect();
+    return {
+      fitsCard: rect.right <= card.right + 1,
+      noOverflow: tag.scrollWidth <= tag.clientWidth + 1,
+      pageOverflow: document.documentElement.scrollWidth - window.innerWidth <= 1,
+    };
+  });
+  expect(fits).toEqual({ fitsCard: true, noOverflow: true, pageOverflow: true });
+});
+
+test('phone switches between list and detail and handles the enable confirmation dialog @phone-390-only', async ({ page }) => {
+  await openMobileAutomations(page);
+  await list(page).getByRole('button', { name: /^每日问题归类/ }).click();
+  await expect(detail(page).getByRole('heading', { level: 1, name: '每日问题归类' })).toBeVisible();
+
+  await detail(page).getByRole('switch', { name: '启用 每日问题归类' }).click();
+  const dialog = page.getByRole('dialog', { name: '启用「每日问题归类」' });
+  await expect(dialog).toContainText('现在就有 2 条未送出的事件，要处理吗？');
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await detail(page).getByRole('button', { name: '返回列表', exact: true }).click();
+  await expect(list(page)).toBeVisible();
+  await expect(detail(page)).toBeHidden();
+});

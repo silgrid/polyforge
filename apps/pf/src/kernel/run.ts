@@ -152,7 +152,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
     }
     cli.step = wi;
   }
-  const butler = butlerRefusal(cmd, args.slice(1), env);
+  const butler = butlerRefusal(cmd, env);
   if (butler) {
     renderError(cli, butler);
     return exitCode(butler);

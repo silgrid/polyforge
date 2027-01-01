@@ -1,6 +1,6 @@
 ---
 name: skill-authoring
-description: 写技能：和用户聊清楚技能要做什么、什么时候触发、什么时候不触发，写好它的名称、调用名、「什么时候用」和正文，由用户看过后自己点保存；也用来修改已有的技能。技能是所有会话按触发条件自动加载的做法说明。用户说「帮我建个技能」「写一个技能」「把刚才这套做法存成技能」「改一下这个技能」，或「create a skill」「write a skill」「turn this into a skill」「edit my skill」时用；在技能编辑页的会话里总是用它。不触发：建或改智能体（agent-authoring）；写或改工作流（lane-authoring）；改只读内置技能（polyforge、polyforge-feedback）；用户只是想现在直接做这件事。
+description: 写技能：和用户聊清楚技能要做什么、什么时候触发、什么时候不触发，写好它的名称、调用名、「什么时候用」和正文，由用户看过后自己点保存；也用来修改已有的技能。技能是所有会话按触发条件自动加载的做法说明。用户说「帮我建个技能」「写一个技能」「把刚才这套做法存成技能」「改一下这个技能」，或「create a skill」「write a skill」「turn this into a skill」「edit my skill」时用；在技能编辑页的会话里总是用它。不触发：建或改智能体（agent-authoring）；写或改工作流（lane-authoring）；改只读内置技能（polyforge）；用户只是想现在直接做这件事。
 ---
 
 # 写技能

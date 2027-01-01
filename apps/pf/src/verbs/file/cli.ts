@@ -13,7 +13,6 @@ import {
 } from '@polyforge/workitem';
 import { runCreate, readyExempt } from './create.ts';
 import { runNote } from './note.ts';
-import { releaseUsage, runRelease } from './release.ts';
 import { followupUsage, runFollowup } from './followup.ts';
 import { renderComment, renderThreadComment } from '../../shared/thread.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
@@ -33,8 +32,7 @@ export const fileUsage =
   'pf file review <id> --content TEXT | --skip WORDS\n' +
   'pf file analysis confirm <id> [--approve]\n' +
   'pf file note list [<id>] [--project P] [--milestone M] [--state S]\n' +
-  followupUsage + '\n' +
-  releaseUsage + '\n\n' +
+  followupUsage + '\n\n' +
   'Other flags of create and edit:\n' +
   '  --goal TEXT         edit: the new goal\n' +
   '  --content TEXT      markdown background; - reads stdin, @file reads a file\n' +
@@ -85,22 +83,7 @@ export const fileUsage =
   'reports an item for a work item you may decide on; claim ties it to a\n' +
   'work item of its project (a project writer); dismiss records why it will\n' +
   'not be done (a reporter of a source, a maintainer or an admin); a claim\n' +
-  'whose work item was canceled or failed reads as unclaimed again.\n\n' +
-  'release keeps a milestone\'s version ticket. new files it (unbound, a\n' +
-  'draft); plan sets the mainline branch, the cutoff — after it, a work\n' +
-  'item filed or moved into the milestone goes to --next unless the create\n' +
-  'or edit says --after-cutoff — and the next milestone, in the ticket\'s\n' +
-  '`## 版本计划`. check judges the gate now and exits 1 while it fails: the\n' +
-  'milestone\'s work items all finished, the latest batch of the branch\n' +
-  'green with no known red left unwaived, no other ticket waiting for a\n' +
-  'person, every `## 已定` ruling marked 【已落地 #N】, 【推迟 → …】 or 【照发】,\n' +
-  'every manual acceptance check recorded in a run note. confirm — a\n' +
-  'project maintainer or an admin, on a needs_owner ticket — judges again,\n' +
-  'then binds the release lane and makes the ticket ready in one write;\n' +
-  'nothing else binds that lane. No host files one, judges it or moves it\n' +
-  'to needs_owner by itself. waive lets a release\n' +
-  'past the known red a fix ticket carries, for a reason, until an end\n' +
-  '(a maintainer or an admin); the red stays known.';
+  'whose work item was canceled or failed reads as unclaimed again.';
 
 function renderDetail(cli: CliContext, raw: RawJSON): void {
   finishRead(cli, raw, source => decode(clic.WIView, source), (wi) => {
@@ -197,7 +180,6 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   const parent = new OptString();
   const assignee = new OptString();
   const useStdin = f.bool('stdin', false, 'read the full PATCH-body JSON from stdin');
-  const afterCutoff = f.bool('after-cutoff', false, "move it into --milestone even past the milestone version's cutoff (else it goes to the next version)");
   f.var(bundle, 'bundle', 'bundle_name (empty string unbinds; session = the main session works it by hand, no workflow runs it); aihub accepts it only while the work item is queued and never claimed');
   f.var(goal, 'goal', 'new goal');
   f.var(content, 'content', "new markdown background; '-' reads stdin, '@file' reads a file");
@@ -242,10 +224,7 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   const ctx = await cli.opContext();
   let raw: RawJSON;
   try {
-    raw = await fileEdit(ctx, {
-      ref: id, body, afterCutoff: afterCutoff.value,
-      onRedirect: (to) => cli.stderr.write(`milestone ${body.milestone} closed for new work at ${to.cutoff_at}: moved ${to.milestone ? `into ${to.milestone}` : 'out of every milestone'} (--after-cutoff keeps ${body.milestone})\n`),
-    });
+    raw = await fileEdit(ctx, { ref: id, body });
   } catch (err) {
     throw cli.json ? err : reasonErr(err);
   }
@@ -318,7 +297,7 @@ async function runJira(cli: CliContext, args: string[]): Promise<void> {
   out(cli, await fileJira(await cli.opContext(), { ref }));
 }
 
-const actions = 'create|edit|comment|show|jira|dep|review|analysis|followup|note|release';
+const actions = 'create|edit|comment|show|jira|dep|review|analysis|followup|note';
 
 export const fileVerb: Verb = {
   usage: fileUsage,
@@ -347,8 +326,6 @@ export const fileVerb: Verb = {
         return runFollowup(cli, rest);
       case 'note':
         return runNote(cli, rest);
-      case 'release':
-        return runRelease(cli, rest);
       default:
         throw new Error(`file: unknown action ${diagnosticString(sub)} (expected ${actions})`);
     }

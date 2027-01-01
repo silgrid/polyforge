@@ -1,6 +1,6 @@
 import type { QuotaWait } from '@polyforge/contract';
 import { runs, serve, type CommandInput, type DecideInput, type HandoffInput, type RunParts, type RunPrincipal, type StepInput } from '@polyforge/workflow/host';
-import { auditEnabled, frozenLane, heads } from './snapshot.ts';
+import { auditEnabled, frozenLane, heads, presentRepos } from './snapshot.ts';
 export { auditEnabled, heads, type Repo, type Snapshot } from './snapshot.ts';
 import { stepServices, activeStep, type StepServices } from './step.ts';
 import { projectTools, type ProjectServices } from './project.ts';
@@ -12,7 +12,7 @@ import { plan } from './plan.ts';
 export { plan, type PlanCommand } from './plan.ts';
 export { git as readGit } from '../taskrepo/index.ts';
 import { planFor } from './check.ts';
-import { ticketOwes } from './done.ts';
+import { repoLabel, ticketOwes } from './done.ts';
 export { namedCandidate, programOf, sessionStepParts, stepCandidate, type Claim, type ProgramHost, type ProjectSettings } from './start.ts';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
@@ -47,7 +47,6 @@ export type ToolInputs = {
   '/run/wrap': Ticket;
   '/run/known-red': { project: string; action?: 'list' | 'open' | 'close'; data?: Record<string, unknown> };
   '/run/landings': { project: string; from?: string; to?: string };
-  '/run/release-object': { project: string };
   '/step/plan': { tier?: 'fast' | 'light' | 'full'; repo?: string; checkCarries?: boolean };
   '/step/run': CommandInput;
   '/step/handoff': HandoffInput;
@@ -66,7 +65,19 @@ export function draftReason(ledger: readonly LedgerEntry[]): string | undefined 
 
 function ticketParts(options: ToolOptions): RunParts {
   return {
-    ...stepParts(options), dir: wi => capsuleDir(options.root, wi), words: ticketWords, heads, plan: planFor, owed: ticketOwes(options),
+    ...stepParts(options), dir: wi => capsuleDir(options.root, wi), words: ticketWords, heads, plan: planFor,
+    owed: ticketOwes(options), where: repoLabel,
+    present: run => ({ ...run, lane: { ...run.lane, repos: presentRepos(run.lane) } }),
+    label: run => {
+      const { slug } = frozenLane(run.lane);
+      return typeof slug === 'string' ? slug : undefined;
+    },
+    place(run, { repo }) {
+      if (!repo) return undefined;
+      const target = (frozenLane(run.lane).repos ?? []).find(r => r.name === repo);
+      if (!target) throw new Error(`Unknown repository: ${repo}`);
+      return target.dir;
+    },
     over(why, wi) {
       if (!isReplanBlock(why)) return;
       if (!why.slice(ReplanReasonPrefix.length).trim()) throw new Error('Replan requires a reason');

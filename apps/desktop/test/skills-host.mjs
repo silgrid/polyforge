@@ -4,18 +4,13 @@ const official = [
   { id: 'ticket-talk', name: '聊票', note: '把想法聊清楚，写成工单',
     when: '想改某个东西、但还没定改成什么样时就用；用户说聊票、拆票、帮我想清楚再建票时也用。已经说清改成什么样的，照常建票。',
     text: '# 聊票\n\n把一件事聊到可以交给别的 AI 独立完成，再写成工单。你不写产品代码。\n\n## 问清\n\n- 事实由你查：代码怎么走、现在是什么行为。\n- 取舍问用户：改变产品行为、删除数据、对外写入。\n\n## 用户说可以跑\n\n用户明确同意才提交。' },
-  { id: 'output-format', name: '回复格式', note: 'AI 给你的回复写成什么样', when: '会话里给用户看的每一条回复都用。',
-    text: '# 回复格式\n\n- 第一句给结论或下一步，不要开场白。\n- 一条一行，最多十条，最要紧的放最前面。\n- 出错只写原因和怎么改。\n- 文件写路径，不把整个文件贴出来。' },
   { id: 'lane-authoring', name: '写工作流', note: '新建、修改和试跑工作流', when: '新建、复制、修改、校验或试跑工作流时用。',
     text: `# 写工作流\n\n你在写说明，不是在执行这张票。\n\n${Array.from({ length: 30 }, (_, at) => `${at + 1}. 第 ${at + 1} 条要问清的事。`).join('\n')}` },
-  { id: 'agent-authoring', name: '写智能体', note: '聊清楚要它做什么，写好提示词', when: '用户说「帮我建个智能体」时用。', text: '# 写智能体\n\n用户说想让它做什么，你来写提示词。' },
+  { id: 'agent-authoring', name: '写智能体', note: '聊清楚要它做什么，写好提示词', when: '用户说「帮我建个智能体」时用。', text: '# 写智能体\n\n用户说想让它做什么，你来写提示词。\n- 先问清用途和权限。\n- 写好再给用户看。' },
   { id: 'skill-authoring', name: '写技能', note: '聊清楚什么时候用，写好技能正文', when: '用户说「帮我建个技能」时用。', text: '# 写技能\n\n和用户聊清楚技能要做什么、什么时候触发，再写正文。' },
   { id: 'automation-authoring', name: '写自动化', note: '聊清楚什么时候跑、怎么去重，写好脚本', when: '用户说「帮我写个自动化」时用。', text: '# 写自动化\n\n和用户聊清楚什么时候跑、按什么编号去重，再写脚本。' },
-  { id: 'project-onboarding', name: '接入项目', note: '给仓库配好每张票要跑的检查', when: '用户说「接入这个项目」时用。', text: '# 接入一个项目\n\n1. 先读 CI、脚本和 AGENTS.md。' },
   { id: 'polyforge', name: '用 Polyforge', note: '教 AI 用 pf 命令', when: '要建票、查记忆、发信、看进度时用。', text: '# 用 Polyforge\n\n把用户说的话对应到一条 `pf` 命令。',
     fixed: '不能改：它教 AI 用 pf 命令，要和主机的版本对得上，改了 AI 会跑错命令。' },
-  { id: 'polyforge-feedback', name: '反馈问题', note: '把 Polyforge 的问题提给维护者', when: '用户说 Polyforge 有问题要反馈时用。', text: '# 反馈问题\n\n用户同意后才提交。',
-    fixed: '不能改：它会把内容发到公开的地方，去掉私人信息、先给你看这几步不能少。' },
 ];
 const officialIds = new Set(official.map(row => row.id));
 const officialAt = '2026-12-20 09:30';

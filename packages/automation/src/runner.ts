@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   AUTOMATION_RUN_ENV, object as record,
-  type AutomationRun, type AutomationRunStatus, type AutomationTrial, type AutomationTrialEvent,
+  type AutomationRun, type AutomationRunStatus, type AutomationSchedule, type AutomationTrial, type AutomationTrialEvent,
 } from '@polyforge/contract';
 import { errorText, failure, rotateLogWhileRunning, spawnGrouped, writeFileAtomic, type GroupedRun } from '@polyforge/kernel';
 import { allowlistedEnv, cleanupByMarkers, harnessDir, joinPath, killGroup, scanEnvMarkers } from '@polyforge/session/host';
@@ -28,7 +28,7 @@ export const defaultTiming = {
 export type AutomationTiming = Partial<typeof defaultTiming>;
 export type AutomationRuntime = { socket: string; configDir?: string; pfDir?: string };
 export type PersistedRun = {
-  runId: string; automationId?: string; draftId?: string; trial: boolean;
+  runId: string; automationId?: string; draftId?: string; trial: boolean; schedule?: AutomationSchedule;
   pid: number; pgid: number; startedAt: number; logFile: string; tempDir?: string;
 };
 export type OrphanedRun = PersistedRun & { outputTail?: string };
@@ -148,7 +148,8 @@ export function createAutomationRunner(options: {
 
   function launch(spec: {
     runId: string; startedAt: number; cwd: string; logFile: string; env: Record<string, string>;
-    timeoutMs?: number; rotate?: boolean; trial: boolean; automationId?: string; draftId?: string; tempDir?: string;
+    timeoutMs?: number; rotate?: boolean; trial: boolean; schedule?: AutomationSchedule;
+    automationId?: string; draftId?: string; tempDir?: string;
     slotMap: Map<string, ActiveProcess>; slotKey: string; timeoutReason: string; okOnTimeout: boolean;
     onSettled: (end: LaunchEnd) => void;
   }): void {
@@ -182,6 +183,7 @@ export function createAutomationRunner(options: {
       const current = readPersisted();
       current[spec.runId] = {
         runId: spec.runId, trial: spec.trial, pid, pgid: pid, startedAt: spec.startedAt, logFile: spec.logFile,
+        ...(spec.schedule && { schedule: { ...spec.schedule } }),
         ...(spec.automationId && { automationId: spec.automationId }),
         ...(spec.draftId && { draftId: spec.draftId }),
         ...(spec.tempDir && { tempDir: spec.tempDir }),
@@ -219,7 +221,7 @@ export function createAutomationRunner(options: {
   }
 
   async function startLive(spec: {
-    automationId: string; script: string; continuous: boolean; timeoutMinutes?: number;
+    automationId: string; script: string; schedule: AutomationSchedule; timeoutMinutes?: number;
     still?: () => boolean; onFinish: (run: AutomationRun, stoppedByHost: boolean) => void;
   }): Promise<AutomationRun | undefined> {
     if (!runtime) throw failure(409, '主机还在启动，稍等再试。');
@@ -228,12 +230,13 @@ export function createAutomationRunner(options: {
     const env = await buildEnv(runId);
     if (!runtime || (spec.still && !spec.still())) return undefined;
     const timeoutMinutes = spec.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES;
+    const continuous = spec.schedule.kind === 'continuous';
     launch({
-      runId, startedAt, env, trial: false, automationId: spec.automationId,
+      runId, startedAt, env, trial: false, schedule: spec.schedule, automationId: spec.automationId,
       cwd: writeScriptDir(scriptDirOf(spec.automationId), spec.script),
       logFile: join(runsDirOf(spec.automationId), `${runId}.log`),
-      timeoutMs: spec.continuous ? undefined : timeoutMinutes * 60_000,
-      rotate: spec.continuous, slotMap: liveByAutomation, slotKey: spec.automationId,
+      timeoutMs: continuous ? undefined : timeoutMinutes * 60_000,
+      rotate: continuous, slotMap: liveByAutomation, slotKey: spec.automationId,
       timeoutReason: `运行超过 ${timeoutMinutes} 分钟，已停止。`, okOnTimeout: false,
       onSettled: ({ status, reason, endedAt, tail, stoppedByHost }) => spec.onFinish({
         id: runId, startedAt, endedAt, durationMs: Math.max(0, endedAt - startedAt), status,

@@ -1,4 +1,4 @@
-// carries: packages/session/src/session-skills.ts, packages/session/src/skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, skills/skill-authoring/SKILL.md, skills/automation-authoring/SKILL.md, skills/polyforge/verbs/workflow-format.md, skills/polyforge/verbs/checks-format.md, skills/polyforge/verbs/agent-format.md, skills/polyforge/verbs/agents.md, skills/polyforge/verbs/workflow.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/submit.md, docs/reference/config.md, skills/polyforge/SKILL.md
+// carries: packages/session/src/session-skills.ts, packages/session/src/skills.ts, packages/session/src/retired-skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/agent-authoring/SKILL.md, skills/skill-authoring/SKILL.md, skills/automation-authoring/SKILL.md, skills/polyforge/verbs/feedback.md, skills/polyforge/verbs/onboard.md, skills/polyforge/verbs/visual.md, skills/polyforge/verbs/workflow-format.md, skills/polyforge/verbs/checks-format.md, skills/polyforge/verbs/agent-format.md, skills/polyforge/verbs/agents.md, skills/polyforge/verbs/workflow.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/submit.md, docs/reference/config.md, skills/polyforge/SKILL.md
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -25,10 +25,10 @@ async function setup(t: TestContext) {
   return { root, releases, home, release, claude, pi, agy };
 }
 
-async function outputFormat(skill: string) {
-  const dir = join(skill, '..', 'output-format');
+async function siblingSkill(skill: string, name = 'lane-authoring') {
+  const dir = join(skill, '..', name);
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, 'SKILL.md'), '---\nname: output-format\ndescription: fixture\n---\n');
+  await writeFile(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: fixture\n---\n`);
   return dir;
 }
 
@@ -125,67 +125,67 @@ test('a target the station cannot write is reported, and nothing happens without
   assert.deepEqual(await readdir(empty), []);
 });
 
-test('the output-format skill is linked beside the routing skill, moves with a Bundle switch and goes with a release without it', async t => {
+test('a sibling bundled skill is linked beside the routing skill, moves with a Bundle switch and goes with a release without it', async t => {
   const { home, release, claude, pi, agy } = await setup(t);
-  const [claudeFormat, piFormat, agyFormat] = skillTargets(home, 'output-format');
-  assert.equal(claudeFormat, join(home, '.claude', 'skills', 'output-format'));
-  assert.equal(piFormat, join(home, '.pi', 'agent', 'skills', 'output-format'));
-  assert.equal(agyFormat, join(home, '.agents', 'skills', 'output-format'));
+  const [claudeLane, piLane, agyLane] = skillTargets(home, 'lane-authoring');
+  assert.equal(claudeLane, join(home, '.claude', 'skills', 'lane-authoring'));
+  assert.equal(piLane, join(home, '.pi', 'agent', 'skills', 'lane-authoring'));
+  assert.equal(agyLane, join(home, '.agents', 'skills', 'lane-authoring'));
   const first = await release('11111111-1111-4111-8111-111111111111');
-  const firstFormat = await outputFormat(first);
-  const all = [claude, pi, agy, claudeFormat, piFormat, agyFormat];
+  const firstLane = await siblingSkill(first);
+  const all = [claude, pi, agy, claudeLane, piLane, agyLane];
   assert.deepEqual(await linkSessionSkills({ skill: first, home }), all.map(target => ({ target, outcome: 'linked' })));
-  for (const target of [claudeFormat, piFormat, agyFormat]) {
-    assert.equal(await readlink(target), firstFormat);
-    assert.match(await readFile(join(target, 'SKILL.md'), 'utf8'), /name: output-format/);
+  for (const target of [claudeLane, piLane, agyLane]) {
+    assert.equal(await readlink(target), firstLane);
+    assert.match(await readFile(join(target, 'SKILL.md'), 'utf8'), /name: lane-authoring/);
   }
   assert.deepEqual((await linkSessionSkills({ skill: first, home })).map(link => link.outcome), Array(6).fill('current'));
 
   const second = await release('22222222-2222-4222-8222-222222222222');
-  const secondFormat = await outputFormat(second);
+  const secondLane = await siblingSkill(second);
   assert.deepEqual(await linkSessionSkills({ skill: second, home }), all.map(target => ({ target, outcome: 'linked' })));
-  assert.equal(await readlink(claudeFormat), secondFormat);
-  assert.equal(await readlink(piFormat), secondFormat);
-  assert.equal(await readlink(agyFormat), secondFormat);
+  assert.equal(await readlink(claudeLane), secondLane);
+  assert.equal(await readlink(piLane), secondLane);
+  assert.equal(await readlink(agyLane), secondLane);
 
   await rm(join(second, '..', '..', '..'), { recursive: true });
   const third = await release('33333333-3333-4333-8333-333333333333');
   assert.deepEqual(await linkSessionSkills({ skill: third, home }), [claude, pi, agy].map(target => ({ target, outcome: 'linked' })));
-  for (const target of [claudeFormat, piFormat, agyFormat]) await assert.rejects(lstat(target), { code: 'ENOENT' });
+  for (const target of [claudeLane, piLane, agyLane]) await assert.rejects(lstat(target), { code: 'ENOENT' });
   assert.deepEqual(await readdir(join(home, '.claude', 'skills')), ['polyforge']);
   assert.deepEqual(await readdir(join(home, '.pi', 'agent', 'skills')), ['polyforge']);
   assert.deepEqual(await readdir(join(home, '.agents', 'skills')), ['polyforge']);
   const fourth = await release('44444444-4444-4444-8444-444444444444');
-  const fourthFormat = await outputFormat(fourth);
+  const fourthLane = await siblingSkill(fourth);
   assert.deepEqual(await linkSessionSkills({ skill: fourth, home }), all.map(target => ({ target, outcome: 'linked' })));
-  assert.equal(await readlink(claudeFormat), fourthFormat);
+  assert.equal(await readlink(claudeLane), fourthLane);
 });
 
-test("an operator's own output-format skill is kept, named for the health check, and left alone by a release without it", async t => {
+test("an operator's own sibling skill is kept, named for the health check, and left alone by a release without it", async t => {
   const { root, home, release } = await setup(t);
-  const [claudeFormat, piFormat, agyFormat] = skillTargets(home, 'output-format');
+  const [claudeLane, piLane, agyLane] = skillTargets(home, 'lane-authoring');
   const skill = await release('11111111-1111-4111-8111-111111111111');
-  await outputFormat(skill);
-  await mkdir(claudeFormat, { recursive: true });
-  await writeFile(join(claudeFormat, 'SKILL.md'), 'operator copy\n');
-  const own = join(root, 'checkout', 'skills', 'output-format');
+  await siblingSkill(skill);
+  await mkdir(claudeLane, { recursive: true });
+  await writeFile(join(claudeLane, 'SKILL.md'), 'operator copy\n');
+  const own = join(root, 'checkout', 'skills', 'lane-authoring');
   await mkdir(own, { recursive: true });
-  await mkdir(join(piFormat, '..'), { recursive: true });
-  await symlink(own, piFormat);
-  await mkdir(join(agyFormat, '..'), { recursive: true });
-  await symlink(own, agyFormat);
+  await mkdir(join(piLane, '..'), { recursive: true });
+  await symlink(own, piLane);
+  await mkdir(join(agyLane, '..'), { recursive: true });
+  await symlink(own, agyLane);
   const links = await linkSessionSkills({ skill, home });
-  assert.deepEqual(links.slice(3), [{ target: claudeFormat, outcome: 'kept' }, { target: piFormat, outcome: 'kept' }, { target: agyFormat, outcome: 'kept' }]);
-  assert.deepEqual(skillProblems(links, home).map(({ skill: name, outcome }) => [name, outcome]), Array(3).fill(['output-format', 'kept']));
+  assert.deepEqual(links.slice(3), [{ target: claudeLane, outcome: 'kept' }, { target: piLane, outcome: 'kept' }, { target: agyLane, outcome: 'kept' }]);
+  assert.deepEqual(skillProblems(links, home).map(({ skill: name, outcome }) => [name, outcome]), Array(3).fill(['lane-authoring', 'kept']));
 
   const without = await release('22222222-2222-4222-8222-222222222222');
   await linkSessionSkills({ skill: without, home });
-  assert.equal(await readFile(join(claudeFormat, 'SKILL.md'), 'utf8'), 'operator copy\n');
-  assert.equal(await readlink(piFormat), own);
-  assert.equal(await readlink(agyFormat), own);
+  assert.equal(await readFile(join(claudeLane, 'SKILL.md'), 'utf8'), 'operator copy\n');
+  assert.equal(await readlink(piLane), own);
+  assert.equal(await readlink(agyLane), own);
 });
 
-for (const name of ['lane-authoring', 'ticket-talk', 'polyforge-feedback', 'project-onboarding', 'agent-authoring', 'skill-authoring', 'automation-authoring']) test(`the ${name} skill is linked for Claude, Pi and Antigravity at their user-level skill directories`, async t => {
+for (const name of ['lane-authoring', 'ticket-talk', 'agent-authoring', 'skill-authoring', 'automation-authoring']) test(`the ${name} skill is linked for Claude, Pi and Antigravity at their user-level skill directories`, async t => {
   const { home, release } = await setup(t);
   const skill = await release('talk');
   const dir = join(skill, '..', name);
@@ -201,39 +201,40 @@ for (const name of ['lane-authoring', 'ticket-talk', 'polyforge-feedback', 'proj
   assert.ok(manifest.pi.skills.includes(`./skills/${name}`));
 });
 
-test('feedback has one skill, and it submits only after showing the report', async () => {
+test('feedback lives in verbs/feedback.md, keeps its non-trigger rules, and submits only after showing the report', async () => {
   const skills = fileURLToPath(new URL('../../../skills/', import.meta.url));
   const read = (rel: string) => readFile(join(skills, rel), 'utf8');
   const description = (text: string) => /^description: (.+)$/m.exec(text)![1];
 
   const routing = await read('polyforge/SKILL.md');
-  assert.doesNotMatch(description(routing), /feedback/);
-  assert.match(routing, /`skills\/polyforge-feedback\/SKILL\.md`/);
-  assert.equal(existsSync(join(skills, 'polyforge', 'verbs', 'feedback.md')), false);
-  for (const file of await readdir(skills, { recursive: true })) {
-    if (file.endsWith('.md')) assert.ok(!(await read(file)).includes('verbs/feedback.md'), `${file} names the removed verbs/feedback.md`);
-  }
+  assert.ok(description(routing).length <= 1024);
+  assert.ok(description(routing).includes('反馈 Polyforge 的问题'));
+  assert.match(routing, /`verbs\/feedback\.md`/);
+  assert.equal(existsSync(join(skills, 'polyforge-feedback', 'SKILL.md')), false);
 
-  const skill = await read('polyforge-feedback/SKILL.md');
-  assert.ok(description(skill).length <= 1024);
-  for (const words of ['帮我反馈一下', '不触发：用户自己项目']) assert.ok(description(skill).includes(words), words);
-  const submits = [...skill.matchAll(/pf feedback issue [^`\n]*--submit/g)];
+  const page = await read('polyforge/verbs/feedback.md');
+  for (const words of ['帮我反馈一下', '不触发：用户自己项目']) assert.ok(page.includes(words), words);
+  const submits = [...page.matchAll(/pf feedback issue [^`\n]*--submit/g)];
   assert.equal(submits.length, 1);
-  const shown = skill.search(/^## .*给用户看/m);
+  const shown = page.search(/^## .*给用户看/m);
   assert.ok(shown > 0 && shown < submits[0].index, 'the submit command comes after 给用户看');
 });
 
-test('the onboarding skill plans before it asks and submits after', async () => {
+test('onboard lives in verbs/onboard.md, plans before asking, submits after, and omits dev release', async () => {
   const read = (rel: string) => readFile(fileURLToPath(new URL(`../../../${rel}`, import.meta.url)), 'utf8');
-  const skill = await read('skills/project-onboarding/SKILL.md');
-  const description = /^description: (.+)$/m.exec(skill)![1];
+  assert.equal(existsSync(fileURLToPath(new URL('../../../skills/project-onboarding/SKILL.md', import.meta.url))), false);
+  const routing = await read('skills/polyforge/SKILL.md');
+  const description = /^description: (.+)$/m.exec(routing)![1];
   assert.ok(description.length <= 1024);
-  for (const words of ['接入这个项目', '不触发']) assert.ok(description.includes(words), words);
-  assert.match(await read('skills/polyforge/SKILL.md'), /接入这个项目.*`skills\/project-onboarding\/SKILL\.md`/);
+  assert.ok(description.includes('给仓库配检查'));
+  assert.match(routing, /接入这个项目.*`verbs\/onboard\.md`/);
 
-  const shown = skill.search(/^## .*给用户看/m);
-  const planned = skill.indexOf('pf step plan --base');
-  const submits = [...skill.matchAll(/pf submit /g)].map(match => match.index);
+  const page = await read('skills/polyforge/verbs/onboard.md');
+  assert.ok(page.includes('不触发'));
+  assert.doesNotMatch(page, /release-dev\.md|自动发开发版/);
+  const shown = page.search(/^## .*给用户看/m);
+  const planned = page.indexOf('pf step plan --base');
+  const submits = [...page.matchAll(/pf submit /g)].map(match => match.index);
   assert.ok(planned > 0 && planned < shown, 'the plan is computed before 给用户看');
   assert.ok(submits.length > 0 && submits.every(at => at > shown), 'pf submit comes after 给用户看');
 
@@ -367,7 +368,7 @@ const movedSections = [
     ],
   },
   {
-    skill: 'project-onboarding',
+    source: 'polyforge/verbs/onboard.md',
     help: 'pf help checks-format',
     article: 'checks-format.md',
     moved: [
@@ -429,20 +430,21 @@ const movedSections = [
 
 test('what moved out of a skill is only in the help article the skill points to', async () => {
   const skills = fileURLToPath(new URL('../../../skills/', import.meta.url));
-  for (const { skill, help, article, moved } of movedSections) {
-    const kept = await readFile(join(skills, skill, 'SKILL.md'), 'utf8');
-    const target = await readFile(join(skills, 'polyforge', 'verbs', article), 'utf8');
-    assert.ok(kept.includes(help), `${skill} points to ${help}`);
-    for (const text of moved) {
-      assert.ok(target.includes(text), `${article} has: ${text}`);
-      assert.ok(!kept.includes(text), `${skill} still has: ${text}`);
+  for (const entry of movedSections) {
+    const label = 'skill' in entry ? entry.skill : entry.source;
+    const kept = await readFile(join(skills, 'skill' in entry ? `${entry.skill}/SKILL.md` : entry.source), 'utf8');
+    const target = await readFile(join(skills, 'polyforge', 'verbs', entry.article), 'utf8');
+    assert.ok(kept.includes(entry.help), `${label} points to ${entry.help}`);
+    for (const text of entry.moved) {
+      assert.ok(target.includes(text), `${entry.article} has: ${text}`);
+      assert.ok(!kept.includes(text), `${label} still has: ${text}`);
     }
   }
 });
 
 test('no skill or help article cites a section of a skill by number', async () => {
   const skills = fileURLToPath(new URL('../../../skills/', import.meta.url));
-  const skillName = /ticket-talk|lane-authoring|project-onboarding|agent-authoring|skill-authoring|automation-authoring|output-format|polyforge-feedback/;
+  const skillName = /ticket-talk|lane-authoring|agent-authoring|skill-authoring|automation-authoring/;
   const sectionNumber = /第\s*[\d一二三四五六七八九十]+\s*[节步]|\b(?:step|section)\s+\d/i;
   for (const file of await readdir(skills, { recursive: true })) {
     if (!file.endsWith('.md')) continue;
@@ -452,12 +454,9 @@ test('no skill or help article cites a section of a skill by number', async () =
   }
 });
 
-test('output-format diagram guidance names visual blocks, theme variables, narrow layout, fixed chart height, and two examples', async () => {
-  const skill = await readFile(fileURLToPath(new URL('../../../skills/output-format/SKILL.md', import.meta.url)), 'utf8');
-  const start = skill.indexOf('## 图形输出');
-  assert.ok(start >= 0, 'output-format must have ## 图形输出 section');
-  const end = skill.indexOf('\n## ', start + 4);
-  const section = skill.slice(start, end >= 0 ? end : undefined);
+test('verbs/visual.md diagram guidance names visual blocks, theme variables, narrow layout, fixed chart height, and two examples', async () => {
+  assert.equal(existsSync(fileURLToPath(new URL('../../../skills/output-format/SKILL.md', import.meta.url))), false);
+  const page = await readFile(fileURLToPath(new URL('../../../skills/polyforge/verbs/visual.md', import.meta.url)), 'utf8');
   for (const expected of [
     '```visual',
     '```svg',
@@ -470,9 +469,9 @@ test('output-format diagram guidance names visual blocks, theme variables, narro
     'fixed pixel height',
     'outer background, border or side padding',
   ]) {
-    assert.ok(section.includes(expected), `diagram section missing ${expected}`);
+    assert.ok(page.includes(expected), `visual.md missing ${expected}`);
   }
-  assert.ok((section.match(/```visual/g) ?? []).length >= 2, 'diagram section must include flow and bar chart visual examples');
+  assert.ok((page.match(/```visual/g) ?? []).length >= 2, 'visual.md must include flow and bar chart visual examples');
 });
 
 test('every skill under skills/ is listed in the runtime, skills page, packaging, build, release and test-fixture lists', async () => {
@@ -570,4 +569,37 @@ test('all four authoring skills check pf help here first, and step checklists na
     const text = await read(rel);
     assert.match(text, /`pf help here`/, rel);
   }
+});
+
+test('linkSessionSkills removes old bundle links of retired skills, clears them before custom linking, and keeps operator entries', async t => {
+  const { root, home, release } = await setup(t);
+  const oldRelease = await release('11111111-1111-4111-8111-111111111111');
+  const current = await release('22222222-2222-4222-8222-222222222222');
+  const state = join(root, 'state');
+  const converted = join(state, 'skills', 'output-format');
+  await mkdir(converted, { recursive: true });
+  await writeFile(join(converted, 'SKILL.md'), '---\nname: output-format\ndescription: "mine"\n---\n\nbody\n');
+
+  for (const name of ['output-format', 'project-onboarding', 'polyforge-feedback']) {
+    const oldDir = join(oldRelease, '..', name);
+    await mkdir(oldDir, { recursive: true });
+    for (const target of skillTargets(home, name)) {
+      await mkdir(join(target, '..'), { recursive: true });
+      await symlink(oldDir, target);
+    }
+  }
+  const [claudeFeedback, piFeedback, agyFeedback] = skillTargets(home, 'polyforge-feedback');
+  await rm(claudeFeedback);
+  await mkdir(claudeFeedback, { recursive: true });
+  await writeFile(join(claudeFeedback, 'SKILL.md'), 'operator\n');
+
+  const links = await linkSessionSkills({ skill: current, home, state, custom: ['output-format'] });
+  for (const target of skillTargets(home, 'output-format')) {
+    assert.equal(await readlink(target), converted);
+  }
+  assert.deepEqual(links.filter(link => link.target.endsWith('/output-format')).map(link => link.outcome), ['linked', 'linked', 'linked']);
+  for (const target of [...skillTargets(home, 'project-onboarding'), piFeedback, agyFeedback]) {
+    await assert.rejects(lstat(target), { code: 'ENOENT' });
+  }
+  assert.equal(await readFile(join(claudeFeedback, 'SKILL.md'), 'utf8'), 'operator\n');
 });
