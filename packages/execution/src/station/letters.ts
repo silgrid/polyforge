@@ -2,7 +2,7 @@ import { OwnerLocalAddress } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { butlerAddress, hubUserId, sessionIDOf, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
 import { arrived, noLocalAgent, sendAway, type LocalServices } from '@polyforge/messaging/host';
-import { ownerReply, type EngineCall } from './routes.ts';
+import { answerOwnerMail, ownerReply, type EngineCall } from './routes.ts';
 
 type LetterCall = EngineCall & { services: LocalServices };
 export type MailContext = { kind: 'step' | 'butler' | 'user' | 'agent'; address: LocalAddress; scope?: Project;
@@ -26,7 +26,7 @@ export async function sendLetter(call: LetterCall, ctx: MailContext) {
   if (receiver?.kind === 'workflow') throw noLocalAgent();
   const claims = call.req.identity.kind === 'user' ? undefined : call.req.identity.claims;
   const named = (call.body as Content).ref?.wi ?? claims?.wi;
-  const run = named ? call.c.guard.list().find(row => row.wi === named || row.lane.slug === named) : undefined;
+  const run = named ? call.c.guard.list().filter(row => row.wi === named || row.lane.slug === named)[0] : undefined;
   const about = run?.wi ?? named;
   const content: Content = { ...call.body as Content, ...(about && { ref: { ...(call.body as Content).ref, wi: about } }) };
   const said = { ...((call.body as Content).ref?.wi && { ref: content.ref }), ...(content.options && { options: content.options }) };
@@ -81,14 +81,6 @@ export function readLetters(call: LetterCall, ctx: MailContext) {
   return box.inbox(address, query);
 }
 
-function ownerReplyInTurn(call: LetterCall, scope: Project, id: string, text: string | undefined, wi: string | undefined) {
-  const reply = () => ownerReply(call.services, scope, id, text);
-  if (!wi) return reply();
-  const { guard, inTurn } = call.services.hub(scope.hub);
-  const run = guard.list().find(row => row.wi === wi);
-  return run && inTurn ? inTurn(run.wi, reply) : reply();
-}
-
 export async function ackLetter(call: LetterCall, ctx: MailContext) {
   const { id, reply: text } = call.body;
   if (typeof id !== 'string' || (text !== undefined && typeof text !== 'string')) throw bad('Expected id and optional reply');
@@ -99,7 +91,7 @@ export async function ackLetter(call: LetterCall, ctx: MailContext) {
   if (ctx.kind === 'user') {
     if (ctx.scope) {
       const found = await call.services.mailbox.message(ctx.scope, id);
-      if (found) return ownerReplyInTurn(call, ctx.scope, id, text, found.ref?.wi);
+      if (found) return answerOwnerMail(call.services, ctx.scope, found, text);
     }
     const box = call.services.mailbox.local({ kind: 'user' });
     return typeof text === 'string' ? arrived(await box.reply(id, { text })) : box.read(id).then(() => ({}));
@@ -107,7 +99,7 @@ export async function ackLetter(call: LetterCall, ctx: MailContext) {
   const { scope, box, address } = formalBox(call, ctx);
   if (address === 'owner') {
     const found = await call.services.mailbox.message(scope, id);
-    return ownerReplyInTurn(call, scope, id, text, found?.ref?.wi);
+    return found ? answerOwnerMail(call.services, scope, found, text) : ownerReply(call.services, scope, id, text);
   }
   return box.ack(address, id, text);
 }
