@@ -58,8 +58,9 @@ func (s projectSettings) candidates(step string) []string {
 }
 
 type stepEntry struct {
-	name string
-	tool bool
+	name   string
+	tool   bool
+	onFail bool
 }
 
 func parseSteps(raw []string) []stepEntry {
@@ -68,6 +69,8 @@ func parseSteps(raw []string) []stepEntry {
 		entry := stepEntry{name: s}
 		if name, ok := strings.CutSuffix(s, ":tool"); ok && name != "" {
 			entry.name, entry.tool = name, true
+		} else if name, ok := strings.CutSuffix(s, ":onfail"); ok && name != "" {
+			entry.name, entry.onFail = name, true
 		}
 		out = append(out, entry)
 	}
@@ -130,7 +133,7 @@ func (d *driveEnv) ticketPrompt(message string) {
 	newClaim, answers := claimedHere(wi, dir, batch.Events), ownerAnswers(message)
 	for _, event := range batch.Events {
 		switch event.Kind {
-		case "run.opened", "step.handed_off", "step.ended", "step.overtime", "run.recovered", "run.resumed", "run.stuck":
+		case "run.opened", "step.handed_off", "step.ended", "step.overtime", "tool.done", "run.recovered", "run.resumed", "run.stuck":
 		default:
 			continue
 		}
@@ -173,7 +176,7 @@ func (r projectRun) nextStep(steps []stepEntry, start int) stepEntry {
 		start = 0
 	}
 	for _, name := range steps[start:] {
-		if !r.Settings.Step[name.name].Skip {
+		if !name.onFail && !r.Settings.Step[name.name].Skip {
 			return name
 		}
 	}
@@ -501,6 +504,13 @@ func (e projectWake) play(d *driveEnv, dir string, newClaim bool) error {
 				return fmt.Errorf("file show %s: %w", e.WI, err)
 			}
 			if r.Handoff.Status == "fail" {
+				if r.Handoff.Header["back"] == "" && i+1 < len(steps) && steps[i+1].onFail {
+					next := steps[i+1]
+					if err := decide(r.Step+": "+r.Handoff.Body, "--next", next.name); err != nil {
+						return err
+					}
+					return step(next.name)
+				}
 				if i == len(steps)-1 && r.Handoff.Header["back"] == "" {
 					terminal, err := terminalFailure(dir, r.Step)
 					if err != nil {

@@ -213,9 +213,10 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   repository may supply `fast_gate=` and named `check=` entries.
 - **Light** (`--tier light`, the default): fast checks plus selected tests
   for changed paths relative to the repository base. Read diagnostics:
-  unresolved scope can require the full tail. The planner adds tests from
-  `artifacts/build/change-analysis.json`; it checks the repository, working
-  directory, marker, argv and supplement limit. Supplements cannot subtract
+  unresolved scope can require the full tail. The planner adds tests and
+  ordinary acceptance commands from `artifacts/build/change-analysis.json`;
+  it checks the repository, working directory, optional file and marker
+  (verified when given), argv and supplement limit. Supplements cannot subtract
   a planned check. Verify with `plan-light` evidence on the current heads;
   checks the plan lists in `deferred` for missing capabilities are not owed.
 - **Full** (`--tier full`): integration checks including full commands and
