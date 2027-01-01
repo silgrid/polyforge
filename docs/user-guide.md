@@ -179,7 +179,7 @@ to any other.
   opens an ordinary session at once.
 - **Find it again.** Its sessions are grouped under 「智能体」, the first entry
   below 「工作空间」, one row per agent (including ones another session started,
-  and the liaison), and not under the workspace they work in. Click an agent's row
+  excluding the liaison), and not under the workspace they work in. Click an agent's row
   to open its sessions on the right (from the bottom on a phone): 「值守」, 「在跑」
   and 「最近」 (up to 8 recent finished sessions, then 「更多」 to view all in 「大盘」).
   The line below each session reads 「work · polyforge」 (or 「对话」) followed by time.

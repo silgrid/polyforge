@@ -124,7 +124,6 @@ export function SessionRow({
 
   const pinned = isPinned(row);
   const listed = actions.kind === 'listed' ? actions : undefined;
-  const isLiaison = row.agent?.id === 'liaison';
   const metaContent = formatRowMeta(row, { summary, place, withTime, ago });
   const badge = started && !renaming ? startedBadgeInfo(started.group) : undefined;
   const badgeLabel = started && badge ? `子 agent ${started.group.total}${badge.detail ? ` · ${badge.detail}` : ''}` : undefined;
@@ -171,9 +170,9 @@ export function SessionRow({
       { label: '重命名', run: () => setRenaming(true) },
       ...(row.onDuty ? [] : [{ label: pinned ? '取消固定' : '固定', run: () => listed.onPin(!pinned) }]),
       ...(reloadable(row.harness) ? [{ label: '重新加载插件和 MCP', run: listed.onReload }] : []),
-      ...(isLiaison ? [] : [{ label: '公开给队友', checked: row.public === true, run: () => listed.onPublish(!row.public) }]),
+      { label: '公开给队友', checked: row.public === true, run: () => listed.onPublish(!row.public) },
       { label: '归档', run: listed.onArchive },
-      ...(isLiaison ? [] : [{ label: '删除', run: listed.onDelete, danger: true }]),
+      { label: '删除', run: listed.onDelete, danger: true },
     ]} />}
     {actions.kind === 'archived' && <button type="button" className="shell-button shell-session-restore" aria-label={`恢复会话 ${row.title}`}
       title="取消归档，放回原来的分组" onClick={actions.onRestore}>恢复</button>}

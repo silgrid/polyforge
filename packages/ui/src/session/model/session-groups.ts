@@ -117,7 +117,7 @@ function buildAgentGroups(
 ): AgentGroup[] {
   const byAgent = new Map(agents?.map(agent => [agent.id, agent]));
   const eligible = rows.filter(row =>
-    row.agent && !row.blank && !row.continued && !row.archived && !row.deletedWorkspace && !row.fromStep && shown(row),
+    row.agent && !row.archived && !row.deletedWorkspace && !row.fromStep && shown(row),
   );
   const grouped = Map.groupBy(eligible, row => row.agent!.id);
   const entries: { group: AgentGroup; latestAt: number }[] = [];
@@ -238,7 +238,7 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term,
   const archivedGroups = [...Map.groupBy(archived.filter(matches), groupKey)]
     .map(([key, rows]) => ({ key, label: key === agentsKey ? agentsLabel : groupLabel(rows[0], workspaces), rows: byLatest(rows) }))
     .sort((a, b) => latest(b.rows[0]) - latest(a.rows[0]));
-  const agentGroups = buildAgentGroups(rows, workspaces, shown, agents, activity);
+  const agentGroups = buildAgentGroups(sessions, workspaces, shown, agents, activity);
   const startedGroups = buildStartedGroups(rows, shown, activity);
 
   const workspaceRows = new Map<string, Session[]>(enabled.map(item => [item.path, []]));
