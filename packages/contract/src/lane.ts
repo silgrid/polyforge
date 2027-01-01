@@ -25,6 +25,7 @@ export const TICKET_ACTIONS = {
 
 export type LaneTool = keyof typeof TICKET_ACTIONS;
 export const LANE_TOOLS = Object.keys(TICKET_ACTIONS) as readonly LaneTool[];
+export const TICKET_EVIDENCE = ['plan-fast', 'plan-light', 'plan-full'] as const;
 export const LANE_VERDICTS = ['merge', 'fixup', 'redo'] as const;
 
 export type CoreLaneStep = {

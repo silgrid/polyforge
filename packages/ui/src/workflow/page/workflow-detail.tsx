@@ -257,17 +257,13 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   }
 
   const upstreamLines = compare.base && compare.incoming
-    ? diffContent(
-      contentDiff(compare.base),
-      contentDiff(compare.incoming),
-      isTicketLane(compare.base.header, entry.ticketOnly) || isTicketLane(compare.incoming.header, entry.ticketOnly),
-    )
+    ? diffContent(contentDiff(compare.base), contentDiff(compare.incoming))
     : undefined;
   const mineLines = compare.incoming && detail.read
     ? diffContent(
       contentDiff(compare.incoming),
       contentDiff(detail.read),
-      isTicketLane(compare.incoming.header, entry.ticketOnly) || isTicketLane(detail.read.header, entry.ticketOnly),
+      isTicketLane(compare.incoming.header) || isTicketLane(detail.read.header, entry.ticketOnly),
     )
     : undefined;
   const usingVersion = versionAction.busy

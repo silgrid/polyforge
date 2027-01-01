@@ -91,15 +91,11 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
   const officialState = selected?.mode === 'official-diff' ? loaded[OFFICIAL] : undefined;
   const versionContent = state?.content;
   const currentDiff = current ? contentDiff(current) : undefined;
-  const versionTicket = versionContent ? isTicketLane(versionContent.header, entry.ticketOnly) : Boolean(entry.ticketOnly);
+  const versionTicket = versionContent ? isTicketLane(versionContent.header) : Boolean(entry.ticketOnly);
   const lines = selected?.mode === 'diff' && versionContent && currentDiff
     ? diffContent(contentDiff(versionContent), currentDiff, versionTicket || isTicketLane(currentDiff.header, entry.ticketOnly))
     : selected?.mode === 'official-diff' && versionContent && officialState?.content
-      ? diffContent(
-        contentDiff(officialState.content),
-        contentDiff(versionContent),
-        versionTicket || isTicketLane(officialState.content.header, entry.ticketOnly),
-      )
+      ? diffContent(contentDiff(officialState.content), contentDiff(versionContent))
       : undefined;
   const totalCount = rows.length + (hasOfficial ? 1 : 0);
   const historyNote = totalCount > 1

@@ -1,10 +1,9 @@
-import type { LaneHeader } from '@polyforge/contract';
+import { TICKET_EVIDENCE, type LaneHeader } from '@polyforge/contract';
 import { unmet, type Unmet } from '@polyforge/workflow/host';
 
-const evidence = ['plan-fast', 'plan-light', 'plan-full'];
-
 export const ticketOnly = {
-  evidence, needs: (header: LaneHeader) => unmet(header, evidence) !== undefined,
+  evidence: TICKET_EVIDENCE,
+  needs: (header: LaneHeader) => unmet(header, TICKET_EVIDENCE) !== undefined,
   place(_run: unknown, { repo }: { repo?: string }): string | undefined {
     if (repo) throw new Error(`Unknown repository: ${repo}`);
     return undefined;
