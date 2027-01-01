@@ -123,12 +123,11 @@ export async function host(on: Stage) {
   let dispatchSeq = 0;
   const dispatches = new Map<string, { round: number }>();
   const stampDispatch = (env: Readonly<Record<string, string>>) => {
-    const round = Number(env.PF_ROUND);
     const state = dispatches.get(env.PF_STEP_TOKEN);
-    if (state) {
-      state.round = round;
-      dispatches.delete(env.PF_STEP_TOKEN);
-    }
+    if (!state) throw new Error(`missing dispatch token: ${env.PF_STEP_TOKEN}`);
+    const round = Number(env.PF_ROUND);
+    state.round = round;
+    dispatches.delete(env.PF_STEP_TOKEN);
     (env as Record<string, string>).PF_STEP_TOKEN = `token-${env.PF_STEP}-${round}`;
   };
   const options: ToolOptions = { root, hub, guard, mergeRules: '.polyforge/integrate.conf', snapshot: on.lanes.snapshot,
