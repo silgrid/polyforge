@@ -28,6 +28,7 @@ export const isDashboardScope = (value: unknown): value is DashboardScope =>
   value === 'mine' || value === 'team';
 
 export type SidePanelChoice = 'jobs' | 'queue' | 'messages' | 'files' | 'debug' | 'closed';
+export type LibraryFoldKey = 'skillsInstalledFolded' | 'agentsInstalledFolded' | 'workflowsInstalledFolded' | 'automationsInstalledFolded';
 export type FileTabs = { paths: readonly string[]; active: string };
 
 export type ClientState = ShellPreferences & {
@@ -60,6 +61,10 @@ export type ClientState = ShellPreferences & {
   deletedWorkspacesFolded?: boolean;
   abilitiesFolded?: boolean;
   agentsFolded?: boolean;
+  skillsInstalledFolded?: boolean;
+  agentsInstalledFolded?: boolean;
+  workflowsInstalledFolded?: boolean;
+  automationsInstalledFolded?: boolean;
   fileTrees: readonly string[];
   fileTabs: FileTabs;
 };
@@ -106,6 +111,9 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   if (typeof saved.deletedWorkspacesFolded === 'boolean') result.deletedWorkspacesFolded = saved.deletedWorkspacesFolded;
   if (typeof saved.abilitiesFolded === 'boolean') result.abilitiesFolded = saved.abilitiesFolded;
   if (typeof saved.agentsFolded === 'boolean') result.agentsFolded = saved.agentsFolded;
+  for (const key of ['skillsInstalledFolded', 'agentsInstalledFolded', 'workflowsInstalledFolded', 'automationsInstalledFolded'] as const) {
+    if (typeof saved[key] === 'boolean') result[key] = saved[key];
+  }
   const days = recentDays(saved.sessionRecentDays);
   if (days !== undefined) result.sessionRecentDays = days;
   const folders = strings(saved.fileTrees);

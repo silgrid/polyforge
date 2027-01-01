@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import type { Skill, SkillDraft } from '@polyforge/contract';
-import { hasOnlineShare, shareAuthor, useShares } from '@polyforge/ui/kit/browser';
-import { Button, ConfirmActionDialog, ErrorDetail, ListSearch, ShareScopeTabs, ShareStatusTags, SharedPage, toast, useAction, useConfirmAction, useShareTab } from '@polyforge/ui/kit/components';
+import { hasOnlineShare, isCustom, libraryTags, partitionLibrary, pickLibraryItem, shareAuthor, skillTypeRank, useShares } from '@polyforge/ui/kit/browser';
+import { Button, ConfirmActionDialog, ErrorDetail, LibraryList, LibraryTags, ShareScopeTabs, SharedPage, toast, useAction, useConfirmAction, useInstalledFold, useShareTab } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import type { DraftEditorHost } from '../../versions/DraftEditor.tsx';
 import { savedToast } from '../../versions/VersionHistory.tsx';
@@ -21,6 +21,7 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
   const shares = useShares('skill');
   const page = useRef<HTMLElement>(null);
   const [tab, switchTab] = useShareTab(shares);
+  const [installedFolded, setInstalledFolded] = useInstalledFold('skillsInstalledFolded');
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string>();
@@ -29,7 +30,6 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
   const dropping = useConfirmAction<SkillDraft>();
   const restarting = useConfirmAction<SkillDraft & { writesDone: () => Promise<void> }>();
 
-  const skill = skills.find(row => row.id === selected) ?? skills[0];
   const edited = skills.find(row => row.id === editing);
   const draft = drafts.find(row => row.id === editing);
   const words = query.trim().toLowerCase();
@@ -37,12 +37,17 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
     const author = row.origin ? shareAuthor(row.origin, shares) : '';
     return `${row.name}\n${row.id}\n${row.note}\n${row.when}\n${author}`.toLowerCase().includes(words);
   });
-  const kinds = [
-    { label: '来自 AIHub', rows: found.filter(row => !row.builtin && Boolean(row.origin)) },
-    { label: '自己建的', rows: found.filter(row => !row.builtin && !row.origin) },
-    { label: '能改', rows: found.filter(row => row.builtin && !row.fixed) },
-    { label: '只能看', rows: found.filter(row => row.fixed) },
-  ].filter(({ rows }) => rows.length);
+  const groupOptions = {
+    name: (row: Skill) => row.name,
+    builtin: (row: Skill) => row.builtin,
+    origin: (row: Skill) => row.origin,
+    author: (origin: NonNullable<Skill['origin']>) => shareAuthor(origin, shares),
+    typeRank: skillTypeRank,
+  };
+  const { installed: allInstalled } = partitionLibrary(skills, groupOptions);
+  const { installed, custom } = partitionLibrary(found, groupOptions);
+  const visible = [...(words.length > 0 || !installedFolded ? installed : []), ...custom];
+  const skill = pickLibraryItem({ selected, keyOf: row => row.id, all: skills, visible, installed: allInstalled });
   const unsaved = skillTexts.useUnsaved(drafts);
 
   const edit = (id?: string) => void opening.run(async () => {
@@ -62,6 +67,29 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
     if (page.current!.clientWidth < listWidth) setSelected(undefined);
   }
 
+  function renderRow(row: Skill) {
+    const desc = row.note || row.when;
+    const author = row.origin ? shareAuthor(row.origin, shares) : undefined;
+    const sub = author ? `${author}公开${desc ? ` · ${desc}` : ''}` : desc;
+    const tags = libraryTags({
+      builtin: row.builtin,
+      origin: row.origin,
+      author,
+      readOnly: Boolean(row.fixed),
+      modified: Boolean((row.builtin || row.origin) && row.version),
+      officialNews: Boolean(row.news),
+      shareKind: 'skill',
+      shareId: row.id,
+      shared: row.shared,
+      shareRows: shares.rows,
+    });
+    return <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === skill} onClick={() => setSelected(row.id)}>
+      <SkillFace name={row.name} own={isCustom(row)} />
+      <span className="agents-row-name"><strong>{row.name}</strong><LibraryTags tags={tags} /></span>
+      <small>{sub}</small>
+    </button>;
+  }
+
   const deletingShared = Boolean(deleting.subject && hasOnlineShare('skill', deleting.subject.id, deleting.subject.shared, shares.rows, shares.error));
   const deletePoints = [
     '已经打开的会话不受影响。',
@@ -72,6 +100,14 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
   const dropPoints = [dropping.subject?.fresh
     ? '这份草稿和这里的聊天都会删掉。'
     : '没保存的修改会删掉，已保存的不受影响。聊天留着，下次编辑接着用。'];
+  const draftRows = unsaved.length > 0 ? unsaved.map(row => {
+    const label = skillDraftName(row, skills);
+    return <div key={row.id} className="agents-draft" role="group" aria-label={label}>
+      <span className="agents-row-name"><strong>{label}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>
+      <Button size="small" onClick={() => setEditing(row.id)}>继续编辑</Button>
+      <Button size="small" kind="danger-outline" onClick={() => dropping.ask(row)}>丢弃</Button>
+    </div>;
+  }) : undefined;
 
   return <main ref={page} className="agents-page" aria-label="技能">
     {draft ? <div className="agents-content agents-content-editor">
@@ -91,6 +127,7 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
         onInstalled={() => reload()}
         onGoLocal={id => {
           switchTab('local');
+          setInstalledFolded(false);
           setSelected(id);
         }}
         renderContent={content => <div className="skills-cols">
@@ -101,35 +138,12 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
       {error ? <div className="agents-error"><ErrorDetail className="desktop-form-error">{error}</ErrorDetail><Button onClick={reload}>重试</Button></div>
         : !skills.length && <p className="agents-empty" role="status">正在读取技能…</p>}
       {skill && <div className="agents-layout" data-detail={skill.id === selected ? '' : undefined}>
-        <nav className="agents-list" aria-label="技能列表">
-          <p className="agents-note">AI 遇到对应的事就照它做，Claude Code、Pi、Codex、Antigravity 共用。</p>
-          <div className="list-toolbar"><ListSearch label="搜索技能" value={query} onChange={setQuery} icon={<Icon name="search" />} /></div>
-          {unsaved.length > 0 && <section aria-label="没保存的"><h2>没保存的</h2>
-            {unsaved.map(row => {
-              const label = skillDraftName(row, skills);
-              return <div key={row.id} className="agents-draft" role="group" aria-label={label}>
-                <span className="agents-row-name"><strong>{label}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>
-                <Button size="small" onClick={() => setEditing(row.id)}>继续编辑</Button>
-                <Button size="small" kind="danger-outline" onClick={() => dropping.ask(row)}>丢弃</Button>
-              </div>;
-            })}
-          </section>}
-          {kinds.map(({ label, rows }) => <section key={label} aria-label={label}><h2>{label}</h2>
-            {rows.map(row => {
-              const desc = row.note || row.when;
-              const sub = row.origin ? `${shareAuthor(row.origin, shares)}公开${desc ? ` · ${desc}` : ''}` : desc;
-              return <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === skill} onClick={() => setSelected(row.id)}>
-                <SkillFace name={row.name} own={!row.builtin} />
-                <span className="agents-row-name"><strong>{row.name}</strong>
-                  <ShareStatusTags kind="skill" id={row.id} origin={row.origin} shared={row.shared} shareRows={shares.rows}
-                    officialNews={Boolean(row.news)} modified={Boolean((row.builtin || row.origin) && row.version)} />
-                </span>
-                <small>{sub}</small>
-              </button>;
-            })}
-          </section>)}
-          {!kinds.length && <p className="agents-empty">没有匹配的技能。</p>}
-        </nav>
+        <LibraryList ariaLabel="技能列表"
+          intro={<p className="agents-note">AI 遇到对应的事就照它做，Claude Code、Pi、Codex、Antigravity 共用。</p>}
+          searchLabel="搜索技能" query={query} onQuery={setQuery} searchIcon={<Icon name="search" />}
+          drafts={draftRows} installed={installed} custom={custom}
+          folded={installedFolded} onToggleFold={() => setInstalledFolded(!installedFolded)}
+          renderRow={renderRow} emptyCustom="暂无自定义技能，点右上角「新建技能」创建。" emptySearch="没有匹配的技能。" />
         <SkillDetail key={skill.id} skill={skill} shares={shares} change={change} onReload={reload} opening={opening.busy}
           onEdit={() => edit(skill.id)} onDelete={() => deleting.ask(skill)} onBack={() => setSelected(undefined)} />
       </div>}

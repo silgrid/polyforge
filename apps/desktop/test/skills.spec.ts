@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/skills/*, packages/ui/src/session/skills/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/requests/page-client.ts, packages/ui/src/session/connection/index.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/reload-place.ts, apps/desktop/src/renderer/pages/SessionNavigation.tsx
+// carries: packages/ui/src/kit/library/*, packages/ui/src/session/skills/*, packages/ui/src/session/skills/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/requests/page-client.ts, packages/ui/src/session/connection/index.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/reload-place.ts, apps/desktop/src/renderer/pages/SessionNavigation.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { shot } from './run-world.ts';
@@ -20,11 +20,14 @@ async function refuseWrites(page: Page) {
   return () => page.unroute('**/api/settings/skills', refuse);
 }
 
-test('the page lists the skills that can be changed and those that cannot, which say why', async ({ page }) => {
+test('the page lists installed and custom skills, supports folding and search, and marks read-only ones', async ({ page }) => {
   await open(page);
   await expect(main(page).getByRole('heading', { level: 1, name: '技能', exact: true })).toBeVisible();
-  await expect(names(page, '能改')).toHaveText(['聊票', '回复格式', '写工作流', '写智能体', '写技能', '接入项目']);
-  await expect(names(page, '只能看')).toHaveText(['用 Polyforge', '反馈问题']);
+  await expect(names(page, '已安装')).toHaveText(['聊票', '回复格式', '写工作流', '写智能体', '写技能', '接入项目', '用 Polyforge', '反馈问题']);
+  await expect(row(page, '聊票').locator('.pf-tag')).toHaveText(['内置']);
+  await expect(row(page, '用 Polyforge').locator('.pf-tag')).toHaveText(['内置', '只读']);
+  await expect(row(page, '反馈问题').locator('.pf-tag')).toHaveText(['内置', '只读']);
+  await expect(group(page, '自定义')).toContainText('暂无自定义技能，点右上角「新建技能」创建。');
   await expect(detail(page).locator('.agents-who h1')).toHaveText('聊票');
   await expect(detail(page)).toContainText('ticket-talk');
   await expect(detail(page).getByRole('region', { name: '什么时候用' })).toContainText('想改某个东西、但还没定改成什么样时就用');
@@ -32,17 +35,35 @@ test('the page lists the skills that can be changed and those that cannot, which
   await expect(history(page).getByRole('listitem')).toHaveCount(1);
   await shot(page, '电脑-列表');
 
+  const fold = group(page, '已安装').getByRole('button', { name: /^已安装/ });
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(fold).toContainText('8');
+  await expect(names(page, '已安装')).toHaveCount(0);
+  await expect(detail(page).locator('.agents-who h1')).toHaveText('聊票');
+
+  const search = list(page).getByRole('searchbox', { name: '搜索技能' });
+  await search.fill('lane-auth');
+  await expect(list(page).locator('.pf-list-row strong')).toHaveText(['写工作流']);
+  await search.fill('没有这个');
+  await expect(list(page)).toContainText('没有匹配的技能。');
+  await search.fill('');
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.skillsInstalledFolded).toBe(true);
+
+  await page.reload();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '技能', exact: true }).click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(detail(page).locator('.agents-who h1')).toHaveText('聊票');
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+
   for (const [name, why] of [['用 Polyforge', '要和主机的版本对得上'], ['反馈问题', '它会把内容发到公开的地方']] as const) {
     await row(page, name).click();
     await expect(detail(page)).toContainText(why);
     await expect(button(page, '编辑')).toHaveCount(0);
     await expect(history(page)).toHaveCount(0);
   }
-  const search = list(page).getByRole('searchbox', { name: '搜索技能' });
-  await search.fill('lane-auth');
-  await expect(list(page).locator('.pf-list-row strong')).toHaveText(['写工作流']);
-  await search.fill('没有这个');
-  await expect(list(page)).toContainText('没有匹配的技能。');
 });
 
 test('the text of a skill keeps its line breaks and adds no blank line', async ({ page }) => {
@@ -73,7 +94,7 @@ test('each save is a version, and any of them or the official one is used again'
   await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).click();
   await told(page, '已保存，现在用的是本地 20261231.1。');
   await expect(kind).toHaveText('本地 20261231.1');
-  await expect(row(page, '聊票').locator('.pf-tag')).toHaveText(['改过']);
+  await expect(row(page, '聊票').locator('.pf-tag')).toHaveText(['内置', '已修改']);
   await expect(body(page)).toContainText('先说大概要做多久。');
   await expect(history(page)).toContainText('以后新开的会话用当前版本。开着的会话，已经读进去的不变。');
 
@@ -124,7 +145,7 @@ test('the AI changes the text beside the conversation, after what was typed is w
 test('an official update is told until it is answered', async ({ page }) => {
   await open(page, updated);
   const tag = row(page, '回复格式').locator('.pf-tag');
-  await expect(tag).toHaveText('官方有更新');
+  await expect(tag).toHaveText(['内置', '已修改', '有更新']);
   await row(page, '回复格式').click();
   await expect(update(page)).toContainText('官方有更新，你改的没有动。');
   await button(page, '看改了什么').click();
@@ -135,7 +156,7 @@ test('an official update is told until it is answered', async ({ page }) => {
   await press(page, '继续用我的');
   await told(page, '继续用你的。官方下次再更新，还会提示。');
   await expect(update(page)).toHaveCount(0);
-  await expect(tag).toHaveText('改过');
+  await expect(tag).toHaveText(['内置', '已修改']);
   await inUse(page, '本地 20261226.1');
 });
 
@@ -144,7 +165,7 @@ test('an official update is taken', async ({ page }) => {
   await row(page, '回复格式').click();
   await button(page, '改用官方').click();
   await expect(update(page)).toHaveCount(0);
-  await expect(row(page, '回复格式').locator('.pf-tag')).toHaveCount(0);
+  await expect(row(page, '回复格式').locator('.pf-tag')).toHaveText(['内置']);
   await inUse(page, '官方');
 });
 
@@ -190,20 +211,20 @@ test('what was not saved is listed after leaving and a reload, goes on, and is d
   await open(page);
   await button(page, '编辑').click();
   await head(page, '返回列表').click();
-  await expect(group(page, '没保存的')).toHaveCount(0);
+  await expect(group(page, '未保存')).toHaveCount(0);
   await button(page, '编辑').click();
   await text(page).fill('改到一半。');
   await head(page, '返回列表').click();
-  await expect(group(page, '没保存的')).toContainText('聊票');
+  await expect(group(page, '未保存')).toContainText('聊票');
   await expect.poll(async () => (await (await page.request.get('/api/settings/skills')).json()).drafts[0].text).toBe('改到一半。');
   await page.reload();
-  await group(page, '没保存的').getByRole('button', { name: '继续编辑' }).click();
+  await group(page, '未保存').getByRole('button', { name: '继续编辑' }).click();
   await expect(text(page)).toHaveValue('改到一半。');
   await head(page, '放弃修改').click();
   await expect(dialog(page)).toContainText('没保存的修改会删掉，已保存的不受影响。聊天留着，下次编辑接着用。');
   await press(page, '放弃修改');
   await expect(editor(page)).toHaveCount(0);
-  await expect(group(page, '没保存的')).toHaveCount(0);
+  await expect(group(page, '未保存')).toHaveCount(0);
 });
 
 test('text the host did not take stays, holds back 保存, and a reload asks first', async ({ page }) => {
@@ -234,11 +255,11 @@ test('text the host never took is listed, and 编辑 goes on with it after anoth
   await text(page).fill('没写进去的。');
   await head(page, '返回列表').click();
   await expect(page.locator('.desktop-toast')).toHaveText('「聊票」没存上：主机没有回应。');
-  await expect(group(page, '没保存的')).toContainText('聊票');
+  await expect(group(page, '未保存')).toContainText('聊票');
   await allow();
   await version(page, '官方').getByRole('button', { name: '用这个版本' }).click();
   await inUse(page, '官方');
-  await expect(group(page, '没保存的')).toContainText('聊票');
+  await expect(group(page, '未保存')).toContainText('聊票');
 
   await button(page, '编辑').click();
   await expect(text(page)).toHaveValue('没写进去的。');
@@ -247,7 +268,7 @@ test('text the host never took is listed, and 编辑 goes on with it after anoth
   await expect(notice(page)).toContainText('开始编辑以后，在用的内容换过了。');
   await notice(page).getByRole('button', { name: '存成新版本' }).click();
   await expect(body(page)).toContainText('没写进去的。');
-  await expect(group(page, '没保存的')).toHaveCount(0);
+  await expect(group(page, '未保存')).toHaveCount(0);
 });
 
 test('a draft without a change leaves the version used since in use', async ({ page }) => {
@@ -296,7 +317,9 @@ test('a custom skill is created, edited with overwrite or new version, and delet
   await content(page).getByRole('textbox', { name: '调用名', exact: true }).fill('api-check');
   await head(page, '保存').click();
   await told(page, '已保存，现在用的是 20261231.1。');
-  await expect(names(page, '自己建的')).toHaveText(['接口变更核对']);
+  await expect(names(page, '自定义')).toHaveText(['接口变更核对']);
+  await expect(row(page, '接口变更核对').locator('.agents-face')).toHaveAttribute('data-own', 'true');
+  await expect(detail(page).locator('.agents-face')).toHaveAttribute('data-own', 'true');
   await expect(detail(page).locator('.agents-who h1')).toHaveText('接口变更核对');
   await expect(detail(page).locator('h1 + .pf-tag')).toHaveText('20261231.1');
   await expect(button(page, '删除')).toBeVisible();
@@ -315,7 +338,8 @@ test('a custom skill is created, edited with overwrite or new version, and delet
   await button(page, '删除').click();
   await expect(dialog(page)).toContainText('自己换过的链接不动');
   await press(page, '删除');
-  await expect(group(page, '自己建的')).toHaveCount(0);
+  await expect(names(page, '自定义')).toHaveCount(0);
+  await expect(group(page, '自定义')).toContainText('暂无自定义技能，点右上角「新建技能」创建。');
 });
 
 test('a list that cannot be read says why, and is read again on request', async ({ page }) => {

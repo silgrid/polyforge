@@ -18,6 +18,7 @@ async function elsewhere(page: Page, version: string) {
 
 test('a built-in agent is edited: each save is a version, and any of them or the official one is used again', async ({ page }) => {
   await open(page);
+  await row(page, '写代码').click();
   const sent = changes(page), tags = row(page, '写代码').locator('.pf-tag'), kind = detail(page).locator('h1 + .pf-tag');
   await expect(history(page).getByRole('listitem')).toHaveCount(1);
   await expect(version(page, '官方')).toHaveText(/^官方当前版本.*12-20 09:30 随主机更新查看内容$/);
@@ -31,7 +32,7 @@ test('a built-in agent is edited: each save is a version, and any of them or the
   await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).click();
   await told(page, '已保存，现在用的是本地 20261231.1。');
   await expect(kind).toHaveText('内置 · 本地 20261231.1');
-  await expect(tags).toHaveText(['改过', 'AI 可派']);
+  await expect(tags).toHaveText(['内置', 'AI 可派', '已修改']);
   await inUse(page, '本地 20261231.1');
   await expect(version(page, '本地 20261231.1')).toContainText('14:06 保存');
 
@@ -60,7 +61,7 @@ test('a built-in agent is edited: each save is a version, and any of them or the
 
   await version(page, '官方').getByRole('button', { name: '用这个版本' }).click();
   await told(page, '现在用的是官方。你改的都在「历史版本」里。');
-  await expect(tags).toHaveText(['AI 可派']);
+  await expect(tags).toHaveText(['内置', 'AI 可派']);
   await expect(kind).toHaveText('内置');
   await expect(history(page).getByRole('listitem')).toHaveCount(3);
   expect(sent.filter(({ action }) => action === 'use')).toEqual([{ action: 'use', id: 'coder', version: '20261231.1' }, { action: 'use', id: 'coder' }]);
@@ -79,7 +80,7 @@ test('a save of the settings alone tells of no version', async ({ page }) => {
 test('an official update is told until it is answered, and shows what changed and how it differs', async ({ page }) => {
   await open(page, updated);
   const tags = row(page, '代码审查').locator('.pf-tag');
-  await expect(tags).toHaveText(['官方有更新', 'AI 可派']);
+  await expect(tags).toHaveText(['内置', 'AI 可派', '已修改', '有更新']);
   await row(page, '代码审查').click();
   await expect(update(page)).toContainText('官方有更新，你改的没有动。');
   await shot(page, '电脑-官方有更新');
@@ -98,7 +99,7 @@ test('an official update is told until it is answered, and shows what changed an
   await told(page, '继续用你的。官方下次再更新，还会提示。');
   await expect(dialog(page)).toHaveCount(0);
   await expect(update(page)).toHaveCount(0);
-  await expect(tags).toHaveText(['改过', 'AI 可派']);
+  await expect(tags).toHaveText(['内置', 'AI 可派', '已修改']);
   await inUse(page, '本地 20261226.1');
 });
 
@@ -107,7 +108,7 @@ test('an official update is taken', async ({ page }) => {
   await row(page, '代码审查').click();
   await button(page, '改用官方').click();
   await expect(update(page)).toHaveCount(0);
-  await expect(row(page, '代码审查').locator('.pf-tag')).toHaveText(['AI 可派']);
+  await expect(row(page, '代码审查').locator('.pf-tag')).toHaveText(['内置', 'AI 可派']);
   await inUse(page, '官方');
   await expect(version(page, '本地 20261226.1')).toBeVisible();
 });
@@ -178,7 +179,7 @@ test('text the host never took is listed, and 编辑 goes on with it after anoth
   await box(page, '提示词').fill('没写进去的。');
   await editor(page).getByRole('button', { name: '返回列表' }).click();
   await expect(page.locator('.desktop-toast')).toHaveText('「整理发布说明」没存上：主机没有回应。');
-  const unsaved = list(page).getByRole('region', { name: '没保存的' }).getByRole('group');
+  const unsaved = list(page).getByRole('region', { name: '未保存' }).getByRole('group');
   await expect(unsaved).toHaveText(['整理发布说明修改继续编辑丢弃']);
   await allow();
   await version(page, '20261224.1').getByRole('button', { name: '用这个版本' }).click();
@@ -287,6 +288,7 @@ test('versions that cannot be read say why, and are read again on request', asyn
   const path = '**/api/settings/agents/*/versions';
   await page.route(path, route => route.fulfill({ status: 500, json: { error: '智能体的文件读不出来。' } }));
   await open(page);
+  await row(page, '写代码').click();
   await expect(history(page).getByRole('alert')).toHaveText('智能体的文件读不出来。');
   await page.unroute(path);
   await history(page).getByRole('button', { name: '重试' }).click();

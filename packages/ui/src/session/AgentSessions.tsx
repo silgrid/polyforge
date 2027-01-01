@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { placePopoverRight } from '../kit/menu.ts';
+import { isCustom } from '../kit/library/library.ts';
 import { isPinned } from './model/session-groups.ts';
 import type { AgentGroup } from './model/session-groups.ts';
 
@@ -80,7 +81,7 @@ export function AgentSessions({ group, anchor, phone, closeIcon, renderRow, onMo
   const hasMore = group.recentTotal > group.recent.length;
 
   const head = <header className="rail-agent-pop-head">
-    <span className="rail-agent-face" data-face={[...group.name][0]} data-own={!group.builtin || undefined} aria-hidden="true" />
+    <span className="rail-agent-face" data-face={[...group.name][0]} data-own={isCustom(group) || undefined} aria-hidden="true" />
     <span className="rail-agent-pop-title"><strong>{group.name}</strong></span>
     <span className="rail-agent-pop-count">{summaryText(group)}</span>
     {phone && <button type="button" aria-label="关闭" className="desktop-button desktop-dialog-close" data-kind="icon" data-size="small"

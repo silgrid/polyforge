@@ -209,7 +209,7 @@ test('pf agent draft hands over the two files of a directory and says where the 
   assert.match(missing.stderr, /prompt\.md/);
   writeFileSync(join(dir, 'daishen', 'prompt.md'), '你负责审查。\n');
   assert.deepEqual(await pf('./daishen'), { code: 0, stderr: '',
-    stdout: '草稿已放好：代审。请用户打开左侧栏的「智能体」，在「没保存的」里点「继续编辑」，看过再点「保存」。\n' });
+    stdout: '草稿已放好：代审。请用户打开左侧栏的「智能体」，在「未保存」里点「继续编辑」，看过再点「保存」。\n' });
   assert.deepEqual(st.seen.map(({ method, path, body }) => [method, path, JSON.parse(body)]),
     [['POST', '/agent/draft', { prompt: '你负责审查。\n', agent: '{"name":"代审"}' }]]);
   const bad = await pf('./daishen');

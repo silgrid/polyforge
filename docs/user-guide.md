@@ -196,7 +196,7 @@ to any other.
   started; the line below each of these leads to the session that started it. When they
   are on several projects, pick one beside the heading to see only its sessions.
   - *Edit a built-in agent* with 「编辑」, like one of your own. Only its name stays: other agents and
-    skills start it by that name. The agent is marked 「改过」 in the list, and an update of the host leaves your text alone.
+    skills start it by that name. The agent is marked 「已修改」 in the list, and an update of the host leaves your text alone.
   - *「历史版本」* lists the texts an agent had: its note, opening messages and prompt, not its settings. Pressing 「保存」
     opens a menu to choose 「覆盖」 (replaces the version you started editing in place, keeping its name and date) or
     「新版本」 (adds a version named by the day of the host and its number that day, such as 「本地 20261231.1」). When
@@ -221,10 +221,10 @@ to any other.
     longer be overwritten by 「保存」 — even after withdrawal or replacement — and must be saved as a new version; deleting a
     local item warns that the copy on AIHub stays until withdrawn. From 「AIHub 公开」, search (and filter by AIHub when two or
     more are connected), preview the content and press 「安装」 (if a local item has the same name, rename the installed copy
-    first). Installed items sit under 「来自 AIHub」 with their author, can be deleted like your own, treat the installed version
+    first). Installed items sit under 「已安装」 with 「AIHub · 作者」, can be deleted like your own, treat the installed version
     as official (`AIHub <version>`, which cannot be published again until you save a version of your own), start with host
     defaults and 「会话可以自己派它」 off, and check for updates only when you open the page, switch tabs, or publish/install
-    (never polled in the background). When the author publishes a newer hash, 「有新版本」 lets you 「看改了什么」, 「改用新的」
+    (never polled in the background). When the author publishes a newer hash, 「有更新」 lets you 「看改了什么」, 「改用新的」
     or 「继续用我的」 (which silences only that hash until a newer version is published). Publishing, installing, renaming and
     withdrawing all work on phones too.
 - **Make or change one by talking.** 「新建智能体」 and 「编辑」 open a page with a
@@ -233,7 +233,7 @@ to any other.
   the settings, and the right side follows as it writes. You can write there
   yourself too, except while the AI replies. Nothing counts until you press 「保存」,
   and sessions already open keep the old prompt. What you leave unsaved is under
-  「没保存的」 at the top of the page, with its conversation: 「继续编辑」 or 「丢弃」.
+  「未保存」 at the top of the page, with its conversation: 「继续编辑」 or 「丢弃」.
   「编辑」 goes on with the conversation of the last time, also after a save, so you can ask why something was
   written as it is. 「放弃修改」 keeps it; 「丢弃」 on an agent never saved deletes it, and so does deleting the agent, with its versions.
   Do not type in one draft on two devices at once: the later text replaces the earlier.
@@ -406,18 +406,18 @@ Claude Code, Pi, Codex and Antigravity share the eight that come with the host a
 - **Change or create one.** 聊票, 回复格式, 写工作流, 写智能体, 写技能 and 接入项目 have 「编辑」, and 「新建技能」 creates a skill of
   your own with a display name, a fixed call name (lowercase letters, digits and hyphens), 「什么时候用」 and the body. As with
   an agent, you talk to the AI on the left and see the text on the right, or write there yourself; on a phone they are two tabs.
-  Nothing counts until you press 「保存」. What you leave is under 「没保存的」 at the top of the page. The conversation can go on
+  Nothing counts until you press 「保存」. What you leave is under 「未保存」 at the top of the page. The conversation can go on
   with another Harness here too. A skill of your own can be deleted once confirmed (removing its history and links that point to
   it while leaving any link you replaced alone).
 - **What stays.** On a built-in skill, the name and 「什么时候用」 always follow the official ones: the AI finds the skill by them.
   On a skill of your own, only the call name stays fixed after the first save; name and 「什么时候用」 follow its versions.
-  用 Polyforge and 反馈问题 can only be read, and say why.
+  用 Polyforge and 反馈问题 are marked 「只读」, and say why.
 - **Versions.** Pressing 「保存」 chooses 「覆盖」 (replaces the local version you began editing) or 「新版本」 (adds a version
   such as 「本地 20261231.1」; only 「新版本」 is offered while using the official text, and creating a new skill saves directly).
   「查看内容」 shows a version, 「和官方对照」 (or 「与当前对比」 on your own) what changed, and 「用这个版本」 goes back to it
   or to 「官方」. No version is lost by that. They stay on this host and cannot be deleted one by one.
-- **An update of the host.** A skill you never changed takes the new text by itself. One you changed keeps yours and says
-  「官方有更新」: 「看改了什么」 shows the difference, then choose 「改用官方」 or 「继续用我的」.
+- **An update of the host.** A skill you never changed takes the new text by itself. One you changed keeps yours and shows
+  「已修改」 alongside 「有更新」 in the list: 「看改了什么」 shows the difference, then choose 「改用官方」 or 「继续用我的」.
 - **When it takes effect.** A new session uses the version in use. An open one keeps what it has already read; in Claude Code
   and Pi, `/reload` makes it read again.
 - **A skill of your own by the same name** in `~/.claude/skills`, `~/.pi/agent/skills` or `~/.agents/skills` is left alone. The

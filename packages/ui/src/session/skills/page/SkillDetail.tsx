@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { errorText, hasNews, onlineMark } from '@polyforge/contract';
 import type { Skill, SkillText } from '@polyforge/contract';
-import { shareAuthor } from '@polyforge/ui/kit/browser';
+import { isCustom, shareAuthor } from '@polyforge/ui/kit/browser';
 import type { SharesState } from '@polyforge/ui/kit/browser';
 import { BackIcon, Button, toast, useClosed } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
@@ -67,7 +67,7 @@ function SkillSheet({ skill, shares, published, notice, actions, history, onBack
   return <section className="agents-detail" aria-label="技能详情">
     <header className="agents-detail-head">
       <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />} onClick={onBack} />
-      <SkillFace name={name} own={!builtin} />
+      <SkillFace name={name} own={isCustom(skill)} />
       <div className="agents-who">
         <div className="agents-row-name">
           <h1>{name}</h1>

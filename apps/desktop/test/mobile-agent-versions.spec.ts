@@ -17,7 +17,7 @@ async function open(page: Page, more: object) {
 
 async function editAndPutBack(page: Page) {
   await open(page, updated);
-  await expect(row(page, '代码审查')).toContainText('官方有更新');
+  await expect(row(page, '代码审查')).toContainText('有更新');
   await shot(page, '手机-列表');
   await row(page, '代码审查').tap();
   await expect(detail(page).getByRole('region', { name: '官方有更新' })).toBeVisible();

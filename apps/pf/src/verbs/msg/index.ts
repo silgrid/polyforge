@@ -365,7 +365,7 @@ async function draftAgent(cli: CliContext, args: readonly string[]): Promise<voi
   const file = (name: string) => readFileSync(resolve(cli.cwd, dir, name), 'utf8');
   const raw = await localClient(cli)(socket.agentDraft, { body: { prompt: file('prompt.md'), agent: file('agent.json') } });
   finishRead(cli, raw, JSON.parse, ({ name }: { name: string }) =>
-    cli.stdout.write(`草稿已放好：${name}。请用户打开左侧栏的「智能体」，在「没保存的」里点「继续编辑」，看过再点「保存」。\n`));
+    cli.stdout.write(`草稿已放好：${name}。请用户打开左侧栏的「智能体」，在「未保存」里点「继续编辑」，看过再点「保存」。\n`));
 }
 
 const agentVerb: Verb = {

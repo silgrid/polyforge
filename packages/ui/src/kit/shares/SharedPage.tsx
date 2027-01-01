@@ -11,6 +11,7 @@ import { Button, EmptyState, ErrorDetail, toast, useAction } from '../ui/index.t
 import { RenameInstallDialog, shareSearchIcon, WithdrawShareDialog } from './ShareDialogs.tsx';
 import { isTakenError, readShareContent, shareKindLabels, shareRowKey } from './shares.ts';
 import type { SharesState } from './shares.ts';
+import '../library/library.css';
 import './shares.css';
 
 export type ShareLocalItem = {
@@ -167,7 +168,7 @@ export function SharedPage<K extends ShareKind>({
                 <strong>{row.name}</strong>
                 {row.mine && <span className="pf-tag" data-tone="green">我公开的</span>}
                 {installed && <span className="pf-tag" data-tone="green">已安装</span>}
-                {news && <span className="pf-tag" data-tone="blue">有新版本</span>}
+                {news && <span className="pf-tag" data-tone="blue">有更新</span>}
               </span>
               <small>{row.note}<span className="share-list-meta">{meta}</span></small>
             </button>;

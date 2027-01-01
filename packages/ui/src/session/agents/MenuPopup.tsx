@@ -9,9 +9,20 @@ export function MenuPopup({ anchor, label, onClose, children }: {
   return <KitMenuPopup anchor={anchor} label={label} className="agent-menu" onClose={onClose}>{children}</KitMenuPopup>;
 }
 
-export function MenuRow({ icon: Icon, name, title, note, run, expanded }: {
-  icon?: AgentsIcon; name: 'session' | 'agent' | 'folder' | 'settings'; title: string; note?: string; run?: () => void; expanded?: boolean;
-}) {
+type MenuRowProps = {
+  icon?: AgentsIcon;
+  name: 'session' | 'agent' | 'folder' | 'settings';
+  title: string;
+  tags?: ReactNode;
+  note?: string;
+  run?: () => void;
+  expanded?: boolean;
+};
+
+export function MenuRow({ icon: Icon, name, title, tags, note, run, expanded }: MenuRowProps) {
   return <button type="button" role="menuitem" className="shell-button" aria-expanded={expanded} disabled={!run} onClick={run}>
-    {Icon && <Icon name={name} />}<span><strong>{title}</strong>{note && <small>{note}</small>}</span></button>;
+    {Icon && <Icon name={name} />}<span>
+      <span className="agent-menu-title"><strong>{title}</strong>{tags}</span>
+      {note && <small>{note}</small>}
+    </span></button>;
 }
