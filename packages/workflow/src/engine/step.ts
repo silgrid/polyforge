@@ -4,7 +4,7 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Choice, Run } from '../model/run.ts';
 import type { Facts, Item } from './done.ts';
 import type { Guard } from './guard.ts';
-import type { Heads } from './records.ts';
+import type { Evidence, Heads } from './records.ts';
 import type { MemberFailure } from './start.ts';
 import type { Words } from './words.ts';
 
@@ -27,7 +27,7 @@ export type RunOptions = {
     promote?(id: string): void;
   };
   sessionHarness?(id: string): CandidateHarness | undefined;
-  dispatch?(runId: string, step: string, round: number, hub: NonNullable<LaneStep['hub']>): Issued;
+  dispatch?(runId: string, step: string): Issued;
   memberFailed?(failure: MemberFailure): void;
   mailbox?: {
     hold?(id: string): Promise<unknown> | void;
@@ -45,6 +45,10 @@ export type RunOptions = {
 export type RunParts = {
   words: Words;
   dir(runId: string): string;
+  place?(run: Run, input: { repo?: string; cwd?: string }): string | undefined;
+  present?(run: Run): Run;
+  label?(run: Run): string | undefined;
+  where?(run: Run, row: Evidence): string | undefined;
   heads(run: Run, cwd?: string): Promise<Heads>;
   plan(run: Run, dir: string, step: string, label: string): Promise<Planned | undefined>;
   owed?(runId: string): Promise<(facts: Facts) => Item[]>;

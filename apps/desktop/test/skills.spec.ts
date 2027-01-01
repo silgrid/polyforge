@@ -23,10 +23,9 @@ async function refuseWrites(page: Page) {
 test('the page lists installed and custom skills, supports folding and search, and marks read-only ones', async ({ page }) => {
   await open(page);
   await expect(main(page).getByRole('heading', { level: 1, name: '技能', exact: true })).toBeVisible();
-  await expect(names(page, '已安装')).toHaveText(['聊票', '回复格式', '写工作流', '写智能体', '写技能', '接入项目', '用 Polyforge', '反馈问题']);
+  await expect(names(page, '已安装')).toHaveText(['聊票', '写工作流', '写智能体', '写技能', '写自动化', '用 Polyforge']);
   await expect(row(page, '聊票').locator('.pf-tag')).toHaveText(['内置']);
   await expect(row(page, '用 Polyforge').locator('.pf-tag')).toHaveText(['内置', '只读']);
-  await expect(row(page, '反馈问题').locator('.pf-tag')).toHaveText(['内置', '只读']);
   await expect(group(page, '自定义')).toContainText('暂无自定义技能，点右上角「新建技能」创建。');
   await expect(detail(page).locator('.agents-who h1')).toHaveText('聊票');
   await expect(detail(page)).toContainText('ticket-talk');
@@ -38,7 +37,7 @@ test('the page lists installed and custom skills, supports folding and search, a
   const fold = group(page, '已安装').getByRole('button', { name: /^已安装/ });
   await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
-  await expect(fold).toContainText('8');
+  await expect(fold).toContainText('6');
   await expect(names(page, '已安装')).toHaveCount(0);
   await expect(detail(page).locator('.agents-who h1')).toHaveText('聊票');
 
@@ -58,14 +57,12 @@ test('the page lists installed and custom skills, supports folding and search, a
   await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
 
-  for (const [name, why] of [['用 Polyforge', '要和主机的版本对得上'], ['反馈问题', '它会把内容发到公开的地方']] as const) {
-    await row(page, name).click();
-    await expect(detail(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '只读']);
-    await expect(detail(page)).toContainText(why);
-    await expect(button(page, '编辑')).toHaveCount(0);
-    await expect(button(page, '删除')).toHaveCount(0);
-    await expect(history(page)).toHaveCount(0);
-  }
+  await row(page, '用 Polyforge').click();
+  await expect(detail(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '只读']);
+  await expect(detail(page)).toContainText('要和主机的版本对得上');
+  await expect(button(page, '编辑')).toHaveCount(0);
+  await expect(button(page, '删除')).toHaveCount(0);
+  await expect(history(page)).toHaveCount(0);
 });
 
 test('the text of a skill keeps its line breaks and adds no blank line', async ({ page }) => {
@@ -146,14 +143,14 @@ test('the AI changes the text beside the conversation, after what was typed is w
 
 test('an official update is told until it is answered', async ({ page }) => {
   await open(page, updated);
-  const tag = row(page, '回复格式').locator('.pf-tag');
+  const tag = row(page, '写智能体').locator('.pf-tag');
   await expect(tag).toHaveText(['内置', '已修改', '有更新']);
-  await row(page, '回复格式').click();
+  await row(page, '写智能体').click();
   await expect(update(page)).toContainText('官方有更新，你改的没有动。');
   await button(page, '看改了什么').click();
-  await expect(changed(page, 'add')).toHaveText(['＋- 文件写路径，不把整个文件贴出来。']);
+  await expect(changed(page, 'add')).toHaveText(['＋- 写好再给用户看。']);
   await press(page, '和我的对照');
-  await expect(changed(page, 'add')).toHaveText(['＋- 一条一行，最多五条，最要紧的放最前面。']);
+  await expect(changed(page, 'add')).toHaveText(['＋- 先问清用途、模型和权限。']);
   await shot(page, '电脑-和我的对照');
   await press(page, '继续用我的');
   await told(page, '继续用你的。官方下次再更新，还会提示。');
@@ -164,19 +161,19 @@ test('an official update is told until it is answered', async ({ page }) => {
 
 test('an official update is taken', async ({ page }) => {
   await open(page, updated);
-  await row(page, '回复格式').click();
+  await row(page, '写智能体').click();
   await button(page, '改用官方').click();
   await expect(update(page)).toHaveCount(0);
-  await expect(row(page, '回复格式').locator('.pf-tag')).toHaveText(['内置']);
+  await expect(row(page, '写智能体').locator('.pf-tag')).toHaveText(['内置']);
   await inUse(page, '官方');
 });
 
 test('a skill of the user by the same name and a place that could not be linked are named', async ({ page }) => {
-  await open(page, { 'output-format': { ...shorterReplies, places: ['~/.claude/skills/output-format', '~/.agents/skills/output-format'] },
+  await open(page, { 'agent-authoring': { ...shorterReplies, places: ['~/.claude/skills/agent-authoring', '~/.agents/skills/agent-authoring'] },
     'lane-authoring': { unlinked: [{ place: '~/.pi/agent/skills/lane-authoring', why: 'EACCES: permission denied' }] },
     polyforge: { places: ['~/.pi/agent/skills/polyforge'] } });
-  await row(page, '回复格式').click();
-  await expect(detail(page)).toContainText('Claude Code、Codex、Antigravity 用的是你自己放的那份（~/.claude/skills/output-format、~/.agents/skills/output-format），这里改的到不了它。移走那个目录，重启主机，就用这里的。');
+  await row(page, '写智能体').click();
+  await expect(detail(page)).toContainText('Claude Code、Codex、Antigravity 用的是你自己放的那份（~/.claude/skills/agent-authoring、~/.agents/skills/agent-authoring），这里改的到不了它。移走那个目录，重启主机，就用这里的。');
   await expect(button(page, '编辑')).toBeEnabled();
   await shot(page, '电脑-自己放的同名技能');
   await row(page, '写工作流').click();

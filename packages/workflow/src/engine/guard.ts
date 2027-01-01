@@ -1,6 +1,6 @@
 import {
-  clearsSteps, movesRun, project, returnedToDraft, runOpen, scriptEnd, type Run, type ToolDone, type LedgerEntry, type DecisionComment, type Expect, type Change,
-  type FrozenSettings, type LaneSnapshot,
+  clearsSteps, movesRun, project, returnedToDraft, runOpen, scriptEnd, type Change, type DecisionComment, type Expect,
+  type FrozenSettings, type LaneSnapshot, type LedgerEntry, type Run, type ToolDone,
 } from '../model/run.ts';
 import { type GuardBus, Slots } from './slots.ts';
 import { Store } from './store.ts';
@@ -8,7 +8,6 @@ import {
   MemberStore, locateSession, memberIndex, memberSteps, previousSession as pickPreviousSession, recoverWoken,
   type FixedPlace, type InterruptedMember, type LocatedView, type MemberIndex, type Members, type SessionPlace, type Woken,
 } from './members.ts';
-
 export function notTurnMessage(step: string, current: string): string {
   return `还没轮到 ${step}，当前是 ${current}；先用 pf msg send 说`;
 }
@@ -40,6 +39,7 @@ export interface Copy {
 type Tell = (runId: string, kind: string, data: unknown) => void;
 export interface GuardParts<T extends Turnstile, C extends Copy> {
   dir(runId: string): string;
+  reopen?(lane: LaneSnapshot, dir: string): void;
   landing(tell: Tell): T;
   copy(runId: string, tell: Tell): C | undefined;
   apart(run: Run, other: Run): string | undefined;
@@ -84,7 +84,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     this.#options = options;
     this.#parts = parts;
     this.slots = options.slots;
-    this.#store = new Store(options.root, parts.dir);
+    this.#store = new Store(options.root, parts.dir, parts.reopen);
     this.#members = new MemberStore(options.root, (point, runId) => {
       this.#index = undefined;
       options.crashpoint?.(point, runId, 'members');

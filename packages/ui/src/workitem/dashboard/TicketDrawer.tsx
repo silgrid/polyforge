@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Harness, RunState, TrailRow } from '@polyforge/contract';
+import type { DashTicket, Harness, RunState, TrailRow } from '@polyforge/contract';
 import { formatDuration, usePolledRead, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { Button, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import type { DashboardWaitingAsk, DrawerTicketEntry, HubOption } from './board.ts';
@@ -13,6 +13,12 @@ export function ticketIdleNote(entry: Pick<DrawerTicketEntry, 'ticket' | 'work'>
   const effectiveAt = ticketEffectiveAt(entry.ticket, entry.work, hasAsk);
   const idleLabel = idleText(ticketMovedAt(entry.ticket, entry.work), effectiveAt, now);
   return idleLabel ? `${idleLabel}，没有智能体接着做。` : undefined;
+}
+
+export function trailEmptyText(ticket: Pick<DashTicket, 'started' | 'closed'>): string {
+  return ticket.started === undefined && ticket.closed === undefined
+    ? '还没开工，前面还有工单在做。'
+    : '没有记到派活记录。';
 }
 
 type Props = {
@@ -182,7 +188,7 @@ export function TicketDrawer({
       slice={trail}
       what="执行先后"
       empty={rows.length === 0}
-      emptyText={ticket.started === undefined ? '还没开工，前面还有工单在做。' : '没有记到派活记录。'}
+      emptyText={trailEmptyText(ticket)}
     >
       {story === 'order'
         ? <OrderTrail rows={rows} now={now} onOpenSession={onOpenSession} />

@@ -12,6 +12,8 @@ const page = (file: string) => readFileSync(join(verbs, file), 'utf8');
 const topics: readonly [string, string][] = [
   ['agents', 'agents.md'],
   ['pages', 'pages.md'],
+  ['visual', 'visual.md'],
+  ['onboard', 'onboard.md'],
   ['workflow-format', 'workflow-format.md'],
   ['checks-format', 'checks-format.md'],
   ['agent-format', 'agent-format.md'],
@@ -28,11 +30,12 @@ const fullPages: readonly [string, string, string][] = [
   ['remember', 'remember', 'remember.md'],
   ['ops', 'ops', 'ops.md'],
   ['fleet', 'fleet', 'fleet.md'],
+  ['feedback', 'feedback', 'feedback.md'],
   ['doctor', 'doctor', 'doctor.md'],
 ];
 
-const expectedActions = ['agents', 'msg --full', 'pages', 'file --full', 'submit --full', 'watch --full', 'answer --full',
-  'workflow --full', 'recall --full', 'remember --full', 'ops --full', 'fleet --full', 'doctor --full', 'here'];
+const expectedActions = ['agents', 'msg --full', 'pages', 'visual', 'file --full', 'submit --full', 'watch --full', 'answer --full',
+  'workflow --full', 'recall --full', 'remember --full', 'ops --full', 'fleet --full', 'onboard', 'feedback --full', 'doctor --full', 'here'];
 
 test('pf help lists what you can do, and every static topic or --full target prints its article', { timeout: 30_000 }, async () => {
   const top = await runPf(['help'], {});
@@ -41,7 +44,7 @@ test('pf help lists what you can do, and every static topic or --full target pri
   assert.match(top.stdout, /^pf — polyforge client CLI\n\nWhat you can do:\n/);
   const section = top.stdout.slice(top.stdout.indexOf('What you can do:\n'), top.stdout.indexOf('\nData-plane verbs'));
   const rows = section.split('\n').slice(1).filter((line) => line !== '');
-  assert.equal(rows.length, 12);
+  assert.equal(rows.length, 15);
   const targets = rows.flatMap((line) => [...line.matchAll(/pf help ([a-z-]+(?: --full)?)/g)].map((m) => m[1]!));
   assert.deepEqual(targets.sort(), expectedActions.sort());
 
@@ -131,7 +134,7 @@ test('the format topics print their complete article offline and in a step or ta
 
 test('static help works offline without a host or config, in a workflow step and in a task', { timeout: 30_000 }, async () => {
   const dead = deadSocketPath();
-  for (const argv of [['help'], ['help', 'agents'], ['help', 'msg', '--full'], ['help', 'pages']]) {
+  for (const argv of [['help'], ['help', 'agents'], ['help', 'msg', '--full'], ['help', 'pages'], ['help', 'visual'], ['help', 'onboard'], ['help', 'feedback', '--full']]) {
     const base = await runPf(argv, { PF_DAEMON_SOCKET: dead });
     assert.equal(base.code, 0, argv.join(' '));
     assert.equal(base.stderr, '');

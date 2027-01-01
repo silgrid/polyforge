@@ -90,8 +90,7 @@ test('skills keep editable builtins in host order, put read-only builtins after 
   const items: Row[] = [
     { id: 'polyforge', name: '用 Polyforge', builtin: true, fixed: '只读' },
     { id: 'ticket-talk', name: '聊票', builtin: true },
-    { id: 'output-format', name: '回复格式', builtin: true },
-    { id: 'polyforge-feedback', name: '反馈问题', builtin: true, fixed: '只读' },
+    { id: 'lane-authoring', name: '写工作流', builtin: true },
     { id: 'hub-b', name: 'b-技能', builtin: false, origin: origin('小满', 'hub-b') },
     { id: 'hub-a', name: 'a-技能', builtin: false, origin: origin('小满', 'hub-a') },
   ];
@@ -104,7 +103,7 @@ test('skills keep editable builtins in host order, put read-only builtins after 
   assert.deepEqual(groups.map(group => group.label), ['已安装']);
   assert.deepEqual(
     groups[0]!.rows.map(row => row.id),
-    ['ticket-talk', 'output-format', 'polyforge', 'polyforge-feedback', 'hub-a', 'hub-b'],
+    ['ticket-talk', 'lane-authoring', 'polyforge', 'hub-a', 'hub-b'],
   );
 });
 
