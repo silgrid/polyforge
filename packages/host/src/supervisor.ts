@@ -1,6 +1,7 @@
 import { spawn, type SpawnOptions } from 'node:child_process';
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, renameSync, statSync, truncateSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { rotateLogIfOversize, rotateLogWhileRunning } from '@polyforge/kernel';
 const POLL_MS = 200;
 const CRASH_WINDOW_MS = 5 * 60_000;
 export const LOG_LIMIT = 10 * 1024 * 1024;
@@ -37,12 +38,10 @@ export function openHostLog(file: string): number {
   return openSync(file, 'a', 0o600);
 }
 export function rotateHostLogIfOversize(file: string): void {
-  try { if (statSync(file).size > LOG_LIMIT) renameSync(file, `${file}.1`); } catch {}
+  rotateLogIfOversize(file, LOG_LIMIT);
 }
 export function rotateHostLogWhileRunning(file: string): void {
-  try {
-    if (statSync(file).size > LOG_LIMIT) { copyFileSync(file, `${file}.1`); truncateSync(file, 0); }
-  } catch {}
+  rotateLogWhileRunning(file, LOG_LIMIT);
 }
 export function probeHubAt(aihubPort: number): () => Promise<boolean> {
   return async () => {

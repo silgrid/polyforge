@@ -14,6 +14,7 @@ export const socket = {
   postConfigCheck: op('socket', 'POST /config/check', user),
   proxy: op('socket', '* /aihub/{path...}', owner),
   events: op('socket', 'GET /events', user),
+  eventSend: op('socket', 'POST /event/send', user),
   msgSend: op('socket', 'POST /msg/send', ['user', 'step', 'butler']),
   msgInbox: op('socket', 'GET /msg/inbox', owner),
   msgAck: op('socket', 'POST /msg/ack', owner),

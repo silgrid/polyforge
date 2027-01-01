@@ -27,6 +27,7 @@ var pf286TSActions = map[string]map[string]bool{
 		"hub": true, "note": true, "followup": true,
 	},
 	"fleet":    {"live": true},
+	"event":    {"send": true},
 	"feedback": {"preview": true, "issue": true},
 	"agent":    {"start": true, "stop": true, "self": true, "list": true, "show": true, "draft": true, "templates": true},
 }

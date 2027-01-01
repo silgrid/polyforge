@@ -1,4 +1,5 @@
 import { laneOps, op, ownerInbox, pageLocal, socket, type Operation, type Principal } from '@polyforge/contract';
+import type { EventStore } from '@polyforge/automation/host';
 import { LaneError, workflow, type LaneRoots } from '@polyforge/workflow/host';
 import { json, readJson, requestAborted } from '../http.ts';
 import { pageKey } from './http.ts';
@@ -21,6 +22,7 @@ type Handler = (caller: Caller, body: Data, query: URLSearchParams, signal?: Abo
 
 export interface ScenarioPorts<Input extends object = Data> {
   bus?: Bus;
+  events?: EventStore;
   workflow?: LaneRoots;
   mailbox?: { service: ReturnType<typeof createMailbox>; scope: Project };
   tools?: {
@@ -30,14 +32,28 @@ export interface ScenarioPorts<Input extends object = Data> {
   toolOps?: readonly Operation[];
 }
 
-export function scenario<Input extends object = Data>({ bus, mailbox, tools, toolOps = [], workflow: selected }: ScenarioPorts<Input>) {
+function bindHostSockets(
+  bind: (operation: Operation, handler: Handler) => void,
+  { bus, events }: Pick<ScenarioPorts, 'bus' | 'events'>,
+): void {
+  if (bus) bind(op('socket', 'GET /events', ['user']), (_, __, query, signal) => pollEvents(bus, query, signal));
+  if (!events) return;
+  bind(socket.eventSend, async (_, body) => events.send({
+    topic: typeof body.topic === 'string' ? body.topic : undefined,
+    id: typeof body.id === 'string' ? body.id : '',
+    title: typeof body.title === 'string' ? body.title : '',
+    ...(Object.hasOwn(body, 'data') && { data: body.data }),
+  }));
+}
+
+export function scenario<Input extends object = Data>({ mailbox, tools, toolOps = [], workflow: selected, ...host }: ScenarioPorts<Input>) {
   const mounted = new Map<string, { operation: Operation; handler: Handler }>();
   function bind(operation: Operation, handler: Handler) {
     const key = `${operation.face} ${operation.method} ${operation.path}`;
     if (mounted.has(key)) throw new Error(`Duplicate operation: ${key}`);
     mounted.set(key, { operation, handler });
   }
-  if (bus) bind(op('socket', 'GET /events', ['user']), (_, __, query, signal) => pollEvents(bus, query, signal));
+  bindHostSockets(bind, host);
   if (mailbox) {
     const { service, scope } = mailbox;
     const local = { directory: createDirectory({}), mailbox: service };

@@ -7,6 +7,7 @@ import { harnessFacts, type CandidateHarness } from '../../candidate.ts';
 import type { CardGroupValue, CardRetry, CardStatusValue, QuotaWait, WorkItemDisplayStatus } from '../../card-status.ts';
 import type { ReviewVerdict, TicketBrief } from './jobs-wire.ts';
 import type { ShareMark, ShareOrigin } from '../../shares.ts';
+import type { AgentListener, AgentListeners } from '../../automation.ts';
 
 export type Harness = CandidateHarness;
 type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';
@@ -55,6 +56,7 @@ export type Session = {
   /** The one session of its agent in its workspace. */
   onDuty?: true;
   timed?: true;
+  event?: true;
   /** The session that took over. */
   handedTo?: string;
   continued?: true;
@@ -114,13 +116,21 @@ export type AgentChange =
   | { action: 'use'; id: string; version?: string }
   | { action: 'keep'; id: string }
   | { action: 'timers'; id: string; on: boolean; timers: AgentTimer[] }
+  | { action: 'listeners'; id: string; on: boolean; listeners: AgentListener[] }
   | { action: 'draft'; id?: string }
   | { action: 'draft-change'; id: string; change: AgentSetting | { name: string } | { note: string } | { prompt: string }
     | { opening: string } | { openings: Record<string, string> } }
   | { action: 'draft-save'; id: string; overwrite?: true; anyway?: true }
   | { action: 'draft-drop'; id: string };
 /** `handover`: the lines of the host. */
-export type AgentsReply = { agents: Agent[]; drafts: AgentDraft[]; handover: Required<AgentHandover>; timers?: Record<string, AgentTimers>; saved?: string };
+export type AgentsReply = {
+  agents: Agent[];
+  drafts: AgentDraft[];
+  handover: Required<AgentHandover>;
+  timers?: Record<string, AgentTimers>;
+  listeners?: Record<string, AgentListeners>;
+  saved?: string;
+};
 export type SkillText = { text: string; name?: string; when?: string };
 export type Skill = { id: string; builtin: boolean; name: string; note: string; when: string; text: string;
   version?: string; news?: true; fixed?: string; places?: string[];

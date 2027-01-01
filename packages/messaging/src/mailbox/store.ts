@@ -1,7 +1,9 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, truncateSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { write } from '@polyforge/kernel';
+import { appendRow, readRows, write } from '@polyforge/kernel';
 import { localAddress, type LocalAddress, type Message, type MessageState, type Query } from './model.ts';
+
+export { appendRow, readRows };
 
 type AckRow = { ack: string };
 type StatusRow = { status: string; state: MessageState; at?: string; reason?: string };
@@ -13,19 +15,6 @@ type Row = Message | AckRow | StatusRow | NoticeRow | RetractRow | GivenBackRow 
 type StatusRecord = { state: MessageState; at?: string; reason?: string };
 type Cached = { messages: Map<string, Message>; states: Map<string, StatusRecord>; notices: Set<string>; retracted: Set<string>;
   givenBack: Set<string>; done: Map<string, string | null> };
-
-export function readRows<T>(file: string): T[] {
-  let data: Buffer;
-  try { data = readFileSync(file); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    return [];
-  }
-  const end = data.lastIndexOf(10) + 1;
-  if (end < data.length) truncateSync(file, end);
-  return data.toString('utf8', 0, end).split('\n').filter(line => line).map(line => JSON.parse(line) as T);
-}
-export const appendRow = (file: string, row: unknown) => appendFileSync(file, JSON.stringify(row) + '\n', { flush: true });
 
 function roundsSince(dir: string): string {
   const file = join(dir, 'rounds-since');

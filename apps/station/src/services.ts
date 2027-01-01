@@ -1,3 +1,4 @@
+import { createEventStore, type EventStore } from '@polyforge/automation/host';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import {
@@ -16,7 +17,22 @@ import { errorText, failure, PfError } from '@polyforge/kernel';
 import type { workflowRuns } from '@polyforge/workflow/host';
 import { bindEventSources } from './events.ts';
 
+export type AutomationRunMeta = { automationId: string; trial: boolean };
 export type RunsCell = MailCell & Omit<ReturnType<typeof workflowRuns>, keyof MailCell>;
+
+function createStationEvents(state: string, bus: ReturnType<typeof createBus>) {
+  let resolver: ((runId: string) => AutomationRunMeta | undefined) | undefined;
+  const events: EventStore = createEventStore(state, {
+    onLiveEvent(event) {
+      bus.publish(topics.automations, 'event.received', { eventId: event.eventId, topic: event.topic });
+    },
+  });
+  return {
+    events,
+    resolveAutomationRun(runId: string) { return resolver?.(runId); },
+    setAutomationRunResolver(fn: ((runId: string) => AutomationRunMeta | undefined) | undefined) { resolver = fn; },
+  };
+}
 
 export const owner = { kind: 'user' } as const;
 const goOnText = '主机刚重启过，后台任务已停。先看做到哪一步，再接着做；做完的不要重做。';
@@ -296,7 +312,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
   }
   return { catchUp, handBackAll, leaveGoOn, stopAgent, stopStarted, waitsFor, formalTurn, refusedTurn, recheckTicket(profile: string, wi: string) { const connection = cells().get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, stepOf, workspaceProjects, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
+    bus, ...createStationEvents(options.state, bus), sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, stepOf, workspaceProjects, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },

@@ -3,6 +3,7 @@ import { answerJSON, bindSocket, type Hub, type RouteRequest } from '@polyforge/
 import { ackLetter, changeSettings, jobTicket, readArtifact, readLetters, recordStartTicket, recordTicketSession, remoteWatch, sendLetter, settingsView, snapshot, toolCall,
   transcript, type Connection, type MailContext, type TicketRef } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
+import { editsDraft } from '@polyforge/session/host';
 import type { LocalActor, LocalAddress, Project } from '@polyforge/messaging';
 import { localAction, type LocalServices } from '@polyforge/messaging/host';
 import { paramsView } from '@polyforge/workspace';
@@ -86,6 +87,48 @@ function sessionHub(services: StationServices, from: string, child: { id: string
 export const executionRoutes = [
   ...toolOps.map(op => route(op, toolCall)),
   bindSocket<Context>(socket.events, 'host', deps => async req => result(await pollEvents(deps.services.bus, new URLSearchParams(req.rawQuery), req.signal))),
+  hostRoute(socket.eventSend, ({ services, body, req }) => {
+    const runId = (req.headers['x-pf-automation-run'] ?? '').trim();
+    if (runId) {
+      const resolved = services.resolveAutomationRun?.(runId);
+      if (resolved) {
+        return services.events.send({
+          topic: typeof body.topic === 'string' ? body.topic : undefined,
+          id: typeof body.id === 'string' ? body.id : '',
+          title: typeof body.title === 'string' ? body.title : '',
+          ...(Object.hasOwn(body, 'data') && { data: body.data }),
+          mode: resolved.trial ? 'trial' : 'live',
+          source: 'automation',
+          automationId: resolved.automationId,
+          runId,
+        });
+      }
+    }
+    const sessionId = stationSessionID(services, req.headers);
+    if (sessionId !== undefined) {
+      services.sessions.refuseEventSend(sessionId);
+      const session = services.sessions.store.sessions.get(sessionId);
+      const draft = session ? editsDraft(session) : false;
+      return services.events.send({
+        topic: typeof body.topic === 'string' ? body.topic : undefined,
+        id: typeof body.id === 'string' ? body.id : '',
+        title: typeof body.title === 'string' ? body.title : '',
+        ...(Object.hasOwn(body, 'data') && { data: body.data }),
+        mode: draft ? 'draft' : 'live',
+        source: 'session',
+        sessionId,
+      });
+    }
+    return services.events.send({
+      topic: typeof body.topic === 'string' ? body.topic : undefined,
+      id: typeof body.id === 'string' ? body.id : '',
+      title: typeof body.title === 'string' ? body.title : '',
+      ...(Object.hasOwn(body, 'data') && { data: body.data }),
+      mode: 'live',
+      source: 'cli',
+      ...(runId && { runId }),
+    });
+  }),
   ...([
     [socket.agentSelf, 'self'], [socket.agentList, 'list'], [socket.agentShow, 'show'],
     [socket.msgLocalSend, 'send'], [socket.msgLocalReply, 'reply'], [socket.msgLocalInbox, 'inbox'], [socket.msgLocalStatus, 'status'],

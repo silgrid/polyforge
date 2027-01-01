@@ -26,3 +26,11 @@ export function startRefusal({ kind, agent, startedBy }: Session): string | unde
   if (agent?.id === liaisonAgent) return '联络员不开新会话。留给用户，告诉他要做什么。';
   return undefined;
 }
+
+export function eventSendRefusal({ kind, butler, dispatch, agent, startedBy }: Session): string | undefined {
+  if (kind === 'butler' || butler) return '这个会话由工作流管理，不能发事件。';
+  if (dispatch === 'step') return '步骤会话不能发事件。';
+  if (startedBy) return '这个会话是别的会话派出来的，不能发事件。';
+  if (agent?.id === liaisonAgent) return '联络员不能发事件。';
+  return undefined;
+}

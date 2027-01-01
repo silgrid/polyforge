@@ -12,6 +12,7 @@ workflow	packages/workflow/**	3	-
 files	packages/files/**	3	-
 session	packages/session/**	3	settings workspace identity
 messaging	packages/messaging/**	4	hub
+automation	packages/automation/**	4	session settings
 execution	packages/execution/**	5	session workflow workflow/model workitem memory messaging hub workspace settings identity
 host	packages/host/**	5	settings hub workspace
 ui-kit	packages/ui/src/kit/**	6	-

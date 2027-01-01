@@ -5,7 +5,7 @@ import type { ScenarioPorts } from '../../apps/station/src/faces/scenario.ts';
 import { assembleScenario } from '../../apps/station/src/assemble-scenario.ts';
 import { commit, git, save, world } from '../../packages/execution/test/tools/world.ts';
 
-export async function reachTools(ports: Required<Pick<ScenarioPorts, 'bus' | 'mailbox' | 'workflow'>>) {
+export async function reachTools(ports: Required<Pick<ScenarioPorts, 'bus' | 'mailbox' | 'workflow'>> & Pick<ScenarioPorts, 'events'>) {
   const results = new Map<string, { kind: Principal['kind']; path: string }>();
   const cleanup: (() => void)[] = [];
   const manager = async (kind: 'user' | 'butler') => {

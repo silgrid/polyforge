@@ -1,6 +1,7 @@
 import type { LastReply } from '@polyforge/contract';
-import { PfError } from '@polyforge/kernel';
+import { failure, PfError } from '@polyforge/kernel';
 import { allowAll, presets, sameAccess, type PresetId } from '../access/index.ts';
+import { eventSendRefusal } from '../refusals.ts';
 import { createHarnessRegistry } from '../harness/registry.ts';
 import { recordPage } from '../model/index.ts';
 import { SessionStore, type Harness, type Session } from '../store.ts';
@@ -75,7 +76,16 @@ export function sessions(options: SessionOptions) {
     tasks: { run: (...args: Parameters<typeof run>) => run(...args).catch(refusal) },
     list: (_principal: Principal): Session[] => Array.from(store.sessions.values())
       .filter(item => item.kind !== 'workflow' || _principal.kind === 'user').map(item => ({ ...item })),
-    agents: pages.agents, agentsToName: pages.agentsToName, skills: pages.skills, busyHolds: pages.busyHolds, stopInside: pages.stopInside, rows: pages.rows, liaison: pages.liaison, reader: pages.reader, ensure: pages.ensure, templates: pages.templates, startFrom: pages.startFrom, projectFor: pages.projectFor, refuseWorkflowStart: pages.refuseWorkflowStart, startedNamed: pages.startedNamed, stopStarted: pages.stopStarted, waited: pages.waited, removeUnused: pages.removeUnused, tooLong: (id: string) => pages.handovers.due(session(id)),
+    agents: pages.agents, agentsToName: pages.agentsToName, skills: pages.skills, busyHolds: pages.busyHolds,
+    stopInside: pages.stopInside, rows: pages.rows, liaison: pages.liaison, reader: pages.reader, ensure: pages.ensure,
+    templates: pages.templates, startFrom: pages.startFrom, projectFor: pages.projectFor,
+    refuseWorkflowStart: pages.refuseWorkflowStart,
+    refuseEventSend(id: string): void {
+      const why = eventSendRefusal(session(id));
+      if (why) throw failure(403, why);
+    },
+    startedNamed: pages.startedNamed, stopStarted: pages.stopStarted, waited: pages.waited,
+    removeUnused: pages.removeUnused, tooLong: (id: string) => pages.handovers.due(session(id)),
     stopTimers: pages.stopTimers, checkTimers: pages.checkTimers,
     running: pages.running,
     hasAccess: (id: string, access: PresetId = 'allow-all') => sameAccess(session(id).access ?? allowAll, presets[access]),

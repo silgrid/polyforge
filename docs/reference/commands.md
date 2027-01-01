@@ -51,7 +51,7 @@ when it is stale):
 | `pf help` group | Verbs |
 | --- | --- |
 | Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet`, `feedback`, `msg`, `agent` |
-| Execution-plane verbs (local daemon UDS face) | `submit`, `answer`, `pause`, `resume`, `run`, `wrap`, `override`, `ops`, `watch`, `task`, `step` |
+| Execution-plane verbs (local daemon UDS face) | `submit`, `answer`, `pause`, `resume`, `run`, `wrap`, `override`, `ops`, `watch`, `task`, `event`, `step` |
 | Workflows | `workflow` |
 | Diagnostics | `doctor`, `version` |
 | Process | `aihub` |
@@ -75,6 +75,7 @@ Where each one is described:
 | `pf recall`, `pf remember`, `pf memory` | [recall](../../skills/polyforge/verbs/recall.md), [remember](../../skills/polyforge/verbs/remember.md), [memory](../../skills/polyforge/verbs/memory.md) |
 | `pf fleet` | [fleet](../../skills/polyforge/verbs/fleet.md) |
 | `pf task` | [task](../../skills/polyforge/verbs/task.md) |
+| `pf event` | [event](../../skills/polyforge/verbs/event.md) |
 | `pf feedback` | [the feedback skill](../../skills/polyforge-feedback/SKILL.md) |
 | `pf workflow start`, `status`, `stop`, `continue`, `list`, `show`, `validate`, `trial` | [workflow](../../skills/polyforge/verbs/workflow.md), `pf help workflow-format`, [checking a custom lane](../bundles.md#checking-a-custom-lane) |
 | `pf doctor` | [doctor](../../skills/polyforge/verbs/doctor.md), its [checks](../../skills/polyforge/verbs/doctor.md#the-checks) |

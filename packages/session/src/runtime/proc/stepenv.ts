@@ -44,23 +44,27 @@ export function ownerEnv(vars: Readonly<Record<string, string>> | null | undefin
 export interface StepEnvInput {
   base: Readonly<Record<string, string | undefined>>;
   additions: Readonly<Record<string, string>>;
-  secrets: readonly string[];
+  secrets?: readonly string[];
 }
 
-export function stepEnv(input: StepEnvInput): Record<string, string> {
-  const { base, additions } = input;
-  for (const name of Object.keys(additions)) {
-    if (isPolyforgeName(name) && !isStepEnvPfName(name)) {
-      throw new PfError('', `stepEnv: ${name} is not a step environment name (workflow-contract.md "The step interface")`);
-    }
-  }
+export function allowlistedEnv(input: StepEnvInput): Record<string, string> {
+  const { base, additions, secrets = [] } = input;
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(base)) {
     if (value === undefined || !daemonEnvAllowed(name)) continue;
     if (isPolyforgeName(name) || Object.hasOwn(additions, name)) continue;
-    if (value === '' || !input.secrets.includes(value)) out[name] = value;
+    if (value === '' || !secrets.includes(value)) out[name] = value;
   }
   return Object.assign(out, additions);
+}
+
+export function stepEnv(input: StepEnvInput): Record<string, string> {
+  for (const name of Object.keys(input.additions)) {
+    if (isPolyforgeName(name) && !isStepEnvPfName(name)) {
+      throw new PfError('', `stepEnv: ${name} is not a step environment name (workflow-contract.md "The step interface")`);
+    }
+  }
+  return allowlistedEnv(input);
 }
 
 export function agyStepEnv(input: StepEnvInput): Record<string, string> {

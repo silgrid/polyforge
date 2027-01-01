@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { object as record, type Agent, type AgentDraft, type AgentPicks, type AgentsReply, type AgentText } from '@polyforge/contract';
+import {
+  automationAuthoringId, automationDraftDir, object as record,
+  type Agent, type AgentDraft, type AgentPicks, type AgentsReply, type AgentText,
+} from '@polyforge/contract';
 import { failure, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { readHandoverSettings } from '@polyforge/settings/host';
@@ -20,13 +23,14 @@ type Settings = Omit<AgentContent, 'id' | 'prompt'>;
 type Base = AgentContent & Pick<Agent, 'version'>;
 
 export const authoring: Agent = { id: 'authoring', builtin: true, name: '编辑智能体', note: '', prompt: AGENT_DRAFT_RULES, public: false };
-export const editsDraft = ({ agent }: Session) => agent?.id === authoring.id || agent?.id === skillAuthoring.id;
+export const editsDraft = ({ agent }: Session) =>
+  agent?.id === authoring.id || agent?.id === skillAuthoring.id || agent?.id === automationAuthoringId;
 const files = { prompt: 'prompt.md', settings: 'agent.json', base: 'base.json' };
 /** An older host lists all of `agent-drafts` and would save the draft of a built-in agent as a second one of its id. */
 const rootsIn = (state: string) => ({ own: join(state, 'agent-drafts'), builtin: join(state, 'builtin-drafts') });
 
 export function agentDraftRoot(state: string, cwd: string): string | undefined {
-  for (const root of [...Object.values(rootsIn(state)), skillDraftRoot(state)]) {
+  for (const root of [...Object.values(rootsIn(state)), skillDraftRoot(state), join(state, automationDraftDir)]) {
     const [id] = relative(root, cwd).split(sep);
     if (id && id !== '..') return join(root, id);
   }
