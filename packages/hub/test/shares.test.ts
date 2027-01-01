@@ -95,6 +95,7 @@ function makeKinds(overrides: Partial<ShareKinds> = {}) {
     agent: overrides.agent ?? port('agent'),
     skill: overrides.skill ?? port('skill'),
     workflow: overrides.workflow ?? port('workflow'),
+    automation: overrides.automation ?? port('automation'),
   };
   return { kinds, calls };
 }
@@ -541,4 +542,104 @@ test('install, adopt, withdraw and keep dispatch uniformly and translate AIHub r
       return pf?.httpStatus === 502 && pf.detail.includes('无法确认操作是否已生效') && extra?.outcome === 'unknown';
     },
   );
+});
+
+test('automation shares narrow old AIHub CORE-400 without English detail, keep other 400s, and verify adopt hash', async () => {
+  const { kinds, calls } = makeKinds();
+  const oldDetail = 'kind "automation" is not one of agent, skill, workflow';
+  let currentHash = 'h-v2';
+  const shares = createShares({
+    pf: {
+      async hub<T>(op: string, at: { profile: string }, run: (ctx: OpContext) => Promise<T>) {
+        if (at.profile === 'old-hub') {
+          throw new PfRefusal(op, { code: 'CORE-400', detail: oldDetail, declined: true });
+        }
+        if (at.profile === 'bad-input-hub') {
+          throw new PfRefusal(op, { code: 'CORE-400', detail: 'item exceeds 64 characters', declined: true });
+        }
+        return run({
+          hub: {
+            listShares: async (kind?: string) => {
+              assert.equal(kind, 'automation');
+              return { items: [itemOf({ kind: 'automation', item: 'pr-watch', name: 'PR 巡检' })] };
+            },
+            getShare: async () => itemOf({
+              kind: 'automation',
+              item: 'pr-watch',
+              name: 'PR 巡检',
+              hash: currentHash,
+              content: JSON.stringify({
+                name: 'PR 巡检',
+                note: '查 PR',
+                script: 'console.log(1)\n',
+                schedule: { kind: 'repeat', everyMinutes: 5 },
+                topics: ['github.review'],
+              }),
+            }),
+          } as unknown as AihubClient,
+        });
+      },
+    },
+    cwd: '/fixture',
+    registry: async () => ({
+      profiles: [
+        { profile: 'old-hub', state: 'serving' },
+        { profile: 'bad-input-hub', state: 'serving' },
+        { profile: 'new-hub', state: 'serving' },
+      ],
+    }),
+    kinds,
+  });
+
+  const listed = await shares.list(principal, { verify, kind: 'automation' }, signal);
+  assert.deepEqual(listed.hubs[0], { hub: 'old-hub', error: '这个 AIHub 还不支持自动化，先升级它' });
+  assert.equal(listed.hubs[1]?.hub, 'bad-input-hub');
+  assert.equal(listed.hubs[1]?.error?.includes('还不支持自动化'), false);
+  assert.deepEqual(listed.hubs[2], { hub: 'new-hub' });
+  assert.equal(listed.rows.length, 1);
+
+  for (const call of [
+    () => shares.content(principal, { verify, kind: 'automation', hub: 'old-hub', user: 'usr_a', item: 'pr-watch' }, signal),
+    () => shares.write(principal, { verify, body: { action: 'publish', kind: 'automation', hub: 'old-hub', id: 'pr-watch', version: '20270101.1' } }, signal),
+    () => shares.write(principal, { verify, body: { action: 'withdraw', kind: 'automation', hub: 'old-hub', user: 'usr_a', item: 'pr-watch' } }, signal),
+    () => shares.write(principal, { verify, body: { action: 'install', kind: 'automation', hub: 'old-hub', user: 'usr_a', item: 'pr-watch' } }, signal),
+  ]) {
+    await assert.rejects(call(), (err: unknown) => {
+      const pf = asPfError(err);
+      const extra = pf?.extra?.toJSON() as { detail?: string } | undefined;
+      return pf?.httpStatus === 400
+        && pf.detail.includes('这个 AIHub 还不支持自动化，先升级它')
+        && extra?.detail === undefined;
+    });
+  }
+
+  await assert.rejects(
+    shares.write(principal, { verify, body: { action: 'publish', kind: 'automation', hub: 'bad-input-hub', id: 'pr-watch', version: '20270101.1' } }, signal),
+    (err: unknown) => {
+      const pf = asPfError(err);
+      return pf?.httpStatus === 400 && pf.detail === '内容不符合 AIHub 的要求。';
+    },
+  );
+
+  await assert.rejects(
+    shares.write(principal, { verify, body: { action: 'adopt', kind: 'automation', id: 'pr-watch' } }, signal),
+    (err: unknown) => asPfError(err)?.httpStatus === 400,
+  );
+  await assert.rejects(
+    shares.write(principal, { verify, body: { action: 'adopt', kind: 'automation', id: 'pr-watch', hash: 'h-stale' } }, signal),
+    (err: unknown) => {
+      const pf = asPfError(err);
+      const extra = pf?.extra?.toJSON() as { reason?: string } | undefined;
+      return pf?.httpStatus === 409 && extra?.reason === 'changed';
+    },
+  );
+  assert.equal(calls.some(entry => Array.isArray(entry) && entry[0] === 'automation' && entry[1] === 'adopt'), false);
+
+  const ok = await shares.write(
+    principal,
+    { verify, body: { action: 'adopt', kind: 'automation', id: 'pr-watch', hash: 'h-v2' } },
+    signal,
+  );
+  assert.equal(ok.ok, true);
+  assert.equal(calls.some(entry => Array.isArray(entry) && entry[0] === 'automation' && entry[1] === 'adopt'), true);
 });

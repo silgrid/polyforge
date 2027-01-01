@@ -969,6 +969,49 @@ INSERT INTO thread_comments(id, work_item_id, author, body, created_at) VALUES (
 	}
 }
 
+func sqliteQuery(t *testing.T, dbPath, stmt string) string {
+	t.Helper()
+	py := `import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+rows = db.execute(sys.argv[2]).fetchall()
+db.commit()
+print("\n".join("|".join(str(c) for c in r) for r in rows))`
+	out, err := exec.Command("python3", "-I", "-c", py, dbPath, stmt).CombinedOutput()
+	if err != nil {
+		t.Fatalf("sqlite %q: %v\n%s", stmt, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestDeployV0325SharedAutomationSQL(t *testing.T) {
+	d := newChatWorld(t, "v0.3.24", "v0.3.25", realSQLOf(t, "v0.3.18", "upgrade.sql")+realSQLOf(t, "v0.3.19", "upgrade.sql")+
+		realSQLOf(t, "v0.3.20", "upgrade.sql")+realSQLOf(t, "v0.3.21", "upgrade.sql")+realSQLOf(t, "v0.3.22", "upgrade.sql")+
+		realSQLOf(t, "v0.3.23", "upgrade.sql")+realSQLOf(t, "v0.3.24", "upgrade.sql")+`
+INSERT INTO shared_items(kind, user_id, item, name, note, version, content, hash, shared_at)
+  VALUES ('agent', 'u1', 'coder', 'Coder', 'note', '20261231.1', '{}', 'h1', '2026-12-31T00:00:00Z');
+`)
+	env := d.env
+	d.env = append(append([]string{}, env...), "FAKE_BAD_IMG=polyforge/aihub:v0.3.25")
+	out, err := d.run("", "v0.3.25", "--confirm", "v0.3.25")
+	if exitCode(err) != 10 || !strings.Contains(out, "schema: rolled back by the rollback.sql of v0.3.25") {
+		t.Fatalf("want exit 10 and a schema rollback line, got %v\n%s", err, out)
+	}
+	if got := sqliteQuery(t, d.dbPath(), `SELECT COUNT(*) FROM shared_items WHERE kind='agent' AND item='coder'`); got != "1" {
+		t.Errorf("existing share after rollback: %q", got)
+	}
+	d.env = env
+	if out, err = d.run("", "v0.3.25", "--confirm", "v0.3.25"); err != nil || !strings.Contains(out, "upgrade SQL:    applied v0.3.25") {
+		t.Fatalf("the retry: %v\n%s", err, out)
+	}
+	if got := sqliteQuery(t, d.dbPath(), `SELECT COUNT(*) FROM shared_items WHERE kind='agent' AND item='coder'`); got != "1" {
+		t.Errorf("existing share after deploy: %q", got)
+	}
+	sqliteQuery(t, d.dbPath(), `INSERT INTO shared_items(kind, user_id, item, name, note, version, content, hash, shared_at) VALUES ('automation', 'u1', 'pr-watch', 'PR Watch', 'note', '20270101.1', '{}', 'h2', '2027-01-01T00:00:00Z')`)
+	if got := sqliteQuery(t, d.dbPath(), `SELECT COUNT(*) FROM shared_items WHERE kind='automation'`); got != "1" {
+		t.Errorf("automation share after deploy: %q", got)
+	}
+}
+
 // The newest dir the v0.3.0-rc.1 tag shipped: a later dir in the tree would be taken as the scenarios' own schema.
 const rc1SQLThrough = "v0.3.1"
 

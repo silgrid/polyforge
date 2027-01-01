@@ -1,13 +1,11 @@
-import { existsSync } from 'node:fs';
 import { PfError } from '@polyforge/kernel';
-import { ownerPausedWhy, type LaneStep } from '@polyforge/contract';
+import type { LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Decision, Expect, Run } from '../model/run.ts';
 import { check } from './check.ts';
 import { commands } from './commands.ts';
 import { checkDone, ownerReply } from './done.ts';
 import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
-import { reposOf } from './snapshot.ts';
 import { steps } from './start.ts';
 import { activeStep, forbidden, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
 
@@ -45,7 +43,7 @@ export function runs(options: RunOptions, parts: RunParts) {
       if (guard.get(runId).status !== 'active') life.release(runId);
     }
   }
-  const present = (run: Run): Run => ({ ...run, lane: { ...run.lane, repos: reposOf(run.lane).filter(({ dir }) => existsSync(dir)) } });
+  const present = (run: Run) => parts.present?.(run) ?? run;
   const handlers = {
     '/agent/start': life.step,
     '/run/stop': life.stop,
@@ -53,12 +51,18 @@ export function runs(options: RunOptions, parts: RunParts) {
     '/run/check': ({ wi: runId, step }: Id & { step: string }) =>
       check(parts, present(guard.get(runId)), guard.ledger(runId), dir(runId), step),
     '/run/show': async ({ wi: runId }: Id) => {
-      const { lane, ...run } = guard.get(runId);
+      const current = guard.get(runId);
+      const { lane, ...run } = current;
       const last = handoffs(dir(runId)).at(-1);
-      const show = { ...run, lane: lane.header.lane, quota: options.quota?.(guard.get(runId)), heads: await parts.heads(present(guard.get(runId))),
+      const show = {
+        ...run,
+        lane: lane.header.lane,
+        quota: options.quota?.(current),
+        heads: await parts.heads(present(current)),
         handoff: last && { ...last, body: last.body.slice(0, 2000) },
         evidence: evidence(dir(runId)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
-        questions: [...await options.questions?.(runId) ?? []] };
+        questions: [...await options.questions?.(runId) ?? []],
+      };
       const length = () => JSON.stringify(show).length;
       while (show.evidence.length && length() > 4000) show.evidence.shift();
       if (show.handoff && length() > 4000) show.handoff = undefined;
@@ -107,7 +111,7 @@ export function runs(options: RunOptions, parts: RunParts) {
     return guard.pause(runId, async () => {
       const run = await life.stop({ wi: runId });
       if (run.status === 'needs_owner') return run;
-      return decideStopped(run, { action: 'park', held: true, why: ownerPausedWhy });
+      return decideStopped(run, { action: 'park', held: true, why: parts.words.paused });
     });
   }
   function resume(runId: string) { return guard.apply(runId, { kind: 'run.resumed' }); }

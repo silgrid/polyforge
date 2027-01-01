@@ -1,9 +1,10 @@
----
-name: polyforge-feedback
-description: 把 Polyforge 本身的问题或建议反馈给 Polyforge 维护者：收集版本、报错和日志，给用户看过、用户同意后，提成公开的 GitHub issue。Polyforge 是用户正在用的这个工具：它的网页、手机和 Mac 应用、主机、会话界面、工作流、工单、`pf` 命令和自带技能。用户说 Polyforge 有问题要反馈、报给维护者，或给 Polyforge 提建议时用（「这个有问题，帮我反馈一下」「告诉 Polyforge 的维护者」「report this to the Polyforge maintainers」），问自己提过的反馈在哪、有没有回复时也用。不触发：用户自己项目的代码、页面、测试或依赖有问题（「登录页有 bug，提个 issue」「修一下这个报错」），照常修或建票；模型答得不好；用户只是抱怨或问原因、没说要反馈，先帮他解决，最多提一句可以反馈。
----
+# feedback — 反馈给 Polyforge 维护者 (`pf help feedback --full`)
 
-# 反馈给 Polyforge 维护者
+把 Polyforge 本身的问题或建议反馈给 Polyforge 维护者：收集版本、报错和日志，给用户看过、用户同意后，提成公开的 GitHub issue。Polyforge 是用户正在用的这个工具：它的网页、手机和 Mac 应用、主机、会话界面、工作流、工单、`pf` 命令和自带技能。
+
+用户说 Polyforge 有问题要反馈、报给维护者，或给 Polyforge 提建议时用（「这个有问题，帮我反馈一下」「告诉 Polyforge 的维护者」「report this to the Polyforge maintainers」），问自己提过的反馈在哪、有没有回复时也用。
+
+不触发：用户自己项目的代码、页面、测试或依赖有问题（「登录页有 bug，提个 issue」「修一下这个报错」），照常修或建票；模型答得不好；用户只是抱怨或问原因、没说要反馈，先帮他解决，最多提一句可以反馈。
 
 反馈会成为**公开的 GitHub issue**。你收集和整理，用户看过、同意，才提交。
 

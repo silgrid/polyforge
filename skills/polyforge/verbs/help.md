@@ -11,11 +11,11 @@ work in a workflow step or a task too. `pf help here` reads this host's station.
   command to run, then the verb registry (data-plane / execution-plane /
   workflows / diagnostics / process), the extensions topic and the global flags.
 - `pf help <topic or command>` — one command's usage line, summary and flags, or
-  the complete page for a topic (`agents`, `pages`, `help`, `workflow-format`,
-  `checks-format`, `agent-format`). A command that has a
+  the complete page for a topic (`agents`, `pages`, `visual`, `onboard`, `help`,
+  `workflow-format`, `checks-format`, `agent-format`). A command that has a
   page ends with a `Full usage: pf help <command> --full` line; `--full` prints
   that complete page. Aliases resolve to their command (`workflows` is
-  `workflow`). Commands with no page (`feedback`, `run`, `step`, `aihub`) have
+  `workflow`). Commands with no page (`run`, `step`, `aihub`) have
   only their flags, and `--full` says there is no such page. An unknown name
   exits 2; a missing page exits 1. `pf <verb> --help` and `-h` are the same as
   `pf help <verb>`.
