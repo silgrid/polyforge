@@ -172,9 +172,9 @@ test('a lost login on the cards or a dispatch change is the login\'s error, not 
 
 test('a steer the runtime or the host refuses until its turn ends reads as such, with its reason', async () => {
   for (const [reason, text] of [['claude-self-started', '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。'],
-    ['claude-steer-not-ready', 'Claude 还没准备好接收插话；这一轮结束后自动发送。'], ['pi-compacting', '正在压缩上下文；压缩结束后自动发送。'],
-    ['turn-ended', '这一轮刚结束；接着作为下一条消息自动发送。'], ['turn-starting', '这一轮还在启动，暂不能插话；这一轮结束后自动发送。'],
-    ['turn-stopping', '这一轮正在停止；停止后自动发送。'], ['turn-busy', '会话正在处理别的请求，暂不能插话；这一轮结束后自动发送。'],
+    ['claude-steer-not-ready', 'Claude 尚未准备好接收插话；这一轮结束后自动发送。'], ['pi-compacting', '正在压缩上下文；压缩结束后自动发送。'],
+    ['turn-ended', '这一轮刚结束；接着作为下一条消息自动发送。'], ['turn-starting', '这一轮正在启动，暂不能插话；这一轮结束后自动发送。'],
+    ['turn-stopping', '这一轮正在停止；停止后自动发送。'], ['turn-busy', '会话正在处理其他请求，暂不能插话；这一轮结束后自动发送。'],
     ['session-busy', '会话正在处理另一条命令，请稍后再试。'],
     ['steer-unsupported', '当前 Harness 不支持在回复中插话；这一轮结束后自动发送。'],
     ['lifecycle', '会话正在切换；可用后自动发送。']]) {
