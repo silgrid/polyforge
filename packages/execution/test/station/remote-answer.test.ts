@@ -238,3 +238,33 @@ test('marking a question read while a ticket answer is on its way is not refused
     assert.deepEqual(answers(wi).map(row => row.text), ['乙'], wi);
   }
 });
+
+test('a command-line ack and a ticket answer racing on a parked ticket keep every accepted sentence', T, async t => {
+  const { connection, ack, open, park, answers, wakeOf, letters } = await asking(t);
+  let n = 0;
+  for (const first of ['letter', 'ticket'] as const) {
+    const wi = `wi${++n}`;
+    await open(wi);
+    const question = await park(wi, 'A or B?');
+    const wake = await wakeOf(wi);
+    connection.claims.forget(wi);
+    const before = (await letters()).length;
+    let outcomes: PromiseSettledResult<unknown>[];
+    if (first === 'letter') {
+      const letter = ack(question.id, '甲');
+      await Promise.resolve();
+      outcomes = await Promise.allSettled([letter, connection.answerTicket(wi, '乙', 'tester', wake)]);
+    } else {
+      const ticket = connection.answerTicket(wi, '乙', 'tester', wake);
+      outcomes = await Promise.allSettled([ack(question.id, '甲'), ticket]);
+    }
+    assert.equal(outcomes[1].status, 'fulfilled', first);
+    if (outcomes[0].status === 'rejected') {
+      assert.equal((outcomes[0].reason as { httpStatus?: number }).httpStatus, 409, first);
+      assert.equal(reasonCode(outcomes[0].reason), 'answered', first);
+    }
+    const kept = new Set([...answers(wi).map(row => row.text), ...(await letters()).slice(before)]);
+    if (outcomes[0].status === 'fulfilled') assert.equal(kept.has('甲'), true, `${first} first: the ack was told ok but 甲 is nowhere`);
+    if (outcomes[1].status === 'fulfilled') assert.equal(kept.has('乙'), true, `${first} first: the answer was told ok but 乙 is nowhere`);
+  }
+});
