@@ -95,8 +95,16 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
   const starting = !down && !asking.stopped && running && (running.state !== 'running' || !running.sessionId);
   const opening = !butler.read || (Boolean(target?.sessionId) && !session && !sessionError);
   const over = snapshot !== undefined && runEnded(snapshot.run), held = about?.state === 'stopped';
-  const settle = () => { if (document.activeElement === document.body) body.current?.focus({ preventScroll: true }); };
-  const reread = async () => { onAnswered(); await butler.reload(); requestAnimationFrame(settle); };
+  const [settled, setSettled] = useState(0);
+  const settle = () => setSettled(count => count + 1);
+  useEffect(() => {
+    if (settled && document.activeElement === document.body) body.current?.focus({ preventScroll: true });
+  }, [settled]);
+  const reread = async () => {
+    onAnswered();
+    await butler.reload();
+    settle();
+  };
   async function move(act: typeof stopRun) {
     setMoving({ busy: true });
     try { await act(wi); setMoving({}); } catch (failure) { setMoving({ error: errorText(failure) }); }
@@ -118,7 +126,7 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
           onClick={() => void move(held ? continueRun : stopRun)}>{held ? '接着跑' : '暂停'}</button>
           : onOpenWorkItem && <button type="button" className="shell-button" data-tap onClick={() => onOpenWorkItem(wi, row)}>打开工单</button>}
         <RailMenu button label="更多操作" icon={MoreIcon} onOpen={() => void butler.reload()} items={[
-          { label: `重启${name}`, disabled: !running || down || starting || opening || held || butler.restarting.busy, run: () => void butler.restart().then(() => requestAnimationFrame(settle)) },
+          { label: `重启${name}`, disabled: !running || down || starting || opening || held || butler.restarting.busy, run: () => void butler.restart().then(settle) },
           { label: '公开给队友', checked: running?.public === true, disabled: !running?.sessionId,
             run: () => void butler.publish(running!.sessionId!, !running!.public) }]} />
       </div>
@@ -134,7 +142,7 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
       <h3 className="run-conv-name">{name}</h3>
       {down ? <div className="run-conv-down" role="alert"><strong>{name}没起来</strong><p>{running?.reason ?? row.reason}</p>
         <RetryButton name={name} run={() => restartButler(profile, project, wi)} onDone={reread} /></div>
-        : starting && <p className="run-conv-wait" role="status"><i aria-hidden="true" />正在启动{name}…</p>}
+        : starting && <p className="run-conv-wait" role="status"><i aria-hidden="true" />{name}正在启动…</p>}
       {session && ticketButler ? ticketButler.renderSession(session, { ...asking.slots, placeholder: hint,
         beforeComposer: <Asks asking={asking} session={session.id} />,
         transcriptEnd: result })
