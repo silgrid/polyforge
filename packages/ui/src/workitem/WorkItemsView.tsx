@@ -344,7 +344,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
           {group.rows.map(row => <option key={row.name} value={row.name}>{laneOptionLabel(row)}</option>)}
         </optgroup>)}
       </select></Field>
-    {boundUnavailable && <p className="desktop-field-hint" role="note">{boundLabel} {bound} 在本机不可用。</p>}
+    {boundUnavailable && <p className="desktop-field-hint" role="note">{boundLabel} {bound} 在此主机不可用。</p>}
     {current?.error && <p className="desktop-field-hint" role="note">
       无法读取项目设置，未预选默认工作流：{current.error}。仍可手动选择工作流，或先存为草稿。</p>}
     {pairId && readSettings && !current && <p className="desktop-field-hint" role="status">正在读取项目设置…</p>}

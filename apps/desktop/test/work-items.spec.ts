@@ -309,7 +309,7 @@ async function mock(page: Page, options: {
     }
     if (pathname === '/api/polyforge/transcript') {
       if (searchParams.get('profile') !== 'public' || (searchParams.has('workspace') && searchParams.get('workspace') !== home)) return send({}, 403);
-      if (transcriptMode === 'not-found') return send({ transcript: null, unavailable: '本机无此工单的步骤记录' });
+      if (transcriptMode === 'not-found') return send({ transcript: null, unavailable: '此主机无此工单的步骤记录' });
       const spawn = searchParams.get('spawn');
       if ((spawn && (searchParams.has('step') || searchParams.has('round'))) || searchParams.get('round') === '0') return send({ error: 'bad selection' }, 400);
       const step = searchParams.get('step') ?? 'review';
@@ -895,7 +895,7 @@ test('建工单：主机没有工作流时，弹窗说明到哪里加一条，�
   await expect(lane.locator('option')).toHaveText(['先不选，存为草稿']);
   await expect(lane).toHaveValue('');
   await expect(dialog.getByRole('note').filter({ hasText: '暂无工作流：在「工作流」页新建一条。' })).toBeVisible();
-  await expect(dialog.getByRole('note').filter({ hasText: '默认工作流 develop 在本机不可用。' })).toBeVisible();
+  await expect(dialog.getByRole('note').filter({ hasText: '默认工作流 develop 在此主机不可用。' })).toBeVisible();
 });
 
 test('建工单：标题与目标必填，默认选中 develop，没选工作流就「存为草稿」，选了是「建工单」，没有创建后提交', async ({ page }, testInfo) => {
@@ -1056,7 +1056,7 @@ test('建工单：项目绑定的工作流本机不可用时不预选别的，�
   await page.goto(url);
   const dialog = await openCreate(page);
   const lane = dialog.getByRole('combobox', { name: '工作流' });
-  await expect(dialog.getByRole('note')).toHaveText('项目绑定的工作流 ghost 在本机不可用。');
+  await expect(dialog.getByRole('note')).toHaveText('项目绑定的工作流 ghost 在此主机不可用。');
   await expect(lane).toHaveValue('');
   await dialog.getByRole('textbox', { name: '标题' }).fill('登记一个想法');
   await dialog.getByRole('textbox', { name: '目标' }).fill('先登记。');
@@ -3381,14 +3381,14 @@ test('别的主机停下的票在工单页写明主机、时间和原因；没�
   await page.getByRole('button', { name: '工单入口' }).click();
   await list(page).getByRole('button', { name: /#310/ }).click();
   const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
-  await expect(execution.getByText('这张工单 12-05 14:20 在主机 build-host-2 上停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
+  await expect(execution.getByText('这张工单 12-05 14:20 在主机 build-host-2 上停下，此主机没有它的执行步骤。', { exact: true })).toBeVisible();
   await expect(execution.locator('.run-stopped-note')).toHaveText('parked:env: disk is full');
   await expect(execution.getByText(/「继续 polyforge#310」.*「取消 polyforge#310」/)).toBeVisible();
   const own = (wi: string) => requests.filter(request => request === `GET /api/polyforge/work-items/${wi}?profile=public`).length;
   expect(own('wi_310')).toBeGreaterThan(0);
   if (process.env.CLIENT_SHOTS === '1') await page.screenshot({ path: test.info().outputPath('stopped-elsewhere-page.png'), animations: 'disabled' });
   await list(page).getByRole('button', { name: /#311/ }).click();
-  await expect(execution.getByText('本机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
+  await expect(execution.getByText('此主机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
   expect(own('wi_311')).toBe(0);
 });
 

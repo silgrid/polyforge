@@ -15,7 +15,9 @@ import './run-pane.css';
 import './run-view.css';
 import './step-flyout.css';
 
-const stateTone: Partial<Record<RunStepState, string>> = { running: 'green', done: 'green', stopped: 'amber', interrupted: 'amber' };
+const stateTone: Partial<Record<RunStepState, string>> = {
+  running: 'green', done: 'green', failed: 'red', stopped: 'amber', interrupted: 'amber',
+};
 
 export type StepFlyoutProps = {
   step: RunStepView;

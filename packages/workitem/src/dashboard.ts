@@ -186,7 +186,7 @@ export function createDashboardService({ source, cwd, builtin, now = Date.now, m
     const result = await source.status(at(profile));
     const ops = result instanceof PfRefusal ? undefined : record(result);
     if (!record(ops?.queue) || !Array.isArray(ops?.jobs)) {
-      return { failure: readFailure('本机运行状态', '读取运行状态', 'ops status', at(profile), readTimeoutMs, result, '运行队列（queue 与 jobs）') };
+      return { failure: readFailure('此主机运行状态', '读取运行状态', 'ops status', at(profile), readTimeoutMs, result, '运行队列（queue 与 jobs）') };
     }
     const seen = new Set<string>();
     const jobs = ops.jobs.flatMap(value => {

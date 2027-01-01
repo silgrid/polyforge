@@ -80,7 +80,7 @@ export function RunView(props: RunViewProps) {
     {props.takingOver
       ? <p className="run-taking-over" role="status">{props.takingOver === 'waiting' ? '排队中' : '正在启动'}</p>
       : props.parked ? <StoppedElsewhere profile={props.hub} wi={props.wi} />
-      : <p role="status">本机没有{isRunID(props.wi) ? ` ${props.wi} ` : '此工单的'}运行记录，没有可读的执行步骤。</p>}
+      : <p role="status">此主机没有{isRunID(props.wi) ? ` ${props.wi} ` : '此工单的'}运行记录，没有可读的执行步骤。</p>}
   </div>;
   return <RunBody {...props} asking={asking} onSession={setSession} snapshot={props.snapshot} />;
 }
@@ -197,8 +197,8 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
           {step.state === 'pending' ? <b>{stepWord(step) ?? stateText.pending}</b>
             : step.state === 'skipped' ? <b>{stateText.skipped}</b>
             : <>
-              {(step.state === 'stopped' || step.state === 'interrupted')
-                && <span className="run-step-state-text">{stateText[step.state]}</span>}
+              {(step.state === 'stopped' || step.state === 'interrupted' || step.state === 'failed')
+                && <span className="run-step-state-text" data-state={step.state}>{stateText[step.state]}</span>}
               <b>{step.word ?? duration ?? stateText[step.state]}</b>
               {meta && <span>{meta}</span>}
             </>}

@@ -2,7 +2,7 @@ import {
   isRunID, type FailReason, type LaneActionMeta, type RunState, type TaskRun, type TasksReply, type TrailRow,
 } from '@polyforge/contract';
 import { pendingAsk, workflowRunState } from '../engine/runs.ts';
-import { project, scriptEnd, type LedgerEntry, type Run, type StepEnded, type ToolDone } from '../model/run.ts';
+import { project, stepEndOutcome, type LedgerEntry, type Run, type StepEnded, type ToolDone } from '../model/run.ts';
 
 export type WorkflowLedgerSource = {
   list(): readonly Run[];
@@ -41,7 +41,6 @@ export type WorkflowTasksOptions = DescribeRunOptions & {
   sessionOf?(runId: string): string | undefined;
 };
 
-const interruptedCauses = new Set(['aborted', 'host_closing', 'station_restart']);
 const recentLimit = 14;
 
 function isStepEnd(change: LedgerEntry['change']): change is StepEnded | ToolDone {
@@ -51,29 +50,21 @@ function isStepEnd(change: LedgerEntry['change']): change is StepEnded | ToolDon
     || change.kind === 'tool.done';
 }
 
-function stopState(change: StepEnded | ToolDone): 'stopped' | 'broken' | undefined {
-  if (change.kind !== 'step.ended' && change.kind !== 'tool.done') return undefined;
-  if (change.cause === 'stopped') return 'stopped';
-  return change.cause !== undefined && interruptedCauses.has(change.cause) ? 'broken' : undefined;
-}
-
 function stepOutcome(
   change: StepEnded | ToolDone,
   session: string | undefined,
   reasonOf?: (session: string) => FailReason | undefined,
 ): { state: RunState; why?: FailReason } {
-  if (change.kind === 'step.overtime') return { state: 'failed', why: 'timeout' };
-  if (change.kind === 'tool.done' && change.cause === 'step.overtime') return { state: 'failed', why: 'timeout' };
-  const cut = stopState(change);
-  if (cut) return { state: cut };
-  if (change.kind === 'step.ended') {
-    const why = session ? reasonOf?.(session) : undefined;
-    return { state: 'failed', ...(why ? { why } : {}) };
+  switch (stepEndOutcome(change)) {
+    case 'timeout': return { state: 'failed', why: 'timeout' };
+    case 'stopped': return { state: 'stopped' };
+    case 'interrupted': return { state: 'broken' };
+    case 'failed': {
+      const why = change.kind === 'step.ended' && session ? reasonOf?.(session) : undefined;
+      return { state: 'failed', ...(why ? { why } : {}) };
+    }
+    case 'done': return { state: 'done' };
   }
-  if (change.kind === 'tool.done' && (change.cause !== undefined || scriptEnd(change)?.status === 'fail')) {
-    return { state: 'failed' };
-  }
-  return { state: 'done' };
 }
 
 function stepStateOf(state: TaskRun['state'], index: number, curIndex: number, ran: boolean): RunStepState {

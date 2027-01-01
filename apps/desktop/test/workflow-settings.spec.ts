@@ -249,10 +249,10 @@ test('settings of a workflow or step this host no longer has are listed below an
   const puts = settingsPuts(page);
   await openFlow(page, { lanes, settings: { workflows: {
     develop: { step: { build: { skip: true }, ghost: { skip: true } } }, gone: { agent: { note: '旧的' } } } } }, 'demo');
-  const gone = own(page).getByRole('list', { name: '本机不可用的设置', exact: true });
-  await expect(gone.getByRole('listitem')).toHaveText(['本机不可用：polyforge：gone']);
+  const gone = own(page).getByRole('list', { name: '此主机不可用的设置', exact: true });
+  await expect(gone.getByRole('listitem')).toHaveText(['此主机不可用：polyforge：gone']);
   await showFlow(page);
-  await expect(gone.getByRole('listitem')).toHaveText(['本机不可用：polyforge：develop/ghost', '本机不可用：polyforge：gone']);
+  await expect(gone.getByRole('listitem')).toHaveText(['此主机不可用：polyforge：develop/ghost', '此主机不可用：polyforge：gone']);
   const remove = async (name: string) => {
     await gone.getByRole('button', { name: `删除 ${name}`, exact: true }).click();
     await page.getByRole('dialog', { name: `删除 ${name} 的单独设置？`, exact: true }).getByRole('button', { name: '删除', exact: true }).click();
@@ -864,7 +864,7 @@ test('settings this host no longer has that cannot be deleted say why in the que
   fail = false;
   await ask.getByRole('button', { name: '删除', exact: true }).click();
   await expect(ask).toHaveCount(0);
-  await expect(own(page).getByRole('list', { name: '本机不可用的设置', exact: true })).toHaveCount(0);
+  await expect(own(page).getByRole('list', { name: '此主机不可用的设置', exact: true })).toHaveCount(0);
 });
 
 test('a project told to use no model of its own keeps saying so when its note changes', async ({ page }) => {

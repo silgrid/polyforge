@@ -90,6 +90,21 @@ export const busy = ({ tool, step }: Run, actions?: Readonly<Record<string, Lane
 export const scriptEnd = (change: LedgerEntry['change'] | undefined) =>
   change?.kind === 'tool.done' && change.tool === 'script' ? change.result as ScriptEnd | undefined : undefined;
 
+export type StepEndOutcome = 'done' | 'failed' | 'stopped' | 'interrupted' | 'timeout';
+
+const interruptedCauses = new Set(['aborted', 'host_closing', 'station_restart', 'script_error', 'no_result']);
+
+export function stepEndOutcome(change: StepEnded | ToolDone): StepEndOutcome {
+  if (change.kind === 'step.overtime') return 'timeout';
+  if (change.kind === 'tool.done' && change.cause === 'step.overtime') return 'timeout';
+  if (change.cause === 'stopped') return 'stopped';
+  if (change.cause !== undefined && interruptedCauses.has(change.cause)) return 'interrupted';
+  if (change.kind === 'step.ended') return 'failed';
+  if (change.kind === 'tool.done' && (change.cause !== undefined || scriptEnd(change)?.status === 'fail')) return 'failed';
+  if (change.kind === 'step.handed_off' && change.cause !== undefined) return 'interrupted';
+  return 'done';
+}
+
 export function runOpen(run: Run): boolean {
   return run.status === 'active' || (run.status === 'needs_owner' && !returnedToDraft(run));
 }

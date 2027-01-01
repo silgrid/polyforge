@@ -148,8 +148,8 @@ function UnavailableRow({ label, saving, onRemove }: { label: string; saving: bo
       setRemoving(false);
     } catch (failure) { setError(errorText(failure)); }
   }
-  return <li className="wf-own-gone-row" aria-label={`本机不可用：${label}`}>
-    <span>本机不可用：{label}</span>
+  return <li className="wf-own-gone-row" aria-label={`此主机不可用：${label}`}>
+    <span>此主机不可用：{label}</span>
     <RemoveButton label={`删除 ${label}`} disabled={saving} onClick={ask} />
     {removing && <ConfirmDialog danger busy={saving} confirmLabel="删除" title={`删除 ${label} 的单独设置？`}
       message={<><p>删除后用主机或工作流的默认值。</p>{error && <ErrorDetail className="wf-error">{error}</ErrorDetail>}</>}
@@ -325,7 +325,7 @@ export function WorkflowProjects({ name, header, models, lanes, settings, data }
               validate={value => value ? undefined : '请选择项目。'} />
           </AddRow>
         </>}
-        {gone.length > 0 && <SettingBlock><ul className="wf-own-gone" aria-label="本机不可用的设置">
+        {gone.length > 0 && <SettingBlock><ul className="wf-own-gone" aria-label="此主机不可用的设置">
           {gone.map(({ label, state, remove }) => <UnavailableRow key={label} label={label} saving={state.saving} onRemove={remove} />)}
         </ul></SettingBlock>}
       </div>}

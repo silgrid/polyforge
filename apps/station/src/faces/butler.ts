@@ -16,7 +16,7 @@ export function butlerPages(services: StationServices, state: string, handbook: 
   };
   function row(cell: unknown, project: unknown) {
     const driver = services.hubs.get(String(cell))?.projects.rows.get(String(project));
-    if (!driver) throw new HttpError(404, '这个项目没有映射到本机。');
+    if (!driver) throw new HttpError(404, '这个项目没有映射到此主机。');
     return driver;
   }
   function endedRows(cell: string, project: string, wanted?: string) {

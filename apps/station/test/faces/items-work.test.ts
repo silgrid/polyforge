@@ -946,9 +946,9 @@ test('the watch says why a work item has no steps here, from pf\'s real answers,
     ['queued, never claimed', { status: 'ready', bundle_name: 'develop' }, '还没有开始执行。'],
     ['queued registration ticket', { status: 'ready', bundle_name: null }, '登记工单只作记录，不会执行，没有执行步骤。'],
     ['wrapped registration ticket', { status: 'done', bundle_name: null }, '登记工单只作记录，不会执行，没有执行步骤。'],
-    ['canceled, no capsule', { status: 'canceled', bundle_name: 'develop' }, '工单已取消，本机没有它的执行记录。'],
+    ['canceled, no capsule', { status: 'canceled', bundle_name: 'develop' }, '工单已取消，此主机没有它的执行记录。'],
     ['queued, never claimed', { status: 'ready', bundle_name: 'session' }, '这张工单在会话里直接做，没有执行步骤。'],
-    ['wrapped, no capsule', { status: 'done', bundle_name: 'develop' }, '本机没有此工单的执行记录：它在其他机器上执行，或本机的记录已清理。'],
+    ['wrapped, no capsule', { status: 'done', bundle_name: 'develop' }, '此主机没有此工单的执行记录：它在其他机器上执行，或此主机的记录已清理。'],
   ];
   for (const [name, item, note] of cases) {
     await f.replies({ 'file show': { json: { ...row, ...item, content: '正文' } }, watch: { json: snapshot(name) } });
@@ -973,13 +973,13 @@ test('the watch names a run on another machine, a claim without steps yet and a 
   const f = await fixture(t);
   const bare = { work_item: wi, slug: row.slug, events: [], last_seq: 0 };
   const cases: [string, Record<string, unknown>, string][] = [
-    ['running elsewhere, no relay', { ...bare, known: false, hub_status: 'running' }, '此工单由其他机器执行，本机看不到它的执行步骤。'],
-    ['paused elsewhere', { ...bare, known: false, hub_status: 'paused' }, '此工单由其他机器执行，本机看不到它的执行步骤。'],
-    ['blocked elsewhere', { ...bare, known: false, hub_status: 'parked' }, '此工单由其他机器执行，本机看不到它的执行步骤。'],
-    ['in this daemon\'s submit queue', { ...bare, known: false, queued: true, hub_status: '' }, '工单已提交到本机，等待开始执行。'],
+    ['running elsewhere, no relay', { ...bare, known: false, hub_status: 'running' }, '此工单由其他机器执行，此主机看不到它的执行步骤。'],
+    ['paused elsewhere', { ...bare, known: false, hub_status: 'paused' }, '此工单由其他机器执行，此主机看不到它的执行步骤。'],
+    ['blocked elsewhere', { ...bare, known: false, hub_status: 'parked' }, '此工单由其他机器执行，此主机看不到它的执行步骤。'],
+    ['in this daemon\'s submit queue', { ...bare, known: false, queued: true, hub_status: '' }, '工单已提交到此主机，等待开始执行。'],
     ['claimed, no execution.json yet', { ...bare, known: true, job: { status: 'running' } }, '工单已开始执行，还没有步骤记录。'],
     ['holder stale (lock-only relay)', { ...bare, known: false, lock_only: true, progress_error: 'CORE-504', hub_status: 'running' },
-      '执行此工单的机器暂时没有回应（CORE-504），本机看不到它的执行步骤，请稍后刷新。'],
+      '执行此工单的机器暂时没有回应（CORE-504），此主机看不到它的执行步骤，请稍后刷新。'],
   ];
   for (const [name, answer, note] of cases) {
     await f.replies({ watch: { json: answer } });
@@ -989,7 +989,7 @@ test('the watch names a run on another machine, a claim without steps yet and a 
     execution: { workflow_status: 'running', current_step: 'review', steps: { build: { status: 'done' }, review: { status: 'in_progress' } } } } } });
   assert.deepEqual((await f.raw(prefix + watch)).body.status.steps.map((step: { name: string }) => step.name), ['build', 'review']);
   for (const [code, note] of [['CORE-410', '执行此工单的机器已从 AIHub 注销，看不到它的执行步骤（CORE-410）。'],
-    ['CORE-501', '执行此工单的机器不支持跨机查看，本机看不到它的执行步骤（CORE-501）。']]) {
+    ['CORE-501', '执行此工单的机器不支持跨机查看，此主机看不到它的执行步骤（CORE-501）。']]) {
     await f.replies({ watch: onExit(code, 'the holder machine m-other cannot answer') });
     assert.deepEqual((await f.raw(prefix + watch)).body, { status: null, note }, code);
   }
@@ -1301,7 +1301,7 @@ test('a conflicting or out-of-range transcript selection is refused without call
 test('the transcript degrades for a work item without a local capsule and refuses an unreadable or foreign one', async t => {
   const f = await fixture(t);
   await f.replies({ transcript: onExit('CORE-404', 'no capsule of wi_fixture1 on this machine') });
-  assert.deepEqual((await f.raw(transcript())).body, { transcript: null, unavailable: '本机无此工单的步骤记录' });
+  assert.deepEqual((await f.raw(transcript())).body, { transcript: null, unavailable: '此主机无此工单的步骤记录' });
   await f.replies({ transcript: { stdout: '{"work_item":"wi_other"}' } });
   assert.equal((await f.raw(transcript())).status, 503);
   await f.replies({ 'file show': { json: { ...row, project: 'other', slug: 'other#286' } } });

@@ -952,7 +952,7 @@ test('别的主机停下的票写明主机、时间、原因原文和接下来�
   await openPane(page, butler, 2);
   await cardOf(page, 'polyforge#491').click();
   const detail = conversation(page);
-  await expect(detail.getByText('这张工单 12-05 14:20 在主机 build-host-2 上停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
+  await expect(detail.getByText('这张工单 12-05 14:20 在主机 build-host-2 上停下，此主机没有它的执行步骤。', { exact: true })).toBeVisible();
   await expect(detail.getByText('停下的原因（原文）：', { exact: true })).toBeVisible();
   const reason = detail.locator('.run-stopped-note');
   expect(await reason.innerText()).toBe(note);
@@ -961,7 +961,7 @@ test('别的主机停下的票写明主机、时间、原因原文和接下来�
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
   await themes(page, 'stopped-elsewhere');
   await cardOf(page, 'polyforge#492').click();
-  await expect(detail.getByText('这张工单 12-05 14:20 停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
+  await expect(detail.getByText('这张工单 12-05 14:20 停下，此主机没有它的执行步骤。', { exact: true })).toBeVisible();
   await expect(detail.getByText('没有记下原因。', { exact: true })).toBeVisible();
   await expect(detail.getByText(/停下的原因/)).toHaveCount(0);
   await expect(detail.getByText(/「继续 polyforge#492」/)).toBeVisible();

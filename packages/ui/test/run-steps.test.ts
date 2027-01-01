@@ -164,6 +164,27 @@ test('an abnormally ended step splits manual stop from unexpected interruption u
     ['10:01:00', { kind: 'tool.done', tool: 'sync', cause: 'station_restart' }],
   ], '10:02:00', { steps: tools });
   assert.equal(toolInterrupted.steps[0]!.state, 'interrupted');
+  const scriptSteps: LaneStep[] = [{ id: 'verify', run: 'tool:script', script: 'scripts/verify.ts' }];
+  const scriptFailed = viewOf([
+    ['10:00:00', { kind: 'tool.started', tool: 'script', step: 'verify' }],
+    ['10:01:00', { kind: 'tool.done', tool: 'script', result: { status: 'fail', exit: 1, text: '测试未通过', fields: {}, log: 'a.log', output: '' } }],
+  ], '10:02:00', { steps: scriptSteps });
+  assert.equal(scriptFailed.steps[0]!.state, 'failed');
+  const scriptAsk = viewOf([
+    ['10:00:00', { kind: 'tool.started', tool: 'script', step: 'verify' }],
+    ['10:01:00', { kind: 'tool.done', tool: 'script', result: { status: 'ask', exit: 1, text: '用哪个？', fields: {}, log: 'a.log', output: '' } }],
+  ], '10:02:00', { steps: scriptSteps });
+  assert.equal(scriptAsk.steps[0]!.state, 'done');
+  const scriptError = viewOf([
+    ['10:00:00', { kind: 'tool.started', tool: 'script', step: 'verify' }],
+    ['10:01:00', { kind: 'tool.done', tool: 'script', cause: 'script_error', result: { status: 'fail', exit: 1, text: '未完成：脚本报错了', fields: {}, log: 'a.log', output: '' } }],
+  ], '10:02:00', { steps: scriptSteps });
+  assert.equal(scriptError.steps[0]!.state, 'interrupted');
+  const endedFailed = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', { kind: 'step.ended', session: 's1', cause: 'rate_limited' }],
+  ], '10:02:00');
+  assert.equal(endedFailed.steps[0]!.state, 'failed');
 });
 
 test('step budgets convert to milliseconds, concatenated units included', () => {
@@ -305,7 +326,7 @@ test('a second round that queued does not wait for itself once the ticket stops'
 test('each step state has one word and one icon, matching dashboard and session terms, and waiting shows !', () => {
   const states = Object.keys(stateText) as (keyof typeof stateText)[];
   assert.deepEqual(states.map(state => [state, stateText[state], stateIcon(state)]), [
-    ['pending', '未开始', ''], ['running', '运行中', ''], ['done', '已完成', '✓'], ['skipped', '已跳过', '–'], ['stopped', '已停止', '✕'], ['interrupted', '已中断', '✕'],
+    ['pending', '未开始', ''], ['running', '运行中', ''], ['done', '已完成', '✓'], ['failed', '失败', '✕'], ['skipped', '已跳过', '–'], ['stopped', '已停止', '✕'], ['interrupted', '已中断', '✕'],
   ]);
   assert.equal(stateIcon('running', true), '!');
   assert.deepEqual(
@@ -315,6 +336,10 @@ test('each step state has one word and one icon, matching dashboard and session 
   assert.deepEqual(
     [stateText.done, runStatusText({ state: 'done' }), startedStates.completed],
     ['已完成', '已完成', '已完成'],
+  );
+  assert.deepEqual(
+    [stateText.failed, runStatusText({ state: 'failed' }), startedStates.failed],
+    ['失败', '失败', '失败'],
   );
   assert.deepEqual(
     [stateText.stopped, runStatusText({ state: 'stopped' }), causeWords('stopped'), startedStates.stopped],

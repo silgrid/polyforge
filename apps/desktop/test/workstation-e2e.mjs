@@ -989,7 +989,7 @@ async function run() {
     const workDetail = page.getByRole('region', { name: '工单详情', exact: true });
     await check(workDetail).toContainText('验证工单详情来自主机。');
     await check(workDetail.getByRole('region', { name: '执行步骤', exact: true })
-      .getByText('本机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
+      .getByText('此主机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
     await check(workDetail.getByRole('region', { name: '步骤设置', exact: true })).toHaveCount(0);
     assert.deepEqual(hubs.unexpected, []);
     await page.getByRole('navigation', { name: '工作分类', exact: true }).getByRole('button', { name: '任务', exact: true }).click();

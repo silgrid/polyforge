@@ -54,8 +54,9 @@ function Steps({ snapshot, wi, profile, project, labels, models, renderStep, pho
       const waiting = step.id === waitingId, back = step.reworks > 0 && step.state !== 'done';
       const awake = step.state === 'running' && step.id !== view.running, waits = step.id === view.running && snapshot.members?.waits;
       const word = awake && step.word === '处理来信' ? '醒着' : waits ? `等 ${waits} 个子代理` : stepWord(step);
+      const endedBad = step.state === 'stopped' || step.state === 'interrupted' || step.state === 'failed';
       const note = waiting ? '等你' : awake || waits || step.word ? word : step.state === 'skipped' ? '跳过' : back ? `退回 ${step.reworks} 次`
-        : step.durationMs === undefined || step.state === 'stopped' || step.state === 'interrupted' ? word ?? stateText[step.state] : formatDuration(step.durationMs, true);
+        : step.durationMs === undefined || endedBad ? word ?? stateText[step.state] : formatDuration(step.durationMs, true);
       const name = labels.stepLabel(step.id);
       return <button key={step.id} type="button" className="run-step-tab" data-step={step.id} data-state={awake ? 'awake' : step.state} data-waiting={waiting ? 'owner' : undefined}
         aria-haspopup="dialog" aria-expanded={step.id === shown}
@@ -172,7 +173,8 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
               <div className="run-conv-bones" aria-hidden="true"><i /><i /><i /></div></>
             : sessionError ? <p className="run-error" role="alert">无法打开{name}的会话：{sessionError}</p>
             : row.waiting ? <p role="status">{row.waiting === 'waiting' ? '排队中' : '正在启动'}</p>
-            : known && !snapshot ? row.status === 'parked' ? <StoppedElsewhere profile={profile} wi={wi} /> : <p role="status">本机没有{run ? ` ${wi} ` : '此工单的'}运行记录，没有可读的执行步骤。</p>
+            : known && !snapshot ? row.status === 'parked' ? <StoppedElsewhere profile={profile} wi={wi} />
+              : <p role="status">此主机没有{run ? ` ${wi} ` : '此工单的'}运行记录，没有可读的执行步骤。</p>
             : <p className="run-muted">{name}的会话还没开始</p>}
           {!opening && <Asks asking={asking} />}{result}
         </div>}

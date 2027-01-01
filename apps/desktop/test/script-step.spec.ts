@@ -9,7 +9,7 @@ const cases = [
   { name: '跑成了', line: '构建第 1 轮已完成：整理了 3 条。', word: '已完成。', state: '已完成', event: { result: 'done', reason: '整理了 3 条' },
     done: { result: { status: 'done', exit: 0, text: '整理了 3 条', fields: { report: 'artifacts/week.md' }, log, output: '读到 3 条\n' } },
     shows: ['整理了 3 条', 'report artifacts/week.md', '读到 3 条'] },
-  { name: '说没做成', line: '构建第 1 轮失败：连不上仓库。', word: '失败。', state: '已完成', event: { result: 'fail', reason: '连不上仓库' },
+  { name: '说没做成', line: '构建第 1 轮失败：连不上仓库。', word: '失败。', state: '失败', event: { result: 'fail', reason: '连不上仓库' },
     done: { result: { status: 'fail', exit: 1, text: '连不上仓库', fields: { tried: '3' }, log, output: '第 3 次还是连不上\n' } },
     shows: ['连不上仓库', 'tried 3', '第 3 次还是连不上'] },
   { name: '停下来问', line: '构建第 1 轮停下来问：用哪个仓库？', word: '停下来问。', state: '已完成', event: { result: 'ask', reason: '用哪个仓库？' },
@@ -220,7 +220,7 @@ test('同一浮层从运行到结束保留已有记录与展开状态、重跑�
   finished = true;
   await broadcast(page);
   await finishStarted;
-  await expect(box.locator('.step-flyout-state')).toHaveText('已完成');
+  await expect(box.locator('.step-flyout-state')).toHaveText('失败');
   await expect(box).toContainText('失败。');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(1)).toHaveAttribute('open', '');
