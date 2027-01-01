@@ -25,7 +25,7 @@ function fixture(t) {
   for (const part of ['common', 'ticket']) put(`pf-artifact/workflows/_butler/${part}.md`, `book ${part}`);
   put('pf-artifact/workflows/develop/LANE.md', 'name: develop\n');
   put('pf-artifact/workflows/_shared/example', 'shared');
-  for (const skill of ['polyforge', 'output-format', 'lane-authoring', 'ticket-talk', 'polyforge-feedback', 'project-onboarding', 'agent-authoring', 'skill-authoring']) put(`pf-artifact/skills/${skill}/SKILL.md`, 'skill');
+  for (const skill of ['polyforge', 'lane-authoring', 'ticket-talk', 'agent-authoring', 'skill-authoring']) put(`pf-artifact/skills/${skill}/SKILL.md`, 'skill');
   put('web/index.html', '<html></html>');
   put('web/assets/test.js', 'void 0');
   put('hostop.mjs', 'export {};');
@@ -169,7 +169,7 @@ test('a built host package answers pf help <topic> from the station skills it ca
   const outside = mkdtempSync(join(tmpdir(), 'pf-outside-'));
   t.after(() => rmSync(outside, { recursive: true, force: true }));
   execFileSync('tar', ['-xf', archive, '-C', outside]);
-  for (const topic of ['agents', 'workflow-format', 'checks-format', 'agent-format']) {
+  for (const topic of ['agents', 'visual', 'onboard', 'workflow-format', 'checks-format', 'agent-format']) {
     const answer = spawnSync(join(outside, 'bin', 'pf'), ['help', topic], {
       cwd: outside, encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: outside },
     });

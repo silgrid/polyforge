@@ -8,8 +8,8 @@ import { engine, service, session, STATION_ENTRIES } from './build-station.mjs';
 const entryName = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const webAsset = /\.(?:avif|css|gif|ico|jpe?g|js|json|mjs|otf|png|svg|ttf|wasm|webp|woff2?)$/;
 const artifactSkills = Object.freeze([
-  'polyforge', 'output-format', 'lane-authoring', 'ticket-talk',
-  'polyforge-feedback', 'project-onboarding', 'agent-authoring', 'skill-authoring',
+  'polyforge', 'lane-authoring', 'ticket-talk',
+  'agent-authoring', 'skill-authoring',
 ]);
 export const PF_WRAPPER = '#!/bin/sh\n'
   + 'case $0 in /*/bin/pf) ;; *) echo "pf: run by an absolute path ending in /bin/pf, not $0" >&2; exit 70 ;; esac\n'
