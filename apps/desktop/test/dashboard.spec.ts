@@ -180,6 +180,35 @@ test('ticket drawer shows steps, switches between trail and duration, loads body
   await expect(dialog).toHaveCount(0);
 });
 
+test('drawer scrim stays transparent while hovering inside and outside the drawer, and closes on scrim click or Escape', async ({ page }) => {
+  await openDashboard(page);
+  await nav(page).getByRole('button', { name: /^用量/ }).click();
+  const bar = board(page).locator('section.tile[aria-label="每天用了多少"] g.zone [data-series="Claude Code"]').last();
+  await bar.click();
+
+  const dialog = page.getByRole('dialog');
+  const scrim = page.getByRole('button', { name: '关闭小窗', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(scrim).toBeVisible();
+  await expect(scrim).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
+  await scrim.hover({ position: { x: 200, y: 300 } });
+  await expect(scrim).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
+  const dialogBox = (await dialog.boundingBox())!;
+  await page.mouse.move(dialogBox.x + 40, dialogBox.y + 80);
+  await scrim.hover({ position: { x: 200, y: 300 } });
+  await expect(scrim).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
+  await scrim.click({ position: { x: 200, y: 300 } });
+  await expect(dialog).toHaveCount(0);
+
+  await bar.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
 test('stops polling while hidden and reads immediately when visible again', async ({ page }) => {
   await page.clock.install();
   const { requests } = await openDashboard(page);
