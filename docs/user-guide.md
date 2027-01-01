@@ -288,7 +288,7 @@ to any other.
   - When its model cannot be used, the next backup goes on without asking. When none is left it stops and says why; the
     next letter, timer or message of yours starts it again.
   - Sessions that another one starts with this agent are not on duty: each is a new one, as before.
-- **「只看」** is a read-only permission preset (used by 联络员 and available for any agent): the session cannot edit files but
+- **「只读」** is a read-only permission preset (used by 联络员 and available for any agent): the session cannot edit files but
   can run commands. A command can change files too, and nothing stops that.
 - **A change is for new sessions.** A session keeps the name and prompt it was
   opened with, also when the agent is changed or deleted. The settings can be

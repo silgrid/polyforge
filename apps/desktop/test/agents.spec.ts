@@ -38,9 +38,9 @@ test('an agent: its settings, its handover lines and the sharing change on its p
   await expect(detail(page).getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
   await expect(models(page)).toContainText(hosts);
   await expect(models(page).getByRole('combobox')).toHaveCount(0);
-  await expect(picked(page, '权限')).toHaveText('只看');
+  await expect(picked(page, '权限')).toHaveText('只读');
   await expect(detail(page).getByText(lookNote)).toBeVisible();
-  await expect(select(page, '权限').locator('option')).toHaveText([follow, '只看', '全部放行', '按需确认', '防误操作']);
+  await expect(select(page, '权限').locator('option')).toHaveText([follow, '只读', '全部放行', '按需确认', '防误操作']);
   await expect(select(page, '权限').locator('option:disabled')).toHaveCount(0);
 
   await select(page, '权限').selectOption('按需确认');
@@ -666,8 +666,8 @@ test('the settings stand beside the sessions, below them where there is no room,
   await button(page, '开始会话').click();
   await expect(page.getByRole('menu', { name: '在哪个项目干活？' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await select(page, '权限').selectOption('只看');
-  await expect(picked(page, '权限')).toHaveText('只看');
+  await select(page, '权限').selectOption('只读');
+  await expect(picked(page, '权限')).toHaveText('只读');
   expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
   await button(page, '返回列表').click();
   await expect(detail(page)).toHaveCount(0);

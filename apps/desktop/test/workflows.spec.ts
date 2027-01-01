@@ -763,7 +763,7 @@ test('the built-in AIHub goes by one name where 分析 picks a project', async (
   await page.goto(url);
   await list(page).getByRole('button', { name: /^team-review/ }).click();
   await detail(page).getByRole('button', { name: '分析' }).click();
-  await expect(analysisDialog(page, 'team-review').getByRole('combobox', { name: '项目' }).locator('option')).toHaveText(['内置 AIHub·notes', 'lab.web']);
+  await expect(analysisDialog(page, 'team-review').getByRole('combobox', { name: '项目' }).locator('option')).toHaveText(['内置·notes', 'lab.web']);
 });
 
 test('分析 opens with the latest analysis\'s own choices — all projects, its window, its version — and another project with its own or the defaults', async ({ page }, info) => {

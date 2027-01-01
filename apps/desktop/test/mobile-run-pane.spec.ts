@@ -101,7 +101,7 @@ test('手机上每个 AIHub 一个下拉：标签和每一行都点得准，不�
   await openPane(page, { ...hubWorld(), rows: hubRows(wide) }, [], wide);
   await toQueue(page);
   const cards = pane(page).getByRole('region', { name: '队列卡片' }), filter = filterOf(cards), tabs = await filter.getByRole('button').all();
-  await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering 5', 'lab 1', '内置 AIHub 0']);
+  await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering 5', 'lab 1', '内置 0']);
   for (const tab of tabs) await expectFinger(tab, { box: 30, reach: 38, font: '13px' });
   await expectTaps(tabs, 38);
   expect(new Set(await Promise.all(tabs.map(async tab => (await tab.boundingBox())!.y))).size).toBeLessThanOrEqual(2);

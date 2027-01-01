@@ -72,7 +72,7 @@ test('a project made in the built-in AIHub goes into a workspace from its own pa
   await shoot(page, testInfo, 'bound');
   await goToSettings(page, '工作空间');
   await showBindings(page);
-  await expect(workspaceDetail(page).getByRole('list', { name: '项目列表' }).getByRole('listitem', { name: 'my-notes' })).toContainText('内置 AIHub');
+  await expect(workspaceDetail(page).getByRole('list', { name: '项目列表' }).getByRole('listitem', { name: 'my-notes' })).toContainText('内置');
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
 });
 

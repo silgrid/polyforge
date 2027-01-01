@@ -651,7 +651,7 @@ function makeOutHub(now: number, since: number, options: DashboardFixtureOptions
 function makeOwnHub(now: number): DashboardHubFixture {
   return {
     id: 'own',
-    name: '内置 AIHub',
+    name: '内置',
     builtin: true,
     projects: ['个人笔记'],
     people: { me: '你' },

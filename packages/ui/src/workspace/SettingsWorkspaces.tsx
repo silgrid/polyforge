@@ -126,7 +126,7 @@ function WorkspaceProjects({ props, index, workspace, navigate }: {
       .map(({ name }) => {
         const taken = placeTaken(workspace, profile, name);
         return { value: JSON.stringify([profile, name]), disabled: !!taken,
-          label: `${name}（${cellLabel(index.cells, profile)}）${taken ? `，已有 ${cellLabel(index.cells, taken)} 的同名项目` : ''}` };
+          label: `${name}（${cellLabel(index.cells, profile)}）${taken ? `，已有 ${aihubName(index.cells, taken)} 的同名项目` : ''}` };
       }) : [];
   });
   const reading = open.some(({ profile }) => !read[profile]);

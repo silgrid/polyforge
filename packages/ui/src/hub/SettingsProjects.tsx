@@ -20,7 +20,7 @@ import { ProjectHandbook, projectTabs, ProjectSettingsTab, SettingsProblem } fro
 import { useProjectSettings } from '../kit/project-settings.ts';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
-import { cellLabel, cellName } from '../kit/aihub-label.ts';
+import { aihubName, cellName } from '../kit/aihub-label.ts';
 import type { SettingsProps } from '../models/settings-types.ts';
 
 const roleText: Record<ProjectRole, string> = { maintainer: '维护者', writer: '可写', viewer: '只读' };
@@ -124,7 +124,7 @@ function PlaceSelect({ props, profile, project, onMove }: { props: SettingsProps
   return <InlineSelect layout="bare" label={`${project} 的工作空间`} value={index && at} placeholder="未知"
     options={[{ value: '', label: '不用' }, ...spaces.map(space => {
       const taken = placeTaken(space, profile, project);
-      return { value: space.path, disabled: !!taken, label: taken ? `${space.name}（已有 ${cellLabel(index?.cells, taken)} 的同名项目）` : space.name };
+      return { value: space.path, disabled: !!taken, label: taken ? `${space.name}（已有 ${aihubName(index?.cells, taken)} 的同名项目）` : space.name };
     }), ...at && !spaces.some(space => space.path === at) ? [{ value: at, label: at }] : []]}
     onChange={index && props.onBindWorkspace && !placeProblem(index, profile) ? to => onMove(profile, project, to) : undefined} />;
 }

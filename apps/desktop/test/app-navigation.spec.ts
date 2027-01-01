@@ -1842,11 +1842,11 @@ test('the built-in AIHub goes by one name in the sidebar and where a new session
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }, { profile: 'lab', projects: ['web'] }] }, { path: '/fixture/alpha', name: 'alpha', bindings: [] }],
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1', builtin: 'unknown' }, { profile: 'lab', state: 'serving', configHash: 'sha-1' }] } } })).ok()).toBe(true);
   await signIn(page);
-  await expect(rail(page).getByText('内置 AIHub·polyforge lab·web', { exact: true })).toBeVisible();
+  await expect(rail(page).getByText('内置·polyforge lab·web', { exact: true })).toBeVisible();
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
   await split(page);
   await page.locator('.conversation-pane').nth(1).getByRole('button', { name: '新建会话', exact: true }).hover();
-  await expect(page.getByRole('menu', { name: '选择工作空间新建会话' }).getByRole('menuitem')).toHaveText(['work内置 AIHub·polyforge lab·web', 'alpha未配置项目']);
+  await expect(page.getByRole('menu', { name: '选择工作空间新建会话' }).getByRole('menuitem')).toHaveText(['work内置·polyforge lab·web', 'alpha未配置项目']);
 });
 
 test('opening the page reads /api/settings once', async ({ page }) => {
