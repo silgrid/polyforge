@@ -118,7 +118,7 @@ Only what the step's latest round brought counts.
 The butler starts a script or a registered background `tool:<name>` action with `pf agent start --role step`, as it starts a session,
 without `--model`; it takes one of the host's running slots, and its end wakes
 the butler as `tool.done` with `tool` naming the action (for scripts, `tool: script` and the `result`). While it runs
-no other step can be dispatched; non-exclusive actions leave awake steps running and letters wake the others, whereas exclusive actions (`alone: true`) stop awake steps and hold host upgrades. Ticket inline actions (`sync`, `publish`, `merge`) return directly and do not wake the butler again. A run in flight that uses a newly registered `run: tool:<name>` action cannot roll back to an older host version that does not recognize it — finish or stop the run before rolling back. The script's environment is a session step's without any
+no other step can be dispatched; non-exclusive actions leave awake steps running and letters wake the others, whereas exclusive actions (`alone: true`) stop awake steps and hold host upgrades. Ticket inline actions (`sync`, `publish`, `merge`) return directly and do not wake the butler again. A run in flight that uses a newly registered `run: tool:<name>` action or a script step cannot roll back to an older host version that does not recognize it — finish or stop the run before rolling back (runs using only session steps, `sync`/`publish`/`merge`, or `fields` can roll back directly). The script's environment is a session step's without any
 token, and `pf` refuses calls that carry `PF_WI_ID` and `PF_DAEMON_ID` without
 `PF_STEP_TOKEN` (`DAEMON-403`).
 

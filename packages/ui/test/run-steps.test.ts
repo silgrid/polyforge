@@ -173,10 +173,10 @@ test('a step started again without a rework is in its next round', () => {
     ['10:03:00', start('s1', 'build')], ['10:04:00', { kind: 'step.ended', session: 's1', cause: 'station_restart' }], ['10:05:00', start('s1', 'build')],
   ];
   const build = viewOf(rows, '10:06:00').steps[0]!, roundOf = turnRounds(trace(rows));
-  assert.deepEqual([build.round, build.reworks], [3, 0]);
+  assert.deepEqual([build.round, build.turn, build.reworks], [3, 4, 0]);
   assert.deepEqual(build.sessions.map(({ round, turn }) => [round, turn, roundOf('build', turn)]), [[1, 1, 1], [2, 3, 2], [3, 4, 3]]);
   const back = viewOf([...rows, ['10:06:00', end('s1')], ['10:07:00', { kind: 'decision', action: 'rework', target: 'build', why: '退回' }]], '10:08:00').steps[0]!;
-  assert.deepEqual([back.round, stepWord(back), back.sessions.length], [4, '等第 4 轮', 3]);
+  assert.deepEqual([back.round, back.turn, stepWord(back), back.sessions.length], [4, undefined, '等第 4 轮', 3]);
 });
 
 test('a woken step runs beside the current one and counts no round', () => {

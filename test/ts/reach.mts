@@ -112,6 +112,12 @@ hub = "default"
             params = { id: 'sample', runId: 'run_1' };
           } else if (row.path === '/api/automation-events') {
             body = {};
+          } else if (row.path === '/api/polyforge/runs/{wi}/script') {
+            body = {};
+            params = { wi: 'sample' };
+            query.set('hub', scope.hub);
+            query.set('project', scope.project);
+            query.set('step', 'work');
           } else if (row.path === '/event/send') {
             body = { id: 'fixture', title: 'fixture' };
           } else {

@@ -6,5 +6,6 @@ export { WorkflowCopyBanner, WorkflowCopyContent } from './copy-content.tsx';
 export { useWorkflowCopy } from './copy-state.ts';
 export {
   agentAccess, briefFiles, contentDiff, diffContent, isTicketLane, laneBody, laneBodyText, laneVersionName, pendingSave, piDefault,
-  runText, shortHash, stepBriefNote, stepHumanLabel, stepUsesSession, versionKeyLabel, versionText, type ContentDiff, type VersionRecord,
+  runText, shortHash, stepBriefNote, stepHumanLabel, stepUsesSession, versionKeyLabel, versionText, workflowHasScripts,
+  type ContentDiff, type VersionRecord,
 } from './model.ts';
