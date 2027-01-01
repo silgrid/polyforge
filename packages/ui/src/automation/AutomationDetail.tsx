@@ -1,46 +1,72 @@
-import { useId, useState } from 'react';
-import { errorText } from '@polyforge/contract';
+import { useId, useMemo, useState } from 'react';
+import { errorText, hasNews, onlineMark } from '@polyforge/contract';
 import type {
   Automation,
   AutomationChange,
+  AutomationDraft,
   AutomationExistingChoice,
   AutomationTrialEvent,
-  AutomationsReply,
+  ShareRow,
 } from '@polyforge/contract';
 import {
   absoluteTime,
   dateMinute,
   isCustom,
   lineCount,
+  readShareContent,
+  shareAuthor,
   useHighlightedCode,
   zonedDayMinute,
 } from '@polyforge/ui/kit/browser';
-import { Button, ErrorDetail, LibraryHead, toast, useClosed } from '@polyforge/ui/kit/components';
+import type { SharesState } from '@polyforge/ui/kit/browser';
+import {
+  Button,
+  ChoiceError,
+  ErrorDetail,
+  LibraryHead,
+  ShareUpdate,
+  toast,
+  useAction,
+  useClosed,
+  useVersions,
+  VersionDialog,
+  VersionHistory,
+  versionName,
+} from '@polyforge/ui/kit/components';
+import type { VersionAnswer } from '@polyforge/ui/kit/components';
 import '../kit/code-highlight.css';
-import { useAutomationDetail } from './api.ts';
+import { readAutomationVersions, useAutomationDetail } from './api.ts';
+import type { AutomationChangeResult } from './api.ts';
+import { automationDraftStore } from './draft/index.ts';
 import { ExistingEventsDialog, UntriedEnableDialog } from './AutomationEnableDialogs.tsx';
 import { AutomationEvents } from './AutomationEvents.tsx';
+import type { ActiveListenerInfo } from './AutomationEvents.tsx';
 import { AutomationRuns } from './AutomationRuns.tsx';
+import { AutomationTrialCard } from './AutomationTrialCard.tsx';
 import {
   automationTags,
-  automationVersionLabel,
+  automationVersionParts,
   existingEventsFromError,
   scheduleDetailText,
 } from './model.ts';
 
 type EnablePrompt =
   | { kind: 'existing'; events: AutomationTrialEvent[] }
-  | { kind: 'untried' };
-
-function scheduleZone(schedule: Automation['schedule']): string | undefined {
-  if ('zone' in schedule) return schedule.zone;
-  return undefined;
-}
+  | { kind: 'review'; untried: boolean; reviewScript: boolean };
 
 function nextTimeText(automation: Automation): string | undefined {
   if (automation.nextAt === undefined) return undefined;
-  const zone = scheduleZone(automation.schedule);
+  const zone = 'zone' in automation.schedule ? automation.schedule.zone : undefined;
   return zone ? zonedDayMinute(automation.nextAt, zone) : dateMinute(automation.nextAt);
+}
+
+function historyNoteOf(shares: SharesState | undefined): string {
+  const oldNotes = (shares?.hubs ?? [])
+    .filter(hub => hub.old || hub.error?.includes('还不支持自动化'))
+    .map(hub => hub.old ? `AIHub ${hub.hub} 版本过低，暂不支持公开。` : `${hub.hub}：${hub.error}。`);
+  return oldNotes.length > 0 && (shares?.readyHubs.length ?? 0) === 0
+    ? `切换版本后按新脚本运行。${oldNotes.join(' ')}`
+    : '切换版本后按新脚本运行。';
 }
 
 function ScriptCard({ script }: { script: string }) {
@@ -79,10 +105,7 @@ function PlanCard({ automation }: { automation: Automation }) {
   return <section className="automation-card automation-plan" aria-label="计划和 topic">
     <header><h2>计划和 topic</h2></header>
     <dl className="automation-facts">
-      <div>
-        <dt>执行计划</dt>
-        <dd>{scheduleDetailText(automation.schedule)}</dd>
-      </div>
+      <div><dt>执行计划</dt><dd>{scheduleDetailText(automation.schedule)}</dd></div>
       {nextLabel && <div>
         <dt>{nextHeading}</dt>
         <dd>
@@ -91,10 +114,7 @@ function PlanCard({ automation }: { automation: Automation }) {
           </time>
         </dd>
       </div>}
-      <div>
-        <dt>单次超时</dt>
-        <dd>{timeoutText}</dd>
-      </div>
+      <div><dt>单次超时</dt><dd>{timeoutText}</dd></div>
       {(automation.consecutiveFailures ?? 0) > 0 && <div>
         <dt>连续失败</dt>
         <dd className="automation-danger-text">{automation.consecutiveFailures} 次</dd>
@@ -110,37 +130,90 @@ function PlanCard({ automation }: { automation: Automation }) {
         </dd>
       </div>
     </dl>
-    <p className="automation-env-note">
-      脚本只带主机白名单环境变量，自定义环境变量不会传入；需登录的工具（如 gh、git）请使用本机已登录状态。
-    </p>
+    <p className="automation-env-note">脚本读不到你自己设的环境变量；gh、git 用这台主机上已登录的账号。</p>
   </section>;
+}
+
+function EnableDialogs({
+  live,
+  prompt,
+  author,
+  busy,
+  error,
+  canTrial,
+  onEnable,
+  onTrial,
+  onClose,
+}: {
+  live: Automation;
+  prompt?: EnablePrompt;
+  author?: string;
+  busy: boolean;
+  error?: string;
+  canTrial: boolean;
+  onEnable: (choice?: AutomationExistingChoice) => void;
+  onTrial: () => void;
+  onClose: () => void;
+}) {
+  if (!prompt) return null;
+  if (prompt.kind === 'existing') {
+    return <ExistingEventsDialog name={live.name} mode="enable" events={prompt.events} busy={busy} error={error}
+      onConfirm={onEnable} onClose={onClose} />;
+  }
+  return <UntriedEnableDialog automation={live} untried={prompt.untried} reviewScript={prompt.reviewScript}
+    author={author} busy={busy} error={error} onTrial={prompt.untried && canTrial ? onTrial : undefined}
+    onConfirm={() => onEnable()} onClose={onClose} />;
+}
+
+function draftDiffersFromLive(draft: AutomationDraft, live: Automation): boolean {
+  if (draft.problem || automationDraftStore.hasPending(draft.id)) return true;
+  const view = automationDraftStore.view(draft);
+  return view.script !== live.script || JSON.stringify(view.schedule) !== JSON.stringify(live.schedule);
 }
 
 export function AutomationDetail({
   automation,
+  draft,
   writing,
   writeRev,
+  shares,
+  agentNames,
+  activeListeners,
+  opening,
   change,
+  onReload,
+  onEdit,
   onDelete,
   onBack,
+  onOpenSession,
 }: {
   automation: Automation;
+  draft?: AutomationDraft;
   writing: boolean;
   writeRev: number;
-  change: (input: AutomationChange) => Promise<AutomationsReply>;
+  shares?: SharesState;
+  agentNames?: ReadonlyMap<string, string>;
+  activeListeners?: ReadonlyMap<string, ActiveListenerInfo>;
+  opening?: boolean;
+  change: (input: AutomationChange) => Promise<AutomationChangeResult>;
+  onReload: () => void;
+  onEdit: () => void;
   onDelete: () => void;
   onBack: () => void;
+  onOpenSession?: (sessionId: string) => void;
 }) {
   const closed = useClosed();
   const [toggleBusy, setToggleBusy] = useState(false);
   const [toggleError, setToggleError] = useState<string>();
   const [prompt, setPrompt] = useState<EnablePrompt>();
   const [promptError, setPromptError] = useState<string>();
+  const trialAction = useAction();
   const switchId = useId();
+  const refreshKey = `${writeRev}:${automation.version ?? ''}:${automation.origin?.hash ?? ''}:${automation.shared?.length ?? 0}`;
   const { detail, synced, error: detailError, reload: reloadDetail } = useAutomationDetail(
     automation.id,
-    writeRev,
-    Boolean(automation.running),
+    refreshKey,
+    Boolean(automation.running) || automation.trial?.status === 'running' || draft?.trial?.status === 'running',
   );
 
   const syncing = writeRev > 0 && !synced && !detailError;
@@ -148,8 +221,32 @@ export function AutomationDetail({
   const live = !synced ? automation : detail?.automation ?? automation;
   const runs = !synced ? automation.runs ?? detail?.runs ?? [] : detail?.runs ?? live.runs ?? [];
   const events = detail?.events ?? [];
-  const tags = automationTags(live);
-  const versionLabel = automationVersionLabel(live);
+  const liveTrial = live.trial;
+  const liveTrialRunning = liveTrial?.status === 'running';
+  const anyTrialRunning = liveTrialRunning || draft?.trial?.status === 'running' || trialAction.isBusy('start');
+  const hasDifferentDraft = Boolean(draft && draftDiffersFromLive(draft, live));
+  const enableBlockedByTrial = !live.enabled && anyTrialRunning;
+
+  const versionSubject = useMemo(
+    () => ({ id: live.id, name: live.name, builtin: false as const, version: live.version, origin: live.origin, shared: live.shared }),
+    [live.id, live.name, live.version, live.origin, live.shared],
+  );
+  const sendVersion = async (input: VersionAnswer) => {
+    try {
+      await change(input);
+    } catch (caught) {
+      if (closed.current) toast(`「${live.name}」保存失败：${errorText(caught)}`, { tone: 'error' });
+      throw caught;
+    }
+  };
+  const versions = useVersions(versionSubject, readAutomationVersions, sendVersion);
+  const shareRows: readonly ShareRow[] = shares?.rows ?? [];
+  const shareNews = hasNews('automation', live.origin, shareRows, live.shared);
+  const author = live.origin ? shareAuthor(live.origin, shares) : undefined;
+  const currentShared = versions.history?.versions.find(row => row.version === live.version)?.shared;
+  const published = onlineMark('automation', currentShared, live.id, shareRows).length > 0;
+  const tags = automationTags(live, { author, published, shareRows });
+  const versionLabel = live.version || live.origin ? versionName(versionSubject, live.version) : undefined;
 
   async function applyEnable(existing?: AutomationExistingChoice) {
     setToggleBusy(true);
@@ -187,33 +284,37 @@ export function AutomationDetail({
     }
   }
 
+  function startTrial() {
+    if (hasDifferentDraft) return;
+    setPrompt(undefined);
+    void trialAction.run(() => change({ action: 'trial', id: live.id }), { key: 'start' });
+  }
+
+  function stopTrial() {
+    void trialAction.run(() => change({ action: 'trial-stop', id: live.id }), { key: 'stop' });
+  }
+
   function handleSwitch(checked: boolean) {
-    if (busy) return;
+    if (busy || (checked && anyTrialRunning)) return;
     setToggleError(undefined);
     setPromptError(undefined);
     if (!checked) {
       void applyDisable();
       return;
     }
-    if (!live.trial) {
-      setPrompt({ kind: 'untried' });
+    const untried = !liveTrial;
+    const reviewScript = Boolean(live.origin && runs.length === 0 && !live.lastRun);
+    if (untried || reviewScript) {
+      setPrompt({ kind: 'review', untried, reviewScript });
       return;
     }
     void applyEnable();
   }
 
-  const enableControl = <label className="automation-switch-control" htmlFor={switchId}>
-    <input
-      id={switchId}
-      type="checkbox"
-      role="switch"
-      aria-label={`启用 ${live.name}`}
-      checked={live.enabled}
-      disabled={busy}
-      onChange={event => handleSwitch(event.target.checked)}
-    />
-    <span>{live.enabled ? '已启用' : '已停用'}</span>
-  </label>;
+  const refreshAll = () => {
+    onReload();
+    reloadDetail();
+  };
 
   return <section className="agents-detail" aria-label="自动化详情">
     <LibraryHead
@@ -223,9 +324,27 @@ export function AutomationDetail({
       face={<span className="agents-face" data-face={[...live.name][0]} data-own={isCustom(live) || undefined} aria-hidden="true" />}
       note={<>{live.origin ? `${live.origin.hub} · ` : ''}<code>{live.id}</code>{live.note && ` · ${live.note}`}</>}
       onBack={onBack}
-      use={enableControl}
+      use={<div className="automation-switch-wrap">
+        <label className="automation-switch-control" htmlFor={switchId}
+          title={enableBlockedByTrial ? '试跑进行中，结束后再启用' : undefined}>
+          <input id={switchId} type="checkbox" role="switch" aria-label={`启用 ${live.name}`}
+            checked={live.enabled} disabled={busy || enableBlockedByTrial}
+            onChange={event => handleSwitch(event.target.checked)} />
+          <span>{live.enabled ? '已启用' : '已停用'}</span>
+        </label>
+        {enableBlockedByTrial && <small className="automation-switch-hint" role="status">试跑进行中，结束后再启用</small>}
+      </div>}
+      onEdit={onEdit}
+      editBusy={opening}
+      extra={liveTrialRunning && !hasDifferentDraft
+        ? <Button kind="danger-outline" busy={trialAction.isBusy('stop')} onClick={stopTrial}>停止试跑</Button>
+        : <Button busy={trialAction.isBusy('start')} disabled={hasDifferentDraft || trialAction.busy}
+            title={hasDifferentDraft ? '有未保存的修改，到编辑页试跑' : undefined} onClick={startTrial}>试跑</Button>}
       onDelete={onDelete}
     />
+    {shareNews && shares && <ShareUpdate subject={versionSubject} news={shareNews} shares={shares}
+      versions={versions} onChanged={refreshAll} />}
+    {!versions.viewed && <ChoiceError versions={versions} />}
     {toggleError && <ErrorDetail className="desktop-form-error">{toggleError}</ErrorDetail>}
     {detailError && <div className="agents-error">
       <ErrorDetail className="desktop-form-error">{detailError}</ErrorDetail>
@@ -233,28 +352,32 @@ export function AutomationDetail({
     </div>}
     <div className="automation-cols">
       <div className="automation-main-col">
+        <AutomationTrialCard
+          trial={liveTrial}
+          error={trialAction.error}
+          notice={hasDifferentDraft && <div className="automation-trial-notice">
+            <span className="automation-inline-note">有未保存的修改，到编辑页试跑。</span>
+            <Button size="small" onClick={onEdit}>去编辑页</Button>
+          </div>}
+        />
         <ScriptCard key={live.id} script={live.script} />
         <AutomationRuns key={`${live.id}-runs`} automationId={live.id} runs={runs} />
-        <AutomationEvents events={events} />
+        <AutomationEvents events={events} agentNames={agentNames} activeListeners={activeListeners}
+          onOpenSession={onOpenSession} onRetrySuccess={reloadDetail} />
+        <VersionHistory subject={versionSubject} versions={versions} shares={shares} onShareChanged={refreshAll}
+          note={historyNoteOf(shares)} />
       </div>
       <aside className="automation-side-col">
         <PlanCard automation={live} />
       </aside>
     </div>
-    {prompt?.kind === 'existing' && <ExistingEventsDialog
-      automation={live}
-      events={prompt.events}
-      busy={toggleBusy}
-      error={promptError}
-      onConfirm={choice => void applyEnable(choice)}
-      onClose={() => { if (!toggleBusy) setPrompt(undefined); }}
-    />}
-    {prompt?.kind === 'untried' && <UntriedEnableDialog
-      automation={live}
-      busy={toggleBusy}
-      error={promptError}
-      onConfirm={() => void applyEnable()}
-      onClose={() => { if (!toggleBusy) setPrompt(undefined); }}
-    />}
+    <EnableDialogs live={live} prompt={prompt} author={author} busy={toggleBusy} error={promptError}
+      canTrial={!hasDifferentDraft} onEnable={choice => void applyEnable(choice)} onTrial={startTrial}
+      onClose={() => { if (!toggleBusy) setPrompt(undefined); }} />
+    <VersionDialog subject={versionSubject} versions={versions} parts={automationVersionParts} shareNews={shareNews} shares={shares}
+      readShareCompare={(news, signal) => readShareContent({
+        kind: 'automation', hub: news.hub, user: news.user_id, item: news.item, as: live.id,
+      }, signal).then(reply => reply.compare)}
+      onShareChanged={refreshAll} />
   </section>;
 }

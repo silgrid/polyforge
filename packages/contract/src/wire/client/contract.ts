@@ -308,6 +308,7 @@ type Operations = {
   changeAgent: [{ key: string; input: AgentChange }, AgentsReply];
   agentDraftSession: [{ key: string; draft: string }, Session];
   skillDraftSession: [{ key: string; skill: string }, Session];
+  automationDraftSession: [{ key: string; automation: string }, Session];
   butlerSession: [{ key: string; cell: string; project: string; wi: string }, Session];
   ensureWorkflowSession: [{ key: string; id: string }, Session];
   deleteSession: [{ key: string; id: string }, void];

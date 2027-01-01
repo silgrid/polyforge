@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead, type LaneVersionContentView, type LaneVersionView } from '@polyforge/contract';
 import { contentDiff, diffContent, isTicketLane, laneBody, laneVersionName, runText, shortHash } from '../index.ts';
-import { dateMinute, failedText, isLaneBuiltin, publishableHubs, shareAuthor, shareHistoryNote, type SharesState } from '@polyforge/ui/kit/browser';
+import { budgetText, dateMinute, failedText, isLaneBuiltin, publishableHubs, shareAuthor, shareHistoryNote, type SharesState } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown, useShareVersionDialogs } from '@polyforge/ui/kit/components';
 import { LaneFileList } from './lane-files.tsx';
 import { WorkflowAgent } from './workflow-agent.tsx';
@@ -167,7 +167,8 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
       <p className="wf-summary">{versionContent.header.summary}</p>
       {versionContent.header.steps.length > 0 && <ol className="wf-version-steps">{versionContent.header.steps.map(step => {
         const backText = step.back?.length ? ` · ${versionTicket ? '返工到' : '退回到'} ${step.back.join('、')}` : '';
-        return <li key={step.id}><code>{step.id}</code> · {runText(step)}{step.budget ? ` · ${step.budget}` : ''}{backText}</li>;
+        const budget = budgetText(step.budget);
+        return <li key={step.id}><code>{step.id}</code> · {runText(step)}{budget ? ` · ${budget}` : ''}{backText}</li>;
       })}</ol>}
       <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(versionContent.files)}/></div>
       <LaneFileList files={versionContent.files} />

@@ -2,10 +2,13 @@ import type {
   Automation,
   AutomationRunStatus,
   AutomationSchedule,
+  AutomationText,
   AutomationTrialEvent,
+  ShareRow,
 } from '@polyforge/contract';
 import { HostError, libraryTags, timerScheduleText } from '@polyforge/ui/kit/browser';
 import type { LibraryTag, LibraryTagTone } from '@polyforge/ui/kit/browser';
+import type { VersionParts } from '@polyforge/ui/kit/components';
 
 export function scheduleSummary(schedule: AutomationSchedule): string {
   if (schedule.kind === 'continuous') return '持续运行';
@@ -41,17 +44,46 @@ export function automationStatusTags(
   return [{ label: '已停用' }];
 }
 
-export function automationTags(row: Automation): LibraryTag[] {
+export function automationTags(
+  row: Automation,
+  share?: { author?: string; published?: boolean; shareRows?: readonly ShareRow[] },
+): LibraryTag[] {
   return libraryTags({
     builtin: false,
     origin: row.origin,
-    author: row.origin?.by,
+    author: share?.author ?? row.origin?.by,
     typeTags: [automationTypeTag(row.schedule)],
     modified: Boolean(row.origin && row.version),
     officialNews: Boolean(row.news),
+    shareKind: 'automation',
+    shareId: row.id,
+    shared: row.shared,
+    published: share?.published,
+    shareRows: share?.shareRows,
     statusTags: automationStatusTags(row),
   });
 }
+
+const partTitles: Record<string, string> = {
+  name: '名称',
+  note: '说明',
+  schedule: '执行计划',
+  topics: '会发的 topic',
+  timeoutMinutes: '单次超时',
+  script: '脚本',
+};
+
+export const automationVersionParts: VersionParts<AutomationText> = {
+  list: text => [
+    { part: 'name', text: text.name },
+    ...(text.note ? [{ part: 'note', text: text.note }] : []),
+    { part: 'schedule', text: scheduleDetailText(text.schedule) },
+    ...(text.topics.length > 0 ? [{ part: 'topics', text: text.topics.join('\n') }] : []),
+    ...(text.timeoutMinutes !== undefined ? [{ part: 'timeoutMinutes', text: `${text.timeoutMinutes} 分钟` }] : []),
+    { part: 'script', text: `\`\`\`ts\n${text.script}\n\`\`\`` },
+  ],
+  title: part => partTitles[part] ?? part,
+};
 
 export function automationVersionLabel(row: Pick<Automation, 'version' | 'origin'>): string | undefined {
   if (row.version) return row.version;
