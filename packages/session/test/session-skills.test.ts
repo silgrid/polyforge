@@ -402,6 +402,29 @@ test('no skill or help article cites a section of a skill by number', async () =
   }
 });
 
+test('output-format diagram guidance names visual blocks, theme variables, narrow layout, fixed chart height, and two examples', async () => {
+  const skill = await readFile(fileURLToPath(new URL('../../../skills/output-format/SKILL.md', import.meta.url)), 'utf8');
+  const start = skill.indexOf('## 图形输出');
+  assert.ok(start >= 0, 'output-format must have ## 图形输出 section');
+  const end = skill.indexOf('\n## ', start + 4);
+  const section = skill.slice(start, end >= 0 ? end : undefined);
+  for (const expected of [
+    '```visual',
+    '```svg',
+    '有趋势或对比的数据',
+    '--chart-0',
+    '--chart-4',
+    '--text',
+    '--surface',
+    '360',
+    '固定像素',
+    '底色、边框和左右留白',
+  ]) {
+    assert.ok(section.includes(expected), `diagram section missing ${expected}`);
+  }
+  assert.ok((section.match(/```visual/g) ?? []).length >= 2, 'diagram section must include flow and bar chart visual examples');
+});
+
 test('every skill under skills/ is listed in the runtime, skills page, packaging, build, release and test-fixture lists', async () => {
   const repo = fileURLToPath(new URL('../../../', import.meta.url));
   const read = (rel: string) => readFile(join(repo, rel), 'utf8');

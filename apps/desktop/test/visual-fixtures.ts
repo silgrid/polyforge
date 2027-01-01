@@ -16,7 +16,7 @@ export const flowVisual = `<style>
 details{margin-top:8px;padding:8px 12px;border:1px solid var(--line-solid);border-radius:var(--r8);background:var(--sub);font-size:12px}
 summary{cursor:pointer;font-weight:500}
 details p{margin:6px 0 0;color:var(--muted)}
-@container (max-width:480px){.steps{grid-template-columns:minmax(0,1fr)}}
+@container (max-width:420px){.steps{grid-template-columns:minmax(0,1fr)}}
 </style>
 <div class="flow">
   <div class="steps">
@@ -27,7 +27,7 @@ details p{margin:6px 0 0;color:var(--muted)}
   </div>
   <svg class="arrow" viewBox="0 0 600 34" fill="none">
     <defs>
-      <linearGradient id="flow-grad" x1="0" y1="0" x2="1" y2="0">
+      <linearGradient id="flow-grad" gradientUnits="userSpaceOnUse" x1="24" y1="17" x2="572" y2="17">
         <stop offset="0%" stop-color="var(--chart-1)"/>
         <stop offset="100%" stop-color="var(--chart-3)"/>
       </linearGradient>
@@ -54,7 +54,7 @@ export const compareVisual = `<style>
 .card p{margin:0 0 8px;color:var(--muted);font-size:12px}
 .card ul{margin:0;padding-left:16px;font-size:12px}
 .card li+li{margin-top:3px}
-@container (max-width:480px){.cols{grid-template-columns:minmax(0,1fr)}}
+@container (max-width:420px){.cols{grid-template-columns:minmax(0,1fr)}}
 </style>
 <div class="cmp">
   <div class="cols">
