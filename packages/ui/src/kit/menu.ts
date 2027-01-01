@@ -107,22 +107,24 @@ export function placePopover(popup: HTMLElement, anchor: Element, { within, gap,
   return followPopover(popup, [anchor, popup, within], place);
 }
 
-export function placePopoverRight(popup: HTMLElement, anchor: Element, { gap, maxWidth, maxHeight = Infinity }: {
-  gap: number; maxWidth: number; maxHeight?: number;
-}) {
-  const place = () => {
-    const at = anchor.getBoundingClientRect();
-    const right = window.innerWidth - margin;
-    const bottom = window.innerHeight - margin;
-    const width = Math.max(0, Math.min(maxWidth, right - margin));
-    popup.style.width = `${width}px`;
-    popup.style.maxHeight = `${Math.max(0, Math.min(maxHeight, bottom - margin))}px`;
-    const { offsetWidth, offsetHeight } = popup;
-    const fitsRight = right - (at.right + gap) >= offsetWidth;
-    const left = fitsRight ? at.right + gap : Math.max(margin, right - offsetWidth);
-    const top = Math.max(margin, Math.min(at.top - margin, bottom - offsetHeight));
-    popup.style.left = `${Math.round(left)}px`;
-    popup.style.top = `${Math.round(top)}px`;
-  };
+type PopoverRightOptions = { gap: number; maxWidth: number; maxHeight?: number };
+
+export function positionPopoverRight(popup: HTMLElement, anchor: Element, { gap, maxWidth, maxHeight = Infinity }: PopoverRightOptions) {
+  const at = anchor.getBoundingClientRect();
+  const right = window.innerWidth - margin;
+  const bottom = window.innerHeight - margin;
+  const width = Math.max(0, Math.min(maxWidth, right - margin));
+  popup.style.width = `${width}px`;
+  popup.style.maxHeight = `${Math.max(0, Math.min(maxHeight, bottom - margin))}px`;
+  const { offsetWidth, offsetHeight } = popup;
+  const fitsRight = right - (at.right + gap) >= offsetWidth;
+  const left = fitsRight ? at.right + gap : Math.max(margin, right - offsetWidth);
+  const top = Math.max(margin, Math.min(at.top - margin, bottom - offsetHeight));
+  popup.style.left = `${Math.round(left)}px`;
+  popup.style.top = `${Math.round(top)}px`;
+}
+
+export function placePopoverRight(popup: HTMLElement, anchor: Element, options: PopoverRightOptions) {
+  const place = () => positionPopoverRight(popup, anchor, options);
   return followPopover(popup, [anchor, popup], place);
 }

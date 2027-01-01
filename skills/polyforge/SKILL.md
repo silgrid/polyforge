@@ -1,6 +1,6 @@
 ---
 name: polyforge
-description: "Harness intent-routing skill. Maps natural language to 19 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, resume, wrap, override, ops, msg, workflow, fleet, event), the machine verbs doctor, version, help, extensions (`pf help extensions`) and follow-up ledger (`followup.md`); data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). Only when the owner says 不走工作流/你直接改: still a ticket, `pf submit --session`, done here. It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
+description: "Harness intent-routing skill. Maps natural language to 19 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, resume, wrap, override, ops, msg, workflow, fleet, event), feedback (反馈 Polyforge 的问题), repo checks (给仓库配检查), doctor, version, help, extensions (`pf help extensions`) and follow-up ledger (`followup.md`); data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — never hand-execute (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket, else file one). Only when the owner says 不走工作流/你直接改: still a ticket, `pf submit --session`, done here. Never parses or executes a workflow, touches the execution scene, or saves state."
 license: PolyForm-Noncommercial-1.0.0
 compatibility:
   harnesses: [pi, claude, antigravity, codex]
@@ -41,7 +41,7 @@ When filing a second ticket in the same area, 同一区域（同一组文件或�
 ## Install surface
 
 This skill ships in the host Bundle (`station/skills/polyforge`, beside the
-output-format, lane-authoring, ticket-talk, polyforge-feedback, project-onboarding, agent-authoring and skill-authoring skills), and the station links it into the host's harnesses —
+lane-authoring, ticket-talk, agent-authoring, skill-authoring and automation-authoring skills), and the station links it into the host's harnesses —
 Claude Code's `~/.claude/skills/polyforge`, pi's
 `~/.pi/agent/skills/polyforge` and `~/.agents/skills/polyforge` of Antigravity and Codex —
 zero copying. Antigravity supports interactive sessions, Steps and the butler;
@@ -117,10 +117,12 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | have Pi review this / get the review agent to look at it / let Codex run the tests / hand this to another agent / ask that reviewer again / stop that reviewer / 让 Pi 看一下这次改动 / 叫代码审查查一遍 / 换 Codex 跑一遍测试 / 派个智能体去查 / 再问问刚才那个审查 / 叫停刚才那个审查 | `verbs/agents.md` (「Having another agent do it」: `pf agent start --agent`, `pf agent stop`; which: 「Which agents a session may start」 below; code meant to be merged goes through a ticket's workflow, and to `coder` only for a ticket this session has claimed, also when it is named) | daemon |
 | agent mailbox / 给启动智能体或会话发消息 / 找谁的 AI / 这件事办完了 | `verbs/agents.md` (`pf agent list`), `verbs/message.md` (`done` by the agent that started the matter) | daemon |
 | what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |
-| report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 我的反馈在哪 | `skills/polyforge-feedback/SKILL.md` | session |
-| onboard this project / set up its checks / why does every ticket run all the checks / 接入这个项目 / 给这个仓库配检查 / 为什么每张票都跑全部检查 | `skills/project-onboarding/SKILL.md` | session |
+| report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 我的反馈在哪 | `verbs/feedback.md` (`pf help feedback --full`) | session |
+| onboard this project / set up its checks / why does every ticket run all the checks / 接入这个项目 / 给这个仓库配检查 / 为什么每张票都跑全部检查 | `verbs/onboard.md` (`pf help onboard`) | session |
+| draw a diagram or chart in the reply / 画图 / 画流程图 / 画柱状图 | `verbs/visual.md` (`pf help visual`) | session |
 | create an agent / turn this into an agent / edit my agent / 帮我建个智能体 / 把刚才这套做法存成智能体 / 改一下我的智能体 | `skills/agent-authoring/SKILL.md` | session |
 | create a skill / write a skill / turn this into a skill / edit my skill / 帮我建个技能 / 写一个技能 / 把刚才这套做法存成技能 / 改一下这个技能 | `skills/skill-authoring/SKILL.md` | session |
+| create an automation / write an automation / edit my automation / 帮我写个自动化 / 建一个自动化任务 / 有新 PR 时自动叫智能体 / 改一下这个自动化脚本 | `skills/automation-authoring/SKILL.md` | session |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/workflow.md` (`pf workflow validate`) | CLI |
 | try a workflow out / dry-run a workflow / 试跑工作流 / 这条工作流走得通吗 | `verbs/workflow.md` (`pf workflow trial`) | CLI |
