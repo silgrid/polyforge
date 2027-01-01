@@ -30,7 +30,7 @@ export function SettingsSlack({ profile, admin }: { profile: string; admin: bool
       {admin && <Workspace profile={profile} slack={slack} onChanged={() => { setCode(undefined); refresh(); }} />}
       {admin || slack.online || !slack.reason
         ? <MyAccount profile={profile} bound={slack.bound} code={code} onCode={setCode} onUnbound={() => { setCode(undefined); refresh(); }} />
-        : <SettingBlock><p className="pf-settings-muted" role="note">Slack 暂时连不上，找管理员。</p></SettingBlock>}
+        : <SettingBlock><p className="pf-settings-muted" role="note">Slack 暂时无法连接，请联系管理员。</p></SettingBlock>}
     </>}
   </SettingsSection>;
 }
@@ -63,7 +63,7 @@ function Workspace({ profile, slack, onChanged }: { profile: string; slack: Slac
   return <>
     <SettingRow label={<span>工作区</span>} error={slack.reason}>
       <span className="pf-set-value">{slack.workspace}</span>
-      <StatusBadge {...slack.online ? { label: '已连接', tone: 'green' } : slack.reason ? { label: '连不上', tone: 'red' } : { label: '正在连接' }} />
+      <StatusBadge {...slack.online ? { label: '已连接', tone: 'green' } : slack.reason ? { label: '无法连接', tone: 'red' } : { label: '正在连接' }} />
       <Button size="small" disabled={replacing} onClick={() => setReplacing(true)}>更换 Token</Button>
       <Button size="small" onClick={() => confirm.ask(true)}>断开</Button>
     </SettingRow>

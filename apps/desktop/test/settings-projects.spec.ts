@@ -470,7 +470,7 @@ test('overview maximum concurrency saves through the project write route', async
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/settings/projects') patches.push(request.postDataJSON());
   });
-  const concurrency = detail(page).getByRole('textbox', { name: '同时跑的工单', exact: true });
+  const concurrency = detail(page).getByRole('textbox', { name: '同时运行的工单', exact: true });
   await expect(concurrency).toHaveValue('4');
   await concurrency.fill('6');
   await concurrency.press('Enter');
@@ -731,12 +731,12 @@ test('each part of a project says whether it is this host\'s or the project\'s',
   await pickProject(page, 'polyforge');
   const [host, shared] = [scope(page, '仅此主机'), scope(page, '项目共用')];
   const tab = (name: string) => settingsTab(page, name).click();
-  await expect(host).toContainText('别的主机各设各的');
+  await expect(host).toContainText('其他主机各设各的');
   await expect(host.getByRole('combobox', { name: 'polyforge 的工作空间', exact: true })).toBeVisible();
   await expect(host.getByRole('combobox', { name: '默认工作流', exact: true })).toBeVisible();
-  await expect(host.getByRole('textbox', { name: '同时跑的工单', exact: true })).toHaveCount(0);
+  await expect(host.getByRole('textbox', { name: '同时运行的工单', exact: true })).toHaveCount(0);
   await expect(shared).toContainText('改了对所有成员和主机生效');
-  await expect(shared.getByRole('textbox', { name: '同时跑的工单', exact: true })).toBeVisible();
+  await expect(shared.getByRole('textbox', { name: '同时运行的工单', exact: true })).toBeVisible();
   await expect(shared.getByText('项目手册', { exact: true })).toBeVisible();
   await expect(shared.getByRole('region', { name: '仓库', exact: true })).toBeVisible();
   await tab('记忆');
@@ -753,7 +753,7 @@ test('a plain member changes this host\'s settings and only reads the shared one
   await pickProject(page, 'workbench');
   const note = scope(page, '项目共用').locator('.pf-project-readonly');
   await expect(note).toHaveText('只读：需要维护者（maintainer）权限才能修改项目设置。');
-  await expect(detail(page).getByRole('textbox', { name: '同时跑的工单', exact: true })).toHaveAttribute('readonly', '');
+  await expect(detail(page).getByRole('textbox', { name: '同时运行的工单', exact: true })).toHaveAttribute('readonly', '');
   await expect(detail(page).getByRole('button', { name: '添加仓库' })).toHaveCount(0);
   await detail(page).getByRole('combobox', { name: '默认工作流', exact: true }).selectOption('develop');
   await settingsTab(page, '记忆').click();
@@ -849,7 +849,7 @@ test('a settings file that is no JSON says why and where; it is read again once 
   await page.route('**/api/projects/default/polyforge/settings', route => route.fulfill({ status: 414, json: { error: reason, code: 'DAEMON-414' } }), { times: 1 });
   await pickProject(page, 'polyforge');
   await expect(scope(page, '仅此主机')).toContainText(reason);
-  await expect(scope(page, '项目共用').getByRole('textbox', { name: '同时跑的工单', exact: true })).toBeVisible();
+  await expect(scope(page, '项目共用').getByRole('textbox', { name: '同时运行的工单', exact: true })).toBeVisible();
   await scope(page, '仅此主机').getByRole('button', { name: '重试', exact: true }).click();
   await expect(detail(page).getByRole('combobox', { name: '默认工作流', exact: true })).toBeVisible();
 });

@@ -160,7 +160,7 @@ test('an agent runs on Codex too: its session offers it, and its page takes the 
   await expect(page.getByRole('listbox', { name: '选择 Harness', exact: true }).getByRole('option')).toHaveText(['pi', 'Claude Code', 'antigravity', 'Codex']);
 });
 
-const contextNote = '只管这台主机上新开或重启的 Codex 会话，不改你自己的 ~/.codex/config.toml；工单步骤和启动智能体不跟。实际上限因模型而异。对话越长，可能消耗更多额度。';
+const contextNote = '只管此主机上新开或重启的 Codex 会话，不改你自己的 ~/.codex/config.toml；工单步骤和启动智能体不跟。实际上限因模型而异。对话越长，可能消耗更多额度。';
 
 test('the context limit of Codex is its default until it is set to the largest; Claude Code has none', async ({ page }) => {
   await reset(page, { harnesses: installed });

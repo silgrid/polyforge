@@ -277,7 +277,7 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const piKeys = harness === 'pi' && <PiAuthorizations authorizations={props.piAuthorizations} loading={modelRead?.loading || (!phone && authRows.length > 0)}
     onUpdate={!disabled ? setProviderKey : undefined} />;
   const addKey = harness === 'pi' && <AddProviderKey disabled={disabled} authorizations={props.piAuthorizations} onSave={setProviderKey} />;
-  const addGateway = hasGateway ? <p className="pf-set-row pf-settings-muted">API 网关只支持一个，要换就改现有的，或先删掉它。</p> : addConnectionForm;
+  const addGateway = hasGateway ? <p className="pf-set-row pf-settings-muted">API 网关只支持一个，要换请修改现有的，或先删除它。</p> : addConnectionForm;
   const connections = (use?: ConnectionUse, addAccount?: ReactNode) => phone ? <>
     {piKeys}{addKey && <SettingBlock>{addKey}</SettingBlock>}
     {connectionCards(use).map(card => <SettingBlock key={card.key}>{card}</SettingBlock>)}
@@ -559,7 +559,7 @@ function HarnessDefaults({ values, disabled, onChange }: {
         <InlineSelect layout="bare" label={contextLabel} value={values.context} options={contextOptions} disabled={disabled}
           onChange={onChange && (value => onChange({ harness: values.harness, field: 'context', value }))} />
       </SettingRow>
-      <SettingBlock><p className="pf-settings-muted" role="note">只管这台主机上新开或重启的 Codex 会话，不改你自己的 ~/.codex/config.toml；工单步骤和启动智能体不跟。实际上限因模型而异。对话越长，可能消耗更多额度。</p></SettingBlock>
+      <SettingBlock><p className="pf-settings-muted" role="note">只管此主机上新开或重启的 Codex 会话，不改你自己的 ~/.codex/config.toml；工单步骤和启动智能体不跟。实际上限因模型而异。对话越长，可能消耗更多额度。</p></SettingBlock>
     </>}
   </>;
 }

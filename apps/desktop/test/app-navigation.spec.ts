@@ -121,7 +121,7 @@ test('Shell toolbar opens and closes the terminal panel for the active workstati
   await expect(shell.getByRole('tab', { name: /^终端 1/ })).toHaveAttribute('title', / · 工作空间根目录 · 运行中$/);
   await shell.locator('summary[aria-label="新建终端的位置"]').click();
   await expect(shell.getByRole('menuitem', { name: '在会话目录新建终端', exact: true })).toHaveAttribute('title', '/fixture/work');
-  await shell.getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true }).click();
+  await shell.getByRole('button', { name: '收起终端（进程继续运行）', exact: true }).click();
   await expect(term).toHaveAttribute('aria-expanded', 'false');
   await expect(shell).toBeHidden();
 });
@@ -1399,7 +1399,7 @@ test('a ticket\'s talk offers only its project\'s main sessions, and says why th
   await expect(chatDialog(page).getByText('项目 fresh 的工作空间里还没有会话，可以新建一个。')).toBeVisible();
   await page.keyboard.press('Escape');
   await startChat(page, 'gone#1');
-  await expect(chatDialog(page).getByText('项目 gone 还没有绑定到这台主机在用的工作空间，所以没有它的会话。')).toBeVisible();
+  await expect(chatDialog(page).getByText('项目 gone 尚未绑定到此主机在用的工作空间，暂无会话。')).toBeVisible();
 });
 
 test('a talk in an existing session goes after its draft, once, the cursor at its end, and nothing is sent', async ({ page, request }) => {

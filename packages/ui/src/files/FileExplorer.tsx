@@ -33,7 +33,7 @@ type Icon = ComponentType<{ name: 'chevron' | 'close' | 'refresh' }>;
 type Located = { place: FilesWorkspace; path: string };
 
 const tree = '';
-const gone = '这个文件所在的目录已经不在这台主机上。';
+const gone = '这个文件所在的目录已经不在此主机上。';
 
 // Inline: the CSP's img-src refuses an icon set served by URL.
 const fileIconPaths: Record<FileIconName | 'folder', string> = {
@@ -538,7 +538,7 @@ export function FileExplorer({ places, roots, unread, session, hidden, icon: Ico
     closeIcon={<Icon name="close" />} onSelect={id => onTabsChange({ paths: open.paths, active: id })} onClose={closeFile}
     actions={actions} collapseLabel="关闭文件栏" onCollapse={onClose} />;
   const reading = `${revision}:${session?.id ?? ''}`;
-  const note = unread ?? (roots.length ? undefined : '这台主机还没有工作空间。');
+  const note = unread ?? (roots.length ? undefined : '此主机暂无工作空间。');
   const editingIn = editing && rootOf(editing.mode === 'create' ? editing.parent : editing.path);
   const treeNav = <nav className="file-explorer-tree" aria-label="项目文件树">
     {note ? <p className="file-explorer-note" role="status">{note}</p> : <ul className="file-explorer-list" role="list">

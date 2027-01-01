@@ -201,8 +201,8 @@ function HubConnection({ props, cell, builtin, readOnly, connected, opened, onRe
 
 function HubLimit({ cell, onSave }: { cell: SettingsCell; onSave: SettingsViewProps['onSetCellLimit'] }) {
   const { limit } = cell;
-  return <SettingRow label="同时跑的工单">
-    <InlineField layout="bare" label="同时跑的工单" value={limit ? String(limit) : ''} placeholder={limit === undefined ? '未知' : '跟随主机'} inputMode="numeric"
+  return <SettingRow label="同时运行的工单">
+    <InlineField layout="bare" label="同时运行的工单" value={limit ? String(limit) : ''} placeholder={limit === undefined ? '未知' : '跟随主机'} inputMode="numeric"
       onSave={onSave && limit !== undefined ? async value => {
         if (Number(value) !== limit) await onSave({ id: cell.id, limit: Number(value), expected: limit });
       } : undefined}

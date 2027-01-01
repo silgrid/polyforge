@@ -241,7 +241,7 @@ function NodeMark({
 }) {
   const isLit = lit ? lit.has(node.id) : null;
   const unit = nodeUnit(node);
-  const rows: ChartTipRow[] = unrecorded ? [] : [{ tone: 'c1', label: node.kind === 'agent' ? '跑了' : '派了', value: unit }];
+  const rows: ChartTipRow[] = unrecorded ? [] : [{ tone: 'c1', label: node.kind === 'agent' ? '运行' : '派发', value: unit }];
   if (node.live > 0) {
     rows.push({ tone: 'c1', label: '运行中', value: `${node.live} 个` });
   }

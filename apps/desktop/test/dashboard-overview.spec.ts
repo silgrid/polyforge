@@ -244,7 +244,7 @@ test('updates counts, deltas, daily done table, concurrency peak, and waiting as
   expect(await sumDoneColumn()).toBe(expectedCounts(fixture, '30d', '').done);
   await doneTile.getByRole('button', { name: '看图' }).click();
 
-  const concurrencyTile = board(page).locator('section[aria-label="今天同时在跑几个"]');
+  const concurrencyTile = board(page).locator('section[aria-label="今天同时运行数"]');
   await expect(concurrencyTile).toContainText('最多 5 个');
 
   for (const [filterValue, wantWaiting] of [['hub:team', 1], ['team/商城前端', 1], ['out/会员小程序', 0], ['', 1]] as const) {
@@ -303,7 +303,7 @@ test('shows 不含某 AIHub on partial outage, — on total outage or local erro
   await expect(figures(page).locator('.ov-figure').nth(2)).toContainText('读取失败');
   await expect(board(page).locator('section[aria-label="谁在和谁配合"]')).toContainText('重试');
   await expect(board(page).locator('section[aria-label="每天完成"]')).toContainText('重试');
-  await expect(board(page).locator('section[aria-label="今天同时在跑几个"]')).toContainText('重试');
+  await expect(board(page).locator('section[aria-label="今天同时运行数"]')).toContainText('重试');
 });
 
 test('outgoing links follow navigation conventions: timer alert clears project to tasks, done and active go to mine tickets, graph node goes to mine links', async ({ page }) => {

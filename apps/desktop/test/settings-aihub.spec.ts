@@ -112,7 +112,7 @@ test('running: the built-in AIHub is first with its details; no token or remove,
   await expect(rows.nth(1)).toContainText('public');
   await expect(detail(page).getByRole('heading', { name: /^内置/ })).toBeVisible();
   await expect(fact(page, '地址')).toHaveText('仅主机内部');
-  await expect(detail(page).getByRole('textbox', { name: '同时跑的工单', exact: true })).toBeVisible();
+  await expect(detail(page).getByRole('textbox', { name: '同时运行的工单', exact: true })).toBeVisible();
   await expect(detail(page).getByRole('button', { name: '更换', exact: true })).toHaveCount(0);
   await settingsTab(page, '高级').click();
   await expect(detail(page).getByRole('button', { name: '移除', exact: true })).toHaveCount(0);

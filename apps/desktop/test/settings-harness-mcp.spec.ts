@@ -98,7 +98,7 @@ test('a server is added by its URL or its command with secrets one per line, nev
   await form.getByLabel('名称', { exact: true }).fill('docs');
   await form.getByLabel('网址', { exact: true }).fill('https://new.example.test/mcp');
   await form.getByRole('button', { name: '添加', exact: true }).click();
-  await expect(form).toContainText('已有 docs，要先删掉它再加。');
+  await expect(form).toContainText('已有 docs，请先删除后再添加。');
   expect(fixture.calls.some(([, body]) => (body as { action?: string } | null)?.action === 'add')).toBe(false);
   await form.getByLabel('名称', { exact: true }).fill('web');
   await form.getByLabel('网址', { exact: true }).fill('new.example.test/mcp');

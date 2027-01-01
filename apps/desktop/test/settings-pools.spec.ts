@@ -248,7 +248,7 @@ test('member sees holders with plain-text ticket slugs, capped note, no remove b
   await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="运行中"]')).toContainText('2 张');
   await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="运行中"]')).toContainText('web#301、web#302');
   await expect(machines.locator('button')).toHaveCount(0);
-  await expect(panel.getByText('运行中、暂停各只读了前 200 张，可能还有别的机器。')).toBeVisible();
+  await expect(panel.getByText('运行中、暂停各只读了前 200 张，可能还有其他机器。')).toBeVisible();
 
   const models = panel.getByRole('region', { name: '当前运行中', exact: true });
   await expect(models.getByRole('row', { name: /^Pi · glm-5\.3/ }).locator('td')).toHaveText(['1', '0']);

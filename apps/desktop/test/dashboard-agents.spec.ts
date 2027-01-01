@@ -152,14 +152,14 @@ test('changes counts across time ranges and project filters matching independent
   const fixture = await openAgentsPage(page);
 
   const todayCard = board(page).locator('section.tile[aria-label="今天"]');
-  const countCard = board(page).locator('section.tile[aria-label="各智能体跑了几次"]');
+  const countCard = board(page).locator('section.tile[aria-label="各智能体运行次数"]');
   const mixCard = board(page).locator('section.tile[aria-label="用哪个 Harness"]');
   const whyCard = board(page).locator('section.tile[aria-label="失败原因"]');
   const runsCard = board(page).locator('section.tile[aria-label="会话"]');
 
   const checkAll = async (range: 'today' | '7d' | '30d', project: string) => {
     const expected = independentCounts(fixture, range, project);
-    await expect(todayCard.locator('header > small')).toHaveText(`跑了 ${expected.todayStarted} 次`);
+    await expect(todayCard.locator('header > small')).toHaveText(`运行 ${expected.todayStarted} 次`);
     await expect(countCard.locator('header > small')).toHaveText(expected.countNote);
 
     const rankRows = countCard.locator('.dash-rank-row');
@@ -341,7 +341,7 @@ test('entering from rail agent popover lists all-time sessions including >30d ag
     return route.fulfill({ json: dashboardRunsReply(fixture, { agent: id }) });
   });
 
-  await filters(page).getByRole('button', { name: /个智能体在跑/ }).click();
+  await filters(page).getByRole('button', { name: /个智能体运行中/ }).click();
   await expect(nav(page).getByRole('button', { name: /^智能体/ })).toHaveAttribute('aria-current', 'page');
   await expect(board(page).locator('section.tile[aria-label="会话"]').getByRole('button', { name: /^进行中 / })).toHaveAttribute('aria-pressed', 'true');
   const holdBar = board(page).locator('section.tile[aria-label="今天"] .dash-run-bar[data-state="awaiting"] .hold');
@@ -384,5 +384,5 @@ test('entering from rail agent popover lists all-time sessions including >30d ag
   await board(page).locator('.picked').getByRole('button', { name: '清除智能体筛选' }).click();
   await expect(board(page).locator('.picked')).toHaveCount(0);
   await expect(board(page).locator('section.tile[aria-label="今天"]')).toBeVisible();
-  await expect(board(page).locator('section.tile[aria-label="各智能体跑了几次"]')).toBeVisible();
+  await expect(board(page).locator('section.tile[aria-label="各智能体运行次数"]')).toBeVisible();
 });

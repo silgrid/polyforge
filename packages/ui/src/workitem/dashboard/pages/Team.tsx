@@ -340,7 +340,7 @@ export function Team(page: DashboardPageProps) {
       heading={problem.kind === 'old' ? `${problem.name} 版本过低` : `${problem.name} 读取失败`}
       message={problem.kind === 'old'
         ? `${problem.name} 版本过低，请管理员升级这个 AIHub。`
-        : '连不上这个 AIHub。上面可以换一个看，别的照常。'}
+        : '无法连接这个 AIHub。上面可以换一个看，其他照常。'}
       onRetry={problem.kind === 'old' ? undefined : problem.refresh}
     />;
   }

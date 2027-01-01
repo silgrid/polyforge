@@ -5,9 +5,9 @@ import type { SettingsCapacityKey, SettingsViewProps } from '@polyforge/ui/setti
 import { ReadState, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 
 const fields: Record<SettingsCapacityKey, { label: string; row: string; hint: string }> = {
-  max_tasks: { label: '任务', row: '同时跑的任务', hint: '整台主机合计。' },
-  max_jobs: { label: '工单', row: '同时跑的工单', hint: '整台主机合计。' },
-  heavy_slots: { label: '重任务', row: '同时跑的重任务', hint: '整台主机合计；如全量测试、浏览器测试、镜像构建。' },
+  max_tasks: { label: '任务', row: '同时运行的任务', hint: '整台主机合计。' },
+  max_jobs: { label: '工单', row: '同时运行的工单', hint: '整台主机合计。' },
+  heavy_slots: { label: '重任务', row: '同时运行的重任务', hint: '整台主机合计；如全量测试、浏览器测试、镜像构建。' },
 };
 
 export function HostCapacity({ props }: { props: SettingsViewProps }) {

@@ -147,7 +147,7 @@ const showcaseScript = buildSync({
                       </div>
                     </div>
                     <div className="preview-kpi">
-                      <span>智能体跑了</span>
+                      <span>智能体运行</span>
                       <div className="preview-kpi-row">
                         <strong>48</strong>
                         <Sparkline values={[5, 8, 6, 9, 7, 6, 7]} label="运行趋势" />
@@ -210,7 +210,7 @@ const showcaseScript = buildSync({
                 </section>
 
                 <section className="preview-tile" style={{ '--cols': 7 }}>
-                  <header><h2>今天同时在跑几个</h2></header>
+                  <header><h2>今天同时运行数</h2></header>
                   <ConcurrencyChart intervals={intervals} from={dayStart} now={now} />
                 </section>
 
@@ -379,7 +379,7 @@ test('chart and table views show the same numbers and unkept cells, and marks sh
 for (const theme of ['light', 'dark', 'mist'] as const) {
   test(`all chart components render with readable contrast in ${theme}`, async ({ page }) => {
     await mountShowcase(page, theme);
-    for (const label of ['每天完成', '新建和完成', '用时分布', '今天同时在跑几个', '今天的时间轴']) {
+    for (const label of ['每天完成', '新建和完成', '用时分布', '今天同时运行数', '今天的时间轴']) {
       const box = await page.getByRole('group', { name: label }).boundingBox();
       expect(box, label).not.toBeNull();
       expect(box!.width, label).toBeGreaterThan(100);
@@ -409,7 +409,7 @@ for (const theme of ['light', 'dark', 'mist'] as const) {
       const sparkLine = getComputedStyle(document.querySelector('svg[data-spark] .line')!).stroke;
       const sparkDot = getComputedStyle(document.querySelector('svg[data-spark] .dot')!).fill;
       const bars = [...document.querySelectorAll('[data-card="done"] svg.dash-plot path[fill]')].map(el => getComputedStyle(el).fill);
-      const stepLine = getComputedStyle(document.querySelector('svg.dash-plot[aria-label="今天同时在跑几个"] .line')!).stroke;
+      const stepLine = getComputedStyle(document.querySelector('svg.dash-plot[aria-label="今天同时运行数"] .line')!).stroke;
       return { sparkLine, sparkDot, stepLine, bars };
     });
     expect(painted.sparkLine, `sparkline stroke in ${theme}`).not.toBe('rgb(0, 0, 0)');

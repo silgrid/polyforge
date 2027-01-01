@@ -376,7 +376,7 @@ test('a host that names no preview origin opens no 网页 tab: rows and links op
   await page.keyboard.press('Escape');
   const tab = pane(page).getByRole('tab', { name: '端口 5173' });
   await tab.click();
-  await expect(webTab(page, 5173)).toContainText('这台主机没有预览端口');
+  await expect(webTab(page, 5173)).toContainText('此主机没有预览端口');
   await expect(webTab(page, 5173).getByRole('link', { name: '打开网页' })).toHaveAttribute('href', '/preview/5173/');
   await expect(page.locator('iframe')).toHaveCount(0);
 });
@@ -386,7 +386,7 @@ test('a preview port that does not answer (a tunnel of the host\'s port alone) s
   await signIn(page);
   await (await openPorts(page, 2)).getByRole('button', { name: '在网页标签打开端口 5173' }).click();
   const tab = webTab(page, 5173);
-  await expect(tab.getByRole('heading', { name: `预览端口连不上（127.0.0.1:${fixturePort + 12}）` })).toBeVisible({ timeout: 15_000 });
+  await expect(tab.getByRole('heading', { name: `预览端口无法连接（127.0.0.1:${fixturePort + 12}）` })).toBeVisible({ timeout: 15_000 });
   await expect(tab).toContainText('SSH 隧道');
   await expect(tab).not.toContainText('内置 Tailscale');
   await expect(tab.locator('.web-tab-empty').getByRole('button', { name: '在新窗口打开' })).toBeVisible();
@@ -1046,7 +1046,7 @@ test.describe('on a 390 px phone', () => {
     await expect(link(page, '测试报告').first()).toHaveAttribute('href', `${unanswered}/files/work/report/`, slow);
     await link(page, '测试报告').first().tap();
     const report = tabOf(page, reportBase);
-    await expect(report.getByRole('heading', { name: /^预览端口连不上/ })).toBeVisible(slow);
+    await expect(report.getByRole('heading', { name: /^预览端口无法连接/ })).toBeVisible(slow);
     await expect(report).toContainText('安卓应用用内置 Tailscale 连接时打不开，可在应用的「设置 → Tailscale 连接方式」改用手机上的 Tailscale App。');
     await expect(report.getByRole('button', { name: '重试' })).toBeVisible();
     await expect(report.getByRole('button', { name: '在新窗口打开' })).toHaveCount(0);

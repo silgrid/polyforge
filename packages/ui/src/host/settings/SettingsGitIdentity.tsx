@@ -138,7 +138,7 @@ export function GitIdentitySection({ connected, revision }: { connected: boolean
     </SettingsSection>}
     {!phone && status.manual.length > 0 && <SettingsSection title="手工配置（只读）">
       <ScrollList>{status.manual.map(entry => <FoldRow key={entry.path} {...fold(entry.path)} name={<code>{entry.path}</code>}
-        note={entry.unreadable ? '读不到这个文件' : who(entry) || '不设身份'}>
+        note={entry.unreadable ? '无法读取此文件' : who(entry) || '不设身份'}>
         <SettingBlock>{entry.conditions.map((condition, index) => <code key={index} className="pf-git-identity-condition">{conditionText(condition)}</code>)}</SettingBlock>
       </FoldRow>)}</ScrollList>
     </SettingsSection>}

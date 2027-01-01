@@ -264,7 +264,7 @@ export function Tickets(page: DashboardPageProps) {
       heading={teamProblem.kind === 'old' ? `${teamProblem.name} 版本过低` : `${teamProblem.name} 读取失败`}
       message={teamProblem.kind === 'old'
         ? `${teamProblem.name} ${OLD_HUB_REASON}`
-        : '连不上这个 AIHub。上面可以换一个看，别的照常。'}
+        : '无法连接这个 AIHub。上面可以换一个看，其他照常。'}
       onRetry={teamProblem.refresh}
     />;
   }

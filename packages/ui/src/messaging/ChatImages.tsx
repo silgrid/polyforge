@@ -118,7 +118,7 @@ export function MessageImages({ message, params, onDeleted }: { message: Message
         {onDeleted && <Button size="small" aria-label={`删除图片 ${index + 1}`} onClick={() => setRemoval({ id: image.id })}>{phone ? <CloseIcon /> : '删除'}</Button>}
       </div>)}
     {removal && <ConfirmDialog title="删除这张图片？" danger busy={removal.busy} message={<>
-      <p>图片会从 AIHub 上删掉，不能找回；消息里的文字留着。</p>
+      <p>图片会从 AIHub 上删除，无法找回；消息里的文字保留。</p>
       {removal.error && <ErrorDetail className="desktop-form-error team-messages-removal-error">{removal.error}</ErrorDetail>}
     </>} confirmLabel={removal.busy ? '正在删除…' : removal.error ? '重试删除' : '删除图片'}
       onConfirm={() => void remove(removal.id)} onCancel={() => setRemoval(undefined)} />}

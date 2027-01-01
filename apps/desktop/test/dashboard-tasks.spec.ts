@@ -251,8 +251,8 @@ test('tasks page shows timer next run, 14 recent ticks, skip note, ranked failur
 
   const cards = board(page).locator('section.tile');
   await expect(cards).toHaveCount(6);
-  await expect(cards.nth(0).locator('header h2')).toHaveText('每天跑了几次');
-  await expect(cards.nth(1).locator('header h2')).toHaveText('在跑和接下来');
+  await expect(cards.nth(0).locator('header h2')).toHaveText('每天运行次数');
+  await expect(cards.nth(1).locator('header h2')).toHaveText('运行中与待执行');
   await expect(cards.nth(2).locator('header h2')).toHaveText('工作流和定时器');
   await expect(cards.nth(3).locator('header h2')).toHaveText('失败原因');
   await expect(cards.nth(4).locator('header h2')).toHaveText('已退回');
@@ -310,7 +310,7 @@ test('changing time range, whole AIHub, and single project updates every count o
     const reworkCard = board(page).locator('section.tile').nth(4);
     const runsCard = board(page).locator('section.tile').nth(5);
 
-    await expect(trendCard.locator('header h2')).toHaveText(range === 'today' ? '每小时跑了几次' : '每天跑了几次');
+    await expect(trendCard.locator('header h2')).toHaveText(range === 'today' ? '每小时运行次数' : '每天运行次数');
     await expect(trendCard.locator('header small')).toContainText(`共 ${expected.total} 次，已完成 ${expected.done} 次`);
     await expect(comingCard.locator('.tasks-coming li')).toHaveCount(expected.comingCount);
     await expect(runsCard.locator('header small')).toHaveText(`${expected.total} 次`);

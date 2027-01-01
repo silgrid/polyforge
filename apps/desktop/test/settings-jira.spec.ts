@@ -20,7 +20,7 @@ async function open(page: Page, me: 'usr_me' | 'usr_root', jira?: Record<string,
 }
 async function connection(page: Page) {
   await goToSettings(page, '连接');
-  await expect(settingsPage(page).getByText('同时跑的工单', { exact: true })).toBeVisible();
+  await expect(settingsPage(page).getByText('同时运行的工单', { exact: true })).toBeVisible();
 }
 async function overview(page: Page) {
   await (await projectEntry(page, 'polyforge')).click();

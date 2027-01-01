@@ -304,7 +304,7 @@ test('picking nodes and edges verifies exact lit counts, own-session dispatches,
 
   await graphCard.getByRole('button', { name: '看表格', exact: true }).click();
   const graphTable = graphCard.getByRole('table');
-  await expect(graphTable.locator('thead')).toContainText('正在跑');
+  await expect(graphTable.locator('thead')).toContainText('运行中');
   const tableRows = await graphTable.locator('tbody tr').evaluateAll(rows => rows.map(row =>
     Array.from(row.querySelectorAll('th, td')).map(cell => cell.textContent?.trim() ?? ''),
   ));
@@ -414,7 +414,7 @@ test('team view shows busy people, per-person since dates, unrecorded people wit
 
   await graphCard.getByRole('button', { name: '看表格', exact: true }).click();
   const teamTable = graphCard.getByRole('table');
-  await expect(teamTable.locator('thead')).not.toContainText('正在跑');
+  await expect(teamTable.locator('thead')).not.toContainText('运行中');
   const teamRows = await teamTable.locator('tbody tr').evaluateAll(rows => rows.map(row =>
     Array.from(row.querySelectorAll('th, td')).map(cell => cell.textContent?.trim() ?? ''),
   ));

@@ -1131,7 +1131,7 @@ async function run() {
     const termHostId = keptBefore[0].host;
     await page.keyboard.type("(sleep 1; printf '%s%s\\n' 'WHILE-' 'CLOSED-OK') &");
     await page.keyboard.press('Enter');
-    await shell.getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true }).click();
+    await shell.getByRole('button', { name: '收起终端（进程继续运行）', exact: true }).click();
     await check(shell).toBeHidden();
     console.log('PASS Shell opens the real local PTY and displays command output');
     await page.waitForTimeout(1500);
@@ -1143,7 +1143,7 @@ async function run() {
     await check(shell.locator('.xterm-rows')).toContainText('WHILE-CLOSED-OK');
     const keptAfter = await page.evaluate(() => JSON.parse(sessionStorage.getItem(`polyforge.workspace-shell.${location.origin}`) ?? '[]'));
     assert.equal(keptAfter[0]?.host, termHostId);
-    await shell.getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true }).click();
+    await shell.getByRole('button', { name: '收起终端（进程继续运行）', exact: true }).click();
     console.log('PASS the terminal keeps its output while closed and is the same one after a reload');
 
     await page.getByRole('button', { name: '团队消息', exact: true }).click();

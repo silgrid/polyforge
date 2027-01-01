@@ -36,7 +36,7 @@ function TimelineCard({ page, timeline, onPickAgent }: {
     ...(timeline.hasFailed ? [{ label: '失败', color: 'bad' as const }] : []),
     ...(timeline.hasStopped ? [{ label: '已停止', color: 'c0' as const }] : []),
   ];
-  return <Tile title="今天" note={`跑了 ${timeline.todayStarted} 次`} side={<ChartLegend items={legend} />}>
+  return <Tile title="今天" note={`运行 ${timeline.todayStarted} 次`} side={<ChartLegend items={legend} />}>
     <SliceBody slice={page.reads.turns} what="今天的时间轴" empty={timeline.groups.length === 0} emptyText="今天还没有智能体会话。">
       <TimelineChart
         groups={timeline.groups}
@@ -76,14 +76,14 @@ function AgentRankCard({ page, summary, note, onPickAgent }: {
     tip: {
       title: group.name,
       rows: [
-        { tone: 'c1' as const, label: '跑了', value: `${group.runs.length} 次` },
+        { tone: 'c1' as const, label: '运行', value: `${group.runs.length} 次` },
         { tone: 'c1' as const, label: '运行中', value: `${group.live} 个` },
       ],
     },
     onClick: () => onPickAgent(group.id),
   }));
-  return <Tile cols={6} title="各智能体跑了几次" note={note}>
-    <SliceBody slice={page.reads.runs} what="智能体统计" empty={rows.length === 0} emptyText="这段时间没有跑过。">
+  return <Tile cols={6} title="各智能体运行次数" note={note}>
+    <SliceBody slice={page.reads.runs} what="智能体统计" empty={rows.length === 0} emptyText="这段时间没有运行记录。">
       <RankBars rows={rows} wide showExtra />
     </SliceBody>
   </Tile>;
@@ -109,7 +109,7 @@ function HarnessMixCard({ page, summary }: { page: DashboardPageProps; summary: 
     }),
   }));
   return <Tile cols={6} title="用哪个 Harness" side={<ChartLegend items={legend} />}>
-    <SliceBody slice={page.reads.runs} what="Harness 分布" empty={rows.length === 0} emptyText="这段时间没有跑过。">
+    <SliceBody slice={page.reads.runs} what="Harness 分布" empty={rows.length === 0} emptyText="这段时间没有运行记录。">
       <MixBars rows={rows} />
     </SliceBody>
   </Tile>;

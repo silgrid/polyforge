@@ -8,7 +8,7 @@ import { signIn } from './page-fixture.ts';
 
 const osp = '/w/osp-ws', pf = '/w/polyforge', gmi = '/w/gmi-ws';
 const cwd = `${pf}/capsules/823/run48`;
-const gone = '这个文件所在的目录已经不在这台主机上。';
+const gone = '这个文件所在的目录已经不在此主机上。';
 const shots = process.env.PF_ROOTS_SHOTS;
 type Tree = Record<string, (string | [string])[]>;
 
@@ -261,7 +261,7 @@ test('the place of the tree says why the workspaces cannot be listed, and that t
   await expect(tree).toContainText('读不到工作空间的登记。');
   await page.unroute('**/api/workspaces');
   await button(page, '刷新文件').click();
-  await expect(tree).toHaveText('这台主机还没有工作空间。');
+  await expect(tree).toHaveText('此主机暂无工作空间。');
 });
 
 test.describe('phone', () => {

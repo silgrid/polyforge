@@ -130,7 +130,7 @@ function UserKeys({ cell, user, about, onRevoked }: { cell: UsersCell; user: Aih
     {keys?.map(key => <SettingRow key={key.id} label={<><code className="pf-set-mono">{key.id}</code><small>{key.project_id || '全部项目'}</small></>}>
       <Button size="small" aria-label={`吊销 ${key.id}`} onClick={() => confirm.ask(key.id)}>吊销</Button>
     </SettingRow>)}
-    <ConfirmActionDialog action={confirm} title={`吊销 ${confirm.subject}？`} confirmLabel="吊销" points={['用这个密钥的主机会马上连不上，不能恢复。']}
+    <ConfirmActionDialog action={confirm} title={`吊销 ${confirm.subject}？`} confirmLabel="吊销" points={['用这个密钥的主机会立即断开连接，无法恢复。']}
       onConfirm={id => revokeKey(cell.profile, id)} done={() => { reload(); onRevoked(); }} />
   </>;
 }

@@ -64,7 +64,7 @@ function activeStepName(task: TaskRun, hubs: readonly HubOption[]): string {
 
 function TrendCard({ page, model, since }: CardCtx & { since?: number }) {
   const [showTable, setShowTable] = useState(false);
-  const title = `${everyWord(page.filter.range)}跑了几次`;
+  const title = `${everyWord(page.filter.range)}运行次数`;
   const note = [
     sinceText(since, page.filter.from),
     `共 ${model.inRange.length} 次，已完成 ${model.goodCount} 次`,
@@ -81,7 +81,7 @@ function TrendCard({ page, model, since }: CardCtx & { since?: number }) {
       : <ColumnsChart
         rows={model.buckets}
         series={model.series}
-        label="任务跑了几次"
+        label="任务运行次数"
         height={page.phone ? 210 : 286}
         keptSince={since}
         onSelect={(row, index) => page.onOpenDrawer({ kind: 'list', title: row.title ?? row.label, tasks: model.bucketRuns[index] ?? [] })}
@@ -148,8 +148,8 @@ function DefsCard({ page, model, pickedDef, onToggleDef }: CardCtx & { pickedDef
               {row.skipText && <small className="tasks-skip">{row.skipText}</small>}
             </span>
             <span>{row.schedule}{row.slowing && <small className="tasks-slow-inline"> · 最近变慢</small>}</span>
-            <span>{row.recent.length > 0 ? <RecentTicks items={buildTicks(row)} /> : <small>没跑过</small>}</span>
-            <span>{row.runs > 0 ? `${row.done} / ${row.runs}` : '没跑过'}</span>
+            <span>{row.recent.length > 0 ? <RecentTicks items={buildTicks(row)} /> : <small>未运行</small>}</span>
+            <span>{row.runs > 0 ? `${row.done} / ${row.runs}` : '未运行'}</span>
             <span>{medianText}{row.slowing && <small className="tasks-slow">最近变慢</small>}</span>
             <span>{nextLabel(row, now)}</span>
           </button>;
@@ -237,7 +237,7 @@ function RunsCard({ page, sectionRef, runs, pickedDefName, state }: {
           </button>;
         })}
       </GridTable>
-      : <p className="blank">这段时间没有跑过。</p>}
+      : <p className="blank">这段时间没有运行记录。</p>}
     <TablePager slice={paged} onTurn={state.setListPage} />
   </Tile>;
 }

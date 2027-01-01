@@ -116,7 +116,7 @@ function MemberMachines({ answer }: { answer: Extract<DashboardMachines, { admin
         </tbody>
       </table> : <SettingBlock><Empty>目前没有机器在执行你可见的工单。</Empty></SettingBlock>}
     </SettingsCard>
-    {answer.capped && <p className="pf-pools-foot">运行中、暂停各只读了前 200 张，可能还有别的机器。</p>}
+    {answer.capped && <p className="pf-pools-foot">运行中、暂停各只读了前 200 张，可能还有其他机器。</p>}
   </>;
 }
 

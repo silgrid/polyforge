@@ -21,7 +21,7 @@ const pastes = {
   code: { label: '一次性授权输入', about: '按 CLI 提示完成授权，仅在要求输入时提交。', hint: '粘贴授权码' },
 };
 
-const switched = '正在跑的这一轮用原来的账号跑完，各会话从下一条消息起用新账号。';
+const switched = '当前这一轮用原来的账号完成，各会话从下一条消息起用新账号。';
 const agySwitched = `${switched}换的时候，会话开着的开发服务器会停掉。`;
 const nameCheck = (value: string) => value ? undefined : '请输入名称。';
 const MoreIcon = () => <Icon name="more" />;

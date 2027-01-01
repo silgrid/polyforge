@@ -501,10 +501,10 @@ test('此主机 › 同时运行的上限 shows the resource defaults, saves a v
   await openWorkstationPage(page);
   await settingsTab(page, '运行').click();
   const capacity = settings(page).getByRole('region', { name: '同时运行的上限', exact: true });
-  await expect(capacity.locator('.pf-set-row-label')).toHaveText(['同时跑的工单', '同时跑的任务', '同时跑的重任务']);
-  const jobs = capacity.getByRole('textbox', { name: '同时跑的工单', exact: true });
-  const tasks = capacity.getByRole('textbox', { name: '同时跑的任务', exact: true });
-  const bars = capacity.getByRole('textbox', { name: '同时跑的重任务', exact: true });
+  await expect(capacity.locator('.pf-set-row-label')).toHaveText(['同时运行的工单', '同时运行的任务', '同时运行的重任务']);
+  const jobs = capacity.getByRole('textbox', { name: '同时运行的工单', exact: true });
+  const tasks = capacity.getByRole('textbox', { name: '同时运行的任务', exact: true });
+  const bars = capacity.getByRole('textbox', { name: '同时运行的重任务', exact: true });
   for (const [field, value] of [[jobs, jobsDefault], [tasks, 2], [bars, defaultMaxConcurrentBars(resources)]] as const) {
     await expect(field).toHaveValue('');
     await expect(field).toHaveAttribute('placeholder', `默认 ${value}`);
@@ -512,7 +512,7 @@ test('此主机 › 同时运行的上限 shows the resource defaults, saves a v
   await bars.fill('1.5');
   await bars.press('Enter');
   await expect(capacity.getByRole('alert')).toHaveText('须为正整数。');
-  await capacity.getByRole('button', { name: '撤销「同时跑的重任务」的修改' }).click();
+  await capacity.getByRole('button', { name: '撤销「同时运行的重任务」的修改' }).click();
   await jobs.fill('20');
   await jobs.press('Enter');
   await expect(savedAt(jobs)).toBeVisible();
@@ -539,7 +539,7 @@ test('a host limit another page changed is refused once, then the next save goes
   await openWorkstationPage(page);
   await settingsTab(page, '运行').click();
   const capacity = settings(page).getByRole('region', { name: '同时运行的上限', exact: true });
-  const tasks = capacity.getByRole('textbox', { name: '同时跑的任务', exact: true });
+  const tasks = capacity.getByRole('textbox', { name: '同时运行的任务', exact: true });
   await expect(tasks).toHaveValue('');
   expect((await page.request.post(`${origin}/api/settings/config`, { headers: { origin },
     data: { kind: 'host-capacity', key: 'max_tasks', value: 3, expected: null } })).ok()).toBe(true);
@@ -951,11 +951,11 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   await expect(cellProfile(page)).toHaveText('default运行中');
   await cellRows.first().hover();
   await expect(cellRows.first()).toHaveCSS('background-color', blueBg);
-  const limit = cellDetail.getByRole('textbox', { name: '同时跑的工单', exact: true });
+  const limit = cellDetail.getByRole('textbox', { name: '同时运行的工单', exact: true });
   await expect(limit).toHaveValue('2');
   await limit.click();
   await limit.fill('3');
-  await expect(cellDetail.getByRole('button', { name: '撤销「同时跑的工单」的修改' })).toBeVisible();
+  await expect(cellDetail.getByRole('button', { name: '撤销「同时运行的工单」的修改' })).toBeVisible();
   await limit.press('Escape');
   await expect(limit).toHaveValue('2');
   await expect(settings(page)).toBeVisible();
@@ -973,7 +973,7 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   await expect(limit).toHaveAttribute('aria-invalid', 'true');
   await expectFits(page, '连接 with a refused value');
   await page.screenshot({ path: info.outputPath('client-settings-cells.png') });
-  await cellDetail.getByRole('button', { name: '撤销「同时跑的工单」的修改' }).click();
+  await cellDetail.getByRole('button', { name: '撤销「同时运行的工单」的修改' }).click();
   await expect(limit).toHaveValue('3');
   await expect(refusal(page)).toHaveCount(0);
   await limit.fill('');
@@ -998,7 +998,7 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   await settings(page).getByRole('button', { name: '重试' }).click();
   await settingsTab(page, '连接').click();
   const cellConfig = settingsPage(page);
-  const limit = cellConfig.getByRole('textbox', { name: '同时跑的工单', exact: true });
+  const limit = cellConfig.getByRole('textbox', { name: '同时运行的工单', exact: true });
   await expect(limit).toHaveValue('2');
   const fast = 'pi:fixture/swift:high';
   station.state({ limit: 5, tiers: { default: [fast] } });
@@ -1539,7 +1539,7 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   const change = detail.getByRole('button', { name: '更换', exact: true });
   const form = detail.getByRole('group', { name: '更换密钥', exact: true });
   const secret = form.getByLabel('新密钥', { exact: true });
-  const limit = detail.getByRole('textbox', { name: '同时跑的工单', exact: true });
+  const limit = detail.getByRole('textbox', { name: '同时运行的工单', exact: true });
   await expect(limit).toHaveAttribute('readonly', '');
   await expect(limit).toHaveAttribute('placeholder', '未知');
   await expect(limit).toHaveCSS('text-align', 'right');

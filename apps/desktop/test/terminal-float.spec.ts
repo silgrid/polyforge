@@ -10,7 +10,7 @@ const topTools = (page: Page) => page.getByRole('group', { name: '工作区工�
 const terminalButton = (page: Page) => rail(page).locator('.shell-rail-footer').getByRole('button', { name: '终端', exact: true });
 const terminalSlot = (page: Page) => page.locator('#workspace-terminal');
 const shell = (page: Page) => page.getByRole('complementary', { name: '终端', exact: true });
-const collapse = (page: Page) => shell(page).getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true });
+const collapse = (page: Page) => shell(page).getByRole('button', { name: '收起终端（进程继续运行）', exact: true });
 const grip = (page: Page) => page.getByRole('separator', { name: '调整终端高度' });
 const composer = (page: Page) => page.locator('.conversation-pane[data-selected="true"]').getByRole('textbox', { name: '消息', exact: true });
 const box = async (locator: Locator) => (await locator.boundingBox())!;

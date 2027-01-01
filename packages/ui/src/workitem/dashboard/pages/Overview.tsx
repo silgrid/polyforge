@@ -141,17 +141,17 @@ function HeadlineFigures({ page, model, onJumpAsks }: CardCtx & { onJumpAsks: ()
     />
     {model.runsReady
       ? <button type="button" className="ov-figure" onClick={() => onNavigate('agents')}>
-        <span className="ov-figure-name">智能体跑了</span>
+        <span className="ov-figure-name">智能体运行</span>
         <span className="ov-figure-row">
           <strong>{model.runs.length}</strong>
           <em>次</em>
-          <Sparkline values={model.runsSpark} label="智能体跑了" />
+          <Sparkline values={model.runsSpark} label="智能体运行" />
         </span>
         {runSinceNote
           ? <span className="dash-delta">{runSinceNote}</span>
           : <Delta current={model.runs.length} previous={model.runsBefore} label={beforeWord(filter.range)} />}
       </button>
-      : <FigureEmpty name="智能体跑了" status={page.reads.runs.error ? '读取失败' : '正在读取'} />}
+      : <FigureEmpty name="智能体运行" status={page.reads.runs.error ? '读取失败' : '正在读取'} />}
     <button type="button" className="ov-figure" onClick={onJumpAsks}>
       <span className="ov-figure-name">等你的</span>
       <span className="ov-figure-row"><strong>{model.waitingTotal}</strong><em>件</em></span>
@@ -267,8 +267,8 @@ function DoneCard({ page, model }: CardCtx) {
 
 function ConcurrencyCard({ page, model }: CardCtx) {
   const side = <button type="button" className="go" onClick={() => page.onNavigate('agents')}>时间轴<ChevronRight /></button>;
-  return <Tile title="今天同时在跑几个" side={side}>
-    <SliceBody slice={page.reads.turns} what="同时在跑数据">
+  return <Tile title="今天同时运行数" side={side}>
+    <SliceBody slice={page.reads.turns} what="同时运行数据">
       <ConcurrencyChart
         intervals={model.concurrencyRuns}
         from={model.concurrencyFrom}
@@ -281,7 +281,7 @@ function ConcurrencyCard({ page, model }: CardCtx) {
             seen.add(item.run.session);
             runs.push(item.run);
           }
-          page.onOpenDrawer({ kind: 'list', title: `${clockText(at)} 同时在跑`, runs });
+          page.onOpenDrawer({ kind: 'list', title: `${clockText(at)} 同时运行`, runs });
         }}
       />
     </SliceBody>

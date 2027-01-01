@@ -228,14 +228,14 @@ export function SlotZones<T extends TimeSpan>({ spans, from, to, now, x, top, bo
         const clock = clockText(zone.at);
         const tip = {
           title: clock,
-          rows: [{ tone: 'c1' as const, label: '同时在跑', value: `${zone.active.length} 个` }],
+          rows: [{ tone: 'c1' as const, label: '同时运行', value: `${zone.active.length} 个` }],
         };
         const onClick = onSelect && zone.active.length ? () => onSelect(zone.at, zone.active) : undefined;
         const cx = round1(x(zone.at));
         const hitW = round1(Math.max(1, x(zone.end) - x(zone.start)));
         return (
           <g key={zone.start} className="zone zone-line" {...bind(tip)}
-            {...interactiveProps(`${clock} 在跑的`, onClick)}>
+            {...interactiveProps(`${clock} 运行中`, onClick)}>
             <rect className="hit" x={round1(x(zone.start))} y={top} width={hitW} height={bottom - top} />
             <line className="cross" x1={cx} x2={cx} y1={top} y2={crossBottom ?? bottom} />
           </g>

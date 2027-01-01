@@ -94,7 +94,7 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
   await expect(shell).toBeVisible();
   await expect(panel(page, '文件')).toBeVisible();
   await expect(shell.locator('.xterm-rows')).toContainText('echo kept');
-  await shell.getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true }).click();
+  await shell.getByRole('button', { name: '收起终端（进程继续运行）', exact: true }).click();
   await expect(shell).toBeHidden();
   await rail(page).getByRole('button', { name: 'Claude 历史' }).click();
   await termButton.click();

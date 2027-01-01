@@ -122,7 +122,7 @@ test('团队 picks an external AIHub and follows projects; 用量 marks 这台�
   await projectSelect(page).selectOption('out/会员小程序');
   await saved(page, () => nav(page).getByRole('button', { name: /^团队/ }).click());
   await expect(scopeGroup(page)).toHaveCount(0);
-  await expect(filters(page).getByRole('button', { name: /个智能体在跑/ })).toHaveCount(0);
+  await expect(filters(page).getByRole('button', { name: /个智能体运行中/ })).toHaveCount(0);
   await expect(hubSelect(page)).toBeVisible();
   await expect(hubSelect(page).locator('option')).toHaveText(['team', 'out']);
   await expect(hubSelect(page)).toHaveValue('out');
@@ -145,7 +145,7 @@ test('团队 picks an external AIHub and follows projects; 用量 marks 这台�
   await expect(filters(page).getByRole('heading', { level: 2 })).toHaveText('用量此主机');
   await expect(scopeGroup(page)).toHaveCount(0);
   await expect(hubSelect(page)).toHaveCount(0);
-  await expect(filters(page).getByRole('button', { name: /个智能体在跑/ })).toBeVisible();
+  await expect(filters(page).getByRole('button', { name: /个智能体运行中/ })).toBeVisible();
   await expect.poll(() => requests.some(req => req.path === '/api/dashboard/usage')).toBe(true);
   await expect.poll(() => requests.some(req => req.path === '/api/dashboard/quota')).toBe(true);
   await expect(board(page).getByRole('region', { name: '每天用了多少', exact: true })).toContainText('Token');

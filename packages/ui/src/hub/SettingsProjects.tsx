@@ -185,7 +185,7 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
   </SettingsCard>;
 }
 
-const scopes = { host: ['仅此主机', '别的主机各设各的'], shared: ['项目共用', '改了对所有成员和主机生效'] } as const;
+const scopes = { host: ['仅此主机', '其他主机各设各的'], shared: ['项目共用', '改了对所有成员和主机生效'] } as const;
 
 function ScopeGroup({ scope, readOnly, children }: { scope: keyof typeof scopes; readOnly?: boolean; children: ReactNode }) {
   const id = useId();
@@ -227,8 +227,8 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
       </ScopeGroup>
       <ScopeGroup scope="shared" readOnly={readOnly}>
         <SettingsSection>
-          <SettingRow label="同时跑的工单">
-            <InlineField label="同时跑的工单" layout="bare" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
+          <SettingRow label="同时运行的工单">
+            <InlineField label="同时运行的工单" layout="bare" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
               placeholder={maxRunning === undefined ? '未知' : '默认 8'}
               onSave={canManage ? async value => {
                 if (Number(value) !== maxRunning) await onWrite({ action: 'max-running', profile: data.profile, project: project.name, maxRunning: Number(value) });

@@ -141,7 +141,7 @@ function WorkspaceProjects({ props, index, workspace, navigate }: {
         onMove={props.onBindWorkspace && !placeProblem(index, profile) ? move : undefined} />)}
     </ul></ScrollList> : <SettingRow label={<span className="pf-set-value">暂无项目</span>} />}
     {[...new Set([...cells.flatMap(cell => placeProblem(index, cell.profile) || []),
-      ...unread.map(({ profile }) => `读不到 ${aihubName(index.cells, profile)} 的项目。`)])]
+      ...unread.map(({ profile }) => `无法读取 ${aihubName(index.cells, profile)} 的项目。`)])]
       .map(text => <SettingBlock key={text}><p className="pf-settings-muted" role="note">{text}</p></SettingBlock>)}
     {props.onBindWorkspace && open.length > 0 && <div className="pf-set-row pf-workspace-take">
       <InlineSelect key={mine.length} layout="bare" label="放一个项目进来" value="" placeholder={reading ? '正在读取项目…' : free.length ? '放一个项目进来' : '没有空着的项目'} options={free}

@@ -59,7 +59,7 @@ for (const [theme, label] of lookThemes) {
 
     await expectReadable(card(page, '谁在和谁配合').locator('svg.graph-plot'), `${label} 总览关系图`, 4);
     await expectReadable(card(page, '每天完成').locator('svg.dash-plot'), `${label} 总览每天完成`, 4);
-    await expectReadable(card(page, '今天同时在跑几个').locator('svg.dash-plot'), `${label} 总览同时在跑`, 3);
+    await expectReadable(card(page, '今天同时运行数').locator('svg.dash-plot'), `${label} 总览同时运行`, 3);
 
     await nav(page).getByRole('button', { name: /^工单/ }).click();
     await expectReadable(card(page, '工单都在哪一步').locator('.dash-share'), `${label} 工单状态柱`, 6);
@@ -67,7 +67,7 @@ for (const [theme, label] of lookThemes) {
     await expectReadable(card(page, '从开工到完成要多久').locator('svg.dash-plot'), `${label} 工单用时柱`, 4);
 
     await nav(page).getByRole('button', { name: /^任务/ }).click();
-    await expectReadable(card(page, '每天跑了几次').locator('svg.dash-plot'), `${label} 任务柱图`, 4);
+    await expectReadable(card(page, '每天运行次数').locator('svg.dash-plot'), `${label} 任务柱图`, 4);
 
     await nav(page).getByRole('button', { name: /^智能体/ }).click();
     await expectReadable(card(page, '今天').locator('svg.dash-plot'), `${label} 智能体时间轴`, 4);

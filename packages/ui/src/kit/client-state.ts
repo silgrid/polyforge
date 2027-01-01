@@ -205,7 +205,7 @@ export class ClientStateStore {
 
   async save(patch: Partial<ClientState>): Promise<void> {
     this.update(patch);
-    if (!this.#synced) throw new Error('未保存到主机：还没读到主机上的界面设置，改动只在此页面生效。');
+    if (!this.#synced) throw new Error('未保存到主机：尚未读取到主机上的界面设置，改动只在此页面生效。');
     const status = await this.#send(false);
     if (status === undefined) {
       await this.#writes;
@@ -218,12 +218,12 @@ export class ClientStateStore {
   }
 
   async saveFirst(patch: Partial<ClientState>): Promise<void> {
-    if (!this.#synced) throw new Error('没有保存：还没读到主机上的界面设置。');
+    if (!this.#synced) throw new Error('保存失败：尚未读取到主机上的界面设置。');
     const generation = this.#generation;
     const sent = this.#writes.then(() => this.#patch(JSON.stringify(patch), false));
     this.#writes = sent.then(() => undefined);
     const status = await sent;
-    if (status < 200 || status >= 300) throw new Error(status ? `没有保存：主机答复 HTTP ${status}，请再试一次。` : '没有保存：连不上主机，请再试一次。');
+    if (status < 200 || status >= 300) throw new Error(status ? `保存失败：主机答复 HTTP ${status}，请重试。` : '保存失败：无法连接主机，请重试。');
     if (generation !== this.#generation) return;
     this.#values = { ...this.#values, ...patch };
     for (const listener of this.#listeners) listener();
