@@ -66,6 +66,18 @@ type Props = {
   renderStep: RenderStep;
 };
 
+function cardsNote(cards: CardsRead, shown: readonly unknown[], onOpenAIHubSettings?: () => void) {
+  if (cards.loading) return <ListNote className="jobs-note" kind="loading">正在读取工单列表…</ListNote>;
+  if (cards.error) return <ListNote className="jobs-note" kind="error">{cards.error}</ListNote>;
+  if (!cards.unconfigured || shown.length > 0) return undefined;
+  return <div className="jobs-note">
+    <p>尚未关联 AIHub · 项目</p>
+    <p>在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的工单。</p>
+    {onOpenAIHubSettings && <button type="button" className="shell-button jobs-link jobs-note-action"
+      onClick={onOpenAIHubSettings}>打开 设置 → AIHub</button>}
+  </div>;
+}
+
 export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers, cells, cards, cardProjects, confirming, focusRequest, onFocusDone, onSee, onOpenWorkItem, onChat, onOpenTask, models,
   ticketButler, closeIcon, onOpenAIHubSettings, onOpenProjectSettings, labels, renderStep }: Props) {
   const phone = usePhone();
@@ -221,13 +233,7 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
   </>;
   const empty = <EmptyState className="run-empty" title="现在没有在跑的"
     actions={<Button onClick={() => goTo('queue')}>去「票队列」</Button>}>在会话里说一声就能开；要跑工单，到「票队列」确认一张。</EmptyState>;
-  const noCards = panel === 'jobs' ? all.length === 0 : groups.queue.length === 0;
-  const note = cards.loading ? <ListNote className="jobs-note" kind="loading">正在读取工单列表…</ListNote>
-    : cards.error ? <ListNote className="jobs-note" kind="error">{cards.error}</ListNote>
-    : cards.unconfigured && noCards ? <div className="jobs-note"><p>尚未关联 AIHub · 项目</p>
-      <p>在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的工单。</p>
-      {onOpenAIHubSettings && <button type="button" className="shell-button jobs-link jobs-note-action" onClick={onOpenAIHubSettings}>打开 设置 → AIHub</button>}</div>
-    : undefined;
+  const note = cardsNote(cards, panel === 'jobs' ? all : groups.queue, onOpenAIHubSettings);
   const failed = failuresText && <ListNote className="jobs-note" kind="loading">{failuresText}</ListNote>;
   const asks = (count: number, title: string) => count > 0 && <span className="side-tab-asks" title={title} aria-label={title}>{count}</span>;
   return <aside ref={pane} className="shell-sidepanel jobs-pane run-pane" aria-label={panelNames[panel]} hidden={!open} data-phone={phone || undefined}
