@@ -298,3 +298,69 @@ test('a group of row fields lines up with the single-field rows around it', asyn
   const columns = [name, address, key].map(row => `${Math.round(row.inputLeft!)}:${Math.round(row.inputRight!)}`);
   expect(columns).toEqual([columns[0], columns[0], columns[0]]);
 });
+
+test('a single text field shows its Enter/Esc hint while edited without overlapping or overflowing at 390px; secret, group and add stay unchanged', async ({ page }) => {
+  await load(page);
+  const nameRow = dialog(page).locator('.pf-inline-single').filter({ has: page.getByRole('textbox', { name: '显示名称' }) });
+  const name = nameRow.getByRole('textbox', { name: '显示名称' });
+  const hint = nameRow.getByText('Enter 保存 · Esc 撤销');
+  await expect(hint).toHaveCount(0);
+
+  await name.fill('研发网关');
+  await expect(hint).toBeVisible();
+  await name.press('Escape');
+  await expect(hint).toHaveCount(0);
+
+  await name.fill('研发网关');
+  await expect(hint).toBeVisible();
+  await nameRow.getByRole('button', { name: '撤销「显示名称」的修改' }).click();
+  await expect(hint).toHaveCount(0);
+
+  await name.fill('研发网关');
+  await expect(hint).toBeVisible();
+  await name.press('Enter');
+  await expect(hint).toHaveCount(0);
+  await expect(dialog(page).getByRole('status', { name: '已保存' })).toBeVisible();
+  await expect(hint).toHaveCount(0);
+
+  const secretRow = dialog(page).locator('.pf-inline-single').filter({ has: page.getByLabel('AIHub Token', { exact: true }) });
+  const token = secretRow.getByLabel('AIHub Token', { exact: true });
+  await token.fill('hub-secret');
+  await expect(secretRow.getByText('Enter 保存 · Esc 撤销')).toHaveCount(0);
+  await token.press('Escape');
+
+  const group = dialog(page).getByRole('group', { name: '连接' });
+  await group.getByLabel('接口地址').fill('https://gw2.example.com/v1');
+  await expect(group.getByText('Enter 保存 · Esc 撤销')).toHaveCount(1);
+  await expect(group.getByText('Enter 保存 · Esc 撤销')).toBeVisible();
+  await group.getByLabel('接口地址').press('Escape');
+  await expect(group.getByText('Enter 保存 · Esc 撤销')).toHaveCount(0);
+
+  await dialog(page).getByRole('button', { name: '添加条目' }).click();
+  const addGroup = dialog(page).getByRole('group', { name: '添加条目' });
+  await addGroup.getByLabel('条目名称').fill('gamma');
+  await expect(addGroup.getByText('Enter 添加 · Esc 取消')).toHaveCount(1);
+  await expect(addGroup.getByText('Enter 添加 · Esc 取消')).toBeVisible();
+  await expect(addGroup.getByText('Enter 保存 · Esc 撤销')).toHaveCount(0);
+  await addGroup.getByLabel('条目名称').press('Escape');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await name.fill('窄屏测试名称');
+  await expect(hint).toBeVisible();
+  const [inputBox, hintBox, rowBox] = await Promise.all([name.boundingBox(), hint.boundingBox(), nameRow.boundingBox()]);
+  expect(inputBox).not.toBeNull();
+  expect(hintBox).not.toBeNull();
+  expect(rowBox).not.toBeNull();
+  expect(hintBox!.y).toBeGreaterThanOrEqual(inputBox!.y + inputBox!.height - 0.5);
+  expect(hintBox!.x).toBeGreaterThanOrEqual(rowBox!.x - 0.5);
+  expect(hintBox!.x + hintBox!.width).toBeLessThanOrEqual(rowBox!.x + rowBox!.width + 0.5);
+  expect(hintBox!.x + hintBox!.width).toBeLessThanOrEqual(390);
+  const overflow = await page.evaluate(() => {
+    const content = document.querySelector('.pf-settings-content')!;
+    return { doc: document.documentElement.scrollWidth, content: content.scrollWidth - content.clientWidth };
+  });
+  expect(overflow.doc).toBeLessThanOrEqual(390);
+  expect(overflow.content).toBeLessThanOrEqual(1);
+  await name.press('Escape');
+  await expect(hint).toHaveCount(0);
+});
