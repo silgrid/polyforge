@@ -70,7 +70,10 @@ export function draftReason(ledger: readonly LedgerEntry[]): string | undefined 
 
 function ticketParts(options: ToolOptions): RunParts {
   return {
-    ...stepParts(options), actions: { ...gitActions(options), checks: checksAction(options) }, dir: wi => capsuleDir(options.root, wi), words: ticketWords,
+    ...stepParts(options),
+    actions: { ...gitActions(options), checks: checksAction(options) },
+    dir: wi => capsuleDir(options.root, wi),
+    words: ticketWords,
     stamp: stampOf, rowVersion, show: async run => ({ heads: await heads(run) }),
     checkFields: ticketCheckFields, fieldPass: ticketFieldPass, checkOwe: ticketCheckOwe, judge: ticketJudge,
     stale: staleHeads, owed: ticketOwes(options), where: repoLabel,
