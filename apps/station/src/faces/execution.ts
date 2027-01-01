@@ -1,12 +1,22 @@
-import { laneOps, ownerInbox, OwnerLocalAddress, pageRuns, RunsScope, type LaneEntry, type Operation, type RunMembers, type WorkflowRun } from '@polyforge/contract';
-import { answerOwnerLetter, ensureLaneSession, listLaneSessions, ticketOnly } from '@polyforge/execution';
-import { LaneError, type workflow } from '@polyforge/workflow/host';
+import { laneOps, ownerInbox, OwnerLocalAddress, pageRuns, RunsScope, TICKET_LANE_FIELDS, type LaneEntry, type Operation, type RunMembers, type WorkflowRun } from '@polyforge/contract';
+import { answerOwnerLetter, butlerHandbookParts, ensureLaneSession, laneSessionPort, listLaneSessions, ticketOnly } from '@polyforge/execution';
+import { LaneError, workflow } from '@polyforge/workflow/host';
 import { pageKey } from './http.ts';
 import { HttpError, json, readJson, refused, writeError, type Data } from '../http.ts';
 import { continueRun, openRun } from '../engine/runs.ts';
 import type { RunsCell, StationServices } from '../services.ts';
 import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody } from './lane-requests.ts';
 import type { PageBindings, PageCall } from './page.ts';
+
+export function stationWorkflow(factory: string, custom: string, sessions: StationServices['sessions']) {
+  return workflow({
+    factory,
+    custom,
+    sessions: laneSessionPort(sessions),
+    fields: TICKET_LANE_FIELDS,
+    handbookParts: butlerHandbookParts,
+  });
+}
 
 export function executionPages(services: StationServices, { lanes, settled }: {
   lanes: ReturnType<typeof workflow>['lanes']; settled?: Promise<unknown>;

@@ -1,3 +1,4 @@
+import { TICKET_LANE_FIELDS } from '@polyforge/contract';
 import { envelopeLine, jsonOf } from '@polyforge/contract/host';
 import { callEngine, laneRootsIn, stepWorkItem, taskProcessID } from '@polyforge/execution';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
@@ -106,7 +107,7 @@ async function readStatus(cli: CliContext): Promise<{ harnesses: Attempt<string>
     return { harnesses, workflows: { ok: false, reason: 'the daemon reports no workflows dir', down: false } };
   }
   const workflows = await readSection(cli, async () => {
-    const lanes = await inspectLanes(roots);
+    const lanes = await inspectLanes(roots, TICKET_LANE_FIELDS);
     return lanes.map(({ name, header }) => ({ name, summary: header?.summary ?? '' }));
   });
   return { harnesses, workflows };

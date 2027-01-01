@@ -48,13 +48,13 @@ function BrokenAgent({ md, locked, onChange }: { md: string; locked?: boolean; o
   </Field>;
 }
 
-export function WorkflowAgent({ md = '', settings, locked, onChange }: {
-  md?: string; settings: OwnSettings; locked?: boolean; onChange?: (md: string) => void;
+export function WorkflowAgent({ md = '', settings, locked, ticket = true, onChange }: {
+  md?: string; settings: OwnSettings; locked?: boolean; ticket?: boolean; onChange?: (md: string) => void;
 }) {
   const { agent, error } = readAgent(md);
   return <section className="wf-agent" aria-label="启动智能体">
     <h2>启动智能体</h2>
-    <p className="wf-muted">每次运行这个工作流都由它来跑。流水线怎么并行、什么时候返工，写在这里。</p>
+    <p className="wf-muted">每次运行这个工作流都由它来跑。流水线怎么并行、什么时候{ticket ? '返工' : '退回'}，写在这里。</p>
     {error && <ErrorDetail className="wf-error">{error}</ErrorDetail>}
     {!agent && <BrokenAgent md={md} locked={locked} onChange={onChange} />}
     {agent && !onChange && <AgentView agent={agent} settings={settings} />}

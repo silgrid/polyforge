@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { scriptOf, type LaneFiles } from '@polyforge/contract';
+import { scriptOf, TICKET_LANE_FIELDS, type LaneFiles } from '@polyforge/contract';
 import { customWorkflowsDir, freezeHeader, readLaneDirectory, workflow } from '../index.ts';
 import { laneCode, laneFiles, makeFactory, temp } from './write-lane.ts';
 
@@ -18,7 +18,7 @@ const good: LaneFiles = {
 
 async function setup(t: { after(fn: () => unknown): void }) {
   const root = await temp(t, 'script-'), custom = customWorkflowsDir(root);
-  const { lanes } = workflow({ factory: await makeFactory(t), custom });
+  const { lanes } = workflow({ factory: await makeFactory(t), custom, fields: TICKET_LANE_FIELDS });
   const copy = async (files: LaneFiles) => {
     const { id } = await lanes.openCopy({ kind: 'new', name: 'weekly' });
     for (const [path, content] of Object.entries(files)) await lanes.writeCopy(id, { path, content });
@@ -103,7 +103,7 @@ for (const [name, change, message] of refused) {
     assert.match((await lanes.readCopy(id)).errors.join('\n'), message);
     await assert.rejects(lanes.saveCopy(id), (error: Error) => laneCode('lane-invalid')(error) && message.test(error.message));
     await put(join(custom, 'weekly'), files);
-    await assert.rejects(readLaneDirectory(join(custom, 'weekly')), message);
+    await assert.rejects(readLaneDirectory(join(custom, 'weekly'), TICKET_LANE_FIELDS), message);
     await assert.rejects(lanes.snapshot('weekly', join(root, 'run')), message);
   });
 }
@@ -125,5 +125,5 @@ test('the example of the workflow format article can be saved and validated', as
   assert.deepEqual(Object.keys(files).sort(), ['LANE.md', 'scripts/collect.ts', 'scripts/lib/words.ts', 'steps/write.md', 'trial.yaml']);
   const saved = await lanes.saveCopy(await copy(files)), { 'trial.yaml': trial, ...kept } = files;
   assert.deepEqual([saved.files, saved.trial], [kept, trial]);
-  assert.equal((await readLaneDirectory(join(custom, 'weekly'))).hash, saved.hash);
+  assert.equal((await readLaneDirectory(join(custom, 'weekly'), TICKET_LANE_FIELDS)).hash, saved.hash);
 });

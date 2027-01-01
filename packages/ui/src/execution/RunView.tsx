@@ -55,6 +55,7 @@ export type RunViewProps = {
 const actionText: Record<RunDecisionView['action'], string> = {
   next: '推进', rework: '返工', accept: '送验', park: '停下问你', done: '完成', fail: '失败',
 };
+const actionLabel = (action: RunDecisionView['action'], run: boolean) => action === 'rework' && run ? '退回' : actionText[action];
 
 export function useRunSteps({ header, ledger, members }: RunSnapshot, settings: StepSettingsRead): RunSteps {
   const now = useNow(1000, true);
@@ -79,28 +80,28 @@ export function RunView(props: RunViewProps) {
     {props.takingOver
       ? <p className="run-taking-over" role="status">{props.takingOver === 'waiting' ? '排队中，等空位' : '正在开跑'}</p>
       : props.parked ? <StoppedElsewhere profile={props.hub} wi={props.wi} />
-      : <p role="status">本机没有此工单的运行记录，没有可读的执行步骤。</p>}
+      : <p role="status">本机没有{isRunID(props.wi) ? ` ${props.wi} ` : '此工单的'}运行记录，没有可读的执行步骤。</p>}
   </div>;
   return <RunBody {...props} asking={asking} onSession={setSession} snapshot={props.snapshot} />;
 }
 
-function DecisionItems({ decisions, label }: { decisions: readonly RunDecisionView[]; label: string }) {
+function DecisionItems({ decisions, label, run }: { decisions: readonly RunDecisionView[]; label: string; run: boolean }) {
   return <ol aria-label={label}>{decisions.map(decision => <li key={decision.seq}>
     <time dateTime={decision.at}>{dateMinute(decision.at)}</time>{' '}
-    <strong>{decision.held ? '暂停' : actionText[decision.action]}{decision.target ? ` ${decision.target}` : ''}</strong>
+    <strong>{decision.held ? '暂停' : actionLabel(decision.action, run)}{decision.target ? ` ${decision.target}` : ''}</strong>
     <p>{decision.why === ownerPausedWhy ? '用户暂停' : decision.why}</p>
     {decision.perOwner && <blockquote>{decision.perOwner}</blockquote>}
     {decision.evidence?.map(path => <code key={path}>{path}</code>)}
   </li>)}</ol>;
 }
 
-function DecisionFold({ label, listLabel, decisions, summaryRight, defaultOpen = false }: {
-  label: string; listLabel: string; decisions: readonly RunDecisionView[]; summaryRight?: string; defaultOpen?: boolean;
+function DecisionFold({ label, listLabel, decisions, summaryRight, defaultOpen = false, run = false }: {
+  label: string; listLabel: string; decisions: readonly RunDecisionView[]; summaryRight?: string; defaultOpen?: boolean; run?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return <details className="run-step-more" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary className="pf-disclosure-end"><span>{label}</span><span>{summaryRight ?? ''}</span></summary>
-    <div className="run-step-more-body"><DecisionItems decisions={decisions} label={listLabel} /></div>
+    <div className="run-step-more-body"><DecisionItems decisions={decisions} label={listLabel} run={run} /></div>
   </details>;
 }
 
@@ -174,9 +175,9 @@ function StepStrip({ view, labels, selectedId, waitingId, onSelect }: {
   </div>;
 }
 
-function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, settings }: {
+function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, settings, run }: {
   step: RunStepView; sessionStep: boolean; labels: WorkLabels; catalogs?: SettingsHarnessCatalogs;
-  place: (box: HTMLElement) => void; renderStep: RenderStep; settings?: ReactNode;
+  place: (box: HTMLElement) => void; renderStep: RenderStep; settings?: ReactNode; run: boolean;
 }) {
   const label = labels.stepLabel(step.id);
   const budgetMs = step.budgetMs;
@@ -214,7 +215,7 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
         renderStep={renderStep} place={place} className="shell-button run-step-open" content="看会话" />}
     </div>
     {step.decisions.length > 0 && <DecisionFold label="这步的决定" listLabel="决定台账"
-      decisions={[...step.decisions].reverse()} defaultOpen
+      decisions={[...step.decisions].reverse()} defaultOpen run={run}
       summaryRight={step.reworks > 0 ? `退回 ${step.reworks} 次` : `${step.decisions.length} 条`} />}
     {settings && <div className="run-step-set">{settings}</div>}
     {step.sessions.length > 1 && <details className="run-step-more run-step-past">
@@ -342,6 +343,8 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; asking: Asking; 
   }, []);
   const [runningSlot, setRunningSlot] = useState<HTMLElement | null>(null);
   const runningRows = <div ref={setRunningSlot} className="run-running-rows" />;
+  const standalone = isRunID(wi);
+  const wholeLabel = standalone ? '整次运行决定' : '整张工单决定';
   const words = useTicketWords(snapshot, props.title, labels);
   return <TicketWordsContext value={words}><div ref={root} className="run-view">
     <StepStrip view={view} labels={labels} selectedId={selected?.id}
@@ -349,11 +352,11 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; asking: Asking; 
     <section className="run-section run-step-detail" aria-label="选中步骤">
       <h4 className="run-sr-only">选中步骤{selected ? ` · ${labels.stepLabel(selected.id)}` : ''}</h4>
       {selected ? <StepCard key={selected.id} step={selected} sessionStep={sessionStep} labels={labels} catalogs={models?.catalogs}
-        place={placePopover} renderStep={renderStep} settings={runEnded(snapshot.run) ? undefined
+        place={placePopover} renderStep={renderStep} run={standalone} settings={runEnded(snapshot.run) ? undefined
           : <StepSettings client={client} models={models} read={settings} step={selected.id} readOnly={phone} stepLabel={labels.stepLabel} sessionStep={sessionStep} />} />
         : <p className="run-muted" role="status">没有可显示的步骤</p>}
-      {view.whole.length > 0 && <DecisionFold label="整张工单决定" listLabel="整张工单决定"
-        decisions={[...view.whole].reverse()} summaryRight={`${view.whole.length} 项`} defaultOpen />}
+      {view.whole.length > 0 && <DecisionFold label={wholeLabel} listLabel={wholeLabel}
+        decisions={[...view.whole].reverse()} summaryRight={`${view.whole.length} 项`} defaultOpen run={standalone} />}
     </section>
     {ticketButler
       ? <TicketButlerSection cell={hub} project={project} wi={wi} ticketButler={ticketButler} runningRows={runningRows} asking={asking} onSession={onSession} />

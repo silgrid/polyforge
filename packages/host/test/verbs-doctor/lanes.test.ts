@@ -117,3 +117,16 @@ test('the lanes available row: a host with no lane warns naming where one is add
   writeLane(root, 'good', FIX);
   assert.deepEqual(await row(), { status: 'pass', detail: 'this host has 2 lane(s) to run work items on' });
 });
+
+test('pf doctor checks ticket header and step fields against TICKET_LANE_FIELDS', T, async () => {
+  const root = t.dir('lanes-ticket-fields-');
+  writeLane(root, 'good', FIX);
+  writeLane(customLanes(root), 'bad-accept', `acceptance: maybe\n${FIX}`);
+  writeLane(customLanes(root), 'bad-metric', 'steps:\n  - { id: fix, run: session, brief: brief.md, metric: unknown }\n');
+  const m = machine(t, (await quiet(root)).socket, ['polyforge']);
+  const { doc } = await doctorJSON(m.env);
+  const row = find(doc, 'workflow lanes');
+  assert.equal(row.status, 'warn', row.detail);
+  assert.match(row.detail, /bad-accept.*acceptance/);
+  assert.match(row.detail, /bad-metric.*fix\.metric/);
+});

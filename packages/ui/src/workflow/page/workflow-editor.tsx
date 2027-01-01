@@ -64,8 +64,15 @@ export function WorkflowEditor({ copyId, title, origin, registerUnsaved, ensureS
           onDirty={dirty => { copyDirtyRef.current = dirty; }} onRunning={() => setStatusTick(value => value + 1)}
           onSaved={read => onSavedRef.current?.(read)} onDiscarded={error => onDiscardedRef.current?.(error)}
           onBack={onBack} onRestart={onRestart}
-          renderOwn={(files, edit, locked) =>
-            <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} locked={locked} onChange={md => edit(LANE_AGENT_FILE, md)} />}
+          renderOwn={(files, edit, locked, ticket) => (
+            <WorkflowAgent
+              md={files[LANE_AGENT_FILE]}
+              settings={settings}
+              locked={locked}
+              ticket={ticket}
+              onChange={md => edit(LANE_AGENT_FILE, md)}
+            />
+          )}
           onAskTrial={session && onAskTrial && (trial => onAskTrial(session.id, trial))} />
           : <p className="wf-muted" role="status">副本编辑器不可用。</p>}
       </article>} />

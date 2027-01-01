@@ -14,7 +14,7 @@ const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 
 type FakeLane = { id?: string; name: string; builtin: boolean; customized?: boolean; news?: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>; trial?: string; pending?: boolean; error?: string };
 type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; began?: string; builtin?: boolean; canOverwrite?: boolean; nextVersion?: string; moved?: boolean; createdAt: string;
   files: Record<string, string>; hash: string; headerHint?: any; name?: string; summary?: string; errors?: string[] };
-type FakeOptions = { noLanes?: boolean; noCustom?: boolean; workspaces?: Json[] | 'unreadable'; defaultModels?: string[]; buildModels?: string[]; bareLane?: boolean; noneAcceptanceLane?: boolean; brokenLanes?: boolean;
+type FakeOptions = { noLanes?: boolean; noCustom?: boolean; workspaces?: Json[] | 'unreadable'; defaultModels?: string[]; buildModels?: string[]; bareLane?: boolean; noneAcceptanceLane?: boolean; weeklyLane?: boolean; brokenLanes?: boolean;
   customizedDevelop?: { news?: boolean; pending?: boolean }; teamPublished?: boolean; teamTrial?: string;
   removeConflictOnce?: boolean;
   writeConflictTimes?: number; writeBusyTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
@@ -80,7 +80,33 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     if (options.bareLane) lanes.set('bare', { name: 'bare', builtin: false, versionLabel: '1', hash: `sha256:${'d'.repeat(64)}`,
       header: { format: 1, lane: 'bare', summary: '最少规则', steps: teamSteps }, files: filesFor(teamSteps) });
     if (options.noneAcceptanceLane) lanes.set('no-acceptance', { name: 'no-acceptance', builtin: false, versionLabel: '1', hash: `sha256:${'e'.repeat(64)}`,
-      header: { format: 1, lane: 'no-acceptance', summary: '无需验收', acceptance: 'none', steps: teamSteps }, files: filesFor(teamSteps) });
+      header: { format: 1, lane: 'no-acceptance', summary: '无需验收', acceptance: 'none', steps: devSteps }, files: filesFor(devSteps) });
+    if (options.weeklyLane) {
+      const weeklySteps = [
+        { id: 'collect', run: 'scripts/collect.ts', budget: '10m', owes: [{ handoff: 'count' }] },
+        { id: 'write', run: 'session', brief: 'steps/write.md', back: ['collect'], owes: [{ file: 'artifacts/report.md' }] },
+      ];
+      const weeklyHeader = {
+        format: 1, lane: 'weekly', summary: '每周把提交整理成一份周报。', acceptance: 'none',
+        params: { since: 'last monday', repo: '.repo/web-app' }, done: [{ file: 'artifacts/report.md' }], steps: weeklySteps,
+      };
+      const weeklyFiles = {
+        'LANE.md': `---\nformat: 1\nlane: weekly\nsummary: 每周把提交整理成一份周报。\nacceptance: none\nparams: {since: last monday, repo: .repo/web-app}\ndone: [{file: artifacts/report.md}]\nsteps:\n  - {id: collect, run: scripts/collect.ts, budget: 10m, owes: [{handoff: count}]}\n  - {id: write, run: session, brief: steps/write.md, back: [collect], owes: [{file: artifacts/report.md}]}\n---\n正文内容`,
+        'scripts/collect.ts': 'export default async () => ({ status: "done", text: "ok" });',
+        'steps/write.md': '整理周报',
+      };
+      const prevHeader = { ...weeklyHeader, steps: [weeklySteps[0]!, { id: 'write', run: 'session', brief: 'steps/write.md', owes: [{ file: 'artifacts/report.md' }] }] };
+      lanes.set('weekly', {
+        id: 'wf_3333333333333333', name: 'weekly', builtin: false, versionLabel: '2', hash: `sha256:${'2'.repeat(64)}`,
+        header: weeklyHeader, files: weeklyFiles,
+      });
+      versionsMap.set('weekly', [
+        { label: '1', hash: `sha256:${'1'.repeat(64)}`, savedAt: '2026-12-30T01:00:00Z' },
+        { label: '2', hash: `sha256:${'2'.repeat(64)}`, savedAt: '2026-12-31T01:00:00Z', current: true },
+      ]);
+      versionContentMap.set('weekly@1', { label: '1', hash: `sha256:${'1'.repeat(64)}`, savedAt: '2026-12-30T01:00:00Z', header: prevHeader, files: weeklyFiles });
+      versionContentMap.set('weekly@2', { label: '2', hash: `sha256:${'2'.repeat(64)}`, savedAt: '2026-12-31T01:00:00Z', header: weeklyHeader, files: weeklyFiles });
+    }
   }
   if (options.brokenLanes) for (const [name, builtin] of [['handmade', false], ['shipped', true]] as const) {
     lanes.set(name, { ...seedLane(name, builtin, '', teamSteps, '', 'f'), error: 'LANE.md 格式错误：需要 format: 1',
@@ -783,18 +809,48 @@ test('workflow rules render as one line of effective values without unset cards'
   expect(lines).toBe(1);
 });
 
-test('a lane without rework limit or acceptance shows the effective defaults', async ({ page }) => {
+test('a lane without ticket fields shows standalone rules without acceptance or rework wording', async ({ page }) => {
   await fakeHost(page, { bareLane: true }); await page.goto(url);
   await list(page).getByRole('button', { name: /^bare/ }).click();
   const rules = detail(page).locator('.wf-rules');
-  await expect(rules).toHaveText('最多返工 2 次 · 需要验收 · 同项目可同时跑多张工单');
+  await expect(rules).toHaveText('最多退回 2 次 · 同一工作空间可同时跑多个');
   await expect(detail(page)).not.toContainText('未设置');
+  await expect(detail(page)).not.toContainText('需要验收');
+  await expect(detail(page)).not.toContainText('返工');
+  await expect(detail(page).getByRole('img', { name: '主路径与退回' })).toBeVisible();
 });
 
 test('a lane with acceptance none says it needs no acceptance', async ({ page }) => {
   await fakeHost(page, { noneAcceptanceLane: true }); await page.goto(url);
   await list(page).getByRole('button', { name: /^no-acceptance/ }).click();
   await expect(detail(page).locator('.wf-rules')).toHaveText('最多返工 2 次 · 不需要验收 · 同项目可同时跑多张工单');
+});
+
+test('standalone weekly lane with acceptance none uses standalone wording across detail, history, diff and editor', async ({ page }) => {
+  await fakeHost(page, { weeklyLane: true }); await page.goto(url);
+  await list(page).getByRole('button', { name: /^weekly/ }).click();
+  await expect(detail(page).locator('.wf-rules')).toHaveText('最多退回 2 次 · 同一工作空间可同时跑多个 · 可调参数：since、repo');
+  await expect(detail(page).getByRole('img', { name: '主路径与退回' })).toBeVisible();
+  await expect(detail(page)).not.toContainText('需要验收');
+  await expect(detail(page)).not.toContainText('不需要验收');
+  await expect(detail(page)).not.toContainText('返工');
+
+  const history = detail(page).getByRole('region', { name: '历史版本' });
+  await history.locator('[data-version="2"]').getByRole('button', { name: '查看内容' }).click();
+  const versionView = history.getByRole('region', { name: '版本内容' });
+  await expect(versionView).toContainText('退回到 collect');
+  await expect(versionView).toContainText('什么时候退回');
+  await expect(versionView).not.toContainText('返工');
+
+  await history.locator('[data-version="1"]').getByRole('button', { name: '与当前对比' }).click();
+  const diffView = history.getByRole('region', { name: '与当前对比' });
+  await expect(diffView).toContainText('退回 无 → collect');
+  await expect(diffView).not.toContainText('返工');
+
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(editor(page).getByRole('img', { name: '主路径与退回' })).toBeVisible();
+  await expect(editor(page)).toContainText('什么时候退回');
+  await expect(editor(page)).not.toContainText('返工');
 });
 
 test('a step card shows its run type and budget without a model chain, and keeps its geometry', async ({ page }, info) => {

@@ -161,12 +161,14 @@ disposable item and inspect its handoffs, evidence, decisions and final artifact
 
 ## Workspace rules and Step access
 
-A session step reads the workspace `AGENTS.md` mapped to its project, not
+A session step reads the workspace `AGENTS.md` (the project's workspace for a ticket, or the run's workspace for a standalone run), not
 the capsule: Pi steps append it when their native loader does not already
 read it, while Claude Code, Antigravity and Codex steps receive the mapped rules
 once in the step brief (Antigravity's fixed system prompt only points at the
-prompt instructions). Repository-local `AGENTS.md` files are still read in
-each repository. Antigravity steps require an explicit `access.network: open`
+prompt instructions). Ticket steps running over repositories also read each
+repository's `repos/<repo>/AGENTS.md` (else `CLAUDE.md`), while standalone
+workflow steps have no repositories and receive only generic working principles
+(`principles.md`) and `run-step.md`. Antigravity steps require an explicit `access.network: open`
 with permissions the runtime can satisfy; the default `network: off` refuses
 Antigravity before dispatch, and a model override naming Antigravity is
 refused for such a step. One-shot tasks skip candidates whose harness cannot
