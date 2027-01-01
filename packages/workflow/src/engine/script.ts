@@ -1,23 +1,40 @@
 import { createHash } from 'node:crypto';
+import type { ChildProcess } from 'node:child_process';
 import { closeSync, createReadStream, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ERROR_CODES } from '@polyforge/contract/host';
-import { errorText, PfError, spawnGrouped } from '@polyforge/kernel';
+import { errorText, PfError, processStart, spawnGrouped, stopGroup, write } from '@polyforge/kernel';
 import type { Run, ScriptEnd, ToolDone } from '../model/run.ts';
-import { nextLog } from './commands.ts';
-import { append, checkHandoff, evidence, handoff, handoffs, stamp, writeHandoffs, type Evidence, type Heads } from './records.ts';
-import type { ScriptInput, ScriptLaunch } from './script-run.ts';
+import { nextLog, type Commands } from './commands.ts';
+import { checkScriptOwes, resolveInputs } from './inputs.ts';
+import {
+  append, checkHandoff, evidence, handoff, handoffs, replaceRows, rows, stamp, writeHandoffs,
+  type Evidence, type Handoff, type VersionMark,
+} from './records.ts';
+import type { ScriptHostMessage, ScriptInput, ScriptLaunch, ScriptRequest } from './script-run.ts';
 import { laneHeader } from './snapshot.ts';
-import type { RunOptions, RunParts } from './step.ts';
+import type { RunOptions, RunParts, StepSettings } from './step.ts';
 
-type Cut = { cause: 'stopped' | 'step.overtime' | 'no_result' | 'station_restart'; text?: string };
+export type ScriptHook = {
+  settle(run: Run): Promise<ToolDone | undefined>;
+  recover(run: Run): Promise<ToolDone | undefined>;
+  leave(runId: string): Promise<void>;
+};
+
+type Cut = { cause: 'stopped' | 'step.overtime' | 'no_result' | 'station_restart' | 'script_error'; text?: string };
+type SavedResult = Partial<Cut> & { value?: any; mark?: VersionMark };
 type Job = { result: string; left?: true; kill?(): void; gone: PromiseWithResolvers<void>; ended: PromiseWithResolvers<void> };
-type Launched = ScriptLaunch & { id: string; log: string; started: string; heads: Heads };
+type Launched = ScriptLaunch & { id: string; log: string; started: string; pgid?: number; start?: string; mark?: VersionMark };
 
 const entry = fileURLToPath(new URL('./script-run.ts', import.meta.url));
-const reasons: Partial<Record<Cut['cause'], string>> = { stopped: '被停下了', 'step.overtime': '超过了时长上限' };
-const tailBytes = 8192, tailLines = 20;
+const reasons: Partial<Record<Cut['cause'], string>> = {
+  stopped: '被停下了',
+  'step.overtime': '超过了时长上限',
+  script_error: '脚本报错了',
+};
+const tailBytes = 8192;
+const tailLines = 20;
 
 // The result file is what a script came to, and the first to link it decides: the script with what it returned, or the host with why it cut it short.
 function claim(result: string, cut: Cut) {
@@ -33,27 +50,123 @@ function stopJob({ result, kill }: Job, cause: Cut['cause']) {
   kill?.();
 }
 
-export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program }: Pick<RunParts, 'dir' | 'heads' | 'program'>) {
+function sendMessage(child: ChildProcess, message: ScriptHostMessage) {
+  if (!child.connected) return;
+  try { child.send(message, () => {}); } catch {}
+}
+
+function upsertStepEvidence(dir: string, stepEvidence: Evidence) {
+  const file = join(dir, 'evidence.jsonl');
+  const all = rows<Evidence>(file);
+  const idx = all.findIndex(row => row.step === stepEvidence.step && row.id === stepEvidence.id);
+  if (idx < 0) {
+    append(file, stepEvidence);
+    return;
+  }
+  const existing = all[idx]!;
+  if (existing.exit !== stepEvidence.exit || existing.passed !== stepEvidence.passed || existing.version !== stepEvidence.version) {
+    all[idx] = stepEvidence;
+    replaceRows(file, all);
+  }
+}
+
+function upsertStepHandoff(
+  dir: string,
+  run: Run,
+  at: VersionMark,
+  input: { status: ScriptEnd['status']; body: string },
+  fields: Record<string, string>,
+) {
+  const file = join(dir, 'handoffs.jsonl');
+  const all = handoffs(dir);
+  const idx = all.findIndex(row => row.step === run.step && row.round === run.round);
+  if (idx < 0) {
+    handoff(dir, run, at, input, fields);
+    return;
+  }
+  const existing = all[idx]!;
+  if (existing.status !== input.status || existing.body !== input.body) {
+    const updated: Handoff = { ...stamp(run, at), at: existing.at, status: input.status, header: fields, body: input.body };
+    all[idx] = updated;
+    replaceRows(file, all);
+  }
+  writeHandoffs(dir);
+}
+
+export function scripts(
+  { guard, log }: RunOptions,
+  { dir: dirOf, stamp: markOf, checkFields, program }: Pick<RunParts, 'dir' | 'stamp' | 'checkFields' | 'program'>,
+  cmds: Pick<Commands, 'begin' | 'end' | 'cleanup'>,
+) {
   const jobs = new Map<string, Job>();
   const files = ({ wi: runId, step, round }: Run) => {
     const base = join(dirOf(runId), 'scripts', `${step}@${round}`);
     return { launch: `${base}.json`, result: `${base}.result.json` };
   };
 
-  function prepare(run: Run, path: string, input: Pick<ScriptInput, 'params' | 'context' | 'workspace'>, at: Heads) {
-    const dir = dirOf(run.wi), { launch, result } = files(run), lane = join(dir, 'lane'), last = handoffs(dir).at(-1);
+  function prepare(run: Run, path: string, input: Pick<ScriptInput, 'params' | 'inputs' | 'context' | 'workspace'>, at: VersionMark) {
+    const dir = dirOf(run.wi);
+    const { launch, result } = files(run);
+    const lane = join(dir, 'lane');
+    const last = handoffs(dir).at(-1);
     mkdirSync(join(launch, '..'), { recursive: true });
     rmSync(result, { force: true });
-    const row: Launched = { ...nextLog(dir), started: new Date().toISOString(), heads: at, scripts: join(lane, 'scripts'), script: join(lane, path), result,
-      input: { ...input, dir, ...(last && { last: { step: last.step, status: last.status, text: last.body, fields: last.header } }) } };
-    writeFileSync(launch, JSON.stringify(row), { flush: true });
+    const row: Launched = {
+      ...nextLog(dir),
+      started: new Date().toISOString(),
+      mark: at,
+      scripts: join(lane, 'scripts'),
+      script: join(lane, path),
+      result,
+      input: {
+        ...input,
+        dir,
+        ...(last && { last: { step: last.step, status: last.status, text: last.body, fields: last.header } }),
+      },
+    };
+    write(launch, Buffer.from(JSON.stringify(row)), 0o644);
     return result;
   }
 
-  async function start(before: Run, step: string, script: string, input: Pick<ScriptInput, 'params' | 'context'>, still: () => void, signal?: AbortSignal) {
+  async function handleRequest(run: Run, owner: string, message: ScriptRequest, signal: AbortSignal): Promise<unknown> {
+    if (message.op === 'record.begin') {
+      const { id: _id, op: _op, ...beginInput } = message;
+      return cmds.begin(run, owner, beginInput, signal);
+    }
+    if (message.op === 'record.end') {
+      return cmds.end(run, owner, { id: message.commandId, exit: message.exit });
+    }
+    if (message.op === 'records') {
+      return evidence(dirOf(run.wi));
+    }
+    if (message.op === 'stamp') {
+      return await markOf?.(run) ?? {};
+    }
+    throw new Error('Unknown script request');
+  }
+
+  function attachChannel(child: ChildProcess, run: Run, owner: string, signal: AbortSignal) {
+    child.on('message', (raw: unknown) => {
+      const message = raw as ScriptRequest;
+      void handleRequest(run, owner, message, signal).then(
+        value => sendMessage(child, { id: message.id, ok: true, value }),
+        error => sendMessage(child, { id: message.id, ok: false, error: error instanceof PfError ? error.detail : errorText(error) }),
+      );
+    });
+  }
+
+  async function start(
+    before: Run,
+    step: string,
+    script: string,
+    input: Pick<ScriptInput, 'context'>,
+    still: () => void,
+    signal?: AbortSignal,
+  ) {
     const { wi: runId } = before;
-    const [at, { workspace, env }] = await Promise.all([heads(before), program(before, step)]);
-    let job: Job | undefined, run: Run;
+    const [at, { workspace, env }] = await Promise.all([markOf?.(before) ?? Promise.resolve({}), program(before, step)]);
+    let job: Job | undefined;
+    let run: Run;
     const finish = () => {
       if (!job) return;
       if (jobs.get(runId) === job) jobs.delete(runId);
@@ -65,7 +178,16 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
         still();
         signal?.throwIfAborted();
         if (guard.slots.snapshot().paused) throw new PfError(ERROR_CODES.ErrDaemonConflict, 'Host is paused');
-        const result = prepare({ ...now, step, round: now.round + 1 }, script, { ...input, workspace }, at);
+        const header = laneHeader(now.lane);
+        const stepSettings = (now.settings as StepSettings).step?.[step];
+        if (stepSettings?.skip) {
+          throw new PfError(ERROR_CODES.ErrDaemonConflict, `设置里跳过了步骤 ${step}，不派它；按跳过处理，接着往下走`);
+        }
+        const params = { ...header.params, ...stepSettings?.params };
+        const spec = header.steps.find(({ id }) => id === step);
+        const resolved = resolveInputs(now, guard.ledger(runId), dirOf(runId), spec, params);
+        const payload = { ...input, params, ...(resolved && { inputs: resolved }), workspace };
+        const result = prepare({ ...now, step, round: now.round + 1 }, script, payload, at);
         job = { result, gone: Promise.withResolvers(), ended: Promise.withResolvers() };
         jobs.set(runId, job);
       });
@@ -83,60 +205,123 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
   }
 
   async function work(job: Job, run: Run, env: Record<string, string>) {
-    const { wi: runId, step } = run, dir = dirOf(runId), { launch } = files(run);
-    const { log: name, started }: Launched = JSON.parse(readFileSync(launch, 'utf8'));
-    const left = guard.budgetOf(runId, step) - (Date.now() - Date.parse(started));
+    const { wi: runId, step, round } = run;
+    const dir = dirOf(runId);
+    const { launch } = files(run);
+    const launched: Launched = JSON.parse(readFileSync(launch, 'utf8'));
+    const left = guard.budgetOf(runId, step) - (Date.now() - Date.parse(launched.started));
     if (left <= 0) stopJob(job, 'step.overtime');
+    const owner = `script:${runId}:${step}:${round}`;
+    const ipcAbort = new AbortController();
     let end = '';
     if (!existsSync(job.result)) {
+      let child: ReturnType<typeof spawnGrouped> | undefined;
       try {
-        const out = openSync(join(dir, name), 'a');
-        let child;
-        try { child = spawnGrouped(process.execPath, [entry, launch], { cwd: dir, env, stdio: ['ignore', out, out], killMs: 2000, reap: true }); }
-        finally { closeSync(out); }
-        job.kill = child.stop;
+        const out = openSync(join(dir, launched.log), 'a');
+        try {
+          child = spawnGrouped(process.execPath, [entry, launch], {
+            cwd: dir, env, stdio: ['ignore', out, out, 'ipc'], killMs: 2000, reap: true,
+          });
+        } finally {
+          closeSync(out);
+        }
+        if (child.child.pid) {
+          launched.pgid = child.child.pid;
+          const procStart = processStart(child.child.pid);
+          if (procStart) launched.start = procStart;
+          write(launch, Buffer.from(JSON.stringify(launched)), 0o644);
+        }
+        attachChannel(child.child, run, owner, ipcAbort.signal);
+        job.kill = () => {
+          ipcAbort.abort();
+          child!.stop();
+        };
+        sendMessage(child.child, { op: 'start' });
         const late = setTimeout(stopJob, left, job, 'step.overtime');
         const { code, signal, error } = await child.ended;
         clearTimeout(late);
         end = error ? errorText(error) : signal ?? `退出码 ${code}`;
-      } catch (error) { end = errorText(error); }
+      } catch (error) {
+        child?.stop();
+        await child?.ended;
+        end = errorText(error);
+      } finally {
+        ipcAbort.abort();
+        cmds.cleanup(owner);
+      }
       claim(job.result, { cause: 'no_result', text: end });
     }
     job.gone.resolve();
     if (!job.left) await guard.endTool(runId, run, settle);
   }
 
-  function read(run: Run, result: string): Pick<ScriptEnd, 'status' | 'text' | 'fields'> & { cause?: Cut['cause'] } {
+  function read(run: Run, result: string): Pick<ScriptEnd, 'status' | 'text' | 'fields'> & { cause?: Cut['cause']; mark?: VersionMark } {
     const fail = (text: string) => ({ status: 'fail' as const, text, fields: {} });
-    const { cause, text: end, value }: Cut & { value?: any } = JSON.parse(readFileSync(result, 'utf8'));
-    if (cause) return { cause, ...fail(`没跑完：${reasons[cause] ?? `没交结果就退出了（${end}）`}`) };
+    const { cause, text: end, value, mark }: SavedResult = JSON.parse(readFileSync(result, 'utf8'));
+    if (cause === 'script_error') return { cause, ...fail(`没跑完：脚本报错了（${end}）`), mark };
+    if (cause) return { cause, ...fail(`没跑完：${reasons[cause] ?? `没交结果就退出了（${end}）`}`), mark };
     try {
       const { status, text, fields } = value ?? {};
-      return { status, text, fields: checkHandoff({ status, body: text }, fields, laneHeader(run.lane).steps.find(({ id }) => id === run.step)?.metric) };
+      const spec = laneHeader(run.lane).steps.find(({ id }) => id === run.step);
+      const checked = checkHandoff({ status, body: text }, fields, spec?.fields);
+      checkFields?.(spec, checked);
+      return { status, text, fields: checked, mark };
     } catch (error) {
-      return fail(`返回的结果不能当交接（${error instanceof PfError ? error.detail : errorText(error)}）：status 写 done、fail 或 ask，text 写一段话，fields 每个值写一行文字、数字或真假`);
+      const detail = error instanceof PfError ? error.detail : errorText(error);
+      return {
+        ...fail(`返回的结果不能当交接（${detail}）：status 写 done、fail 或 ask，text 写一段话，fields 每个值写一行文字、数字或真假`),
+        mark,
+      };
     }
   }
 
   async function settle(run: Run): Promise<ToolDone | undefined> {
-    const { step, round } = run, dir = dirOf(run.wi), { launch, result } = files(run);
+    const { step } = run;
+    const dir = dirOf(run.wi);
+    const { launch, result } = files(run);
     if (!existsSync(result)) return;
-    const { cause, status, text, fields } = read(run, result);
+    const parsed = read(run, result);
+    const { cause, mark: endMark } = parsed;
+    let { status, text, fields } = parsed;
     if (cause === 'station_restart') return;
-    const { id, log, started, heads, script }: Launched = JSON.parse(readFileSync(launch, 'utf8'));
+    if (!cause && status === 'done') {
+      const spec = laneHeader(run.lane).steps.find(({ id }) => id === step);
+      const missing = checkScriptOwes(run, dir, spec, fields);
+      if (missing.length) {
+        status = 'fail';
+        text = `脚本说做完了，但欠的输出不全：${missing.join('；')}`;
+      }
+    }
+    const { id, log, started, mark: startMark, script }: Launched = JSON.parse(readFileSync(launch, 'utf8'));
+    const at: VersionMark = endMark ?? startMark ?? {};
     const hash = createHash('sha256');
     let tail = Buffer.alloc(0);
-    if (existsSync(join(dir, log))) for await (const chunk of createReadStream(join(dir, log))) {
-      hash.update(chunk);
-      tail = Buffer.concat([tail, chunk]).subarray(-tailBytes);
+    if (existsSync(join(dir, log))) {
+      for await (const chunk of createReadStream(join(dir, log))) {
+        hash.update(chunk);
+        tail = Buffer.concat([tail, chunk]).subarray(-tailBytes);
+      }
     }
     const output = tail.toString().replace(/^\uFFFD+/, '').trimEnd().split('\n').slice(-tailLines).join('\n');
     const end: ScriptEnd = { status, exit: status === 'done' ? 0 : 1, text, fields, log, output };
-    if (!evidence(dir, { step }).some(row => row.round === round)) append(join(dir, 'evidence.jsonl'), { id, log, cwd: dir, argv: [script], label: step, ...stamp(run, heads), started,
-      ended: statSync(result).mtime.toISOString(), exit: end.exit, sha256: hash.digest('hex') } satisfies Evidence);
-    if (handoffs(dir).some(row => row.step === step && row.round === round)) writeHandoffs(dir);
-    else handoff(dir, run, heads, { status, body: status === 'fail' && output ? `${text}\n\n日志 ${log} 的最后几行：\n\n${output}` : text }, fields);
+    const stepEvidence: Evidence = {
+      id, log, cwd: dir, argv: [script], label: step, ...stamp(run, at), started,
+      ended: statSync(result).mtime.toISOString(), exit: end.exit, passed: end.exit === 0, sha256: hash.digest('hex'),
+    };
+    upsertStepEvidence(dir, stepEvidence);
+    const body = status === 'fail' && output ? `${text}\n\n日志 ${log} 的最后几行：\n\n${output}` : text;
+    upsertStepHandoff(dir, run, at, { status, body }, fields);
     return { kind: 'tool.done', tool: 'script', ...(cause && { cause }), result: end };
+  }
+
+  async function recover(run: Run): Promise<ToolDone | undefined> {
+    const { launch, result } = files(run);
+    if (!existsSync(result)) claim(result, { cause: 'station_restart' });
+    if (existsSync(launch)) {
+      const { pgid, start }: Launched = JSON.parse(readFileSync(launch, 'utf8'));
+      if (pgid && start) await stopGroup(pgid, start);
+    }
+    return settle(run);
   }
 
   async function stop(runId: string) {
@@ -145,6 +330,7 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
     stopJob(job, 'stopped');
     await job.ended.promise;
   }
+
   async function leave(runId: string) {
     const job = jobs.get(runId);
     if (!job) return;
@@ -152,6 +338,7 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
     stopJob(job, 'station_restart');
     await job.gone.promise;
   }
-  guard.onScript({ settle, leave });
+
+  guard.onScript({ settle, recover, leave });
   return { start, stop };
 }

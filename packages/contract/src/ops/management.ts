@@ -48,8 +48,13 @@ export function laneClient(transport: (request: CallRequest) => Promise<unknown>
     async discardCopy(id) {
       await call(laneOps.discardCopy, { params: { id } });
     },
-    saveCopy: (id: string, options?: LaneSaveOptions) =>
-      call(laneOps.saveCopy, { params: { id }, body: options?.overwrite ? { overwrite: true } : {} }) as Promise<LaneRead>,
+    saveCopy: (id: string, options?: LaneSaveOptions) => call(laneOps.saveCopy, {
+      params: { id },
+      body: {
+        ...(options?.overwrite ? { overwrite: true } : {}),
+        ...(options?.ifHash ? { ifHash: options.ifHash } : {}),
+      },
+    }) as Promise<LaneRead>,
     versions: async name =>
       (await call(laneOps.versions, { query: query({ name }) }) as { versions: LaneVersionView[] }).versions,
     versionContent: async (name, version) =>

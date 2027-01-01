@@ -64,6 +64,7 @@ test('a script that ended says how, a program step cut short says why', () => {
   assert.equal(line({ tool: 'script', result: 'fail', reason: '连不上' }), '构建没做成：连不上。');
   assert.equal(line({ tool: 'script', result: 'ask', reason: '用哪个仓库？' }), '构建停下来问：用哪个仓库？');
   assert.equal(line({ tool: 'script', result: 'fail', cause: 'step.overtime' }), '构建没跑完：超过了时长上限。');
+  assert.equal(line({ tool: 'script', result: 'fail', cause: 'script_error' }), '构建没跑完：脚本报错了。');
   assert.equal(line({ tool: 'sync', cause: 'station_restart' }), '构建没跑完：主机重启。');
 });
 
@@ -121,13 +122,18 @@ test('every reason the host ends a step with reads in Chinese', () => {
     const source = readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
     return patterns.flatMap(pattern => { const found = [...source.matchAll(pattern)].map(match => match[1]!); assert.ok(found.length, `${file} ${pattern}`); return found; });
   };
+  const endCauses = written('packages/session/src/service/turns.ts', /const endCause = ([^;\n]+);/g)
+    .flatMap(expr => [...expr.matchAll(/'([^']+)'/g)].map(match => match[1]!));
+  assert.ok(endCauses.length >= 2);
   const causes = new Set([
     ...written('packages/session/src/supervise/contract.ts', /const Cause\w+ = '([^']+)'/g),
     ...written('packages/session/src/exit-cause.ts', /const Fail\w+ = '([^']+)'/g, /'(exit_\w+)'/g),
-    ...written('packages/session/src/service/turns.ts', /cause \?\? '([^']+)'/g, /\? '(aborted)'/g, /exitCause \?\? '([^']+)'/g),
+    ...endCauses,
+    ...written('packages/session/src/service/turns.ts', /\? '(aborted)'/g, /exitCause \?\? '([^']+)'/g),
     ...written('packages/workflow/src/engine/start.ts', /cause: '([^']+)'/g, /startupExit \?\? '([^']+)'/g),
     ...written('packages/workflow/src/engine/guard.ts', /cause: '([^']+)'/g),
     ...written('packages/workflow/src/engine/script.ts', /cause: '([^']+)'/g, /stopJob\(job, '([^']+)'\)/g),
+    ...written('packages/workflow/src/engine/script-run.ts', /cause: '([^']+)'/g),
     ...written('packages/execution/src/station/ticket-mail.ts', /\.ended\([^']*'([^']+)'\)/g),
     ...written('packages/execution/src/station/step-events.ts', /cause \?\? '([^']+)'/g),
     'step.overtime', 'step.stalled', 'exit_0',

@@ -12,20 +12,25 @@ if (args.length === 1 && args[0] === '--version') {
   process.exit(0);
 }
 const catalog = [
-  { value: 'opus', displayName: 'Claude Opus Fixture', resolvedModel: 'fixture-opus', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
-  { value: 'sonnet', displayName: 'Claude Sonnet Fixture', resolvedModel: 'fixture-sonnet', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] },
+  { value: 'opus', displayName: 'Claude Opus Fixture', resolvedModel: 'fixture-opus',
+    supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { value: 'sonnet', displayName: 'Claude Sonnet Fixture', resolvedModel: 'fixture-sonnet',
+    supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] },
   { value: 'haiku', displayName: 'Claude Haiku Fixture', resolvedModel: 'fixture-haiku', supportsEffort: false },
 ];
 const commands = [
-  { name: 'compact', description: 'Clear conversation history but keep a summary in context', argumentHint: '<optional custom summarization instructions>' },
+  { name: 'compact', description: 'Clear conversation history but keep a summary in context',
+    argumentHint: '<optional custom summarization instructions>' },
   { name: 'review', description: 'Review a pull request', argumentHint: '' },
   { name: 'deep-research', description: 'Deep research harness', argumentHint: '' },
   { name: 'retired', description: 'Only the report names it', argumentHint: '' },
   { name: 'clear', description: 'Start a new session with empty context', argumentHint: '[name]' },
   { name: 'doctor', description: 'Health-check the Claude Code setup', argumentHint: '' },
 ];
-const slashCommands = { slash_commands: ['compact', 'review', 'deep-research', 'release-notes', 'clear', 'doctor'], skills: ['deep-research'],
-  terminal_slash_commands: ['doctor'] };
+const slashCommands = {
+  slash_commands: ['compact', 'review', 'deep-research', 'release-notes', 'clear', 'doctor'],
+  skills: ['deep-research'], terminal_slash_commands: ['doctor'],
+};
 if (args.includes('--no-session-persistence')) {
   assert.deepEqual(args, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--no-session-persistence', '--permission-prompts', 'none']);
@@ -33,14 +38,17 @@ if (args.includes('--no-session-persistence')) {
   if (process.env.PF_STATION_CLAUDE_FIXTURE_DYNAMIC_CATALOG) {
     const { env } = JSON.parse(readFileSync(join(homedir(), '.claude', 'settings.json'), 'utf8'));
     if (env?.ANTHROPIC_BASE_URL && env.ANTHROPIC_AUTH_TOKEN) reported = [
-      { value: 'gateway-reported', displayName: 'Gateway Fixture', resolvedModel: env.ANTHROPIC_AUTH_TOKEN, apiKey: env.ANTHROPIC_AUTH_TOKEN },
+      { value: 'gateway-reported', displayName: 'Gateway Fixture',
+        resolvedModel: env.ANTHROPIC_AUTH_TOKEN, apiKey: env.ANTHROPIC_AUTH_TOKEN },
     ];
   }
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
     const frame = JSON.parse(line);
     assert.equal(frame.type, 'control_request');
     assert.deepEqual(frame.request, { subtype: 'initialize' });
-    console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: { models: reported, commands } } }));
+    console.log(JSON.stringify({
+      type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: { models: reported, commands } },
+    }));
   }
   process.exit(0);
 }
@@ -979,6 +987,21 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     if (prompt === 'permission-drift') emit({ type: 'system', subtype: 'status', permissionMode: 'plan' });
     if (prompt === 'permission-background') emit({ type: 'system', subtype: 'task_started', task_id: 'background-1', is_backgrounded: true });
     if (prompt === 'permission-background-done') emit({ type: 'system', subtype: 'task_notification', task_id: 'background-1', status: 'completed' });
+    if (prompt === 'max-tokens' || prompt === 'max-tokens-recovered') {
+      emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+      emit({ type: 'assistant', parent_tool_use_id: null, message: {
+        id: 'msg_cut', model: activeModel, content: [{ type: 'thinking', thinking: '想了很久' }], stop_reason: 'max_tokens',
+      } });
+      stream({ type: 'message_delta', delta: { stop_reason: 'max_tokens' }, usage: { output_tokens: 16384 } });
+      if (prompt === 'max-tokens-recovered') {
+        emit({ type: 'assistant', parent_tool_use_id: null, message: {
+          id: 'msg_ok', model: activeModel, content: [textFrame('补全了')], stop_reason: 'end_turn',
+        } });
+        stream({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 50 } });
+      }
+      emit({ type: 'result', subtype: 'success' });
+      continue;
+    }
     if (prompt === 'recall') finish(`remembered ${history[0]?.message.content ?? 'nothing'}`, false);
     else finish(`echo ${prompt}`);
   } else if (frame.type === 'control_response') {

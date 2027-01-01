@@ -1,5 +1,5 @@
 import { RunsScope } from '@polyforge/contract';
-import { liaisonAgent } from '../agents.ts';
+import { liaisonAgent } from '../liaison-agent.ts';
 import type { ButlerSessionKey, Session } from '../store.ts';
 import type { SessionChain } from './records.ts';
 

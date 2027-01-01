@@ -11,7 +11,7 @@ export const workText = (activity?: SessionActivity) =>
 export const unread = (row: Session) => row.lastMessageAt !== undefined && row.seenAt !== undefined && row.lastMessageAt > row.seenAt;
 
 export function sessionsInView(panes: readonly Pane[], { page, narrow, selected }: { page: boolean; narrow: boolean; selected: number }) {
-  return new Set(page ? panes.flatMap(pane => pane.active && (!narrow || pane.id === selected) ? [pane.active] : []) : []);
+  return new Set(page ? panes.flatMap(pane => pane.active && (narrow ? pane.id === selected : !pane.collapsed) ? [pane.active] : []) : []);
 }
 
 export function backgroundSessions(list: Pick<SessionList, 'background'> | undefined, host: HostBackground): ReadonlySet<string> {

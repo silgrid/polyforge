@@ -254,6 +254,7 @@ export function butlerSession({ hub, project, wi: runId, cwd, bus, guard, sessio
         if (replaced) await mailbox.migrateSession(scope, replaced, runId).catch(onError);
       }
     } catch (error) {
+      if (errorText(error) === 'output_truncated') return;
       if (!abort.signal.aborted && state !== 'no-model' && state !== 'restarting' && state !== 'stopped') failed(error);
     }
   }

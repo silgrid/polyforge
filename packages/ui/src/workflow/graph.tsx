@@ -2,7 +2,7 @@ import { useId } from 'react';
 import type { LaneStep, LaneTrialRow } from '@polyforge/contract';
 import { runText } from './model.ts';
 import './graph.css';
-export type LaneGraphProps = { steps: LaneStep[]; trial?: LaneTrialRow };
+export type LaneGraphProps = { steps: LaneStep[]; trial?: LaneTrialRow; backLabel?: string };
 type CaptionLine = { text: string; title?: string };
 type Reached = { state: 'reached' | 'stopped' | 'unreached'; text: string };
 function reached(step: LaneStep, trial: LaneTrialRow): Reached {
@@ -13,7 +13,7 @@ function reached(step: LaneStep, trial: LaneTrialRow): Reached {
 function captionLines(step: LaneStep, mark?: Reached): CaptionLine[] {
   return [{ text: `${runText(step)}${step.budget ? ` · ${step.budget}` : ''}` }, ...(mark ? [{ text: mark.text }] : [])];
 }
-export function LaneGraph({ steps, trial }: LaneGraphProps) {
+export function LaneGraph({ steps, trial, backLabel = '返工' }: LaneGraphProps) {
   const arrow = useId();
   const marks = steps.map(step => trial && reached(step, trial));
   const captions = steps.map((step, index) => captionLines(step, marks[index]));
@@ -30,7 +30,7 @@ export function LaneGraph({ steps, trial }: LaneGraphProps) {
   }))).filter(link => link.to >= 0);
   const total = Math.max(140, offset(steps.length - 1) + (widths.at(-1) ?? 0) + 8);
   return <div className="wf-graph-scroll">
-    <svg role="img" aria-label="主路径与返工" width={total} height={foot + 4 + back.length * 17}>
+    <svg role="img" aria-label={`主路径与${backLabel}`} width={total} height={foot + 4 + back.length * 17}>
       <defs><marker id={arrow} markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path fill="currentColor" d="M0 0 L6 3 L0 6 Z"/></marker></defs>
       {steps.map((step, index) => {
         const width = widths[index], lines = captions[index];
@@ -47,6 +47,6 @@ export function LaneGraph({ steps, trial }: LaneGraphProps) {
       {back.map((link, index) => <path key={index} className="wf-graph-back" strokeDasharray="4 2"
         markerEnd={`url(#${arrow})`} d={`M ${center(link.from) + 10} ${foot} V ${foot + 12 + 17 * index} H ${center(link.to) - 10} V ${foot + 1}`}><title>{link.label}</title></path>)}
     </svg>
-    {!!back.length && <small>返工（虚线）：{back.map(link => link.label).join('；')}</small>}
+    {!!back.length && <small>{backLabel}（虚线）：{back.map(link => link.label).join('；')}</small>}
   </div>;
 }

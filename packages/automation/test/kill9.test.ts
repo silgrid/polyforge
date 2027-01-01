@@ -374,6 +374,10 @@ test('once automation interrupted mid-run by kill -9 is marked restarted and nev
   });
   await seed.change({ kind: 'user' }, { action: 'draft-save', id });
   await seed.change({ kind: 'user' }, { action: 'enable', id: 'once-crash' });
+  const stateFile = join(state, 'automation-state.json');
+  const states = JSON.parse(readFileSync(stateFile, 'utf8')) as Record<string, { nextAt: number }>;
+  for (const entry of Object.values(states)) entry.nextAt = Date.now();
+  writeFileSync(stateFile, JSON.stringify(states));
 
   const host1 = spawnHost(runnerFile, state, join(root, 'o1.sock'), pfDir);
   children.push(host1);

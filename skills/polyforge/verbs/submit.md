@@ -355,7 +355,7 @@ one of the project's places for running tickets. Then:
   add --no-track -b polyforge/<project>-<seq>
   "<workspace>/.polyforge-worktrees/<repo>-<seq>" origin/<default branch>`;
 - take the execution table unit by unit; 「不拆」 is one unit. A unit whose
-  dependencies are merged may go to a 写代码 (`coder`), several at once (which you
+  dependencies are merged may go to an agent that writes project code, several at once (which you
   may start, and how: `verbs/agents.md`). Before that commit what the unit needs in your own copy;
   what the user left uncommitted in theirs is never yours to commit: ask when the
   unit needs it;
@@ -363,7 +363,7 @@ one of the project's places for running tickets. Then:
   into your own copy, without asking, conflicts included, then run the tests the
   change touches. 「未完成」, or a check failed or not run: do not merge; write to
   that session to go on or take over, and start no unit that depends on it;
-- no review is required here. One you have made, by 代码审查 (`review`) or another,
+- no review is required here. One you have made, by a review agent or another,
   is of the whole once all is merged; what to change is yours to judge;
 - ask the owner before a push, a PR or a merge into the target branch;
 - record what you chose, doubted or noticed with `pf step note --wi <id>

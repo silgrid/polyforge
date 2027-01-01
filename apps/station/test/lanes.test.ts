@@ -67,7 +67,9 @@ test('station startup clears what a cut-off save left, reads and writes nothing 
   assert.deepEqual([stale.status, stale.body.code], [409, 'lane-conflict']);
   assert.equal((await request('GET', `/api/lanes/copies/${open.body.id}`)).body.files['do.md'], 'do copy-a');
   assert.ok((await request('GET', '/api/lanes/copies')).body.copies.some((row: { id: string }) => row.id === open.body.id));
-  const saved = await request('POST', `/api/lanes/copies/${open.body.id}/save`, {});
+  const staleSave = await request('POST', `/api/lanes/copies/${open.body.id}/save`, { ifHash: lane.body.hash });
+  assert.deepEqual([staleSave.status, staleSave.body.code], [409, 'lane-conflict']);
+  const saved = await request('POST', `/api/lanes/copies/${open.body.id}/save`, { ifHash: brief.body.hash });
   assert.deepEqual([saved.status, saved.body.header.lane, saved.body.builtin], [200, 'copy-a', false]);
   const versions = await request('GET', '/api/lanes/versions?name=copy-a');
   assert.equal(versions.body.versions.length, 1);
@@ -96,8 +98,10 @@ test('station startup clears what a cut-off save left, reads and writes nothing 
   const savedBuiltin = await request('POST', `/api/lanes/copies/${editBuiltin.body.id}/save`, {});
   assert.deepEqual([savedBuiltin.status, savedBuiltin.body.customized], [200, true]);
   assert.equal((await request('POST', '/api/lanes/remove', { name: 'alpha', ifHash: savedBuiltin.body.hash })).status, 403);
-  await request('PUT', `/api/lanes/copies/${editBuiltin.body.id}`, { path: 'do.md', content: 'alpha local overwritten\n' });
-  const overwrittenBuiltin = await request('POST', `/api/lanes/copies/${editBuiltin.body.id}/save`, { overwrite: true });
+  const overwrittenCopy = await request('PUT', `/api/lanes/copies/${editBuiltin.body.id}`, { path: 'do.md', content: 'alpha local overwritten\n' });
+  const staleOverwrite = await request('POST', `/api/lanes/copies/${editBuiltin.body.id}/save`, { overwrite: true, ifHash: savedBuiltin.body.hash });
+  assert.deepEqual([staleOverwrite.status, staleOverwrite.body.code], [409, 'lane-conflict']);
+  const overwrittenBuiltin = await request('POST', `/api/lanes/copies/${editBuiltin.body.id}/save`, { overwrite: true, ifHash: overwrittenCopy.body.hash });
   assert.deepEqual([overwrittenBuiltin.status, overwrittenBuiltin.body.versionLabel], [200, savedBuiltin.body.versionLabel]);
   assert.equal((await request('GET', '/api/lanes/versions/content?name=alpha&version=official')).body.version.files['do.md'], 'do alpha');
   assert.equal((await request('POST', '/api/lanes/versions/use', { name: 'alpha' })).body.builtin, true);

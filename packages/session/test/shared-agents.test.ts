@@ -88,9 +88,9 @@ function world(t: TestContext, now = '2026-12-31T10:00:00') {
 test('published agent versions cannot be overwritten even after replacement, while unpublished versions still can', async t => {
   const w = world(t);
   const ownId = await w.createOwn('发布助手', '初版提示词', { note: '帮我核对发布' });
-  await w.save('coder', '我的写代码一');
+  await w.save('liaison', '我的联络员一');
 
-  for (const id of [ownId, 'coder']) {
+  for (const id of [ownId, 'liaison']) {
     await w.begin(id, '覆盖前的改写');
     assert.deepEqual(w.draft(id).save, { next: '20261231.2', overwrite: '20261231.1' });
     await w.act({ action: 'draft-save', id, overwrite: true });
@@ -242,7 +242,7 @@ test('agent take strips private settings, install checks collisions and ids, and
 
   await w.save('liaison', '改过联络员');
   assert.throws(() => w.shares.take('liaison', '20261231.1'), { httpStatus: 409 });
-  assert.throws(() => w.shares.take('coder', 'official'), { httpStatus: 404 });
+  assert.throws(() => w.shares.take(id, 'official'), { httpStatus: 404 });
   assert.throws(() => w.shares.take('missing', '20261231.1'), { httpStatus: 404 });
 
   const beforeFile = readFileSync(w.file, 'utf8');
@@ -251,7 +251,7 @@ test('agent take strips private settings, install checks collisions and ids, and
     return err.httpStatus === 409 && err.extra?.toJSON().reason === 'taken';
   };
   assert.throws(
-    () => w.shares.install({ name: '写代码', content: { note: '', prompt: '正文' }, origin: originOf({ item: 'coder' }) }),
+    () => w.shares.install({ name: '联络员', content: { note: '', prompt: '正文' }, origin: originOf({ item: 'liaison' }) }),
     isTaken,
   );
   assert.throws(
@@ -269,12 +269,12 @@ test('agent take strips private settings, install checks collisions and ids, and
   assert.equal(readFileSync(w.file, 'utf8'), beforeFile);
 
   const renamed = w.shares.install(
-    { name: '写代码', content: { note: '团队版', prompt: '团队写代码' }, origin: originOf({ item: 'coder' }) },
-    '团队写代码',
+    { name: '联络员', content: { note: '团队版', prompt: '团队联络' }, origin: originOf({ item: 'liaison' }) },
+    '团队联络',
   );
-  assert.notEqual(renamed.id, 'coder');
-  assert.equal(w.agent(renamed.id).name, '团队写代码');
-  assert.equal(w.agent('coder').name, '写代码');
+  assert.notEqual(renamed.id, 'liaison');
+  assert.equal(w.agent(renamed.id).name, '团队联络');
+  assert.equal(w.agent('liaison').name, '联络员');
 
   const unsafe = w.shares.install({
     name: '中文编号来源',

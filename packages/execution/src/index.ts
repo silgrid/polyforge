@@ -13,7 +13,10 @@ export * from './op.ts';
 export { renderTranscript } from './transcript.ts';
 export * from './butler/index.ts';
 export { progressMark, StuckReasonPrefix } from '@polyforge/workflow/host';
-export { butlerPf, maxHandbookBytes, readTicketHandbook, ticketHandbookType } from './butler.ts';
+export {
+  butlerHandbookParts, butlerHandbookPreface, butlerPf, maxHandbookBytes, readTicketHandbook, ticketHandbookType,
+  ticketRepoRulesLine, type ButlerHandbookPart,
+} from './butler.ts';
 export * from './watch/index.ts';
 export * from './analysis/index.ts';
 export * from './review/index.ts';

@@ -1,8 +1,12 @@
-import { workedBySession } from '@polyforge/contract';
+import { workedBySession, type LaneHeader } from '@polyforge/contract';
 import { type api, type cli, hasAcceptance, hasAnalysis, parkedPredecessors, trimSpace, wistatus } from '@polyforge/contract/host';
 import { waitingViaChild } from '../submit/ops.ts';
 
 type Row = Partial<cli.WIView>;
+
+export function requiresAcceptance(lane: LaneHeader | null) {
+  return lane?.acceptance !== 'none';
+}
 
 export function contentFactsOf(content: string): api.ContentFacts {
   return { acceptance: hasAcceptance(content), analysis: hasAnalysis(content) };

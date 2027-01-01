@@ -14,8 +14,9 @@ export type DecideInput = Id & Omit<Decision, 'kind' | 'released'> & { expect: E
 
 export function runs(options: RunOptions, parts: RunParts) {
   const { guard } = options, { dir } = parts;
-  const { command, cleanup } = commands(options, parts);
-  const life = steps(options, parts, cleanup);
+  const cmds = commands(options, parts);
+  const { command } = cmds;
+  const life = steps(options, parts, cmds);
   async function decide(input: DecideInput) {
     const { wi: runId, expect, question, options: choices, ...rest } = input;
     const decision = { ...rest } as Omit<Decision, 'kind'>;
@@ -54,11 +55,12 @@ export function runs(options: RunOptions, parts: RunParts) {
       const current = guard.get(runId);
       const { lane, ...run } = current;
       const last = handoffs(dir(runId)).at(-1);
+      const extra = await parts.show?.(present(current));
       const show = {
         ...run,
         lane: lane.header.lane,
         quota: options.quota?.(current),
-        heads: await parts.heads(present(current)),
+        ...extra,
         handoff: last && { ...last, body: last.body.slice(0, 2000) },
         evidence: evidence(dir(runId)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
         questions: [...await options.questions?.(runId) ?? []],
@@ -67,11 +69,16 @@ export function runs(options: RunOptions, parts: RunParts) {
       while (show.evidence.length && length() > 4000) show.evidence.shift();
       if (show.handoff && length() > 4000) show.handoff = undefined;
       for (const key of Object.keys(show.settings)) if (length() > 4000) delete show.settings[key];
-      for (const key of Object.keys(show.heads)) if (length() > 4000) delete show.heads[key];
+      for (const key of Object.keys(extra ?? {})) {
+        const value = (show as Record<string, unknown>)[key];
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          for (const sub of Object.keys(value as Record<string, unknown>)) if (length() > 4000) delete (value as Record<string, unknown>)[sub];
+        }
+      }
       while (show.questions.length && length() > 4000) show.questions.pop();
       return show;
     },
-    '/run/evidence': ({ wi: runId, ...filter }: Id & { step?: string; label?: string; head?: string }) => {
+    '/run/evidence': ({ wi: runId, ...filter }: Id & { step?: string; label?: string }) => {
       guard.get(runId);
       return evidence(dir(runId), filter);
     },
@@ -84,12 +91,13 @@ export function runs(options: RunOptions, parts: RunParts) {
     },
     '/step/handoff': async (input: HandoffInput, p: RunPrincipal) => {
       const run = guard.get(p.wi!);
-      const current = await parts.heads(run);
+      const current = await parts.stamp?.(run) ?? {};
       const row = await guard.handoff(run.wi, p.session!, async active => {
         const waits = options.waitsFor?.(p.session!) ?? [];
         if (waits.length) throw new PfError(ERROR_CODES.ErrDaemonConflict, `还在等${waits.map(name => `「${name}」`).join('、')}的结论，不能交接。等它来信，或者先停掉它：pf agent stop <名字或地址>`);
-        const metric = (run.lane.header.steps as readonly LaneStep[]).find(s => s.id === run.step)?.metric;
-        const header = validateHandoff(input, metric);
+        const spec = (run.lane.header.steps as readonly LaneStep[]).find(s => s.id === run.step);
+        const header = validateHandoff(input, spec?.fields);
+        parts.checkFields?.(spec, header);
         if (input.status === 'done') await options.stepServices?.flush?.(active);
         return handoff(dir(run.wi), active, current, input, header);
       });

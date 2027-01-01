@@ -5,12 +5,12 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { freezeHeader, Slots, type Heads, type LaneSnapshot, type Run } from '@polyforge/workflow/host';
+import { freezeHeader, Slots, type LaneSnapshot, type Run, type VersionMark } from '@polyforge/workflow/host';
 import { engine, id, owner, project, stage, type World } from './engine-world.ts';
 import { until } from './stand-ins.ts';
 
 const butler = { kind: 'butler' } as const;
-const heads = (head: string): Heads => ({ web: { head, clean: true } });
+const mark = (head: string): VersionMark => ({ version: `web=${head}`, extra: { heads: { web: { head, clean: true } } } });
 const once = `import { appendFileSync } from 'node:fs'; import { join } from 'node:path';
   const ran = dir => appendFileSync(join(dir, 'artifacts', 'ran'), 'x');`;
 const waits = (after = '') => `${once}
@@ -23,7 +23,7 @@ const waits = (after = '') => `${once}
     await new Promise(() => setInterval(() => {}, 1000));
   };`;
 
-function place(t: TestContext, body: string, { budget = '1m', ...more }: { budget?: string; interrupt?: 'never'; metric?: 'review' } = {}) {
+function place(t: TestContext, body: string, { budget = '1m', ...more }: { budget?: string; interrupt?: 'never'; fields?: Record<string, { in?: string[]; pass?: string[] }> } = {}) {
   const on = stage(t), scripts = join(on.dir, 'lane', 'scripts');
   mkdirSync(join(scripts, 'lib'), { recursive: true });
   writeFileSync(join(on.root, 'package.json'), '{"type":"commonjs"}');
@@ -54,7 +54,7 @@ test('a script gets its inputs, and its result is handed off, kept as evidence a
       log('seen', loud('it'));
       const out = await run(process.execPath, ['-p', '6 * 7']);
       return { status: 'done', text: [params.since, params.by, process.cwd() === dir, workspace, last.step, last.text, context, out.trim()].join('|'), fields: { count: 3 } };
-    };`), e = engine(on, { heads: async () => heads('aaa') });
+    };`), e = engine(on, { stamp: async () => mark('aaa') });
   await e.guard.open(id, on.lane, { step: { collect: { params: { by: 'you' } } } });
   await e.butler.start();
   await e.turn('run.opened', () => e.dispatch('write'));
@@ -68,7 +68,8 @@ test('a script gets its inputs, and its result is handed off, kept as evidence a
   assert.match(told.text, /"tool":"script","result":"done","reason":"monday\|you\|true\|/);
   const text = `monday|you|true|${on.root}|write|Notes are in.|briefly|42`;
   const row = rows(on, 'handoffs.jsonl').at(-1);
-  assert.deepEqual([row.step, row.round, row.status, row.session, row.header, row.body, row.heads], ['collect', 2, 'done', undefined, { count: '3' }, text, heads('aaa')]);
+  assert.deepEqual([row.step, row.round, row.status, row.session, row.header, row.body, row.version, row.heads],
+    ['collect', 2, 'done', undefined, { count: '3' }, text, 'web=aaa', { web: { head: 'aaa', clean: true } }]);
   assert.match(readFileSync(join(on.dir, 'handoff.md'), 'utf8'), /## write@1 done · s1 · [\s\S]*## collect@2 done · 脚本 · [^\n]*\n\n---\ncount: 3\n---\nmonday/);
   const [proof] = rows(on, 'evidence.jsonl');
   assert.deepEqual([proof.label, proof.step, proof.round, proof.exit, proof.session], ['collect', 'collect', 2, 0, undefined]);
@@ -80,7 +81,7 @@ test('a script gets its inputs, and its result is handed off, kept as evidence a
 });
 
 for (const [name, body, status, reason, cause] of [
-  ['throws', "export default () => { console.log('half way'); throw new Error('no network'); };", 'fail', /^no network\n\n日志 artifacts\/runs\/1\.log 的最后几行：\n\nhalf way/, undefined],
+  ['throws', "export default () => { console.log('half way'); throw new Error('no network'); };", 'fail', /^没跑完：脚本报错了（no network）\n\n日志 artifacts\/runs\/1\.log 的最后几行：\n\nhalf way/, 'script_error'],
   ['returns another status', "export default () => ({ status: 'ok', text: 'x' });", 'fail', /^返回的结果不能当交接/, undefined],
   ['returns nothing', 'export default () => {};', 'fail', /^返回的结果不能当交接/, undefined],
   ['returns no text', "export default () => ({ status: 'done', text: ' ', fields: { count: 3 } });", 'fail', /^返回的结果不能当交接/, undefined],
@@ -115,16 +116,24 @@ test('what a script says is not read for fields, and the next script gets it as 
   await e.dispatch('collect');
   await rest(e);
   assert.deepEqual(rows(on, 'handoffs.jsonl')[0].header, { other: 'x' });
-  await assert.rejects(e.decide('done', 'try'), /没写 count/);
+  assert.equal(rows(on, 'handoffs.jsonl')[0].status, 'fail');
+  assert.match(rows(on, 'handoffs.jsonl')[0].body, /没写 count/);
+  await assert.rejects(e.decide('done', 'try'), /最后一次交接是 fail/);
+  writeFileSync(join(on.dir, 'lane', 'scripts', 'collect.ts'),
+    `export default () => ({ status: 'done', text: ${JSON.stringify(said)}, fields: { count: 1, other: 'x' } });`);
   await e.dispatch('collect');
   await rest(e);
-  assert.deepEqual([last(e).result.text, rows(on, 'handoffs.jsonl')[1].body], [said, said]);
-  assert.match(readFileSync(join(on.dir, 'handoff.md'), 'utf8'), /---\nother: x\n---\n---\ncount: 3\n---\nmerge it/);
+  writeFileSync(join(on.dir, 'lane', 'scripts', 'collect.ts'),
+    `export default ({ last }) => ({ status: 'done', text: last.text, fields: { count: 2 } });`);
+  await e.dispatch('collect');
+  await rest(e);
+  assert.deepEqual([last(e).result.text, rows(on, 'handoffs.jsonl').at(-1).body], [said, said]);
+  assert.match(readFileSync(join(on.dir, 'handoff.md'), 'utf8'), /---\ncount: 1\nother: x\n---\n---\ncount: 3\n---\nmerge it/);
   await e.die();
 });
 
-test('a verdict that is none of the known ones fails a review script', async t => {
-  const on = place(t, done("status: 'done', text: 'Read it.', fields: { verdict: 'reject', count: 1 }"), { metric: 'review' }), e = engine(on);
+test('a field value outside the declared choices fails a script handoff', async t => {
+  const on = place(t, done("status: 'done', text: 'Read it.', fields: { verdict: 'reject', count: 1 }"), { fields: { verdict: { in: ['merge', 'redo'], pass: ['merge'] } } }), e = engine(on);
   await e.guard.open(id, on.lane, {});
   await e.dispatch('collect');
   await rest(e);
@@ -452,17 +461,19 @@ const down = async (e: Engine, on: World) => {
 for (const [name, lose] of losses) {
   test(`a host that went down before ${name} was written adds what is missing and does not run the script again`, async t => {
     const on = place(t, done());
-    let e = engine(on, { heads: async () => heads('aaa') });
+    let e = engine(on, { stamp: async () => mark('aaa') });
     await e.guard.open(id, on.lane, {});
     await e.dispatch('collect');
     await rest(e);
     const [whole, before] = [readFileSync(join(on.dir, 'handoff.md'), 'utf8'), last(e)];
     await down(e, on);
     lose(on);
-    e = engine(on, { heads: async () => heads('bbb') });
+    e = engine(on, { stamp: async () => mark('bbb') });
     await e.guard.recover();
     assert.deepEqual(last(e), before);
-    for (const file of ['handoffs.jsonl', 'evidence.jsonl']) assert.deepEqual(rows(on, file).map(row => row.heads), [heads('aaa')]);
+    for (const file of ['handoffs.jsonl', 'evidence.jsonl']) {
+      assert.deepEqual(rows(on, file).map(row => [row.version, row.heads]), [['web=aaa', { web: { head: 'aaa', clean: true } }]]);
+    }
     const stampless = (text: string) => text.replace(/· [^·\n]*Z/, '');
     assert.equal(stampless(readFileSync(join(on.dir, 'handoff.md'), 'utf8')), stampless(whole));
     assert.equal(ran(on), 'x');

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead, type LaneVersionContentView, type LaneVersionView } from '@polyforge/contract';
-import { contentDiff, diffContent, laneBody, laneVersionName, runText, shortHash } from '../index.ts';
+import { contentDiff, diffContent, isTicketLane, laneBody, laneVersionName, runText, shortHash } from '../index.ts';
 import { dateMinute, failedText, isLaneBuiltin, publishableHubs, shareAuthor, shareHistoryNote, type SharesState } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown, useShareVersionDialogs } from '@polyforge/ui/kit/components';
 import { LaneFileList } from './lane-files.tsx';
@@ -68,7 +68,10 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
     setStarting(version.label); setActionError('');
     try {
       const opened = await client.startFromVersion(entry.name, version.label);
-      if (alive.current) onEditCopy({ copyId: opened.id, title: opened.name ?? opened.lastSavedName ?? entry.name, lastSavedName: opened.lastSavedName ?? entry.name });
+      if (alive.current) {
+        const label = opened.name ?? opened.lastSavedName ?? entry.name;
+        onEditCopy({ copyId: opened.id, title: `编辑「${label}」`, lastSavedName: opened.lastSavedName ?? entry.name });
+      }
     } catch (error) {
       if (alive.current) setActionError(failedText('无法以此版本开始编辑', error));
     } finally { if (alive.current) setStarting(''); }
@@ -88,8 +91,9 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
   const officialState = selected?.mode === 'official-diff' ? loaded[OFFICIAL] : undefined;
   const versionContent = state?.content;
   const currentDiff = current ? contentDiff(current) : undefined;
+  const versionTicket = versionContent ? isTicketLane(versionContent.header) : Boolean(entry.ticketOnly);
   const lines = selected?.mode === 'diff' && versionContent && currentDiff
-    ? diffContent(contentDiff(versionContent), currentDiff)
+    ? diffContent(contentDiff(versionContent), currentDiff, versionTicket || isTicketLane(currentDiff.header, entry.ticketOnly))
     : selected?.mode === 'official-diff' && versionContent && officialState?.content
       ? diffContent(contentDiff(officialState.content), contentDiff(versionContent))
       : undefined;
@@ -161,11 +165,13 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
     {selected?.mode === 'view' && versionContent && <section className="wf-history-body wf-version-content" aria-label="版本内容">
       <h3>版本 {displayLabel(selected.label)} 内容 {versionContent.savedAt && <small className="wf-muted">{versionContent.savedAt.slice(0, 10)}</small>}</h3>
       <p className="wf-summary">{versionContent.header.summary}</p>
-      {versionContent.header.steps.length > 0 && <ol className="wf-version-steps">{versionContent.header.steps.map(step =>
-        <li key={step.id}><code>{step.id}</code> · {runText(step)}{step.budget ? ` · ${step.budget}` : ''}{step.back?.length ? ` · 返工到 ${step.back.join('、')}` : ''}</li>)}</ol>}
+      {versionContent.header.steps.length > 0 && <ol className="wf-version-steps">{versionContent.header.steps.map(step => {
+        const backText = step.back?.length ? ` · ${versionTicket ? '返工到' : '退回到'} ${step.back.join('、')}` : '';
+        return <li key={step.id}><code>{step.id}</code> · {runText(step)}{step.budget ? ` · ${step.budget}` : ''}{backText}</li>;
+      })}</ol>}
       <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(versionContent.files)}/></div>
       <LaneFileList files={versionContent.files} />
-      <WorkflowAgent md={versionContent.files[LANE_AGENT_FILE]} settings={settings} />
+      <WorkflowAgent md={versionContent.files[LANE_AGENT_FILE]} settings={settings} ticket={versionTicket} />
     </section>}
     {(selected?.mode === 'diff' || selected?.mode === 'official-diff') && lines && <section className="wf-history-body wf-version-diff"
       aria-label={selected.mode === 'official-diff' ? (entry.origin ? '对照原版' : '和官方对照') : '与当前对比'}>

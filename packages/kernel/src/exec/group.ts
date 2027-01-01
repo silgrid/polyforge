@@ -1,5 +1,22 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess, StdioOptions } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { groupEmpty, processStart } from '../proc/index.ts';
+
+export async function stopGroup(pgid: number, start: string | undefined, killMs = 2000): Promise<void> {
+  if (!Number.isInteger(pgid) || pgid <= 1 || pgid === process.pid || !start) return;
+  const currentStart = processStart(pgid);
+  if (currentStart !== undefined && currentStart !== start) return;
+  if (await groupEmpty(pgid)) return;
+  try { process.kill(-pgid, 'SIGTERM'); } catch {}
+  const softDeadline = Date.now() + killMs;
+  while (!await groupEmpty(pgid) && Date.now() < softDeadline) await sleep(50);
+  if (await groupEmpty(pgid)) return;
+  try { process.kill(-pgid, 'SIGKILL'); } catch {}
+  const hardDeadline = Date.now() + 5000;
+  while (!await groupEmpty(pgid) && Date.now() < hardDeadline) await sleep(50);
+  if (!await groupEmpty(pgid)) throw new Error(`process group ${pgid} refused to die`);
+}
 
 export function signalGroup(child: ChildProcess, signal: NodeJS.Signals, open = child.exitCode === null && child.signalCode === null): void {
   if (!child.pid || !open) return;

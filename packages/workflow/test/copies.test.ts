@@ -8,6 +8,7 @@ import {
   contentHash, inspectLanes, LaneError, readLaneDirectory, shortHash, workflow, type LaneFiles,
   type LaneSessionPort,
 } from '../index.ts';
+import { nextVersionLabel } from '../src/service/installed.ts';
 import { laneCode as isCode, laneFiles, makeFactory, temp, writeLane } from './write-lane.ts';
 
 function filesWithoutName(name: string, target: string, extra = ''): LaneFiles {
@@ -706,4 +707,41 @@ test('switching versions records unrecorded content first, refuses unreadable di
   await writeFile(join(factory, 'alpha/steps/work.md'), 'upgraded official\n');
   const upgradedCopy = await lanes.openCopy({ kind: 'edit', name: 'alpha' });
   assert.equal(upgradedCopy.files['steps/work.md'], 'upgraded official\n');
+});
+
+test('version labels use the host timezone date instead of UTC', () => {
+  const prev = process.env.TZ;
+  process.env.TZ = 'Asia/Shanghai';
+  try {
+    assert.equal(nextVersionLabel([], new Date('2026-12-31T20:00:00Z')), '20270101.1');
+    assert.equal(
+      nextVersionLabel([{ label: '20270101.1', hash: 'sha256:' + '1'.repeat(64), savedAt: '2026-12-31T20:00:00Z' }], new Date('2026-12-31T21:00:00Z')),
+      '20270101.2',
+    );
+  } finally {
+    if (prev === undefined) delete process.env.TZ;
+    else process.env.TZ = prev;
+  }
+});
+
+test('saveCopy refuses a stale ifHash without writing the other window edit to the formal lane', async t => {
+  const { lanes } = await setup(t);
+  const copy = await lanes.openCopy({ kind: 'new', name: 'team-flow' });
+  for (const [path, content] of Object.entries(laneFiles('team-flow'))) {
+    await lanes.writeCopy(copy.id, { path, content });
+  }
+  await lanes.saveCopy(copy.id);
+
+  const edit = await lanes.openCopy({ kind: 'edit', name: 'team-flow' });
+  const winA = await lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'from window A\n' });
+  const winB = await lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'from window B\n', ifHash: winA.hash });
+
+  await assert.rejects(
+    lanes.saveCopy(edit.id, { overwrite: true, ifHash: winA.hash }),
+    isCode('lane-conflict'),
+  );
+  assert.equal((await lanes.read('team-flow')).files['steps/work.md'], laneFiles('team-flow')['steps/work.md']);
+
+  const saved = await lanes.saveCopy(edit.id, { overwrite: true, ifHash: winB.hash });
+  assert.equal(saved.files['steps/work.md'], 'from window B\n');
 });

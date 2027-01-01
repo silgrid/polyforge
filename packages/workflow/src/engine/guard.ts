@@ -8,9 +8,8 @@ import {
   MemberStore, locateSession, memberIndex, memberSteps, previousSession as pickPreviousSession, recoverWoken,
   type FixedPlace, type InterruptedMember, type LocatedView, type MemberIndex, type Members, type SessionPlace, type Woken,
 } from './members.ts';
-export function notTurnMessage(step: string, current: string): string {
-  return `还没轮到 ${step}，当前是 ${current}；先用 pf msg send 说`;
-}
+import type { ScriptHook } from './script.ts';
+export const notTurnMessage = (step: string, current: string): string => `还没轮到 ${step}，当前是 ${current}；先用 pf msg send 说`;
 
 export type Crashpoint = 'beforeAppend' | 'afterAppend' | 'afterSnapshot' | 'afterEvent' | 'afterStop'
   | 'beforeMemberWrite' | 'afterMemberWrite';
@@ -249,8 +248,8 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   #expire?: (session: string) => Promise<unknown> | void;
   onExpire(expire: (session: string) => Promise<unknown> | void) { this.#expire = expire; }
 
-  #script?: { settle(run: Run): Promise<ToolDone | undefined>; leave(runId: string): Promise<void> };
-  onScript(script: { settle(run: Run): Promise<ToolDone | undefined>; leave(runId: string): Promise<void> }) { this.#script = script; }
+  #script?: ScriptHook;
+  onScript(script: ScriptHook) { this.#script = script; }
 
   restartDispatch(runId: string, session: string, round: number) {
     const chain = this.#dispatches.get(runId);
@@ -451,7 +450,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
 
   #watch(run: Run, ms: number) {
     const { wi: runId, session } = run;
-    let verdict: LedgerEntry['change'] | undefined;
+    let outcome: LedgerEntry['change'] | undefined;
     this.#heldFrom.set(runId, this.#options.heldMs?.(session!) ?? 0);
     let counted = 0;
     const arm = (delay: number) => {
@@ -459,17 +458,17 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
         void this.#turn(runId, async () => {
           if (this.#timers.get(runId) !== timer) return;
           const waited = this.heldMs(runId) - counted;
-          if (!verdict && waited > 0) {
+          if (!outcome && waited > 0) {
             counted += waited;
             return arm(waited);
           }
-          if (!verdict) {
+          if (!outcome) {
             const cause = this.#options.deadlineCause?.(session!, ms);
-            verdict = { ...(cause ? { kind: 'step.ended', cause } : { kind: 'step.overtime' }), session: session!, ...this.held(runId) };
+            outcome = { ...(cause ? { kind: 'step.ended', cause } : { kind: 'step.overtime' }), session: session!, ...this.held(runId) };
           }
           await this.#options.stop(runId, session!);
-          this.#options.crashpoint?.('afterStop', runId, verdict.kind);
-          await this.#commit(runId, verdict);
+          this.#options.crashpoint?.('afterStop', runId, outcome.kind);
+          await this.#commit(runId, outcome);
         }).catch(() => {
           if (!this.#closed && this.#timers.get(runId) === timer) arm(1000);
         });
@@ -584,7 +583,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
       this.#options.crashpoint?.('afterStop', runId, 'step.ended');
       run = await this.#commit(runId, { kind: 'step.ended', session: run.session, cause: 'station_restart' });
     } else if (run.tool) {
-      run = await this.#commit(runId, (run.tool === 'script' && await this.#script?.settle(run)) || { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
+      run = await this.#commit(runId, (run.tool === 'script' && await this.#script?.recover(run)) || { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
     } else if (takeover && run.status === 'needs_owner') {
       const settings = pending?.seq === run.seq ? pending.settings : undefined;
       run = await this.#commit(runId, { kind: 'run.resumed', ...(settings && { settings }) });

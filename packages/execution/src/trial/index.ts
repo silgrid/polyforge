@@ -9,10 +9,12 @@ import { ticketWords } from '../butler/words.ts';
 import type { Tool } from '../guard/index.ts';
 import { git } from '../taskrepo/index.ts';
 import { ticketOnly } from '../ticket-only.ts';
-import { planFor } from '../tools/check.ts';
-import { checkMerge, repoLabel, ticketOwes } from '../tools/done.ts';
+import { planFor, ticketCheckOwe } from '../tools/check.ts';
+import {
+  checkMerge, repoLabel, staleHeads, ticketCheckFields, ticketFieldPass, ticketJudge, ticketOwes,
+} from '../tools/done.ts';
 import type { ToolOptions } from '../tools/index.ts';
-import { heads } from '../tools/snapshot.ts';
+import { rowVersion, stampOf } from '../tools/snapshot.ts';
 
 const repo = 'code';
 const identity = ['-c', 'user.name=trial', '-c', 'user.email=trial@localhost', '-c', 'commit.gpgsign=false'];
@@ -24,6 +26,22 @@ export const TICKET_TRIAL_WORDS: LaneTrialWords = {
   checked: '只查产出、证据、交接和合并、完成时的检查对不对得上。',
   unchecked: '说明文字、同步冲突、排队、发布和 PR 检查会不会过、收尾登记、项目里跳过的步骤、人工合并、权限、时限',
 };
+
+function defaultField(step: LaneStep, name: string, fallback: string): string {
+  const rule = step.fields?.[name];
+  if (rule?.pass?.[0]) return rule.pass[0];
+  if (rule?.in?.length) return rule.in.find(value => !ticketFieldPass(name, value, step)) ?? rule.in[0]!;
+  return fallback;
+}
+
+function failing(step: LaneStep, { status, red, handoff }: TrialSays, reviewOnly: boolean): boolean {
+  if (status === 'fail' || !!red?.length) return true;
+  return Object.entries(handoff ?? {}).some(([name, value]) => {
+    const pass = step.fields?.[name]?.pass;
+    if (pass) return !pass.includes(value);
+    return name === 'verdict' && value !== 'merge' && (!reviewOnly || step.metric === 'review');
+  });
+}
 
 async function openTicket(root: string, dir: string, guard: Guard): Promise<TrialSession> {
   const code = join(dir, 'repos', repo);
@@ -81,11 +99,15 @@ async function openTicket(root: string, dir: string, guard: Guard): Promise<Tria
     lane: { repos: [{ name: repo, dir: code, branch: 'trial', target: 'main', base }] },
     cwd: code,
     evidenceExtra: { repo },
-    heads,
-    plan: planFor,
+    stamp: stampOf,
+    rowVersion,
+    checkOwe: ticketCheckOwe,
+    judge: ticketJudge,
+    stale: staleHeads,
     where: repoLabel,
     owed: ticketOwes(options),
     words: ticketWords,
+    evidenceCommands: async (run, runDir, step, label) => (await planFor(run, runDir, step, label))?.commands,
     beforeWork: async (_step, says) => {
       if (says.flags?.code) await commit('code.txt', `${versions.length}`);
     },
@@ -97,24 +119,21 @@ async function openTicket(root: string, dir: string, guard: Guard): Promise<Tria
   };
 }
 
-const reviewDefault = (step: LaneStep, name: string) =>
-  step.metric === 'review' && name === 'verdict' ? 'merge' : 'trial';
-
-const reviewFailing = (step: LaneStep, { status, red, handoff }: TrialSays) =>
-  status === 'fail' || !!red?.length || (step.metric === 'review' && !!handoff?.verdict && handoff.verdict !== 'merge');
-
 const plainTrial: TrialParts = {
-  defaultField: reviewDefault,
-  failing: reviewFailing,
+  checkFields: ticketCheckFields,
+  fieldPass: ticketFieldPass,
+  defaultField: (step, name) => defaultField(step, name, step.metric === 'review' && name === 'verdict' ? 'merge' : 'trial'),
+  failing: (step, says) => failing(step, says, true),
 };
 
 const ticketTrial: TrialParts = {
   flags: { session: ['code'], 'tool:sync': ['code'] },
   words: TICKET_TRIAL_WORDS,
   reworkWord: '返工',
-  defaultField: (_step, name) => name === 'verdict' ? 'merge' : 'trial',
-  failing: (_step, { status, red, handoff }) =>
-    status === 'fail' || !!red?.length || (!!handoff?.verdict && handoff.verdict !== 'merge'),
+  checkFields: ticketCheckFields,
+  fieldPass: ticketFieldPass,
+  defaultField: (step, name) => defaultField(step, name, name === 'verdict' ? 'merge' : 'trial'),
+  failing: (step, says) => failing(step, says, false),
   noFailWhy: '这条路没有一步失败：至少一步写 status: fail、red，或 verdict 不是 merge',
   open: openTicket,
 };

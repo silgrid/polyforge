@@ -25,6 +25,7 @@ const locked = (reason: string, requested: 'allow-all' | 'look') => ({ ...permis
 export const world = {
   empty: true,
   harnesses: { pi: 'ready', claude: 'ready', codex: 'ready', antigravity: 'ready' },
+  agents: [{ id: 'coder', name: '写代码', note: '按要求改代码', callable: true, prompt: '改代码。' }],
   workspaces: { list: [{ path: cwd, name: 'web-app', bindings: [{ profile: 'default', projects: ['polyforge'] }] }] },
   agentDrafts: [reviewer],
   butler: butlerWorld({ wi: 'wi_a' }),

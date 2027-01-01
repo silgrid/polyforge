@@ -168,8 +168,30 @@ test('要有票才能跑的工作流写明原因，「去票队列」打开右�
   await page.getByRole('button', { name: /^note/ }).first().click();
   await expect(detail.getByRole('button', { name: '开一次' })).toBeVisible();
   await expect(history(page)).toBeVisible();
+  await expect(detail).not.toContainText('需要验收');
+  await expect(detail).not.toContainText('返工');
   await expect(reason).toHaveCount(0);
   await expect(queue).toHaveCount(0);
+});
+
+test('没工单的运行退回到上限时写「退回已经到上限」，不出现「返工」', async ({ page }) => {
+  const limited = { ...world(), header: { ...withRuns(world()).header, max_rework: 1 }, open: [{
+    wi: 'run_9', title: '每周资料汇总', state: 'waiting',
+    header: { ...withRuns(world()).header, max_rework: 1 },
+    changes: [
+      { kind: 'step.started', session: 's1', step: 'write' },
+      { kind: 'step.handed_off', session: 's1' },
+      { kind: 'decision', action: 'rework', target: 'write', why: '补齐来源' },
+      { kind: 'step.started', session: 's2', step: 'write' },
+      { kind: 'step.handed_off', session: 's2' },
+      { kind: 'decision', action: 'rework', target: 'write', why: '格式仍需调整' },
+    ],
+  }] };
+  await openPane(page, limited);
+  await cardOf(page, 'note · run_9').click();
+  const limitAsk = ask(conversation(page), /退回已经到上限，还想退回 write：格式仍需调整/);
+  await expect(limitAsk).toBeVisible();
+  await expect(conversation(page)).not.toContainText('返工');
 });
 
 test('右侧栏把页面挤窄时先收起工作流列表，「返回列表」回得去，关掉右侧栏两栏都在', async ({ page }) => {

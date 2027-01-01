@@ -117,39 +117,42 @@ test('an engine trial enforces done evidence, rework limit, back arrows, missing
   assert.match(codeRow.extra[0]!, /有不认识的写法 code/);
 });
 
-test('a session-only review lane enforces shared handoff validation while verdict defaults and failure rules come from caller parts', async () => {
+test('a session-only lane enforces declared fields rules while caller parts can add custom field rules', async () => {
   const draft: LaneStep = { id: 'draft', run: 'session', brief: 'steps/draft.md' };
-  const review: LaneStep = { id: 'review', run: 'session', brief: 'steps/review.md', metric: 'review', back: ['draft'], owes: [{ handoff: 'verdict' }] };
-  const header: LaneHeader = { format: 1, lane: 'notes-review', summary: 'notes', done: [{ handoff: 'verdict' }], steps: [draft, review] };
+  const checkStep: LaneStep = {
+    id: 'check', run: 'session', brief: 'steps/check.md', back: ['draft'],
+    owes: [{ handoff: 'ok' }], fields: { ok: { in: ['yes', 'no'], pass: ['yes'] } },
+  };
+  const header: LaneHeader = { format: 1, lane: 'notes-review', summary: 'notes', done: [{ handoff: 'ok' }], steps: [draft, checkStep] };
 
   const bad = await runTrial({
     header,
     trial: [
-      'normal: [draft, {review: {handoff: {verdict: maybe}}}]',
-      'rework: [draft, {review: {handoff: {verdict: redo}}}, draft, {review: {handoff: {verdict: merge}}}]',
-      'failed: [draft, {review: {status: fail}}, ask]',
+      'normal: [draft, {check: {handoff: {ok: maybe}}}]',
+      'rework: [draft, {check: {handoff: {ok: no}}}, draft, {check: {handoff: {ok: yes}}}]',
+      'failed: [draft, {check: {status: fail}}, ask]',
       'empty: [{draft: {status: ask}}, ask]',
     ].join('\n'),
   });
   const badRow = bad.paths.find(p => p.path === 'normal')!;
-  assert.deepEqual([badRow.status, badRow.at], ['fail', 'review']);
-  assert.match(badRow.extra[0]!, /review 的交接不合格式.*Invalid verdict/);
+  assert.deepEqual([badRow.status, badRow.at], ['fail', 'check']);
+  assert.match(badRow.extra[0]!, /check 的交接不合格式.*Invalid ok/);
 
-  const noRules = await runTrial({
+  const builtIn = await runTrial({
     header,
     trial: [
-      'normal: [draft, review]',
-      'rework: [draft, {review: {handoff: {verdict: redo}}}, draft, {review: {handoff: {verdict: merge}}}]',
-      'failed: [draft, {review: {handoff: {verdict: redo}}}, ask]',
+      'normal: [draft, check]',
+      'rework: [draft, {check: {handoff: {ok: no}}}, draft, check]',
+      'failed: [draft, {check: {handoff: {ok: no}}}, ask]',
       'empty: [{draft: {status: ask}}, ask]',
     ].join('\n'),
   });
-  assert.equal(noRules.ok, false);
-  assert.match(noRules.paths.find(p => p.path === 'normal')!.extra[0]!, /Invalid verdict/);
-  assert.match(noRules.paths.find(p => p.path === 'failed')!.extra[0]!, /这条路没有一步失败/);
+  assert.equal(builtIn.ok, true);
 
+  const customStep: LaneStep = { id: 'review', run: 'session', brief: 'steps/review.md', back: ['draft'], owes: [{ handoff: 'verdict' }] };
+  const customHeader: LaneHeader = { format: 1, lane: 'notes-custom', summary: 'notes', done: [{ handoff: 'verdict' }], steps: [draft, customStep] };
   const withParts = await runTrial({
-    header,
+    header: customHeader,
     trial: [
       'normal: [draft, review]',
       'rework: [draft, {review: {handoff: {verdict: redo}}}, draft, review]',
@@ -157,6 +160,10 @@ test('a session-only review lane enforces shared handoff validation while verdic
       'empty: [{draft: {status: ask}}, ask]',
     ].join('\n'),
   }, {
+    checkFields: (_step, fields) => {
+      if (fields.verdict && !['merge', 'redo'].includes(fields.verdict)) throw new Error('Invalid verdict');
+    },
+    fieldPass: (name, value) => name === 'verdict' && value === 'redo' ? '评审结论是 redo' : undefined,
     defaultField: (_step, name) => name === 'verdict' ? 'merge' : 'trial',
     failing: (_step, { status, red, handoff }) => status === 'fail' || !!red?.length || (!!handoff?.verdict && handoff.verdict !== 'merge'),
   });

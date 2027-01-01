@@ -226,7 +226,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     else moveDraft(from, to);
   }
   const behind = new Set([...panes.flatMap(pane => pane.tabs.map(({ id }) => id)), ...runSessions.keys()]
-    .filter(id => !runSessions.get(id)?.drawn && !panes.some(pane => pane.active === id)));
+    .filter(id => !runSessions.get(id)?.drawn && !panes.some(pane => pane.active === id && (narrow || phone || !pane.collapsed))));
   useEffect(() => {
     if (!connection) return;
     let current = true;
@@ -477,7 +477,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             addToDraft={connection ? (sessionId, text) => updateSessionComposer(connection.key, sessionId, current =>
               ({ ...current, draft: appendedDraft(current.draft, text) })) : undefined}
             sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
-            renderSession={(session, _copyId, { onBusy, statusTick, reopen }) => connection && <EditingSessionSlot title="工作流编辑会话" {...editingProps(connection, session, reopen)} statusTick={statusTick} onBusy={onBusy}
+            renderSession={(session, _copyId, { onBusy, onChanged, onBeforeSend, statusTick, reopen }) => connection && <EditingSessionSlot title="工作流编辑会话" {...editingProps(connection, session, reopen)} statusTick={statusTick} onBusy={onBusy} onToolEnd={onChanged} onBeforeSend={onBeforeSend}
               onRefresh={() => void refresh(connection.key)} onList={() => void readList(connection.key)} />} />
         </div>}
         {agentsOpen && <div className="shell-center-page">

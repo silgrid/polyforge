@@ -1,5 +1,5 @@
 import type { AgentDraft } from '@polyforge/contract';
-import { createHeldTexts } from '../versions/held-texts.ts';
+import { createHeldTexts } from '@polyforge/ui/kit/browser';
 
 export type DraftField = 'name' | 'note' | 'prompt' | 'opening' | 'messages' | 'megabytes' | `openings/${string}`;
 

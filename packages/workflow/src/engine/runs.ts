@@ -116,7 +116,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     const { run, decision } = found;
     return decision.question !== undefined
       ? said(run, decision.question, decision.options)
-      : `返工已经到上限（${run.rework} 次），还想退回 ${decision.target}：${decision.why}\n再退回一次、换个做法，还是就此结束？`;
+      : `退回已经到上限（${run.rework} 次），还想退回 ${decision.target}：${decision.why}\n再退回一次、换个做法，还是就此结束？`;
   }
   function said(run: Run, question: string, choices: Choice[] = []) {
     const last = handoffs(dir(run.wi)).at(-1);
@@ -129,7 +129,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
       return runId && noteAt(runId, Number(seq)) !== undefined ? { ref: { wi: runId } } : undefined;
     } } };
   const background: RunParts['background'] = async (run, step) => [askedText(run), ...await options.steps.background(run, step)];
-  const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, background, dir, words, heads: async () => ({}), plan: async () => undefined,
+  const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, background, dir, words,
     keepsQuestion: true, ask: async () => {} });
   const lastMove = (runId: string) => guard.ledger(runId).findLast(({ change }) => movesRun(change))!;
   function noteAt(runId: string, seq: number) {

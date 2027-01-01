@@ -27,14 +27,8 @@ const seeds = [
 const baseRows = structuredClone(seeds);
 
 const builtinAgents = [
-  { id: 'coder', builtin: true, name: '写代码', note: '按要求改代码，在单独的工作副本里做', callable: true, prompt: '你负责按交代改代码：在单独的工作副本里改完、提交，把提交交回去。' },
-  { id: 'review', builtin: true, name: '代码审查', note: '只看不改，把问题列出来', callable: true, access: 'look',
-    prompt: '你负责审查代码，只看不改。\n\n1. 先看改了哪些文件，再看改动前后的代码和测试。\n2. 只报真的会出错的问题：结果不对、漏掉的情况、破坏了原来的功能。\n3. 每个问题写清楚在哪个文件哪一行、什么情况下会出错、建议怎么改。\n4. 没有问题就直接说没有，不要凑数。\n\n不要修改、新建或删除文件，命令只用来查看。' },
-  { id: 'plan-review', builtin: true, name: '审方案', note: '动工前对照最新代码挑漏洞', callable: true, access: 'look', prompt: '你负责在动工前审方案，对照最新代码挑漏洞，只看不改。' },
-  { id: 'debug', builtin: true, name: '排查问题', note: '查清原因，不改代码', callable: true, access: 'look', prompt: '你负责查清问题的原因，不改代码。' },
-  { id: 'docs', builtin: true, name: '写文档', note: '按现有代码写说明', prompt: '你负责写文档。先读代码，再写说明。' },
   { id: 'liaison', builtin: true, name: '联络员', note: '收下队友没写给哪个会话的信，转给对的会话', onDuty: true, public: true, access: 'look',
-    prompt: '你是这台主机的联络员。\n\n怎么挑会话：\n- 只有一个明显合适的，就转给它。\n- 没有合适的，留给用户。',
+    prompt: '你是这台主机的联络员。\n\n收到信，先看是不是只是告知：\n- 不用做、也不用回的，直接标办完了。\n\n不是告知的，挑会话：\n- 看清信要什么、说的是哪个项目。\n- 只有一个明显合适的，就转给它。\n- 没有合适的，留给用户。',
     fixed: '下面是主机固定的做法。和上面写的不一样时，照这里的。\n\n你只联络：不调查，不动手做事，不替用户答应任何事，也不新开会话。' },
 ];
 
@@ -512,7 +506,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     })) : undefined;
     codex = createCodex(options.codex, () => harnesses?.get('codex').state === 'ready' || harnesses?.get('codex').updateStatus === 'updating');
     harnessRegistry = { choice: 'npmmirror', url: 'https://registry.npmmirror.com/' };
-    agents = structuredClone([...builtinAgents, ...(options.agents ?? []).map(row => ({ builtin: false, note: '', prompt: '', ...row }))]);
+    const customAgents = (options.agents ?? []).map(row => ({ builtin: false, note: '', prompt: '', ...row }));
+    agents = structuredClone([...builtinAgents.filter(row => !customAgents.some(other => other.id === row.id)), ...customAgents]);
     agentHistories = new Map();
     for (const agent of [...agents]) rememberAgent(agent, options.agentVersions?.[agent.id]);
     agentSerial = 0;
@@ -930,7 +925,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     }
     return out;
   }
-  function parseFixtureLaneHeader(md, fallbackName) {
+  function parseFixtureLaneHeader(md, fallbackName, fallbackHeader) {
     const match = /^---\n([\s\S]*?)\n---/.exec(md);
     const block = match ? match[1] : '';
     const line = key => {
@@ -939,11 +934,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       try { return JSON.parse(m[1]); } catch { return m[1].trim(); }
     };
     const steps = line('steps');
+    const summary = line('summary');
     return {
       format: 1,
       lane: line('lane') || fallbackName,
-      summary: line('summary') || '',
-      steps: Array.isArray(steps) ? steps : fixtureLaneSteps,
+      summary: summary !== undefined ? summary : (fallbackHeader?.summary ?? ''),
+      steps: Array.isArray(steps) ? steps : (fallbackHeader?.steps ?? fixtureLaneSteps),
     };
   }
   function syncAgentShared(id) {
@@ -1928,12 +1924,15 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (method === 'DELETE') { fixtureLaneCopy = null; return json(response, { ok: true }); }
         }
         if (/^\/api\/lanes\/copies\/wf_[0-9a-f]+\/save$/.test(pathname) && method === 'POST') {
+          if (input?.ifHash && fixtureLaneCopy && input.ifHash !== fixtureLaneCopy.hash) {
+            return json(response, { error: `workflow copy ${fixtureLaneCopy.id} changed since it was read`, code: 'lane-conflict' }, 409);
+          }
           const lane = fixtureLane(fixtureLaneCopy?.lastSavedName);
           const { files, hash } = fixtureLaneCopy ?? { files: fixtureLaneFilesOf(lane), hash: lane.hash };
           const nextNum = fixtureLaneVersions.filter(v => v.name === lane.name).length + 1;
           const nextLabel = /^\d+$/.test(lane.versionLabel) ? String(Number(lane.versionLabel) + 1) : `20261231.${nextNum}`;
           const label = input?.overwrite ? lane.versionLabel : nextLabel;
-          const header = parseFixtureLaneHeader(files['LANE.md'] ?? '', lane.name);
+          const header = parseFixtureLaneHeader(files['LANE.md'] ?? '', lane.name, lane.header);
           Object.assign(lane, { files, header, hash, versionLabel: label });
           if (!input?.overwrite) fixtureLaneVersions.push({ name: lane.name, label, hash, savedAt: new Date().toISOString(), files, header });
           fixtureLaneCopy = null;

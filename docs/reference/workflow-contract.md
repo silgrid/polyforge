@@ -25,10 +25,10 @@ lane's version and of a host Bundle's release number.
 | `summary` | yes | Nonempty string describing the goal. |
 | `steps` | yes | Nonempty list of step mappings in main-path order. |
 | `max_rework` | no | Nonnegative integer, default `2`. When the allowance is spent another counted return parks the item for the owner unless the decision cites the owner's permission (`--per-owner`). |
-| `acceptance` | no | `required` by default. `none` removes the acceptance and plan-review requirement, as for an integration batch. |
+| `acceptance` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). `required` by default. `none` removes the acceptance and plan-review requirement, as for an integration batch. |
 | `exclusive` | no | Boolean. `true` limits the lane to one item at a time in a project. A second one is claimed but does not start (「没跑起来」); click 「重试」 on its card when the first has ended. |
-| `branch` | no | Child branch template, e.g. `epic/{seq}`. |
-| `fits` | no | Mapping with a nonempty `conf_paths` string, e.g. `{conf_paths: docs_path}` for lane selection. |
+| `branch` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). Child branch template, e.g. `epic/{seq}`. |
+| `fits` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). Mapping with a nonempty `conf_paths` string, e.g. `{conf_paths: docs_path}` for lane selection. |
 | `params` | no | Parameter names to string defaults. Quote numbers and booleans; the step receives values as `PF_PARAM_*`. |
 | `done` | no | What a finished run must have: a list written like a step's `owes`. Every entry must appear in some step's `owes`. See [Completing a run](#completing-a-run). |
 
@@ -45,14 +45,17 @@ confirms. The review checks the lane's `fits`.
 | `brief` | for sessions | Path to an existing Markdown file relative to the lane, without empty, `.` or `..` components. Sync may carry a conflict brief; a script step has none. |
 | `budget` | for scripts | Positive duration such as `1h30m` (units `h`, `m`, `s`, `ms`); otherwise the host step timeout. On expiry the session or the script is stopped and the butler notified. |
 | `interrupt` | no | Only on a script step, and only `never`: a host update waits for the script to finish, at most its `budget`. Without it the update stops the script. |
-| `metric` | no | Summary column the step's rounds fill: `review`, `fixup` or `verification`. A `review` step's handoff `verdict` must be `merge`, `fixup` or `redo`; other steps' `verdict` is unrestricted. |
+| `metric` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). Summary column the step's rounds fill: `review`, `fixup` or `verification`. A `review` step's handoff `verdict` must be `merge`, `fixup` or `redo`; other steps' `verdict` is unrestricted. |
 | `back` | no | List of existing step IDs. Draw return arrows and advise the butler; **not** a guard constraint. |
+| `inputs` | no | Declared step inputs (`param:<name>`, `handoff:<step>.<field>` or `file:<path>`, with optional trailing `?`), resolved when preparing the dispatch and recorded on the round; parameter changes after preparation take effect on the next round. |
 | `owes` | no | List of required files, evidence labels or handoff fields; see [Checking a result](#checking-a-result). |
+| `fields` | no | Rules per handoff header field, e.g. `{verdict: {in: [merge, redo], pass: [merge]}}`: `in` lists accepted values at handoff, `pass` lists values that satisfy `--done` and pre-merge checks (`pf run check` checks presence only). A step with `metric: review` keeps `verdict` restricted to `merge`, `fixup` and `redo`. |
 | `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. For Claude Code and Codex `network: off` turns their web tools off; a command still reaches the network. |
-| `hub` | no | `verbs` lists the permitted `pf step hub` operations; `attrs` lists writable attribute names. No grants by default. A batch needs `batch` and the individual operations. |
+| `hub` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). `verbs` lists the permitted `pf step hub` operations; `attrs` lists writable attribute names. No grants by default. A batch needs `batch` and the individual operations. |
 
 Saving a lane and `pf workflow validate` refuse a header or step key that is
-not in these tables, naming the key and the ones available, and a `done` entry
+not in the core keys or the registered field table passed to them (`TICKET_LANE_FIELDS`
+for host and ticket lanes), naming the key and the ones available, and a `done` entry
 that no step owes (「没有步骤会产出它」). Reading a saved lane does not
 check either, so a lane installed earlier keeps working until its next save.
 
@@ -349,7 +352,10 @@ single-key mapping or a string such as `evidence:fast`.
 - `evidence` — a completed row for that step has this label on the current
   heads. For `plan-fast`, `plan-light` or `plan-full`, the current plan's
   commands must all be covered, matching cwd and argv. For `plan-light`, a
-  plan with no commands and a non-empty `deferred` is not owed.
+  plan with no commands and a non-empty `deferred` is not owed. When a
+  repository cannot produce any checks (`no analyzer`, e.g. two manifests
+  without `.polyforge/verify-scope.conf`), `pf run check` returns `missing`
+  with `why: "这个仓库没有检查配置"`.
 
 `pf run check <wi> <step>` returns `ok`, `missing` or `stale` per entry.
 A changed head can invalidate evidence or a handoff; once a done ticket's
@@ -538,8 +544,8 @@ A lane's `done` adds its own entries. An entry belongs to the steps whose
 | Entry | Satisfied when |
 | --- | --- |
 | `file` | The file exists in the capsule. |
-| `handoff` | The owing step's latest handoff is `done` and has the field. A review `verdict` of `redo` does not count. The heads may have moved since, because sync can add a merge commit after review. |
-| `evidence`, `plan-fast` / `plan-light` / `plan-full` | Every command of the current plan ran on the current heads and its last run passed. Commands match by cwd and argv; `--unit` is ignored. Commands outside the plan and checks in `deferred` do not count. An empty plan passes and the result says so. |
+| `handoff` | The owing step's latest handoff is `done`, has the field, and matches `fields.<name>.pass` when declared. For a ticket step owing `verdict` without `fields.verdict.pass`, `redo` does not count. The heads may have moved since, because sync can add a merge commit after review. |
+| `evidence`, `plan-fast` / `plan-light` / `plan-full` | Every command of the current plan ran on the current heads and its last run passed. Commands match by cwd and argv; `--unit` is ignored. Commands outside the plan and checks in `deferred` do not count. An empty plan from a configured repository passes and the result says so; a repository with `no analyzer` and no commands fails with `这个仓库没有检查配置` until configured or waived with `--per-owner`. |
 | `evidence`, any other label | In the owing step's last round, on the current heads, the last run of every check passed and there is at least one. Rows with the same `--unit` are one check, even when the command changed; rows without `--unit` match by cwd and argv. |
 
 A run passes with exit 0, or with a nonzero exit under `--expect fail`. To
@@ -588,7 +594,7 @@ The format is the same; these fields mean something else or refuse the run:
 project of the agent that starts it, else the only one bound to the workspace, else the host's defaults. Its step models,
 parameters and skips are frozen when the run opens.
 
-The session that decides reads `workflows/_butler/run.md`, then the parts listed under [`AGENT.md`](#the-agent-that-runs-it-agentmd). A step reads `workflows/_shared/run-step.md` in place of the ticket's step header.
+The session that decides reads `workflows/_butler/run.md`, then the parts listed under [`AGENT.md`](#the-agent-that-runs-it-agentmd). A step reads `workflows/_shared/principles.md` (generic principles only; per-repository `AGENTS.md` / `CLAUDE.md` rules stay in the ticket's `step-header.md`) and `workflows/_shared/run-step.md` in place of the ticket's step header.
 The run lives in `<workspace>/capsules/run_N/`, with a link to it in `<data-dir>/runs/`. It survives a
 stop or a crash of the host as a ticket's run does.
 
@@ -612,7 +618,7 @@ keep it when edited. A custom lane already there with a built-in's name acts as
 that built-in's local version.
 An edit copy's `LANE.md` header lane name is authoritative (not its id), copies are never
 claimed by a work item, and only an explicit save writes the lane.
-Saving either creates a new version (`YYYYMMDD.N`, UTC) or overwrites the
+Saving either creates a new version (`YYYYMMDD.N`, host timezone) or overwrites the
 version that was active when editing began (keeping its label and timestamp);
 switching versions, returning to official and keeping local versions update
 `_versions/lanes.json` before changing the formal directory. Version history,
