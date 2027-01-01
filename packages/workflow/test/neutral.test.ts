@@ -11,6 +11,7 @@ const banned = [
   /\b(?:Repo|Snapshot|repos|reposOf|childrenBranch|slug)\b/,
   /Unknown repository|\bfrozenLane\(/,
   /landing\.(?:lost|granted)|base-moved|ownerPausedWhy|不改被审的代码|检出目录|guard\.landing/,
+  /(['"`])code\1|的 code/,
 ];
 
 test('the engine speaks of no ticket and names none of the tools tickets bring', () => {

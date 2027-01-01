@@ -196,37 +196,3 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
     <div ref={box} className="work-prep-actions">{run('开跑')}<PrepFailure state={failure} /></div>
   </div>;
 }
-
-function ReadyButton({ target, label, sendingLabel, done, onReady }: {
-  target: PrepTarget; label: string; sendingLabel: string; done: string; onReady: () => void;
-}) {
-  const [state, setState] = useState<Partial<Failure> & { sending?: true; done?: true }>({});
-  const box = useFocusBack(Boolean(state.error));
-  async function send() {
-    setState({ sending: true });
-    try {
-      await prepRequest(target, 'confirm');
-      toast(done);
-      setState({ done: true });
-      onReady();
-    } catch (error) {
-      setState(prepFailure(error));
-    }
-  }
-  return <div ref={box} className="work-prep-actions">
-    <Button kind="primary" size="small" disabled={Boolean(state.sending || state.done)} onClick={() => void send()}>
-      {state.sending ? sendingLabel : state.done ? '已确认' : label}</Button>
-    <PrepFailure state={state} />
-  </div>;
-}
-
-export function ReleaseDecision({ wi, profile, workspace, version, onDecided }: {
-  wi: string; profile: string; workspace?: string; version: string; onDecided: () => void;
-}) {
-  const target = { wi, profile, ...(workspace ? { workspace } : {}) };
-  return <div className="work-callout work-prep-decision" role="group" aria-label="确认发版">
-    <strong>版本 {version} 在等维护者确认发版</strong>
-    <p>发版门禁的第 1–5 项已经通过，结论写在正文的「发版门禁」一节。确认时主机会再查一遍，通过后绑定发版工作流、转为就绪，随后开始发版。只有项目维护者或管理员能确认。</p>
-    <ReadyButton target={target} label="确认发版" sendingLabel="正在确认…" done={`已确认发版：版本 ${version} 转为就绪`} onReady={onDecided} />
-  </div>;
-}

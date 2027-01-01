@@ -50,7 +50,9 @@ test('a sound workflow passes on all four paths and the merge check really ran',
 });
 
 test('no trial data is said as such', async () => {
-  assert.deepEqual(await runTrial({ header: good }), { ok: false, missing: true, paths: [], problems: [] });
+  const { ok, missing, paths, problems, words } = await runTrial({ header: good });
+  assert.deepEqual({ ok, missing, paths, problems }, { ok: false, missing: true, paths: [], problems: [] });
+  assert.equal(words?.engine, '真工单的检查');
 });
 
 test('a sync after the verification stops at the merge: the verified code is not the newest', async () => {
@@ -138,4 +140,40 @@ test('an unknown step or a handoff the engine refuses fails its own path at that
   assert.deepEqual([renamed.at, renamed.engine], ['reviews', []]);
   assert.match(renamed.extra.join(), /试跑数据里的 reviews 在工作流里没有了/);
   assert.match((await failure(good, 'normal', '[{review: {handoff: {verdict: maybe}}}]')).extra.join(), /review 的交接不合格式.*verdict: maybe/);
+});
+
+test('a dual-use lane routes to the plain engine without git (including red), or to a ticket trial when trial data writes code', async t => {
+  const draft = step('draft', { owes: [{ evidence: 'lint' }] });
+  const checkStep = step('check', { back: ['draft'] });
+  const dual: LaneHeader = { format: 1, lane: 'notes', summary: 'notes', steps: [draft, checkStep] };
+
+  const savedPath = process.env.PATH;
+  t.after(() => { process.env.PATH = savedPath; });
+  process.env.PATH = '';
+  const plain = await runTrial({
+    header: dual,
+    trial: 'normal: [draft, check]\nrework: [draft, {check: {status: fail}}, draft, check]\nfailed: [draft, {check: {status: fail}}, ask]\nempty: [{draft: {status: ask}}, ask]\n',
+  });
+  assert.deepEqual([plain.ok, plain.words], [true, undefined]);
+
+  const withRed = await runTrial({
+    header: dual,
+    trial: 'normal: [draft, check]\nrework: [draft, {check: {status: fail}}, draft, check]\nfailed: [{draft: {red: [lint]}}, ask]\nempty: [{draft: {status: ask}}, ask]\n',
+  });
+  assert.deepEqual([withRed.ok, withRed.words], [true, undefined]);
+
+  process.env.PATH = savedPath;
+  const badCodeType = await runTrial({
+    header: dual,
+    trial: 'normal: [{draft: {code: 1}}, check]\nrework: [draft, {check: {status: fail}}, draft, check]\nfailed: [draft, {check: {status: fail}}, ask]\nempty: [{draft: {status: ask}}, ask]\n',
+  });
+  const badRow = badCodeType.paths.find(p => p.path === 'normal')!;
+  assert.deepEqual([badCodeType.ok, badCodeType.words?.engine, badRow.status, badRow.at], [false, '真工单的检查', 'fail', 'draft']);
+  assert.match(badRow.extra[0]!, /draft 的 code 只能写 true、false/);
+
+  const withCode = await runTrial({
+    header: dual,
+    trial: 'normal: [{draft: {code: true}}, check]\nrework: [draft, {check: {status: fail}}, draft, check]\nfailed: [draft, {check: {status: fail}}, ask]\nempty: [{draft: {status: ask}}, ask]\n',
+  });
+  assert.deepEqual([withCode.ok, withCode.words?.engine], [true, '真工单的检查']);
 });

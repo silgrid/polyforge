@@ -1918,21 +1918,6 @@
         }
       ]
     },
-    "api/KnownRedWaive.schema.json": {
-      "title": "github.com/silgrid/polyforge/internal/common/api.KnownRedWaive",
-      "fields": [
-        {
-          "name": "reason",
-          "go": "Reason",
-          "type": "string"
-        },
-        {
-          "name": "until",
-          "go": "Until",
-          "type": "string"
-        }
-      ]
-    },
     "api/LanePin.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.LanePin",
       "fields": [
