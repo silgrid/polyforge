@@ -12,7 +12,7 @@ import './lazy-styles.ts?of=@polyforge/ui/files';
 import { fileEdits } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
 import { latestRead } from './latest-read.ts';
-import { answerQuestion, ButlerAsk, cardRef, cardTitle, markRead, PrepDecision, ReleaseDecision, RunPane, RunTalk, runAsks, type ButlerSessionSlots, type RenderStep, type RunPanel, type RunTicketButler } from '@polyforge/ui/execution';
+import { answerQuestion, ButlerAsk, cardRef, cardTitle, markRead, PrepDecision, RunPane, RunTalk, runAsks, type ButlerSessionSlots, type RenderStep, type RunPanel, type RunTicketButler } from '@polyforge/ui/execution';
 import { availableLanes, pageLanes, projectSettings } from './lanes.ts';
 import { useDispatchModelsOf, WorkExecution, workLabels } from './pages/work-execution.tsx';
 import { readProjects } from '@polyforge/ui/hub';
@@ -95,10 +95,8 @@ function EditingSessionSlot({ title, onBusy, onRefresh, onList, statusTick, ...p
   return <SessionPanel {...props} sessionId={props.session.id} session={{ ...props.session, title }} label={title} showLocation={false} onSwitched={onSwitched}
     onSettled={() => { read(); onRefresh(); }} onActivity={() => { read(); onList?.(); }} />;
 }
-const workDecision: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) => !item.version
-  ? <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />
-  : item.status === 'needs_owner'
-    ? <ReleaseDecision wi={item.id} profile={item.profile} workspace={workspace} version={item.version} onDecided={onDecided} /> : undefined;
+const workDecision: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) =>
+  <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />;
 const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => module.MemoryView),
   (_props, failed) => <div className="shell-center-page"><LoadState className="lazy-load-state" what="记忆" failed={failed} /></div>);
 const WorkItemsView = lazyView(() => import('@polyforge/ui/workitem').then(module => module.WorkItemsView), pageState('工单'));

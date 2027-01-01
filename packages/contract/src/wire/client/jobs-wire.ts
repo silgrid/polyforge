@@ -53,7 +53,7 @@ export type TicketBrief = { what: string; why: string; after: string };
 export type ReviewVerdict = 'pass' | 'revise' | 'reject' | 'waived';
 export type TicketReview = { verdict: ReviewVerdict; text: string };
 
-export type PrepAction = 'confirm' | 'submit' | 'close';
+export type PrepAction = 'submit' | 'close';
 export type SubmitReply = { ok: true; action: 'submit'; state: 'claimed' | 'queued'; queuedReason?: string };
 export type SubmitStage = 'before_ready' | 'after_ready';
 export type SubmitRefusal = { stage: SubmitStage; reason: string; code?: string };
@@ -73,7 +73,6 @@ export type WorkRow = {
   childCount?: number;
   source?: string;
   approval?: true;
-  version?: string;
   brief?: TicketBrief;
   review?: TicketReview;
   blockerParked?: string[];

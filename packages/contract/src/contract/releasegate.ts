@@ -3,11 +3,11 @@ import { sectionSpan } from './analysis-section.ts';
 import { ListItemRe } from './prep-report.ts';
 import { trimSpace } from '../whitespace.ts';
 import { nonEmpty, objectAt, releasePlanOf, stampOf, type BatchChoice, type GateItem, type GateResult, type ReleasePlan } from './version-ticket.ts';
+import { LandingRecordAttr } from './landing-record.ts';
 import * as wistatus from './wistatus.ts';
 
 export const BatchAttr = 'integration_batch';
 export const KnownRedAttr = 'known_red';
-export const LandingRecordAttr = 'integration';
 
 export const TerminalStatuses: readonly string[] = wistatus.TerminalStatuses;
 const WaitingStatuses: readonly string[] = [wistatus.StatusNeedsOwner, wistatus.StatusParked];

@@ -1,8 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { pullRequests } from '@polyforge/execution';
 import { commit, git, save, world } from './world.ts';
 import type { GateWorkItem } from '@polyforge/contract/host';
 
@@ -19,6 +17,10 @@ test('project operations distinguish active reds, settlement and the latest fini
   await tools.call(owner, '/run/known-red', { project, action: 'open', data });
   assert.equal((await tools.call(owner, '/run/known-red', { project })).length, 1);
   await tools.call(owner, '/run/known-red', { project, action: 'close', data: { ...data, state: 'fixed' } });
+  assert.equal((await tools.call(owner, '/run/known-red', { project })).length, 0);
+  items.push({ id: 'legacy', status: 'active', attrs: { known_red: { branch: 'main', state: 'waived', batch: 'batch', source: 'l2', tests: data.tests } } });
+  assert.deepEqual((await tools.call(owner, '/run/known-red', { project })).map((r: { wi: string }) => r.wi), ['legacy']);
+  await tools.call(owner, '/run/known-red', { project, action: 'close', data: { ...data, wi: 'legacy', state: 'not_fixed' } });
   assert.equal((await tools.call(owner, '/run/known-red', { project })).length, 0);
   items.push({ id: 'new', status: 'done', attrs: { integration_batch: { branch: 'main', result: 'red', new_red: true, closed_at: '2026-02-01T00:00:00Z' } } });
   const result = await latest();
@@ -200,7 +202,7 @@ test('wrap reports follow-ups and claims a repeated one for an encoded check', a
   assert.equal(reports.length, 1);
 });
 
-test('wrap marks every commit of a green batch on its origin before it registers the batch', async t => {
+test('wrap ignores integration_batch in wrap.json and pushes no tags to origins', async t => {
   const reports: Record<string, unknown>[] = [];
   const w = world(t, header, { attrs: async (_, patch) => { reports.push(patch); } });
   const { root, remote, base, options, tools, owner, wi } = w;
@@ -210,29 +212,13 @@ test('wrap marks every commit of a green batch on its origin before it registers
     repos: ['r', 's'].map((name, i) => ({ name, source: origins[i], target: 'main', branch: 'task' })) });
   await w.start();
   const markers = () => origins.map(origin => git(origin, 'for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/tags').split('\n').filter(Boolean));
-  const wrap = (result: string, main: Record<string, string> = { r: base, s: base }) => {
-    save(w.dir, 'artifacts/wrap/wrap.json', JSON.stringify({ integration_batch: { branch: 'main', result, main, closed_at: '2026-12-28T00:00:00Z' } }));
+  const wrap = (result: string) => {
+    save(w.dir, 'artifacts/wrap/wrap.json', JSON.stringify({ integration_batch: { branch: 'main', result, main: { r: base, s: base }, closed_at: '2026-12-28T00:00:00Z' } }));
     return tools.call(owner, '/run/wrap', { wi });
   };
   save(w.dir, 'artifacts/wrap.md', 'batch summary');
-
-  await assert.rejects(wrap('green'), /Forge unavailable/);
-  options.forge = pullRequests({ async run(repo, _, args) { return git(repo.dir, ...args); }, async record() {}, now: () => Date.UTC(2026, 11, 28) });
-  await assert.rejects(wrap('green', { r: base.slice(0, 12) }), /Invalid green batch commit: r/);
-  assert.equal(reports.length, 0);
-
-  for (const result of ['red', 'empty']) await wrap(result);
+  for (const result of ['green', 'red', 'empty']) await wrap(result);
   assert.deepEqual(markers(), [[], []]);
-  reports.length = 0;
-
-  const refuse = join(origins[1], 'hooks/pre-receive');
-  save(origins[1], 'hooks/pre-receive', '#!/bin/sh\nexit 1\n');
-  chmodSync(refuse, 0o755);
-  await assert.rejects(wrap('green'), /pre-receive hook declined/);
-  assert.equal(reports.length, 0, 'a failed push registers nothing');
-  rmSync(refuse);
-  await wrap('green');
-  await wrap('green');
-  assert.deepEqual(markers(), [[`green/20261228-1 ${base}`], [`green/20261228-1 ${base}`]]);
-  assert.equal((reports[0].integration_batch as { result: string }).result, 'green');
+  assert.equal(reports.length, 3);
+  for (const patch of reports) assert.equal(Object.hasOwn(patch, 'integration_batch'), false);
 });

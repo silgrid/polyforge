@@ -2,7 +2,7 @@ export const ownerPausedWhy = 'owner 暂停';
 export type CardGroupValue = 'waiting' | 'running' | 'queue';
 export type CardStatusValue = 'awaiting_answer' | 'stuck' | 'butler_down' | 'awaiting_check' | 'awaiting_analysis' | 'parked' | 'running'
   | 'butler_starting' | 'wrapping' | 'paused' | 'start_failed' | 'queued' | 'ready' | 'draft';
-export type WorkItemDisplayStatus = CardStatusValue | 'awaiting_release' | 'done' | 'canceled' | 'failed';
+export type WorkItemDisplayStatus = CardStatusValue | 'done' | 'canceled' | 'failed';
 export const cardGroups = [
   { value: 'waiting', label: '卡住了，等你' }, { value: 'running', label: '运行中' }, { value: 'queue', label: '队列' },
 ] as const satisfies readonly { value: CardGroupValue; label: string }[];
@@ -24,14 +24,14 @@ export const queueSections = [
 ] as const satisfies readonly { value: string; label: string; statuses: readonly CardStatusValue[] }[];
 export const workItemDisplayStatuses = [
   ...cardStatuses.filter(row => row.value !== 'draft').map(row => ({ value: row.value, label: row.label })),
-  { value: 'awaiting_release', label: '等确认发布' }, { value: 'draft', label: '草稿' },
+  { value: 'draft', label: '草稿' },
   { value: 'done', label: '已完成' }, { value: 'canceled', label: '已取消' }, { value: 'failed', label: '失败' },
 ] as const satisfies readonly { value: WorkItemDisplayStatus; label: string }[];
 export const displayStatusReads: Readonly<Record<WorkItemDisplayStatus, readonly string[]>> = {
   awaiting_answer: ['running', 'paused', 'wrapping'], paused: ['running', 'paused', 'wrapping'],
   stuck: ['running', 'paused', 'parked', 'wrapping'], butler_down: ['running', 'paused', 'wrapping'],
   butler_starting: ['running', 'paused', 'wrapping'],
-  running: ['running', 'wrapping'], awaiting_check: ['ready'], awaiting_analysis: ['needs_owner'], awaiting_release: ['needs_owner'],
+  running: ['running', 'wrapping'], awaiting_check: ['ready'], awaiting_analysis: ['needs_owner'],
   queued: ['ready'], ready: ['ready'], parked: ['parked', 'running', 'paused'], start_failed: ['ready', 'running', 'needs_owner'], wrapping: ['wrapping'], draft: ['draft'],
   done: ['done'], canceled: ['canceled'], failed: ['failed'],
 };
@@ -62,7 +62,7 @@ export type LocalCardFacts = {
 };
 export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: [], submitted: [], questions: [] });
 export type CardStatusFacts = {
-  aiStatus?: string; versionTicket?: boolean;
+  aiStatus?: string;
   bySession?: boolean;
   submitted?: Pick<LocalSubmittedFacts, 'waiting' | 'reason' | 'failed'>;
   ready?: Pick<LocalQueueFacts, 'closed' | 'unread'> & {
@@ -91,7 +91,6 @@ function readyState({ workflow, waitsOnOwner, closed, blockers, read, listed, un
   return { status: 'ready', group: 'queue', ...(held ? { reason: held } : {}) };
 }
 export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined {
-  if (facts.versionTicket) return undefined;
   const run = facts.run;
   const local = run && !run.returnedToDraft && (run.claimed || facts.aiStatus === 'paused' || facts.aiStatus === 'parked');
   if (local && run) {
@@ -134,7 +133,6 @@ export function deriveWorkItemState(facts: CardStatusFacts): { status: WorkItemD
     return { status: card.status, ...(reason ? { reason } : {}) };
   }
   switch (facts.aiStatus) {
-    case 'needs_owner': return { status: 'awaiting_release' };
     case 'ready': case 'running': case 'paused': case 'parked': case 'wrapping': case 'done': case 'canceled': case 'failed':
       return { status: facts.aiStatus };
     default: return { status: 'draft' };

@@ -185,7 +185,6 @@ export async function host(on: Stage) {
       },
       async record(_, at) { note('forge', 'record', at); },
       async clean({ head }) { note('forge', 'clean', head); },
-      async mark(_, sha) { note('forge', 'mark', sha); },
     },
   };
   const tools = runTools(options);

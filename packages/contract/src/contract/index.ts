@@ -14,6 +14,7 @@ export * from './ticket-review.ts';
 export * from './version-ticket.ts';
 export * from './acceptance.ts';
 export * from './change-scope.ts';
+export * from './landing-record.ts';
 export * from './releasegate.ts';
 export { CapsuleJSON, DirArtifacts, DirRepos, Identity as CapsuleIdentity, projectOfRef } from './capsule.ts';
 export * from './schedule-order.ts';
