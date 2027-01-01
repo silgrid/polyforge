@@ -8,7 +8,7 @@ import { useScopedRead } from '../after-outage.ts';
 import { ListSearch } from '../CheckboxSelect.tsx';
 import { BackIcon } from '../ui/icons.tsx';
 import { Button, EmptyState, ErrorDetail, toast, useAction } from '../ui/index.ts';
-import { RenameInstallDialog, shareSearchIcon, WithdrawShareDialog } from './ShareDialogs.tsx';
+import { InstallConfirmDialog, RenameInstallDialog, shareSearchIcon, WithdrawShareDialog } from './ShareDialogs.tsx';
 import { isTakenError, readShareContent, shareKindLabels, shareRowKey, shareUsesSlug } from './shares.ts';
 import type { SharesState } from './shares.ts';
 import '../library/library.css';
@@ -50,11 +50,82 @@ function shareInstallNotes(
   return { renamedText, conflictText };
 }
 
+function ShareActionDialogs({
+  kind,
+  confirming,
+  renaming,
+  withdrawing,
+  takenKeys,
+  onInstall,
+  onNeedRename,
+  onWithdraw,
+  onCloseConfirm,
+  onCloseRename,
+  onCloseWithdraw,
+}: {
+  kind: ShareKind;
+  confirming?: { row: ShareRow; notice: string };
+  renaming?: { row: ShareRow; notice?: string; error?: string };
+  withdrawing?: ShareRow;
+  takenKeys: ReadonlySet<string>;
+  onInstall: (row: ShareRow, as?: string) => Promise<void>;
+  onNeedRename: (next: { row: ShareRow; notice?: string; error?: string }) => void;
+  onWithdraw: (row: ShareRow) => Promise<void>;
+  onCloseConfirm: () => void;
+  onCloseRename: () => void;
+  onCloseWithdraw: () => void;
+}) {
+  return <>
+    {confirming && <InstallConfirmDialog kind={kind} row={confirming.row} notice={confirming.notice}
+      onInstall={async () => {
+        try {
+          await onInstall(confirming.row);
+          return true;
+        } catch (caught) {
+          if (isTakenError(caught)) {
+            onNeedRename({ row: confirming.row, notice: confirming.notice, error: errorText(caught) });
+            return false;
+          }
+          throw caught;
+        }
+      }}
+      onClose={onCloseConfirm} />}
+    {renaming && <RenameInstallDialog kind={kind} row={renaming.row} taken={takenKeys}
+      notice={renaming.notice} initialError={renaming.error}
+      onInstall={as => onInstall(renaming.row, as)} onClose={onCloseRename} />}
+    {withdrawing && <WithdrawShareDialog name={withdrawing.name} rows={[withdrawing]}
+      onWithdraw={onWithdraw} onClose={onCloseWithdraw} />}
+  </>;
+}
+
+function sharePageGuard(
+  label: string,
+  shares: SharesState,
+  onOpenSettings: () => void,
+): ReactNode | undefined {
+  if (shares.loading && !shares.reply) {
+    return <p className="agents-empty" role="status">正在读取 AIHub 公开的{label}…</p>;
+  }
+  if (shares.error && !shares.reply) {
+    return <div className="agents-error">
+      <ErrorDetail className="desktop-form-error">{shares.error}</ErrorDetail>
+      <Button onClick={shares.reload}>重试</Button>
+    </div>;
+  }
+  if (!shares.hubs.length) {
+    return <EmptyState actions={<Button kind="primary" onClick={onOpenSettings}>去设置</Button>}>
+      要先连接一个和队友共用的 AIHub。
+    </EmptyState>;
+  }
+  return undefined;
+}
+
 export function SharedPage<K extends ShareKind>({
   kind,
   shares,
   localItems,
   renderContent,
+  installNotice,
   onInstalled,
   onGoLocal,
   onOpenSettings,
@@ -63,6 +134,7 @@ export function SharedPage<K extends ShareKind>({
   shares: SharesState;
   localItems: readonly ShareLocalItem[];
   renderContent: (content: ShareContentByKind[K], row: ShareRow) => ReactNode;
+  installNotice?: (content: ShareContentByKind[K], row: ShareRow) => string | undefined;
   onInstalled: (id: string) => void;
   onGoLocal: (id: string) => void;
   onOpenSettings: () => void;
@@ -72,11 +144,12 @@ export function SharedPage<K extends ShareKind>({
   const [query, setQuery] = useState('');
   const [hubFilter, setHubFilter] = useState('all');
   const [selectedKey, setSelectedKey] = useState<string>();
-  const [renaming, setRenaming] = useState<{ row: ShareRow; error?: string }>();
+  const [confirming, setConfirming] = useState<{ row: ShareRow; notice: string }>();
+  const [renaming, setRenaming] = useState<{ row: ShareRow; notice?: string; error?: string }>();
   const [withdrawing, setWithdrawing] = useState<ShareRow>();
   const installing = useAction();
 
-  const { hubs, rows, loading, error, reload, act } = shares;
+  const { hubs, rows, error, reload, act } = shares;
   const activeFilter = hubs.length > 1 && hubs.some(h => h.hub === hubFilter) ? hubFilter : 'all';
   const words = query.trim().toLowerCase();
   const inHub = rows.filter(row => activeFilter === 'all' || row.hub === activeFilter);
@@ -106,6 +179,10 @@ export function SharedPage<K extends ShareKind>({
   const publishedLocal = (row: ShareRow) =>
     localItems.find(item => item.id === row.item && onlineMark(kind, item.shared, item.id, [row]).length > 0);
 
+  const contentData = contentRead.current?.data?.content as ShareContentByKind[K] | undefined;
+  const shownNotice = shown && contentData ? installNotice?.(contentData, shown) : undefined;
+  const waitingNotice = Boolean(installNotice && !contentData);
+
   async function doInstall(row: ShareRow, as?: string) {
     const { id } = await act({ action: 'install', kind, hub: row.hub, user: row.user_id, item: row.item, ...(as ? { as } : {}) });
     onInstalled(id);
@@ -113,7 +190,11 @@ export function SharedPage<K extends ShareKind>({
 
   function startInstall(row: ShareRow) {
     if (isTaken(row)) {
-      setRenaming({ row });
+      setRenaming({ row, notice: shownNotice });
+      return;
+    }
+    if (shownNotice) {
+      setConfirming({ row, notice: shownNotice });
       return;
     }
     void installing.run(async () => {
@@ -122,7 +203,7 @@ export function SharedPage<K extends ShareKind>({
         toast(`已安装「${row.name}」，可点「去本机查看」。`);
       } catch (caught) {
         if (isTakenError(caught)) {
-          setRenaming({ row, error: errorText(caught) });
+          setRenaming({ row, notice: shownNotice, error: errorText(caught) });
           return;
         }
         throw caught;
@@ -130,20 +211,8 @@ export function SharedPage<K extends ShareKind>({
     });
   }
 
-  if (loading && !shares.reply) {
-    return <p className="agents-empty" role="status">正在读取 AIHub 公开的{label}…</p>;
-  }
-  if (error && !shares.reply) {
-    return <div className="agents-error">
-      <ErrorDetail className="desktop-form-error">{error}</ErrorDetail>
-      <Button onClick={reload}>重试</Button>
-    </div>;
-  }
-  if (!hubs.length) {
-    return <EmptyState actions={<Button kind="primary" onClick={onOpenSettings}>去设置</Button>}>
-      要先连接一个和队友共用的 AIHub。
-    </EmptyState>;
-  }
+  const guarded = sharePageGuard(label, shares, onOpenSettings);
+  if (guarded) return guarded;
 
   const hubIssues = hubs.filter(hub => hub.old || hub.error);
   const allRead = !hubIssues.some(hub => activeFilter === 'all' || hub.hub === activeFilter);
@@ -209,7 +278,7 @@ export function SharedPage<K extends ShareKind>({
           </div>
           <div className="agents-actions">
             {localTarget ? <Button onClick={() => onGoLocal(localTarget.id)}>去本机查看</Button>
-              : <Button kind="primary" busy={installing.busy} onClick={() => startInstall(shown)}>安装</Button>}
+              : <Button kind="primary" busy={installing.busy} disabled={waitingNotice} onClick={() => startInstall(shown)}>安装</Button>}
             {installedShown && <Button disabled>已安装</Button>}
             {shown.removable && <Button kind="danger-outline" onClick={() => setWithdrawing(shown)}>撤下</Button>}
           </div>
@@ -224,10 +293,10 @@ export function SharedPage<K extends ShareKind>({
           : renderContent(contentRead.current.data.content as ShareContentByKind[K], shown)}
       </section>}
     </div>
-    {renaming && <RenameInstallDialog kind={kind} row={renaming.row} taken={takenKeys} initialError={renaming.error}
-      onInstall={as => doInstall(renaming.row, as)} onClose={() => setRenaming(undefined)} />}
-    {withdrawing && <WithdrawShareDialog name={withdrawing.name} rows={[withdrawing]}
+    <ShareActionDialogs kind={kind} confirming={confirming} renaming={renaming} withdrawing={withdrawing}
+      takenKeys={takenKeys} onInstall={doInstall} onNeedRename={setRenaming}
       onWithdraw={async row => { await act({ action: 'withdraw', kind, hub: row.hub, user: row.user_id, item: row.item }); }}
-      onClose={() => setWithdrawing(undefined)} />}
+      onCloseConfirm={() => setConfirming(undefined)} onCloseRename={() => setRenaming(undefined)}
+      onCloseWithdraw={() => setWithdrawing(undefined)} />
   </>;
 }

@@ -14,7 +14,7 @@ description: 启动智能体手册。按 LANE.md 推进一次没有工单的工�
 - `run.opened`：刚开始，从第一步派起。
 - `run.recovered`、`run.resumed`：先看状态和交接，接着没做完的动作，做过的决定不重复。末尾有 `# 正式答复` 的，那就是对你上一问的答复。
 - `step.handed_off`：读交接（done、fail、ask），用 `pf run check <编号> <步骤>` 核对它欠的产物，再决定。
-- `tool.done`：脚本步跑完了，`result` 是 done、fail 或 ask。交接由主机写好了，照样核对再决定。带 `cause` 的是没跑完：超时、叫停、没交结果就退出，或主机重启打断。
+- `tool.done`：脚本步或登记的动作步（`run: tool:<名字>`）跑完了。脚本步的 `result` 是 done、fail 或 ask，交接由主机写好了，照样核对再决定。带 `cause` 的是没跑完：超时、叫停、没交结果就退出，或主机重启打断。
 - `step.ended`、`step.overtime`、`member.failed`：步骤中途停了。先看原因，用 `--resume` 续开一次；同一个问题第二次出现就停下来问。
 - `run.stuck`：你上一轮结束了，却没有东西在跑。补上漏掉的动作，做不下去就停下来问。
 
@@ -30,7 +30,7 @@ pf run decide <编号> --done --why '<结论>' --expect <当前步骤>@<轮次>
 pf run decide <编号> --fail --why '<原因>' --expect <当前步骤>@<轮次>
 ```
 
-- 会话步和脚本步（`run: scripts/…`）都用 `pf agent start --role step` 派。脚本没有会话：不带 `--model`，要告诉它的用 `--context`。脚本在跑时不能再派别的步骤。
+- 会话步、脚本步（`run: scripts/…`）和已登记的动作步（`run: tool:<名字>`）都用 `pf agent start --role step` 派。脚本和动作没有会话：不带 `--model`，要告诉它的用 `--context`；在后台跑，跑完用 `tool.done` 叫醒你，运行期间不能再派别的步骤。
 - 脚本没做成：先看交接里的原因和日志。偶然失败或被主机重启打断的，再派一次；同一个原因第二次出现就停下来问。
 - 派会话步**总带 `--resume`**：它可能正被别的步骤写信叫醒着，或早先回过信；带上就接着用同一个会话，从没起来过的会新开。
 - `--next`、`--rework` 只记决定，不会替你派，记完在同一轮里派出去。`back` 写着这一步通常退回哪里。

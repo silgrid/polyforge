@@ -6,7 +6,7 @@ import { butlerSession, type workflow } from '@polyforge/workflow/host';
 import { ticketAddressBook } from '../addressbook.ts';
 import { butlerHandbookPreface, butlerParts, readTicketHandbook, type Guard, type Snapshot, type TicketButlerOptions } from '../index.ts';
 import { butlerPick } from './butler-pick.ts';
-import type { StationWiring } from './connect.ts';
+import { butlerPass, type StationWiring } from './connect.ts';
 
 const handbookWaitMs = 20_000;
 async function within<T>(ms: number, task: Promise<T>): Promise<T> {
@@ -47,10 +47,6 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
   return butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mailbox, park, onError, ending }, {
     ...butlerParts(root, guard), agent, books: readBooks, threshold: () => station.threshold(), addressBook: () => ticketAddressBook(guard, root, wi),
     select: (models = c.live.getDefaultModels()) => butlerPick(station, cwd, models),
-    pass(_, generation) {
-      const token = tokens.mint({ kind: 'butler', cell: hub, project, wi, step: '', spawnN: generation, round: 0 });
-      return { env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: c.cfg.socketPath },
-        bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
-    },
+    pass: butlerPass(tokens, hub, project, c.cfg.socketPath),
   }, onRemoved);
 }

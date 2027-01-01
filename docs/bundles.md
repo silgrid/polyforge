@@ -43,8 +43,7 @@ changed in place, edits save as local versions, and upstream updates notify you
 to inspect the diff and choose whether to adopt the new version or keep yours.
 
 New, duplicated or renamed custom lanes cannot take a built-in's name; editing
-a built-in keeps its name and writes its local version (and must keep
-`acceptance: none` when the built-in declares it). A custom lane already there
+a built-in keeps its name and writes its local version. A custom lane already there
 with a built-in's name is treated as that built-in's local version, and a host
 upgrade notifies you when the official built-in changes without overwriting your
 version.
@@ -88,8 +87,10 @@ step is not formally dispatched (round 0): it may read, run checks, reply and
 write its own `artifacts/`, but does not change the code under review or commit
 and cannot hand off; only the step the butler dispatches can hand off. Say in
 the lane body who writes to whom and when, and use `--resume` on a dispatch when
-the formal round should continue the woken session. A tool step stops awake
-members while it runs, and `pf run stop` stops them only for that moment (later
+the formal round should continue the woken session. An exclusive action step
+(`alone: true`, such as ticket `sync`, `publish` and `merge`) stops awake
+members while it runs, while non-exclusive background actions and script steps
+leave awake members running; `pf run stop` stops them only for that moment (later
 mail wakes them again; pause or park the ticket to keep it stopped).
 
 The page draws the main path in array order and a return arrow for `back`.
@@ -212,14 +213,13 @@ search, not the network of its commands, as with Claude Code. An agent the step
   runs `pf run wrap`; there is no closing session step. The choice
   is frozen at first claim, not written into the lane file. See the
   [merge policy](reference/workflow-contract.md#merge-policy).
-- `branch: epic/{seq}` sets the target for children. For an owner-confirmed
-  split the routing skill's file verb holds the original out of the ready queue,
-  moves it with `pf file edit --bundle epic` and files the children
-  check-first, one per unit. The fixed branch is the sub-ticket's steps' base:
-  their sync and PR target that branch, not the default branch.
-- The integration lane runs the full gate on a batch. Release uses that
-  batch's pinned commits, never a moving branch. A custom delivery lane
-  should state its own evidence and owner requirements just as explicitly.
+- For an owner-confirmed split the routing skill's file verb unbinds the
+  original ticket into a registration ticket and files one child per unit
+  check-first; each child merges into the default branch on its own lane,
+  and the parent closes once its children finish.
+- A custom delivery lane should state its own evidence and owner requirements
+  explicitly; `pf run landings` and `pf run known-red` are available to any
+  lane that tracks landings or known failures.
 
 ## Recovery
 

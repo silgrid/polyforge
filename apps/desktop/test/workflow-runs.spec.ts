@@ -23,7 +23,7 @@ test.beforeEach(({ page }) => {
 test('运行和票并排，筛得出只看哪一种；在问时红色数字对，问题和选项在输入框正上方；答了再停住，不说话点「接着跑」也行', async ({ page }) => {
   const prompts = await openPane(page, withRuns(world(ticket), { wi: 'run_7', title: '周报', state: 'waiting', changes: [asks(question, options)] }));
   await expect(cardOf(page, 'polyforge#500')).toBeVisible();
-  await expect(waiting(page).getByRole('button')).toHaveAccessibleName(/^note · run_7 周报，/);
+  await expect(waiting(page).getByRole('button')).toHaveAccessibleName(/^note，等你答复，这份周报按什么排？，周报$/);
   await expect(red(page)).toHaveText('1');
   await filterOf(pane(page)).getByRole('button', { name: /^其他工作流/ }).click();
   await expect(cardOf(page, 'polyforge#500')).toHaveCount(0);

@@ -6,6 +6,7 @@ import { HttpError, json, readJson, refused, writeError, type Data } from '../ht
 import { continueRun, openRun } from '../engine/runs.ts';
 import type { RunsCell, StationServices } from '../services.ts';
 import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody } from './lane-requests.ts';
+import { scriptProgressAnswer } from './script-progress.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
 export function stationWorkflow(factory: string, custom: string, sessions: StationServices['sessions']) {
@@ -33,10 +34,27 @@ export function executionPages(services: StationServices, { lanes, settled }: {
   const pages: PageBindings = {
     'GET /api/polyforge/runs/{wi}': call => {
       const { hub, project } = call.url.searchParams.get('hub') === RunsScope.hub ? { hub: undefined, project: RunsScope.project } : scope(call);
-      const { guard } = hub ?? services.runs(), run = runOf(guard, call.params.wi);
+      const cell = hub ?? services.runs();
+      const { guard } = cell, run = runOf(guard, call.params.wi);
       if (run.lane.project !== project) throw new HttpError(404, 'Unknown run');
-      const members: RunMembers = { ...guard.members(run.wi), quota: hub?.quotaOf?.(run), waits: run.session ? services.waitsFor(run.session).length : 0 };
+      const members: RunMembers = {
+        ...guard.members(run.wi),
+        quota: cell.quotaOf?.(run),
+        waits: run.session ? services.waitsFor(run.session).length : 0,
+      };
       json(call.res, 200, { run, ledger: guard.ledger(run.wi), members, ...(!hub && { about: named(services.runs().find(run.wi)) }) });
+    },
+    'GET /api/polyforge/runs/{wi}/script': call => {
+      const answer = scriptProgressAnswer({
+        resolve(hubName, projectName) {
+          if (hubName === RunsScope.hub) return { guard: services.runs().guard, project: RunsScope.project };
+          const connected = services.hub(hubName);
+          if (!connected.projects.rows.has(projectName)) return undefined;
+          return { guard: connected.guard, project: projectName };
+        },
+        fail: (status, message) => new HttpError(status, message),
+      }, call.params.wi, call.url.searchParams);
+      json(call.res, 200, answer as Data);
     },
   };
   function bind(row: Operation, run: (call: PageCall, body: Data) => Promise<unknown>) {

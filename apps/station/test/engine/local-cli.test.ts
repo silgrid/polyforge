@@ -50,7 +50,7 @@ async function localCli(t: TestContext) {
   const membersOf = (wi: string) => ({ agents: { work: wi === 'wi_1' ? stepSession.id : targetSession.id }, butler: wi === 'wi_1' ? ticketButlerSession.id : butlerSession.id, woken: {} });
   services.hubs.set('default', {
     hub: 'default', machine: 'm-default',
-    guard: { list: () => runs,
+    guard: { list: () => runs, alone: () => false,
       view: (id: string) => { const run = runs.find(row => row.session === id); return run ? { wi: run.wi, step: run.step, round: run.round, session: id } : undefined; },
       members: (wi: string) => membersOf(wi),
       ledger: () => [], placeOf: () => ({ project: 'fixture', open: true }),

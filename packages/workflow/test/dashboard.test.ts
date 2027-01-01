@@ -21,7 +21,7 @@ const same = (id: string) => id;
 
 function makeLane(
   lane: string,
-  steps: { id: string; run: string }[],
+  steps: { id: string; run: string; brief?: string }[],
   extra: Record<string, unknown> = {},
 ): LaneSnapshot {
   return {
@@ -499,4 +499,42 @@ test('workflowTasks keeps waiting state when stopped with pending question, skip
   assert.equal(reply.runs[0]!.state, 'waiting');
   assert.equal(reply.runs[0]!.end, undefined);
   assert.equal(reply.runs[0]!.session, 'butler-tail');
+});
+
+test('describeRun marks failed background actions as failed and replays custom brief actions with action metadata', () => {
+  const actions = {
+    fetch: { label: '拉取数据', mode: 'background' as const },
+    clarify: { label: '澄清', mode: 'background' as const, brief: true },
+  };
+  const lane = makeLane('digest', [
+    { id: 'fetch', run: 'tool:fetch' },
+    { id: 'clarify', run: 'tool:clarify', brief: 'steps/clarify.md' },
+  ]);
+  const ledger: LedgerEntry[] = [];
+  let run: Run | undefined;
+  const entries = [
+    { at: BASE, change: { kind: 'run.opened' as const, lane, settings: {} } },
+    { at: BASE + MIN, change: { kind: 'tool.started' as const, tool: 'fetch', step: 'fetch' } },
+    { at: BASE + 2 * MIN, change: { kind: 'tool.done' as const, tool: 'fetch', cause: 'network down' } },
+    { at: BASE + 3 * MIN, change: { kind: 'step.started' as const, step: 'clarify', session: 's-clarify' } },
+    { at: BASE + 4 * MIN, change: { kind: 'step.handed_off' as const, session: 's-clarify' } },
+    { at: BASE + 5 * MIN, change: { kind: 'decision' as const, action: 'done' as const, why: 'recovered' } },
+  ];
+  for (let i = 0; i < entries.length; i++) {
+    const entry: LedgerEntry = { seq: i + 1, at: iso(entries[i]!.at), change: entries[i]!.change };
+    run = project('run_9', run, entry, actions);
+    ledger.push(entry);
+  }
+  const progress = describeRun(run!, ledger, { heir: same, actions })!;
+  assert.equal(progress.state, 'done');
+  assert.equal(progress.trail[0]!.state, 'failed');
+  assert.equal(progress.trail[1]!.state, 'done');
+  const source: WorkflowLedgerSource = {
+    list: () => [run!],
+    ledger: () => ledger,
+    actionMeta: () => actions,
+  };
+  const tasks = workflowTasks({ source, from: BASE, to: BASE + 10 * MIN, before: BASE - MIN, heir: same });
+  assert.equal(tasks.runs.length, 1);
+  assert.equal(tasks.runs[0]!.state, 'done');
 });

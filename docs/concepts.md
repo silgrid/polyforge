@@ -56,8 +56,8 @@ or the owner's word to skip it, puts the ticket in `needs_owner` with three
 plain lines (what it does, why, what changes when it is done) and 「等你确认」;
 otherwise it stays `draft`. `pf submit` in a session, or 「确认并开跑」 on the page, is the
 owner's confirmation; a ticket an AI started needs a maintainer's approval with
-it. The host prepares no ticket by itself. A lane that requires no acceptance
-(integrate, release) becomes ready when the lane is bound. A change of scope
+it. The host prepares no ticket by itself. A lane that declares
+`acceptance: none` becomes ready when the lane is bound. A change of scope
 belongs in the ticket and a new review, not a silent change to a running
 step's brief.
 
@@ -72,13 +72,12 @@ its run notes with `pf step note --wi <id>`, the landing commit names
 A landing whose message names no work item still counts, as an
 unticketed one under its author.
 
-Big work splits on the owner's confirmation: the original ticket moves
-onto the epic lane (its goal and acceptance kept), and one sub-ticket
-per decomposition unit is filed `--parent` at it — each sub-ticket lands
-its own lane's work on the epic's children branch, and the epic merges
-the accumulated branch into the default branch as one change. The
-routing skill's file verb owns the filing steps — check-first per unit,
-so a re-run files no duplicate.
+Big work splits on the owner's confirmation: the original ticket is
+unbound into a registration ticket (its goal and acceptance kept), and one
+sub-ticket per decomposition unit is filed `--parent` at it — each sub-ticket
+merges into the default branch on its own lane, and the parent closes once
+every child is done. The routing skill's file verb owns the filing steps —
+check-first per unit, so a re-run files no duplicate.
 
 ### Workflow (lane)
 
@@ -187,10 +186,13 @@ already read the file; Claude Code, Antigravity and Codex through the step brief
 once). A ticket step also reads each repository's own rules (`repos/<repo>/AGENTS.md`, else `CLAUDE.md`) as directed by its opening, while a standalone workflow step has no repositories and receives only generic working principles (`principles.md`) and `run-step.md`. The global `AGENTS.md` in Settings is
 for interactive sessions and is not read by Pi/Claude/Codex steps or tasks, while
 Antigravity's shared HOME makes `~/.gemini/AGENTS.md` visible to its steps too. The agent uses its own shell with a
-restricted environment. A tool step calls sync, publish or merge directly.
+restricted environment. A tool step (`tool:<name>`) runs a registered action:
+tickets register inline `sync`, `publish` and `merge` actions that return
+directly, while background actions are dispatched with `pf agent start --role step`
+and wake the butler on `tool.done`.
 A [script step](reference/workflow-contract.md#your-own-script) has no agent either: the host runs a TypeScript
 file of the lane and hands off what it returns.
-If sync needs help with a conflict, the butler can open its conflict brief
+If an action declared with `brief` (such as `tool:sync`) needs help, the butler can open its brief
 as a session.
 
 ### Result delivery
@@ -269,12 +271,11 @@ second copy.
 
 ### Bundle
 
-A workflow bundle is the lane selected for an execution ticket. Among
-the shipped lanes are **develop** — the default delivery flow; **epic** —
-one work item per epic, following verify-children → sync → build → review →
-verify → publish → merge, closed by the ticket butler; **integrate** — an
-integration batch over landed work; and **release** — cutting and deploying
-a release. None of the shipped lanes has a closing session step.
+A workflow bundle is the lane selected for an execution ticket. The one
+shipped built-in lane is **develop** — the default delivery flow (build →
+review → sync → verify → publish → merge, closed by the ticket butler, with
+no closing session step). Additional lanes are authored as custom workflows
+or installed from a shared AIHub.
 
 A host has one set of workflows for all its workspaces and projects.
 Built-in lanes are read from the host Bundle and can be edited directly into
@@ -361,22 +362,14 @@ to distinguish:
 The project chooses the route before the first claim. A re-claim or
 `pf answer` keeps the frozen choice. See [merge policy](reference/workflow-contract.md#merge-policy).
 
-### The integration lane
+### Landings and known failures
 
-An integration batch groups landings on a target branch. `pf run landings`
-identifies changes. The [integration lane](../workflows/integrate/LANE.md)
-requires three isolated passes on the same commit plus a full-command
-comparison at the original parallelism before calling a new failure flaky.
-Bisect at landing boundaries to identify the first failure. The butler
-consults `pf run known-red` for existing failures and records settlements.
-If only known reds remain, the batch is still red with `new_red: false`. A fix ticket's develop verification runs
-the light tier like any ticket's. In the full plan, declared groups identify
-checks that can run side by side as parallel groups; a repository
-that declares no group runs exactly as before. A delivery can be landed even though its
-batch has not yet passed. When the whole gate is green and the batch's commit
-of a repository carries `.polyforge/release-dev.md`, the `dev-release` step
-publishes a dev version of that commit as the file says; without the file the
-batch ends at its checks.
+A custom integration lane can group landings on a target branch using
+`pf run landings` and track existing failures with `pf run known-red`
+(`pf help workflow-format` documents the `known-red` payloads).
+A fix ticket's develop verification runs the light tier like any ticket's.
+In the full plan, declared groups identify checks that can run side by side
+as parallel groups; a repository that declares no group runs exactly as before.
 
 ### Claim
 

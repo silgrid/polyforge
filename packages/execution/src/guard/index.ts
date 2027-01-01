@@ -1,8 +1,9 @@
-import { join } from 'node:path';
-import { Guard as Engine, type GuardOptions as EngineOptions, type LedgerEntry, type Run } from '@polyforge/workflow/host';
-import { unreachable } from '../station/starts.ts';
-import { Capsule, type CapsuleOptions } from './capsule.ts';
-import { Landing, type LandingOptions } from './landing.ts';
+import { TICKET_ACTIONS } from '@polyforge/contract';
+import { Guard as Engine, type GuardOptions as EngineOptions, type Run } from '@polyforge/workflow/host';
+import type { DecisionComment } from '../model/index.ts';
+import type { CapsuleOptions } from './capsule.ts';
+import { createTicketFollow, type TicketFollow } from './follow.ts';
+import type { Landing, LandingOptions } from './landing.ts';
 import { capsuleDir, reopenRepos } from './store.ts';
 
 export * from '../model/index.ts';
@@ -15,30 +16,43 @@ export {
 export { capsuleDir, placeCapsule, quarantineCapsule } from './store.ts';
 export { Landing, type LandingOptions } from './landing.ts';
 
-export type GuardOptions = EngineOptions & { landing?: LandingOptions; capsule?: CapsuleOptions };
+export type GuardOptions = EngineOptions & {
+  landing?: LandingOptions;
+  capsule?: CapsuleOptions;
+  pendingwrites?: { enqueue(comment: DecisionComment): Promise<void> };
+};
 
 const apart = (run: Run, other: Run) => other.lane.project === run.lane.project &&
   (run.lane.header.exclusive || other.lane.header.exclusive) ? '同项目有一张独占的工单在跑，等它跑完再答一次' : undefined;
 
-function leaves({ lane: { header: { steps } }, step }: Run, change: LedgerEntry['change']) {
-  const nearest = steps.slice(0, steps.findIndex(s => s.id === step) + 1).findLast(s => s.run === 'tool:sync' || s.run === 'tool:merge');
-  const unmerged = nearest?.id === step && (change.kind !== 'tool.done' || change.cause !== undefined);
-  return !(nearest?.run === 'tool:sync' || unmerged);
-}
+export class Guard extends Engine {
+  readonly landing: Landing;
+  readonly #ticket: TicketFollow;
 
-export class Guard extends Engine<Landing, Capsule> {
   constructor(options: GuardOptions) {
-    const { root, landing, capsule } = options;
+    const { root, capsule } = options;
+    let ticket!: TicketFollow;
     super(options, {
-      dir: wi => capsuleDir(root, wi), reopen: reopenRepos, apart, leaves, unreachable,
-      landing: tell => new Landing(join(root, 'landing-leases.json'), landing, (wi, event) => tell(wi, event, { wi })),
-      copy: (wi, tell) => capsule && new Capsule(root, capsuleDir(root, wi), wi, capsule, (kind, body) => tell(wi, kind, body)),
+      dir: wi => capsuleDir(root, wi),
+      reopen: reopenRepos,
+      apart,
+      actions: TICKET_ACTIONS,
+      follow: host => {
+        ticket = createTicketFollow(options, host);
+        return ticket.hooks;
+      },
       history: id => capsule?.history(id) ?? [],
       log: capsule && (line => capsule.log(line)),
     });
+    this.#ticket = ticket;
+    this.landing = ticket.landing;
+  }
+
+  onProgress(write: (run: Run) => Promise<void> | void) {
+    this.#ticket.onProgress(write);
   }
 
   checkout(wi: string, signal?: AbortSignal) {
-    return this.copy(wi)?.checkout(signal);
+    return this.#ticket.copy(wi)?.checkout(signal);
   }
 }
