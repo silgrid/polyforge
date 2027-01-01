@@ -119,8 +119,9 @@ function memoryEventStore(nowOf: () => number) {
     },
     retryDelivery(eventId, listenerId) {
       const d = findDelivery(eventId, listenerId);
-      if (!d) return false;
+      if (!d || !d.notifiedFailed) return false;
       d.attempts = 0;
+      d.retryRound = (d.retryRound ?? 0) + 1;
       delete d.lastError;
       delete d.nextRetryAt;
       delete d.notifiedFailed;
@@ -368,6 +369,8 @@ test('signin failure keeps event pending, deletes empty session, retries at 1/5/
   assert.equal(activeSessions.size, 0);
   assert.equal(deleted.length, 1);
 
+  assert.equal(listeners.retry(sent.eventId, 'l1'), 'busy');
+
   setClock(t0 + 60_000);
   await listeners.drain();
   await eventually(() => assert.equal(events.get(sent.eventId)!.deliveries[0]!.attempts, 2));
@@ -395,8 +398,9 @@ test('signin failure keeps event pending, deletes empty session, retries at 1/5/
   assert.equal(turns.length, 4);
 
   loggedIn = true;
-  assert.equal(listeners.retry(sent.eventId, 'l1'), true);
+  assert.equal(listeners.retry(sent.eventId, 'l1'), 'ok');
   await eventually(() => assert.equal(events.get(sent.eventId)!.deliveries[0]!.status, 'consumed'));
+  assert.equal(listeners.retry(sent.eventId, 'l1'), 'busy');
   assert.equal(turns.length, 5);
   assert.equal(activeSessions.size, 1);
 });
@@ -482,4 +486,257 @@ test('deferred on-duty deliveries and paused due retries do not spin the event l
   await eventually(() => assert.equal(dutyDone.length, 2));
   dutyDone[1]!();
   await eventually(() => assert.equal(events.pendingFor('l-ops').length, 0));
+});
+
+test('former duty session is never deleted on signin failure after onDuty is turned off', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'agent-listeners-duty-keep-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  let clock = Date.parse('2027-01-01T00:00:00Z');
+  const events = memoryEventStore(() => clock);
+  let onDuty = true;
+  let busy = true;
+  let wake: (() => void) | undefined;
+  const deleted: string[] = [];
+
+  const listeners = createAgentListeners(state, {
+    agent: id => id === 'ops' ? { name: '值班', onDuty } : undefined,
+    async open() { return { sessionId: 'duty-hist', onDuty, created: false }; },
+    admitEvent(_sid, _text, _sendId, onEvent) {
+      if (busy) return { outcome: 'deferred' };
+      const done = Promise.withResolvers<void>();
+      queueMicrotask(() => {
+        onEvent?.({ type: 'prompt_error', errorMessage: 'Invalid API key · Please run /login' });
+        done.resolve();
+      });
+      return { outcome: 'accepted', submitted: Promise.resolve(), done: done.promise };
+    },
+    onAvailable(_sid, fn) {
+      wake = fn;
+      return () => { if (wake === fn) wake = undefined; };
+    },
+    echoed: () => false,
+    sessionState: id => ({ id, exists: true }),
+    busyEventSessions: () => [],
+    async deleteSession(id) { deleted.push(id); },
+  }, { events, now: () => clock, checkIntervalMs: 60_000, retryDelaysMs: [60_000] });
+  t.after(() => listeners.stop());
+
+  listeners.save('ops', true, [{ id: 'l-ops', topic: 'ops.keep', workspace: '/w', text: '处理' }]);
+  const sent = events.send({ topic: 'ops.keep', id: 'k1', title: 'Keep Duty' });
+  await eventually(() => assert.equal(events.get(sent.eventId)!.deliveries[0]!.sessionId, 'duty-hist'));
+
+  onDuty = false;
+  busy = false;
+  wake?.();
+  await eventually(() => assert.equal(events.get(sent.eventId)!.deliveries[0]!.attempts, 1));
+  assert.deepEqual(deleted, []);
+});
+
+test('on-duty retry uses a fresh per-attempt sendId so earlier failed echo never marks it consumed', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'agent-listeners-attempt-id-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  let clock = Date.parse('2027-01-01T00:00:00Z');
+  const events = memoryEventStore(() => clock);
+  const echoedSendIds = new Set<string>();
+  const seenSendIds: string[] = [];
+  let failOnce = true;
+
+  const listeners = createAgentListeners(state, {
+    agent: id => id === 'ops' ? { name: '值班', onDuty: true } : undefined,
+    async open() { return { sessionId: 'duty-1', onDuty: true, created: false }; },
+    admitEvent(_sid, _text, sendId, onEvent) {
+      seenSendIds.push(sendId);
+      echoedSendIds.add(sendId);
+      const done = Promise.withResolvers<void>();
+      queueMicrotask(() => {
+        if (failOnce) {
+          failOnce = false;
+          onEvent?.({ type: 'prompt_error', errorMessage: 'Invalid API key · Please run /login' });
+        } else {
+          onEvent?.({ type: 'tool_execution_start', toolCallId: 't1' });
+        }
+        done.resolve();
+      });
+      return { outcome: 'accepted', submitted: Promise.resolve(), done: done.promise };
+    },
+    onAvailable: () => () => {},
+    echoed: (_sid, sendId) => echoedSendIds.has(sendId),
+    sessionState: id => ({ id, exists: true }),
+    busyEventSessions: () => [],
+    async deleteSession() {},
+  }, { events, now: () => clock, checkIntervalMs: 60_000, retryDelaysMs: [60_000] });
+  t.after(() => listeners.stop());
+
+  listeners.save('ops', true, [{ id: 'l-ops', topic: 'ops.retry', workspace: '/w', text: '处理' }]);
+  const sent = events.send({ topic: 'ops.retry', id: 'r1', title: 'Retry Duty' });
+  await eventually(() => assert.equal(events.get(sent.eventId)!.deliveries[0]!.attempts, 1));
+  assert.equal(seenSendIds.length, 1);
+
+  clock += 60_000;
+  await listeners.drain(clock);
+  await eventually(() => assert.equal(events.get(sent.eventId)!.deliveries[0]!.status, 'consumed'));
+  assert.equal(seenSendIds.length, 2);
+  assert.notEqual(seenSendIds[0], seenSendIds[1]);
+});
+
+test('on-duty quota wait pauses subsequent events and resumes all in order after resetsAt', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'agent-listeners-quota-order-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  let clock = Date.parse('2027-01-01T00:00:00Z');
+  const events = memoryEventStore(() => clock);
+  const deliveredOrder: string[] = [];
+  let quotaOut = true;
+
+  const listeners = createAgentListeners(state, {
+    agent: id => id === 'ops' ? { name: '值班', onDuty: true } : undefined,
+    async open() { return { sessionId: 'duty-q', onDuty: true, created: false }; },
+    admitEvent(_sid, text, _sendId, onEvent) {
+      const m = /"id":"([^"]+)"/.exec(text);
+      const id = m?.[1] ?? 'unknown';
+      const done = Promise.withResolvers<void>();
+      queueMicrotask(() => {
+        if (quotaOut) {
+          onEvent?.({ type: 'prompt_error', errorMessage: 'usage limit reached', resetsAt: clock + 120_000 });
+        } else {
+          deliveredOrder.push(id);
+          onEvent?.({ type: 'tool_execution_start', toolCallId: `t-${id}` });
+        }
+        done.resolve();
+      });
+      return { outcome: 'accepted', submitted: Promise.resolve(), done: done.promise };
+    },
+    onAvailable: () => () => {},
+    echoed: () => false,
+    sessionState: id => ({ id, exists: true }),
+    busyEventSessions: () => [],
+    async deleteSession() {},
+  }, { events, now: () => clock, checkIntervalMs: 60_000, retryDelaysMs: [60_000] });
+  t.after(() => listeners.stop());
+
+  listeners.save('ops', true, [{ id: 'l-ops', topic: 'ops.q', workspace: '/w', text: '处理' }]);
+  const e1 = events.send({ topic: 'ops.q', id: 'ev-1', title: 'E1' });
+  clock += 10;
+  const e2 = events.send({ topic: 'ops.q', id: 'ev-2', title: 'E2' });
+  clock += 10;
+  const e3 = events.send({ topic: 'ops.q', id: 'ev-3', title: 'E3' });
+
+  await eventually(() => assert.equal(events.get(e1.eventId)!.deliveries[0]!.attempts, 1));
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(events.get(e2.eventId)!.deliveries[0]!.attempts, 0);
+  assert.equal(events.get(e3.eventId)!.deliveries[0]!.attempts, 0);
+  assert.deepEqual(deliveredOrder, []);
+
+  quotaOut = false;
+  clock += 120_000;
+  await listeners.drain(clock);
+  await eventually(() => {
+    assert.equal(events.get(e1.eventId)!.deliveries[0]!.status, 'consumed');
+    assert.equal(events.get(e2.eventId)!.deliveries[0]!.status, 'consumed');
+    assert.equal(events.get(e3.eventId)!.deliveries[0]!.status, 'consumed');
+  });
+  assert.deepEqual(deliveredOrder, ['ev-1', 'ev-2', 'ev-3']);
+});
+
+test('200 backlogged due retries blocked by pause, deletion, or concurrency cap have bounded scans', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'agent-listeners-backlog-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  let clock = Date.parse('2027-01-01T00:00:00Z');
+  const events = memoryEventStore(() => clock);
+  let scanCount = 0;
+  const origAllPending = events.allPending;
+  events.allPending = opts => {
+    scanCount++;
+    return origAllPending(opts);
+  };
+  let busySessions: string[] = [];
+  let seq = 0;
+
+  const listeners = createAgentListeners(state, {
+    agent: id => ({ name: id }),
+    async open() {
+      const sid = `s-${++seq}`;
+      busySessions.push(sid);
+      return { sessionId: sid, onDuty: false, created: true };
+    },
+    admitEvent() {
+      const done = Promise.withResolvers<void>();
+      return { outcome: 'accepted', submitted: Promise.resolve(), done: done.promise };
+    },
+    onAvailable: () => () => {},
+    echoed: () => false,
+    sessionState: id => ({ id, exists: true }),
+    busyEventSessions: () => busySessions,
+    async deleteSession() {},
+  }, { events, now: () => clock, checkIntervalMs: 60_000, maxConcurrent: 3, retryDelaysMs: [60_000] });
+  t.after(() => listeners.stop());
+
+  listeners.save('a-cap', true, [{ id: 'l-cap', topic: 't.cap', workspace: '/w', text: '做' }]);
+  listeners.save('a-pause', true, [{ id: 'l-pause', topic: 't.pause', workspace: '/w', text: '做' }]);
+  listeners.save('a-del', true, [{ id: 'l-del', topic: 't.del', workspace: '/w', text: '做' }]);
+
+  for (let i = 0; i < 80; i++) events.send({ topic: 't.cap', id: `c-${i}`, title: `C${i}` });
+  for (let i = 0; i < 60; i++) {
+    const ev = events.send({ topic: 't.pause', id: `p-${i}`, title: `P${i}` });
+    events.recordFailure(ev.eventId, 'l-pause', { error: '401', nextRetryAt: clock + 1_000 });
+  }
+  for (let i = 0; i < 60; i++) {
+    const ev = events.send({ topic: 't.del', id: `d-${i}`, title: `D${i}` });
+    events.recordFailure(ev.eventId, 'l-del', { error: '401', nextRetryAt: clock + 1_000 });
+  }
+
+  listeners.save('a-pause', true, [{ id: 'l-pause', topic: 't.pause', workspace: '/w', text: '做', paused: true }]);
+  listeners.save('a-del', false, []);
+  await eventually(() => assert.equal(busySessions.length, 3));
+
+  clock += 60_000;
+  scanCount = 0;
+  await listeners.drain(clock);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(scanCount, 1, `expected single scan for 200 backlogged events, got ${scanCount}`);
+});
+
+test('changing a listener topic assigns a new id and voids queued events of the old topic', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'agent-listeners-topic-change-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  let clock = Date.parse('2027-01-01T00:00:00Z');
+  const events = memoryEventStore(() => clock);
+  const delivered: string[] = [];
+
+  const listeners = createAgentListeners(state, {
+    agent: id => id === 'review' ? { name: '代审' } : undefined,
+    async open() { return { sessionId: `s-${delivered.length + 1}`, onDuty: false, created: true }; },
+    admitEvent(_sid, text, _sendId, onEvent) {
+      delivered.push(text);
+      const done = Promise.withResolvers<void>();
+      queueMicrotask(() => {
+        onEvent?.({ type: 'tool_execution_start', toolCallId: 't1' });
+        done.resolve();
+      });
+      return { outcome: 'accepted', submitted: Promise.resolve(), done: done.promise };
+    },
+    onAvailable: () => () => {},
+    echoed: () => false,
+    sessionState: id => ({ id, exists: true }),
+    busyEventSessions: () => [],
+    async deleteSession() {},
+  }, { events, now: () => clock, checkIntervalMs: 60_000 });
+  t.after(() => listeners.stop());
+
+  listeners.save('review', true, [{ id: 'l-1', topic: 'topic.a', workspace: '/w', text: '旧指令 A' }]);
+  const oldEvent = events.send({ topic: 'topic.a', id: 'old-1', title: 'Old A' });
+  listeners.save('review', true, [{ id: 'l-1', topic: 'topic.b', workspace: '/w', text: '新指令 B', allowDispatch: true }]);
+  const saved = listeners.view().review!.listeners;
+  assert.equal(saved.length, 1);
+  assert.notEqual(saved[0]!.id, 'l-1');
+  assert.equal(saved[0]!.topic, 'topic.b');
+
+  await listeners.drain(clock);
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(delivered.length, 0);
+  assert.equal(events.get(oldEvent.eventId)!.deliveries[0]!.status, 'pending');
+
+  const newEvent = events.send({ topic: 'topic.b', id: 'new-1', title: 'New B' });
+  await eventually(() => assert.equal(events.get(newEvent.eventId)!.deliveries[0]!.status, 'consumed'));
+  assert.equal(delivered.length, 1);
+  assert.match(delivered[0]!, /新指令 B/);
 });

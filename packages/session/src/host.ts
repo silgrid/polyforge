@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { contextUsage, namedBy, pictureName, readHandover, sessionBusyText } from '@polyforge/contract';
+import { contextUsage, isEventSendId, namedBy, pictureName, readHandover, sessionBusyText } from '@polyforge/contract';
 import type { BackgroundTask, DebugSessionRow, HarnessPicks, SessionBusy, SessionCommands, SessionHold, TurnWord } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
@@ -1123,7 +1123,7 @@ export class SessionHost {
   }
 
   private finish(inFlight = false, how: TurnEndHow = 'done', detail?: { error?: string; resetsAt?: number; usageReady?: Promise<void> }): void {
-    this.store.update(this.session, { inFlight });
+    this.store.update(this.session, { inFlight, ...(!inFlight && isEventSendId(this.turn?.sendId) && { turnWord: 'event' }) });
     const turn = this.endTurn(how, detail);
     this.tools.rememberAgents(turn?.tools);
     if (!this.delivering) this.sends = [];

@@ -38,12 +38,12 @@ function createStationEvents(state: string, bus: ReturnType<typeof createBus>, l
 function recordDeliveryFailureNotice(
   mailbox: ReturnType<typeof createMailbox>,
   log: (line: string) => void,
-  { event, listener, agentId, agentName, error }: ListenerFailureNotice,
+  { event, listener, agentId, agentName, error, round }: ListenerFailureNotice,
 ): void {
   const box = OwnerLocalAddress;
   const reason = `topic ${event.topic}（${event.title}）：${error}`;
   void mailbox.ingest({
-    id: `event-delivery:${event.eventId}:${listener.id}`,
+    id: `event-delivery:${event.eventId}:${listener.id}:${round}`,
     from: box,
     to: box,
     toName: agentName ?? agentId,

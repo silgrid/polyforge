@@ -133,7 +133,7 @@ export type TasksReply = {
 
 export type LinkNode = {
   id: string;
-  kind: 'person' | 'timer' | 'session' | 'agent';
+  kind: 'person' | 'timer' | 'event' | 'session' | 'agent';
   name: string;
   harness?: Harness;
 };

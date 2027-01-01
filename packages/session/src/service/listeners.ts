@@ -1,8 +1,27 @@
+import type { TurnWord } from '@polyforge/contract';
 import { createAgentListeners } from '../agent-listeners.ts';
 import type { Session } from '../store.ts';
 import { createAgentDeliveryHooks, type AgentDeliveryDeps } from './agent-delivery.ts';
 import type { createCommand } from './command.ts';
 import { createTimers } from './timers.ts';
+
+export type TurnsHandovers = {
+  quiet(id: string, well?: boolean): void;
+  idle(id: string): void;
+  ended(session: Session, well: boolean, fault?: { error: string; resetsAt?: number }): void;
+  changing(id: string): boolean;
+  onDuty(id: string): boolean;
+  listenerWordOf(sendId?: string): TurnWord | undefined;
+};
+
+export function idleExitEligible(
+  { startedBy, timer, event, kind, dispatch, archived }: Pick<Session, 'startedBy' | 'timer' | 'event' | 'kind' | 'dispatch' | 'archived'>,
+  onDuty: boolean,
+): boolean {
+  if (kind === 'butler') return archived === true;
+  if (kind || dispatch || archived) return false;
+  return Boolean(startedBy) || (Boolean(timer || event) && !onDuty);
+}
 
 export function createListeners(deps: AgentDeliveryDeps) {
   const delivery = createAgentDeliveryHooks(deps);

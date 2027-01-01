@@ -19,7 +19,7 @@ export type AgentDeliveryDeps = Pick<Turns, 'admit' | 'hostFor' | 'hostOf' | 'on
     principal: Principal,
     input: Record<string, unknown>,
     opener?: { timer?: string; event?: string },
-  ): Promise<{ sessionId: string; onDuty?: boolean }>;
+  ): Promise<{ sessionId: string; onDuty?: boolean; existing?: boolean }>;
   erase(principal: Principal, input: { id: string; removeWorktrees: boolean }): Promise<unknown>;
   removedText: string;
 };
@@ -40,7 +40,7 @@ export function createAgentDeliveryHooks({
     project?: string;
     timer?: string;
     event?: string;
-  }): Promise<{ sessionId: string; onDuty: boolean }> {
+  }): Promise<{ sessionId: string; onDuty: boolean; created: boolean }> {
     if (registry && (!registry.of(input.workspace) || registry.deletedAt(input.workspace))) {
       throw refused(409, '工作空间已注销');
     }
@@ -54,7 +54,9 @@ export function createAgentDeliveryHooks({
       { agent: input.agent, cwd: input.workspace, ...(bound && { project: bound }) },
       opener,
     );
-    return { sessionId: opened.sessionId, onDuty: 'onDuty' in opened && opened.onDuty === true };
+    const duty = 'onDuty' in opened && opened.onDuty === true;
+    const existing = 'existing' in opened && opened.existing === true;
+    return { sessionId: opened.sessionId, onDuty: duty, created: !duty && !existing };
   }
 
   function admitDuty(sessionId: string, text: string, sendId: string, wake: boolean): DutyAdmission {
@@ -136,8 +138,10 @@ export function createAgentDeliveryHooks({
     return ids;
   }
 
-  async function deleteSession(sessionId: string): Promise<void> {
-    if (!store.sessions.has(sessionId)) return;
+  async function deleteSession(sessionId: string, sendId?: string): Promise<void> {
+    const session = store.sessions.get(sessionId);
+    if (!session || !session.event || session.archived || session.handedTo || sessionBusy(sessionId)) return;
+    if (store.turns(sessionId).some(turn => !sendId || turn.requestId !== sendId)) return;
     await erase({ kind: 'user' }, { id: sessionId, removeWorktrees: false });
   }
 

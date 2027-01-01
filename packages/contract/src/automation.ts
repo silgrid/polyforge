@@ -165,6 +165,7 @@ export type EventDelivery = {
   deliveredAt?: number;
   consumedAt?: number;
   attempts: number;
+  retryRound?: number;
   lastError?: string;
   nextRetryAt?: number;
   notifiedFailed?: true;
@@ -244,22 +245,27 @@ export function normalizeEventTopic(value: unknown): string | undefined {
   return isValidEventTopic(value) ? value : undefined;
 }
 
-export function eventSendId(eventId: string, listenerId: string): string {
-  return `event:${listenerId}:${eventId}`;
+export function eventSendId(eventId: string, listenerId: string, attempt?: string | number): string {
+  return attempt === undefined
+    ? `event:${listenerId}:${eventId}`
+    : `event:${listenerId}:${eventId}:${attempt}`;
 }
 
 export function isEventSendId(sendId?: string): boolean {
   return parseEventSendId(sendId) !== undefined;
 }
 
-export function parseEventSendId(sendId?: string): { listenerId: string; eventId: string } | undefined {
+export function parseEventSendId(
+  sendId?: string,
+): { listenerId: string; eventId: string; attempt?: string } | undefined {
   if (!sendId?.startsWith('event:')) return undefined;
-  const rest = sendId.slice('event:'.length);
-  const split = rest.indexOf(':');
-  if (split <= 0 || split === rest.length - 1) return undefined;
+  const parts = sendId.slice('event:'.length).split(':');
+  if (parts.length !== 2 && parts.length !== 3) return undefined;
+  if (parts.some(part => part.length === 0)) return undefined;
   return {
-    listenerId: rest.slice(0, split),
-    eventId: rest.slice(split + 1),
+    listenerId: parts[0]!,
+    eventId: parts[1]!,
+    ...(parts[2] !== undefined && { attempt: parts[2] }),
   };
 }
 
@@ -278,6 +284,7 @@ function singleLineJson(value: unknown): string {
 export function eventLetterText(
   event: Pick<AutomationEvent, 'eventId' | 'topic' | 'id' | 'title' | 'data' | 'at'>,
   listener: Pick<AgentListener, 'id' | 'text'>,
+  attempt?: string | number,
 ): string {
   const payload = singleLineJson({
     topic: event.topic,
@@ -296,7 +303,7 @@ export function eventLetterText(
     payload,
   ].join('\n');
   return letterText({
-    id: eventSendId(event.eventId, listener.id),
+    id: eventSendId(event.eventId, listener.id, attempt),
     from: eventFromAddress(event.topic),
     source: 'event',
   }, body);

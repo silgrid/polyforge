@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import {
   EVENT_TOPIC_MAX_LENGTH,
+  eventSendId,
   isValidEventTopic,
   object as record,
   parseEventSendId,
@@ -16,6 +18,7 @@ import { failure } from '@polyforge/kernel';
 import { persistSavedJson, readSavedJson, type AgentSessionState } from './agent-delivery.ts';
 import { liaisonAgent } from './agents.ts';
 import { validId } from './store.ts';
+import { classifyFailureReason } from './turn-record.ts';
 
 export type StoredListenerEntry = { on: boolean; listeners: AgentListener[] };
 export type SavedListeners = Record<string, StoredListenerEntry>;
@@ -25,9 +28,64 @@ export type EventPendingDelivery = {
   delivery: EventDelivery;
 };
 
+export type ListenerFlight = {
+  key: string;
+  eventId: string;
+  listenerId: string;
+  agentId: string;
+  onDuty: boolean;
+  created: boolean;
+  sessionId?: string;
+  consumed: boolean;
+  hasTool: boolean;
+  turnError?: string;
+  turnResetsAt?: number;
+  unsubscribe?: () => void;
+};
+
+export type ListenerFailureInput = {
+  event: AutomationEvent;
+  delivery: EventDelivery;
+  listener: AgentListener;
+  sessionId?: string;
+  sendId: string;
+  deleteEmpty: boolean;
+  error: string;
+  overrideNextRetryAt?: number;
+};
+
+export type ListenerSettleInput = {
+  flight: ListenerFlight;
+  event: AutomationEvent;
+  delivery: EventDelivery;
+  listener: AgentListener;
+  sessionId: string;
+  sendId: string;
+  admitted: Extract<ListenerTurnHandle, { outcome: 'accepted' }>;
+};
+
+export const listenerFlightKey = (eventId: string, listenerId: string) => `${eventId}\0${listenerId}`;
+
+export function deliveryAttemptTag(delivery: Pick<EventDelivery, 'attempts' | 'retryRound'>): string {
+  return `${(delivery.retryRound ?? 0) + 1}-${delivery.attempts + 1}`;
+}
+
+export function deliverySendId(
+  eventId: string,
+  delivery: Pick<EventDelivery, 'listenerId' | 'attempts' | 'retryRound'>,
+): string {
+  return eventSendId(eventId, delivery.listenerId, deliveryAttemptTag(delivery));
+}
+
+export function isPreWorkFailureReason(error?: string, resetsAt?: number): boolean {
+  const reason = classifyFailureReason(error, resetsAt);
+  return reason === 'signin' || reason === 'quota' || reason === 'rate';
+}
+
 export type EventDeliveryStore = {
   setListenersFor(fn: (topic: string) => readonly { listenerId: string; agentId: string }[]): void;
   onLiveEvent(fn: (event: AutomationEvent) => void): () => void;
+  get?(eventId: string): AutomationEvent | undefined;
   pendingFor(listenerId: string, options?: { readyAt?: number }): EventPendingDelivery[];
   allPending(options?: { readyAt?: number }): EventPendingDelivery[];
   assignSession(eventId: string, listenerId: string, sessionId: string, at?: number): boolean;
@@ -40,6 +98,8 @@ export type EventDeliveryStore = {
   }): boolean;
   retryDelivery(eventId: string, listenerId: string, at?: number): boolean;
 };
+
+export type RetryDeliveryOutcome = 'ok' | 'not-found' | 'busy';
 
 export type ListenerTurnHandle =
   | {
@@ -58,6 +118,7 @@ export type ListenerFailureNotice = {
   agentId: string;
   agentName?: string;
   error: string;
+  round: number;
 };
 
 export type ListenerHooks = {
@@ -67,7 +128,7 @@ export type ListenerHooks = {
     workspace: string;
     project?: string;
     event: string;
-  }): Promise<{ sessionId: string; onDuty: boolean }>;
+  }): Promise<{ sessionId: string; onDuty: boolean; created?: boolean }>;
   admitEvent(
     sessionId: string,
     text: string,
@@ -78,7 +139,7 @@ export type ListenerHooks = {
   echoed(sessionId: string, sendId: string): boolean;
   sessionState(sessionId: string): AgentSessionState;
   busyEventSessions(agentId: string): string[];
-  deleteSession(sessionId: string): Promise<void>;
+  deleteSession(sessionId: string, sendId?: string): Promise<void>;
   notifyFailed?(notice: ListenerFailureNotice): void;
   onChange?(): void;
 };
@@ -195,7 +256,9 @@ export function createListenerStore(
     for (const [agentId, entry] of Object.entries(load())) {
       const rows: AgentListenerRow[] = entry.listeners.map(listener => {
         if (!events) return { ...listener };
-        const pendingRows = events.pendingFor(listener.id);
+        const pendingRows = events
+          .pendingFor(listener.id)
+          .filter(row => row.event.topic === listener.topic && row.delivery.agentId === agentId);
         const failed = pendingRows.filter(row => row.delivery.lastError !== undefined);
         const lastError = failed.at(-1)?.delivery.lastError;
         return {
@@ -225,6 +288,7 @@ export function createListenerStore(
     }
 
     const data = load();
+    const prevById = new Map((data[id]?.listeners ?? []).map(row => [row.id, row]));
     const otherIds = new Set(
       Object.entries(data)
         .filter(([agentId]) => agentId !== id)
@@ -232,8 +296,18 @@ export function createListenerStore(
     );
     if (parsed.some(row => otherIds.has(row.id))) throw failure(400, '监听编号重复了。');
 
-    if (!on && parsed.length === 0) delete data[id];
-    else data[id] = { on, listeners: parsed };
+    const usedIds = new Set([...otherIds, ...parsed.map(row => row.id)]);
+    const nextListeners = parsed.map(row => {
+      const prev = prevById.get(row.id);
+      if (!prev || prev.topic === row.topic) return row;
+      let fresh = randomUUID();
+      while (usedIds.has(fresh)) fresh = randomUUID();
+      usedIds.add(fresh);
+      return { ...row, id: fresh };
+    });
+
+    if (!on && nextListeners.length === 0) delete data[id];
+    else data[id] = { on, listeners: nextListeners };
     persist(data);
     return on;
   }

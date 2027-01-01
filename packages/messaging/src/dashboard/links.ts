@@ -126,7 +126,7 @@ export function dashboardLinks(input: DashboardLinksInput): LinksReply {
       const listener = run.by.listener;
       const id = listener ? `e:${listener}` : 'e:event';
       const name = (listener && input.listenerName?.(listener)) || '事件';
-      return { id, kind: 'timer', name };
+      return { id, kind: 'event', name };
     }
     const sid = heir(run.by.session);
     return sessionNode(sid, run.by.title || sid);

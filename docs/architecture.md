@@ -297,9 +297,9 @@ Each turn that `packages/session/src/host.ts` opens or ends writes two
 append-only JSONL lines (`0600`) to `turns/<YYYY-MM>.jsonl` (UTC) in the host
 state directory (`packages/session/src/turn-record.ts`): a start line carrying
 identifiers only (turn token, timestamp, session, harness, opener — `user`,
-`letter`, `workflow`, `timer` or `own` — and any agent, project, parent
-session, letter, timer, step, butler or workflow id — no directories, display
-names or text) and an end line carrying the turn's settle
+`letter`, `workflow`, `timer`, `event` or `own` — and any agent, project, parent
+session, letter, timer, listener, step, butler or workflow id — no directories,
+display names or text) and an end line carrying the turn's settle
 timestamp, outcome (`done`, `failed`, `stopped`, `closed`), classified failure
 reason (when failed, without raw error text), model and four-part token delta
 (`input`, `output`, `cacheRead`, `cacheWrite`). Per-turn usage is the
@@ -313,7 +313,9 @@ it to the page, waits for the turn's `usageReadyMark` promise before writing
 its end line, keeps the original settle timestamp as `at`, and flushes a
 session's end lines in turn-start order. The dashboard reads
 `turns/<YYYY-MM>.jsonl` on demand (`packages/session/src/dashboard/`) for agent
-runs, timelines, timers and token usage, caching parsed months by file size and
+runs, timelines, timers, event triggers (modeled with their own `event` node
+kind in local links while AIHub reporting continues sending `starter: 'timer'`
+for older servers) and token usage, caching parsed months by file size and
 mtime.
 
 Ticket-to-session attribution for manually claimed tickets and dispatched

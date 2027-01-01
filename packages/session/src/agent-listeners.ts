@@ -8,15 +8,22 @@ import {
 import { createPollingLoop, logAgentError, reasonOf } from './agent-delivery.ts';
 import {
   createListenerStore,
+  deliveryAttemptTag,
+  deliverySendId,
+  isPreWorkFailureReason,
+  listenerFlightKey,
   type AgentListenersOptions,
   type EventDeliveryStore,
   type EventPendingDelivery,
+  type ListenerFailureInput,
   type ListenerFailureNotice,
+  type ListenerFlight,
   type ListenerHooks,
+  type ListenerSettleInput,
   type ListenerTurnHandle,
+  type RetryDeliveryOutcome,
   type SessionListenerOptions,
 } from './agent-listeners-store.ts';
-import { classifyFailureReason } from './turn-record.ts';
 
 export type {
   AgentListenersOptions,
@@ -25,52 +32,13 @@ export type {
   ListenerFailureNotice,
   ListenerHooks,
   ListenerTurnHandle,
+  RetryDeliveryOutcome,
   SessionListenerOptions,
-};
-
-type Flight = {
-  key: string;
-  eventId: string;
-  listenerId: string;
-  agentId: string;
-  onDuty: boolean;
-  sessionId?: string;
-  consumed: boolean;
-  hasTool: boolean;
-  turnError?: string;
-  turnResetsAt?: number;
-  unsubscribe?: () => void;
-};
-
-type FailureInput = {
-  event: AutomationEvent;
-  delivery: EventDelivery;
-  listener: AgentListener;
-  sessionId?: string;
-  deleteEmpty: boolean;
-  error: string;
-  overrideNextRetryAt?: number;
-};
-
-type SettleInput = {
-  flight: Flight;
-  event: AutomationEvent;
-  delivery: EventDelivery;
-  listener: AgentListener;
-  sessionId: string;
-  admitted: Extract<ListenerTurnHandle, { outcome: 'accepted' }>;
 };
 
 const defaultMaxConcurrent = 3;
 const defaultCheckIntervalMs = 10_000;
 const defaultRetryDelaysMs = [60_000, 5 * 60_000, 30 * 60_000] as const;
-
-const flightKey = (eventId: string, listenerId: string) => `${eventId}\0${listenerId}`;
-
-function isPreWorkFailureReason(error?: string, resetsAt?: number): boolean {
-  const reason = classifyFailureReason(error, resetsAt);
-  return reason === 'signin' || reason === 'quota' || reason === 'rate';
-}
 
 export function createAgentListeners(
   state: string,
@@ -82,10 +50,11 @@ export function createAgentListeners(
   const retryDelaysMs = options.retryDelaysMs ?? defaultRetryDelaysMs;
   const events = options.events;
   const store = createListenerStore(state, hooks, events);
-  const inFlight = new Map<string, Flight>();
+  const inFlight = new Map<string, ListenerFlight>();
   const waiters = new Map<string, () => void>();
   const waitingDutyAgents = new Set<string>();
   let retryTimer: NodeJS.Timeout | undefined;
+  let retryTimerAt: number | undefined;
   let drainImmediate: NodeJS.Immediate | undefined;
   let unsubLive: (() => void) | undefined;
 
@@ -115,22 +84,26 @@ export function createAgentListeners(
     waiters.set(sessionId, unsub);
   }
 
-  function scheduleNextRetry(now: number): void {
+  function resetRetryTimer(now: number, targetAt: number | undefined): void {
     clearTimeout(retryTimer);
     retryTimer = undefined;
-    if (!events || loop.isStopped()) return;
-    let earliest: number | undefined;
-    for (const { delivery } of events.allPending()) {
-      if (delivery.notifiedFailed || delivery.nextRetryAt === undefined || delivery.nextRetryAt <= now) continue;
-      if (earliest === undefined || delivery.nextRetryAt < earliest) earliest = delivery.nextRetryAt;
-    }
-    if (earliest === undefined) return;
-    const delayMs = Math.max(1, Math.min(earliest - now, 2 ** 31 - 1));
+    retryTimerAt = undefined;
+    if (!events || loop.isStopped() || targetAt === undefined || targetAt <= now) return;
+    const delayMs = Math.max(1, Math.min(targetAt - now, 2 ** 31 - 1));
+    retryTimerAt = targetAt;
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
+      retryTimerAt = undefined;
       if (!loop.isStopped()) void drain().catch(logError);
     }, delayMs);
     retryTimer.unref();
+  }
+
+  function armEarlierRetryTimer(now: number, targetAt: number): void {
+    if (targetAt <= now) return;
+    if (retryTimerAt === undefined || targetAt < retryTimerAt) {
+      resetRetryTimer(now, targetAt);
+    }
   }
 
   function activeSessionsFor(agentId: string): string[] {
@@ -141,10 +114,10 @@ export function createAgentListeners(
     return [...ids];
   }
 
-  async function recordPreWorkFailure(input: FailureInput): Promise<boolean> {
-    const { event, delivery, listener, sessionId, deleteEmpty, error, overrideNextRetryAt } = input;
+  async function recordPreWorkFailure(input: ListenerFailureInput): Promise<boolean> {
+    const { event, delivery, listener, sessionId, sendId, deleteEmpty, error, overrideNextRetryAt } = input;
     if (deleteEmpty && sessionId) {
-      await hooks.deleteSession(sessionId).catch(logError);
+      await hooks.deleteSession(sessionId, sendId).catch(logError);
     }
     if (!events || loop.isStopped()) return false;
     const now = nowOf();
@@ -155,17 +128,18 @@ export function createAgentListeners(
         nextRetryAt: overrideNextRetryAt,
         clearSession: true,
       });
-      scheduleNextRetry(now);
+      armEarlierRetryTimer(now, overrideNextRetryAt);
       hooks.onChange?.();
       return ok;
     }
     if (delayMs !== undefined) {
+      const nextRetryAt = now + delayMs;
       const ok = events.recordFailure(event.eventId, listener.id, {
         error,
-        nextRetryAt: now + delayMs,
+        nextRetryAt,
         clearSession: true,
       });
-      scheduleNextRetry(now);
+      armEarlierRetryTimer(now, nextRetryAt);
       hooks.onChange?.();
       return ok;
     }
@@ -180,6 +154,7 @@ export function createAgentListeners(
       agentId: delivery.agentId,
       agentName: hooks.agent(delivery.agentId)?.name,
       error,
+      round: (delivery.retryRound ?? 0) + 1,
     });
     hooks.onChange?.();
     return ok;
@@ -190,7 +165,7 @@ export function createAgentListeners(
     delivery: EventDelivery,
     listener: AgentListener,
     sendId: string,
-  ): Promise<{ sessionId: string; onDuty: boolean } | 'consumed' | undefined> {
+  ): Promise<{ sessionId: string; onDuty: boolean; created: boolean } | 'consumed' | undefined> {
     if (delivery.sessionId) {
       const state = hooks.sessionState(delivery.sessionId);
       if (hooks.echoed(delivery.sessionId, sendId)) {
@@ -202,7 +177,7 @@ export function createAgentListeners(
         if (state.id !== delivery.sessionId) {
           events!.assignSession(event.eventId, listener.id, state.id, nowOf());
         }
-        return { sessionId: state.id, onDuty: hooks.agent(delivery.agentId)?.onDuty === true };
+        return { sessionId: state.id, onDuty: hooks.agent(delivery.agentId)?.onDuty === true, created: false };
       }
     }
     const opened = await hooks.open({
@@ -214,10 +189,11 @@ export function createAgentListeners(
     if (loop.isStopped()) return undefined;
     events!.assignSession(event.eventId, listener.id, opened.sessionId, nowOf());
     hooks.onChange?.();
-    return opened;
+    const created = opened.created !== undefined ? opened.created : !opened.onDuty;
+    return { sessionId: opened.sessionId, onDuty: opened.onDuty, created };
   }
 
-  function handleTurnEvent(flight: Flight, row: Record<string, unknown>): void {
+  function handleTurnEvent(flight: ListenerFlight, row: Record<string, unknown>): void {
     if (row.type === 'tool_execution_start') {
       flight.hasTool = true;
       if (!flight.consumed && events) {
@@ -234,8 +210,8 @@ export function createAgentListeners(
     }
   }
 
-  async function settleTurn(input: SettleInput): Promise<void> {
-    const { flight, event, delivery, listener, sessionId, admitted } = input;
+  async function settleTurn(input: ListenerSettleInput): Promise<void> {
+    const { flight, event, delivery, listener, sessionId, sendId, admitted } = input;
     const [subRes, doneRes] = await Promise.allSettled([admitted.submitted, admitted.done]);
     flight.unsubscribe?.();
     flight.unsubscribe = undefined;
@@ -256,7 +232,8 @@ export function createAgentListeners(
           delivery,
           listener,
           sessionId,
-          deleteEmpty: !flight.onDuty,
+          sendId,
+          deleteEmpty: flight.created,
           error,
           overrideNextRetryAt,
         });
@@ -269,12 +246,13 @@ export function createAgentListeners(
   }
 
   async function deliverOne(
-    flight: Flight,
+    flight: ListenerFlight,
     event: AutomationEvent,
     delivery: EventDelivery,
     listener: AgentListener,
   ): Promise<void> {
-    const sendId = eventSendId(event.eventId, listener.id);
+    const attemptTag = deliveryAttemptTag(delivery);
+    const sendId = eventSendId(event.eventId, listener.id, attemptTag);
     let deferred = false;
     let progressed = false;
     try {
@@ -287,6 +265,7 @@ export function createAgentListeners(
 
       flight.sessionId = target.sessionId;
       flight.onDuty = target.onDuty;
+      flight.created = target.created;
 
       if (hooks.echoed(target.sessionId, sendId)) {
         events!.markConsumed(event.eventId, listener.id, { sessionId: target.sessionId, at: nowOf() });
@@ -295,7 +274,7 @@ export function createAgentListeners(
         return;
       }
 
-      const text = eventLetterText(event, listener);
+      const text = eventLetterText(event, listener, attemptTag);
       const onRow = (row: Record<string, unknown>) => handleTurnEvent(flight, row);
       const admitted = hooks.admitEvent(target.sessionId, text, sendId, onRow);
       if (admitted.outcome === 'deferred') {
@@ -309,13 +288,14 @@ export function createAgentListeners(
           delivery,
           listener,
           sessionId: target.sessionId,
-          deleteEmpty: !target.onDuty,
+          sendId,
+          deleteEmpty: flight.created,
           error: admitted.detail,
         });
         return;
       }
       flight.unsubscribe = admitted.unsubscribe ?? admitted.subscribe?.(onRow);
-      await settleTurn({ flight, event, delivery, listener, sessionId: target.sessionId, admitted });
+      await settleTurn({ flight, event, delivery, listener, sessionId: target.sessionId, sendId, admitted });
       progressed = true;
     } catch (error) {
       if (!loop.isStopped()) {
@@ -324,7 +304,8 @@ export function createAgentListeners(
           delivery,
           listener,
           sessionId: flight.sessionId,
-          deleteEmpty: !flight.onDuty,
+          sendId,
+          deleteEmpty: flight.created,
           error: reasonOf(error),
         });
       }
@@ -335,48 +316,78 @@ export function createAgentListeners(
     }
   }
 
-  function reconcileEchoed(pending: readonly EventPendingDelivery[], now: number): void {
-    if (!events) return;
-    for (const { event, delivery } of pending) {
-      const key = flightKey(event.eventId, delivery.listenerId);
-      if (inFlight.has(key) || !delivery.sessionId) continue;
-      const sendId = eventSendId(event.eventId, delivery.listenerId);
-      if (!hooks.echoed(delivery.sessionId, sendId)) continue;
-      const currentId = hooks.sessionState(delivery.sessionId).id;
-      events.markConsumed(event.eventId, delivery.listenerId, { sessionId: currentId, at: now });
-      hooks.onChange?.();
-    }
-  }
-
   async function drain(now = nowOf()): Promise<void> {
     clearImmediate(drainImmediate);
     drainImmediate = undefined;
     if (!events || loop.isStopped()) return;
-    reconcileEchoed(events.allPending({ readyAt: now }), now);
-    for (const { event, delivery } of events.allPending({ readyAt: now })) {
-      const key = flightKey(event.eventId, delivery.listenerId);
-      if (inFlight.has(key)) continue;
-      if (delivery.sessionId && waiters.has(delivery.sessionId)) continue;
+
+    const pending = events.allPending();
+    let earliestFutureRetry: number | undefined;
+    const blockedDutyAgents = new Set(waitingDutyAgents);
+    const inFlightDutyAgents = new Set<string>();
+    for (const flight of inFlight.values()) {
+      if (flight.onDuty) inFlightDutyAgents.add(flight.agentId);
+    }
+    const saturatedAgents = new Set<string>();
+    const activeCounts = new Map<string, number>();
+
+    for (const { event, delivery } of pending) {
+      if (delivery.notifiedFailed) continue;
       const found = store.find(delivery.listenerId);
       if (!found || !found.entry.on || found.listener.paused) continue;
+      if (found.agentId !== delivery.agentId || found.listener.topic !== event.topic) continue;
       const agent = hooks.agent(delivery.agentId);
       if (!agent) continue;
 
       const onDuty = agent.onDuty === true;
-      if (onDuty) {
-        if (waitingDutyAgents.has(delivery.agentId)) continue;
-        if ([...inFlight.values()].some(item => item.agentId === delivery.agentId)) continue;
-      } else if (activeSessionsFor(delivery.agentId).length >= maxConcurrent) {
-        for (const sid of hooks.busyEventSessions(delivery.agentId)) watchSession(sid);
+      if (delivery.nextRetryAt !== undefined && delivery.nextRetryAt > now) {
+        if (earliestFutureRetry === undefined || delivery.nextRetryAt < earliestFutureRetry) {
+          earliestFutureRetry = delivery.nextRetryAt;
+        }
+        if (onDuty) blockedDutyAgents.add(delivery.agentId);
         continue;
       }
 
-      const flight: Flight = {
+      const key = listenerFlightKey(event.eventId, delivery.listenerId);
+      if (inFlight.has(key)) continue;
+
+      if (delivery.sessionId && hooks.echoed(delivery.sessionId, deliverySendId(event.eventId, delivery))) {
+        const currentId = hooks.sessionState(delivery.sessionId).id;
+        events.markConsumed(event.eventId, delivery.listenerId, { sessionId: currentId, at: now });
+        hooks.onChange?.();
+        continue;
+      }
+
+      if (delivery.sessionId && waiters.has(delivery.sessionId)) {
+        if (onDuty) blockedDutyAgents.add(delivery.agentId);
+        continue;
+      }
+
+      if (onDuty) {
+        if (blockedDutyAgents.has(delivery.agentId) || inFlightDutyAgents.has(delivery.agentId)) continue;
+        inFlightDutyAgents.add(delivery.agentId);
+      } else {
+        if (saturatedAgents.has(delivery.agentId)) continue;
+        let count = activeCounts.get(delivery.agentId);
+        if (count === undefined) {
+          count = activeSessionsFor(delivery.agentId).length;
+          activeCounts.set(delivery.agentId, count);
+        }
+        if (count >= maxConcurrent) {
+          saturatedAgents.add(delivery.agentId);
+          for (const sid of hooks.busyEventSessions(delivery.agentId)) watchSession(sid);
+          continue;
+        }
+        activeCounts.set(delivery.agentId, count + 1);
+      }
+
+      const flight: ListenerFlight = {
         key,
         eventId: event.eventId,
         listenerId: delivery.listenerId,
         agentId: delivery.agentId,
         onDuty,
+        created: false,
         sessionId: delivery.sessionId,
         consumed: false,
         hasTool: false,
@@ -384,7 +395,8 @@ export function createAgentListeners(
       inFlight.set(key, flight);
       void deliverOne(flight, event, delivery, found.listener);
     }
-    scheduleNextRetry(now);
+
+    resetRetryTimer(now, earliestFutureRetry);
   }
 
   function save(id: unknown, on: unknown, listeners: unknown): void {
@@ -392,13 +404,28 @@ export function createAgentListeners(
     if (enabled) scheduleDrain();
   }
 
-  function retry(eventId: string, listenerId: string): boolean {
-    if (!events) return false;
-    const ok = events.retryDelivery(eventId, listenerId, nowOf());
-    if (!ok) return false;
+  function findDeliveryRecord(eventId: string, listenerId: string): EventPendingDelivery | undefined {
+    const event = events?.get?.(eventId);
+    if (event) {
+      const delivery = event.deliveries.find(row => row.listenerId === listenerId);
+      return delivery ? { event, delivery } : undefined;
+    }
+    return events?.allPending().find(row => row.event.eventId === eventId && row.delivery.listenerId === listenerId);
+  }
+
+  function retry(eventId: string, listenerId: string): RetryDeliveryOutcome {
+    if (!events) return 'not-found';
+    const record = findDeliveryRecord(eventId, listenerId);
+    if (!record) return 'not-found';
+    const { event, delivery } = record;
+    const key = listenerFlightKey(eventId, listenerId);
+    if (inFlight.has(key) || delivery.status !== 'pending' || !delivery.notifiedFailed) return 'busy';
+    const found = store.find(listenerId);
+    if (!found || found.agentId !== delivery.agentId || found.listener.topic !== event.topic) return 'not-found';
+    if (!events.retryDelivery(eventId, listenerId, nowOf())) return 'busy';
     hooks.onChange?.();
     scheduleDrain();
-    return true;
+    return 'ok';
   }
 
   if (events) {
@@ -418,6 +445,7 @@ export function createAgentListeners(
     drainImmediate = undefined;
     clearTimeout(retryTimer);
     retryTimer = undefined;
+    retryTimerAt = undefined;
     unsubLive?.();
     unsubLive = undefined;
     for (const off of waiters.values()) off();

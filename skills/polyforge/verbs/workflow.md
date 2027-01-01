@@ -28,8 +28,11 @@ once with the run's id (`run_3`, counted across the host) and its directory,
 wait or poll. A run has a session of its own that decides the next step. Its steps have fixed addresses from the start and
 write to each other: one whose turn has not come is woken by the letter and may answer, not hand off.
 
-- **Who may start one**: a session the user opened, a session started by an agent's timer, or the user on the page. A terminal or script,
-  a session that was started by another one, a step, a ticket butler and the session that runs a run may not.
+- **Who may start one**: a session the user opened, a session started by an agent's timer, an event
+  listener turn with 「允许直接派发」 enabled, or the user on the page. A terminal or script, a
+  session that was started by another one, an event listener turn with 「允许直接派发」 off (or a
+  harness-started turn after an event turn ends), a step, a ticket butler and the session that runs
+  a run may not.
 - **What it is asked**: `--text` stands in the opening of the session that runs it and of every step.
 - **Whose settings**: `--project <name>` or `<AIHub>/<name>` when the workspace has several; `--param` wins over them.
 - **What needs a ticket**: a `tool:` step, `branch`, a `hub` with verbs, and `plan-fast`,

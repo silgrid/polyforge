@@ -139,9 +139,12 @@ test('delivery lifecycle tracks session assignment, retry backoff, exhaustion, m
 
   assert.equal(store.assignSession(eventId, 'lst-1', 'sess-empty'), true);
   assert.equal(store.pendingFor('lst-1')[0]?.delivery.sessionId, 'sess-empty');
+  assert.equal(store.retryDelivery(eventId, 'lst-1'), false);
+  assert.equal(store.pendingFor('lst-1')[0]?.delivery.sessionId, 'sess-empty');
 
   const retryAt = now + 60_000;
   assert.equal(store.recordFailure(eventId, 'lst-1', { error: '未登录', nextRetryAt: retryAt, clearSession: true }), true);
+  assert.equal(store.retryDelivery(eventId, 'lst-1'), false);
   const afterFail = store.pendingFor('lst-1')[0]!.delivery;
   assert.equal(afterFail.attempts, 1);
   assert.equal(afterFail.lastError, '未登录');
@@ -158,6 +161,7 @@ test('delivery lifecycle tracks session assignment, retry backoff, exhaustion, m
   assert.equal(store.retryDelivery(eventId, 'lst-1'), true);
   const retried = store.pendingFor('lst-1', { readyAt: now })[0]!.delivery;
   assert.equal(retried.attempts, 0);
+  assert.equal(retried.retryRound, 1);
   assert.equal(retried.lastError, undefined);
   assert.equal(retried.notifiedFailed, undefined);
 
@@ -168,6 +172,7 @@ test('delivery lifecycle tracks session assignment, retry backoff, exhaustion, m
   const delivery = reloaded.get(eventId)!.deliveries[0]!;
   assert.equal(delivery.status, 'consumed');
   assert.equal(delivery.sessionId, 'sess-good');
+  assert.equal(delivery.retryRound, 1);
   assert.equal(reloaded.allPending().length, 0);
 });
 

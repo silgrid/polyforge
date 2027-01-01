@@ -15,6 +15,7 @@ import type { Dispatch, EnvPolicy } from '../driver.ts';
 import { classifyExitFacts } from '../exit-cause.ts';
 import type { SessionListenerOptions } from '../agent-listeners.ts';
 import type { createHarnessRegistry, HarnessFactsTable } from '../harness/registry.ts';
+import { idleExitEligible, type TurnsHandovers } from './listeners.ts';
 import type { Sharing } from './sharing.ts';
 import { watchTurn, type TurnLimits, type WatchEvent } from './watch.ts';
 
@@ -134,9 +135,11 @@ const wakeGraceMs = 2_000;
 const goOnText = '订阅额度恢复了，从停下的地方接着做；已经做完的不要重做。';
 const resetSlackMs = 60_000;
 
-export function createTurns(options: SessionOptions, store: SessionStore, harnessRegistry: ReturnType<typeof createHarnessRegistry>,
-  lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void, agentsFor: (session: Session) => RuntimeInput['agents'], handovers: { quiet(id: string, well?: boolean): void; idle(id: string): void;
-    ended(session: Session, well: boolean, fault?: { error: string; resetsAt?: number }): void; changing(id: string): boolean; onDuty(id: string): boolean; listenerWordOf(sendId?: string): TurnWord | undefined }) {
+export function createTurns(
+  options: SessionOptions, store: SessionStore, harnessRegistry: ReturnType<typeof createHarnessRegistry>,
+  lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void,
+  agentsFor: (session: Session) => RuntimeInput['agents'], handovers: TurnsHandovers,
+) {
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
@@ -766,8 +769,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   }
   setInterval(() => {
     for (const [id, host] of live) {
-      const { startedBy, timer, event, kind, dispatch, archived } = store.sessions.get(id)!;
-      if (!(kind === 'butler' ? archived : (startedBy || ((timer || event) && !handovers.onDuty(id))) && !kind && !dispatch && !archived) || host.gone) continue;
+      if (!idleExitEligible(store.sessions.get(id)!, handovers.onDuty(id)) || host.gone) continue;
       if (sessionBusy(id) || host.stopRefusal('交接') || host.backgroundTasks().length || letterWaits(id)) rested(id);
       else if (Date.now() - restedAt.get(id)! >= idleExit.after) {
         const exit = host.stopFor('停下')

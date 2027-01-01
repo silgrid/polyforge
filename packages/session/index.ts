@@ -75,7 +75,7 @@ export { readTypes, typesNameDefault, compileClaudeAgents, publishClaudeAgents, 
 export { claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit, CLAUDE_SUBAGENT_LIMIT } from './src/adapters/claude-subagents.ts';
 export { subagentSettingsFile, isSubagentLimit, SUBAGENT_LIMIT } from './src/pi-extensions/subagents/settings.ts';
 export { stopPiBackground, piBackgroundOutput, piBackgroundTranscript } from './src/pi-background.ts';
-export type { AgentListenersOptions, EventDeliveryStore, EventPendingDelivery, ListenerFailureNotice } from './src/agent-listeners.ts';
+export type { AgentListenersOptions, EventDeliveryStore, EventPendingDelivery, ListenerFailureNotice, RetryDeliveryOutcome } from './src/agent-listeners.ts';
 export { sessions, type Sessions } from './src/service/index.ts';
 export { askSession, type AskInput } from './src/service/ask.ts';
 export { cleanupDispatch } from './src/service/turns.ts';

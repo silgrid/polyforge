@@ -56,8 +56,14 @@ function bindHostSockets(
       };
     });
     bind(pageEvents.retry, async (_, __, ___, ____, params = {}) => {
-      if (!events.retryDelivery(params.id ?? '', params.listener ?? '')) {
-        throw failure(404, '找不到这条未消费的投递。', { ok: false, outcome: 'refused' });
+      const eventId = params.id ?? '';
+      const listenerId = params.listener ?? '';
+      const delivery = events.get(eventId)?.deliveries.find(row => row.listenerId === listenerId);
+      if (!delivery) {
+        throw failure(404, '找不到这条投递。', { ok: false, outcome: 'refused' });
+      }
+      if (!events.retryDelivery(eventId, listenerId)) {
+        throw failure(409, '正在处理，不用再送。', { ok: false, outcome: 'refused' });
       }
       return { ok: true };
     });

@@ -1,4 +1,5 @@
 import type { EventStore } from '@polyforge/automation/host';
+import type { RetryDeliveryOutcome } from '@polyforge/session/host';
 import { HttpError, json, queryKeys } from '../http.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
@@ -15,7 +16,7 @@ function parseLimit(raw: string | null): number | undefined {
 
 export function eventsPages({ events, retry }: {
   events: EventStore;
-  retry(eventId: string, listenerId: string): boolean;
+  retry(eventId: string, listenerId: string): RetryDeliveryOutcome;
 }): PageBindings {
   function list(call: PageCall): void {
     const query = call.url.searchParams;
@@ -45,8 +46,12 @@ export function eventsPages({ events, retry }: {
     call.verify();
     const eventId = call.params.id!;
     const listenerId = call.params.listener!;
-    if (!retry(eventId, listenerId)) {
-      throw new HttpError(404, '找不到这条未消费的投递。', { ok: false, outcome: 'refused' });
+    const outcome = retry(eventId, listenerId);
+    if (outcome === 'not-found') {
+      throw new HttpError(404, '找不到这条投递。', { ok: false, outcome: 'refused' });
+    }
+    if (outcome === 'busy') {
+      throw new HttpError(409, '正在处理，不用再送。', { ok: false, outcome: 'refused' });
     }
     json(call.res, 200, { ok: true, event: events.get(eventId) });
   }

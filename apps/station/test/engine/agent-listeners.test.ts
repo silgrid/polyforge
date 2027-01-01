@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createEventStore } from '@polyforge/automation/host';
 import { readLetter, type AgentListener, type AutomationEvent } from '@polyforge/contract';
 import { Router, TokenRegistry } from '@polyforge/identity';
-import { createNotices } from '@polyforge/messaging/host';
+import { createNotices, dashboardLinks } from '@polyforge/messaging/host';
 import { run } from '@polyforge/pf/kernel';
 import { agentStartMeta, dashboardRuns, readTurnRecords, sessionLiveState } from '@polyforge/session/host';
 import { executionRoutes } from '../../src/engine/routes.ts';
@@ -240,13 +240,63 @@ test('allowDispatch controls child task authorization, workflow/submit/event ref
   duty.settle();
 });
 
-test('signin failure deletes empty session, retries 1/5/30 min, posts system notice, and HTTP retry delivers once logged in', T, async t => {
+test('event turn revokes authorization on end across all four public and allowDispatch combinations', T, async t => {
+  const { w, runPf, saveListeners } = await listenerWorld(t);
+  const cases = [
+    { name: '私有开', pub: false, allow: true },
+    { name: '私有关', pub: false, allow: false },
+    { name: '公开开', pub: true, allow: true },
+    { name: '公开关', pub: true, allow: false },
+  ] as const;
+
+  for (const item of cases) {
+    const agent = await w.makeAgent({ name: item.name, prompt: '干活。', models: [{ harness: 'claude' }], public: item.pub });
+    const slug = `${item.pub ? 'pub' : 'priv'}-${item.allow ? 'on' : 'off'}`;
+    const topic = `auth.${item.pub ? 'pub' : 'priv'}.${item.allow ? 'on' : 'off'}`;
+    await saveListeners(agent, true, [{
+      id: `l-${slug}`,
+      topic,
+      workspace: w.root,
+      text: '处理事件',
+      ...(item.allow && { allowDispatch: true }),
+    }]);
+    const before = w.live.length;
+    w.services.events.send({ topic, id: `ev-${topic}`, title: item.name });
+    await w.eventually(() => assert.equal(w.live.length, before + 1));
+    const sess = w.live.at(-1)!;
+
+    const childDuring = await w.start(sess.id, '--agent', 'review', '--text', '事件内派活');
+    const evDuring = await runPf(sess.id, ['event', 'send', '--topic', 'sub.check', '--id', `d-${topic}`, '--title', 'During']);
+    if (item.allow) {
+      assert.match(w.latest(childDuring).prompts[0]!, /task=yes/, `${item.name} during event turn must carry task=yes`);
+      assert.equal(evDuring.code, 0, `${item.name} during event turn must allow event send`);
+    } else {
+      assert.doesNotMatch(w.latest(childDuring).prompts[0]!, /task=yes/, `${item.name} during event turn must not carry task=yes`);
+      assert.notEqual(evDuring.code, 0, `${item.name} during event turn must refuse event send`);
+    }
+    sess.settle();
+
+    sess.turn();
+    const childNative = await w.start(sess.id, '--agent', 'review', '--text', '后续定时任务派活');
+    assert.doesNotMatch(w.latest(childNative).prompts[0]!, /task=yes/, `${item.name} native next turn must not carry task=yes`);
+    const evNative = await runPf(sess.id, ['event', 'send', '--topic', 'sub.check', '--id', `n-${topic}`, '--title', 'Native']);
+    assert.notEqual(evNative.code, 0, `${item.name} native next turn must refuse event send`);
+    const wfNative = await runPf(sess.id, ['workflow', 'start', 'develop', '--text', '原生轮次开工作流']);
+    assert.notEqual(wfNative.code, 0, `${item.name} native next turn must refuse workflow start`);
+    sess.settle();
+
+    assert.equal((await w.send(sess.id, '用户接手继续')).status, 200);
+    await w.eventually(() => assert.equal(w.latest(sess.id).prompts.at(-1), '用户接手继续'));
+    const childUser = await w.start(sess.id, '--agent', 'review', '--text', '用户轮次派活');
+    assert.match(w.latest(childUser).prompts[0]!, /task=yes/, `${item.name} user turn must carry task=yes`);
+    w.latest(sess.id).settle();
+  }
+});
+
+test('signin failure deletes empty session, retries 1/5/30 min, posts distinct notices per retry round via stationServices, and HTTP retry enforces 409/200', T, async t => {
   let clock = Date.parse('2027-01-01T00:00:00Z');
   const w = await switchWorld(t);
   const state = join(w.root, 'state-retry');
-  const events = createEventStore(state, { now: () => clock });
-  const notices = createNotices({ mailbox: w.services.mailbox, session: w.services.sessionNamed });
-  const { sessions: createSessions } = await import('@polyforge/session/host');
   let loggedIn = false;
   let startedCount = 0;
   const adapter = {
@@ -272,41 +322,27 @@ test('signin failure deletes empty session, retries 1/5/30 min, posts system not
       };
     },
   };
-  const service = createSessions({
+  const { stationServices } = await import('../../src/services.ts');
+  const svc = stationServices({
     state,
     workspace: w.root,
     adapters: { pi: adapter, claude: adapter },
-    listeners: {
-      events,
-      options: { now: () => clock, checkIntervalMs: 60_000 },
-      onDeliveryFailed({ event, listener, agentId, agentName, error }) {
-        const box = 'user:owner@localhost';
-        const reason = `topic ${event.topic}（${event.title}）：${error}`;
-        void w.services.mailbox.ingest({
-          id: `event-delivery:${event.eventId}:${listener.id}`,
-          from: box,
-          to: box,
-          toName: agentName ?? agentId,
-          text: reason,
-          reason,
-          at: new Date(clock).toISOString(),
-          read: false,
-          status: 'delivered',
-          source: 'system',
-          notice: true,
-        });
-      },
-    },
+    listeners: { options: { now: () => clock, checkIntervalMs: 60_000 } },
   });
-  t.after(() => service.stopTimers());
+  t.after(async () => {
+    svc.sessions.stopTimers();
+    await svc.automations.stop();
+    await svc.mailbox.close();
+  });
+  const notices = createNotices({ mailbox: svc.mailbox, session: svc.sessionNamed });
 
   const { saveAgent } = await import('../../../../test/fixtures/agents.ts');
-  const agentId = await saveAgent(input => service.agents.change(owner, input), {
+  const agentId = await saveAgent(input => svc.sessions.agents.change(owner, input), {
     name: '登录测试',
     prompt: '干活。',
     models: [{ harness: 'claude' }],
   });
-  await service.agents.change(owner, {
+  await svc.sessions.agents.change(owner, {
     action: 'listeners',
     id: agentId,
     on: true,
@@ -314,43 +350,64 @@ test('signin failure deletes empty session, retries 1/5/30 min, posts system not
   });
 
   const { raw } = await serveRoute(t, signedIn(eventsPages({
-    events,
-    retry: (eventId, listenerId) => service.retryEventDelivery(eventId, listenerId),
+    events: svc.events,
+    retry: (eventId, listenerId) => svc.sessions.retryEventDelivery(eventId, listenerId),
   }), 'user'));
 
-  const sent = events.send({ topic: 'auth.test', id: 'auth-1', title: 'Auth Check' });
-  await w.eventually(() => assert.equal(events.get(sent.eventId!)!.deliveries[0]!.attempts, 1));
-  assert.equal(service.store.sessions.size, 0);
-  assert.equal(events.get(sent.eventId!)!.deliveries[0]!.nextRetryAt, clock + 60_000);
+  const sent = svc.events.send({ topic: 'auth.test', id: 'auth-1', title: 'Auth Check' });
+  await w.eventually(() => assert.equal(svc.events.get(sent.eventId!)!.deliveries[0]!.attempts, 1));
+  assert.equal(svc.sessions.store.sessions.size, 0);
+  assert.equal(svc.events.get(sent.eventId!)!.deliveries[0]!.nextRetryAt, clock + 60_000);
+
+  const earlyRetry = await raw(`/api/events/${encodeURIComponent(sent.eventId!)}/deliveries/l-auth/retry`, { method: 'POST' });
+  assert.equal(earlyRetry.status, 409);
+  assert.match(String((earlyRetry.body as { error?: string }).error), /正在处理，不用再送/);
 
   clock += 60_000;
-  await service.drainListeners(clock);
-  await w.eventually(() => assert.equal(events.get(sent.eventId!)!.deliveries[0]!.attempts, 2));
-  assert.equal(service.store.sessions.size, 0);
-  assert.equal(events.get(sent.eventId!)!.deliveries[0]!.nextRetryAt, clock + 300_000);
+  await svc.sessions.drainListeners(clock);
+  await w.eventually(() => assert.equal(svc.events.get(sent.eventId!)!.deliveries[0]!.attempts, 2));
+  assert.equal(svc.sessions.store.sessions.size, 0);
 
   clock += 300_000;
-  await service.drainListeners(clock);
-  await w.eventually(() => assert.equal(events.get(sent.eventId!)!.deliveries[0]!.attempts, 3));
-  assert.equal(service.store.sessions.size, 0);
-  assert.equal(events.get(sent.eventId!)!.deliveries[0]!.nextRetryAt, clock + 1_800_000);
+  await svc.sessions.drainListeners(clock);
+  await w.eventually(() => assert.equal(svc.events.get(sent.eventId!)!.deliveries[0]!.attempts, 3));
+  assert.equal(svc.sessions.store.sessions.size, 0);
 
   clock += 1_800_000;
-  await service.drainListeners(clock);
-  await w.eventually(() => assert.equal(events.get(sent.eventId!)!.deliveries[0]!.attempts, 4));
-  assert.equal(events.get(sent.eventId!)!.deliveries[0]!.notifiedFailed, true);
-  assert.equal(service.store.sessions.size, 0);
+  await svc.sessions.drainListeners(clock);
+  await w.eventually(() => assert.equal(svc.events.get(sent.eventId!)!.deliveries[0]!.attempts, 4));
+  assert.equal(svc.events.get(sent.eventId!)!.deliveries[0]!.notifiedFailed, true);
+  assert.equal(svc.sessions.store.sessions.size, 0);
   await w.eventually(() => {
     const listed = notices.list(true);
-    assert.ok(listed.some(n => n.id === `event-delivery:${sent.eventId}:l-auth` && n.title === '「登录测试」事件没送到'));
+    assert.ok(listed.some(n => n.id === `event-delivery:${sent.eventId}:l-auth:1` && n.title === '「登录测试」事件没送到'));
+  });
+
+  const retryRound2 = await raw(`/api/events/${encodeURIComponent(sent.eventId!)}/deliveries/l-auth/retry`, { method: 'POST' });
+  assert.equal(retryRound2.status, 200);
+  await w.eventually(() => assert.equal(svc.events.get(sent.eventId!)!.deliveries[0]!.attempts, 1));
+  for (const step of [60_000, 300_000, 1_800_000]) {
+    const target = svc.events.get(sent.eventId!)!.deliveries[0]!.attempts + 1;
+    clock += step;
+    await svc.sessions.drainListeners(clock);
+    await w.eventually(() => assert.equal(svc.events.get(sent.eventId!)!.deliveries[0]!.attempts, target));
+  }
+  await w.eventually(() => {
+    const listed = notices.list(true);
+    assert.ok(listed.some(n => n.id === `event-delivery:${sent.eventId}:l-auth:1`));
+    assert.ok(listed.some(n => n.id === `event-delivery:${sent.eventId}:l-auth:2`));
   });
 
   loggedIn = true;
   const retryRes = await raw(`/api/events/${encodeURIComponent(sent.eventId!)}/deliveries/l-auth/retry`, { method: 'POST' });
   assert.equal(retryRes.status, 200);
-  await w.eventually(() => assert.equal(events.get(sent.eventId!)!.deliveries[0]!.status, 'consumed'));
-  assert.equal(startedCount, 5);
-  assert.equal(service.store.sessions.size, 1);
+  await w.eventually(() => assert.equal(svc.events.get(sent.eventId!)!.deliveries[0]!.status, 'consumed'));
+  assert.equal(startedCount, 9);
+  assert.equal(svc.sessions.store.sessions.size, 1);
+
+  const afterConsumed = await raw(`/api/events/${encodeURIComponent(sent.eventId!)}/deliveries/l-auth/retry`, { method: 'POST' });
+  assert.equal(afterConsumed.status, 409);
+  assert.match(String((afterConsumed.body as { error?: string }).error), /正在处理，不用再送/);
 });
 
 test('event sessions idle-exit after timeout, stay resumable, show source 事件 on dashboard and timer to AIHub', T, async t => {
@@ -400,6 +457,17 @@ test('event sessions idle-exit after timeout, stay resumable, show source 事件
   const runRow = dash.runs.find(r => r.session === s1.id);
   assert.ok(runRow);
   assert.deepEqual(runRow.by, { kind: 'event', listener: 'l-idle' });
+
+  const links = dashboardLinks({
+    runs: dash.runs,
+    letters: [],
+    from: 0,
+    to: Date.now() + 60_000,
+  });
+  const evLinkNode = links.nodes.find(n => n.id === 'e:l-idle');
+  assert.ok(evLinkNode);
+  assert.equal(evLinkNode.kind, 'event');
+  assert.equal(evLinkNode.name, '事件');
 
   const metaOf = agentStartMeta(w.services.sessions.store, 'default', () => []);
   assert.equal(metaOf(w.row(s1.id))?.starter, 'timer');
