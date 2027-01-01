@@ -6,8 +6,8 @@ import { parseHostVersion } from '@polyforge/contract';
 export const PTY_ENTRY = 'bin/pf-pty';
 export const requiredFiles = Object.freeze([
   'bin/pf', 'bin/pf.mjs', 'runtime/bin/node', 'runtime/LICENSE', 'station/station.mjs',
-  'station/aihub/aihub', 'station/package.json', 'station/skills/polyforge/SKILL.md', 'station/skills/output-format/SKILL.md',
-  'station/skills/lane-authoring/SKILL.md', 'station/skills/ticket-talk/SKILL.md', 'station/skills/polyforge-feedback/SKILL.md', 'station/skills/project-onboarding/SKILL.md',
+  'station/aihub/aihub', 'station/package.json', 'station/skills/polyforge/SKILL.md',
+  'station/skills/lane-authoring/SKILL.md', 'station/skills/ticket-talk/SKILL.md',
   'station/skills/agent-authoring/SKILL.md', 'station/skills/skill-authoring/SKILL.md', 'station/skills/automation-authoring/SKILL.md',
   'hostop/hostop.mjs', 'tailscale/tailscale', 'tailscale/tailscaled',
   'tailscale/LICENSE', 'web/index.html', 'workflows/_butler/common.md', 'workflows/_butler/ticket.md',

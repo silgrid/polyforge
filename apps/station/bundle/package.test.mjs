@@ -35,7 +35,6 @@ async function fixture(t) {
   const artifact = join(root, 'pf-artifact');
   const workflows = join(artifact, 'workflows');
   const skill = join(artifact, 'skills', 'polyforge');
-  const formatSkill = join(artifact, 'skills', 'output-format');
   const web = join(root, 'web');
   const runtime = join(root, 'runtime');
   const output = join(root, 'out');
@@ -43,19 +42,12 @@ async function fixture(t) {
   for (const part of ['common', 'ticket']) await writeFile(join(workflows, '_butler', `${part}.md`), `book ${part}`);
   await mkdir(join(workflows, 'sample'), { recursive: true });
   await mkdir(join(skill, 'hooks'), { recursive: true });
-  await mkdir(formatSkill, { recursive: true });
   const authoring = join(artifact, 'skills', 'lane-authoring');
   await mkdir(authoring);
   await writeFile(join(authoring, 'SKILL.md'), '---\nname: lane-authoring\ndescription: fixture\n---\n');
   const talk = join(artifact, 'skills', 'ticket-talk');
   await mkdir(talk);
   await writeFile(join(talk, 'SKILL.md'), '---\nname: ticket-talk\ndescription: fixture\n---\n');
-  const feedback = join(artifact, 'skills', 'polyforge-feedback');
-  await mkdir(feedback);
-  await writeFile(join(feedback, 'SKILL.md'), '---\nname: polyforge-feedback\ndescription: fixture\n---\n');
-  const onboarding = join(artifact, 'skills', 'project-onboarding');
-  await mkdir(onboarding);
-  await writeFile(join(onboarding, 'SKILL.md'), '---\nname: project-onboarding\ndescription: fixture\n---\n');
   const agentAuthoring = join(artifact, 'skills', 'agent-authoring');
   await mkdir(agentAuthoring);
   await writeFile(join(agentAuthoring, 'SKILL.md'), '---\nname: agent-authoring\ndescription: fixture\n---\n');
@@ -86,7 +78,6 @@ async function fixture(t) {
   await writeFile(join(workflows, '_shared', 'scripts', 'step.py'), 'print()\n', { mode: 0o755 });
   await writeFile(join(skill, 'SKILL.md'), '---\nname: polyforge\ndescription: fixture\n---\n');
   await writeFile(join(skill, 'hooks', 'claude-session-start.sh'), '#!/bin/sh\n', { mode: 0o755 });
-  await writeFile(join(formatSkill, 'SKILL.md'), '---\nname: output-format\ndescription: fixture\n---\n');
   await writeFile(join(web, 'index.html'), '<script type="module" src="/app/assets/index-test.js"></script>\n');
   await writeFile(join(web, 'assets', 'index-test.js'), 'console.log("fixture");\n');
   await writeFile(join(artifact, 'unrelated.txt'), 'not a package input\n');
@@ -102,7 +93,7 @@ async function fixture(t) {
     const result = spawnSync(process.execPath, [cli, '--unsigned', ...args], { encoding: 'utf8' });
     return Object.assign(result, { archive: join(options.out, `polyforge-host-${version}-linux-amd64.tar`), out: options.out });
   }
-  return { root, artifact, workflows, skill, formatSkill, talk, web, runtime, tailscale, output, pf, aihub, node, run };
+  return { root, artifact, workflows, skill, authoring, talk, web, runtime, tailscale, output, pf, aihub, node, run };
 }
 
 async function extract(t, archive) {
@@ -133,7 +124,7 @@ const webAuth = (port, host) => new Promise(resolve => request({ host: '127.0.0.
 }).once('error', () => resolve(0)).end());
 
 test('the package carries pf, its Node, the station, the skills, the page and the lanes, and the station serves from it alone', { timeout: 120_000 }, async t => {
-  const { root, pf, aihub, node, formatSkill, talk, run } = await fixture(t);
+  const { root, pf, aihub, node, authoring, talk, run } = await fixture(t);
   const built = run();
   assert.equal(built.status, 0, built.stderr);
   const names = members(built.archive);
@@ -142,9 +133,8 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   const stationNames = names.filter(name => name.startsWith('station/'));
   for (const expected of [
     'station/station.mjs', AIHUB_ENTRY, 'station/package.json',
-    'station/skills/polyforge/SKILL.md', 'station/skills/polyforge/hooks/claude-session-start.sh', 'station/skills/output-format/SKILL.md',
+    'station/skills/polyforge/SKILL.md', 'station/skills/polyforge/hooks/claude-session-start.sh',
     'station/skills/lane-authoring/SKILL.md', 'station/skills/ticket-talk/SKILL.md',
-    'station/skills/polyforge-feedback/SKILL.md', 'station/skills/project-onboarding/SKILL.md',
     'station/skills/agent-authoring/SKILL.md', 'station/skills/skill-authoring/SKILL.md', 'station/skills/automation-authoring/SKILL.md',
     'station/pi-extensions/SOURCE.md', 'station/pi-extensions/PROTOCOL.md', 'station/pi-extensions/common.ts',
     'station/pi-extensions/bg-tasks/index.ts', 'station/pi-extensions/bg-tasks/supervisor.ts',
@@ -174,8 +164,8 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   assert.equal((await stat(join(extracted, 'bin', 'pf.mjs'))).mode & 0o111, 0);
   assert.deepEqual(await readFile(join(extracted, NODE_ENTRY)), node);
   assert.equal((await stat(join(extracted, NODE_ENTRY))).mode & 0o111, 0o111);
-  assert.deepEqual(stationNames.filter(name => name.startsWith('station/skills/output-format/')), ['station/skills/output-format/SKILL.md']);
-  assert.deepEqual(await readFile(join(extracted, 'station', 'skills', 'output-format', 'SKILL.md')), await readFile(join(formatSkill, 'SKILL.md')));
+  assert.deepEqual(stationNames.filter(name => name.startsWith('station/skills/lane-authoring/')), ['station/skills/lane-authoring/SKILL.md']);
+  assert.deepEqual(await readFile(join(extracted, 'station', 'skills', 'lane-authoring', 'SKILL.md')), await readFile(join(authoring, 'SKILL.md')));
   assert.deepEqual(await readFile(join(extracted, 'station', 'skills', 'ticket-talk', 'SKILL.md')), await readFile(join(talk, 'SKILL.md')));
   const servicePackage = await readFile(join(extracted, 'station', 'package.json'));
   assert.deepEqual(servicePackage, await readFile(join(source, '..', 'package.json')));
@@ -271,7 +261,7 @@ test('rejects incomplete web builds and workflow symlinks', async t => {
   assert.match(result.stderr, /built web index.html and JavaScript assets/);
 });
 
-for (const name of ['polyforge', 'output-format', 'lane-authoring', 'ticket-talk', 'polyforge-feedback', 'project-onboarding', 'agent-authoring', 'skill-authoring', 'automation-authoring']) {
+for (const name of ['polyforge', 'lane-authoring', 'ticket-talk', 'agent-authoring', 'skill-authoring', 'automation-authoring']) {
   test(`rejects a pf artifact without the ${name} skill of its commit`, async t => {
     const { artifact, run } = await fixture(t);
     const dir = join(artifact, 'skills', name);

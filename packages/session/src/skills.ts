@@ -9,8 +9,9 @@ import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { createDraftChats } from './draft-chat.ts';
 import { textIn } from './draft-files.ts';
+import { retireSavedSkills, settleRetiredSkills } from './retired-skills.ts';
 import { findSkillConflicts, linkSessionSkills, skillProblems, unlinkCustomSkill, type SkillLink, type SkillProblem } from './session-skills.ts';
-import { checkedSkillContent, checkedSlug, createSkillDrafts, skillAuthoring, type SkillInUse } from './skill-drafts.ts';
+import { checkedSkillContent, checkedSlug, createSkillDrafts, skillAuthoring, skillDraftRoot, type SkillInUse } from './skill-drafts.ts';
 import type { Harness, SessionStore } from './store.ts';
 import { createVersions, linesBetween, type Versions } from './versions.ts';
 
@@ -23,16 +24,12 @@ type SkillKind = { kind: 'builtin' | 'custom'; id: string } | { kind: 'fresh' };
 
 const catalog: readonly CatalogEntry[] = [
   { id: 'ticket-talk', name: '聊票', note: '把想法聊清楚，写成工单' },
-  { id: 'output-format', name: '回复格式', note: 'AI 给你的回复写成什么样' },
   { id: 'lane-authoring', name: '写工作流', note: '新建、修改和试跑工作流' },
   { id: 'agent-authoring', name: '写智能体', note: '聊清楚要它做什么，写好提示词' },
   { id: 'skill-authoring', name: '写技能', note: '聊清楚什么时候用，写好技能正文' },
   { id: 'automation-authoring', name: '写自动化', note: '聊清楚什么时候跑、怎么去重，写好脚本' },
-  { id: 'project-onboarding', name: '接入项目', note: '给仓库配好每张工单要跑的检查' },
   { id: 'polyforge', name: '用 Polyforge', note: '教 AI 用 pf 命令',
     fixed: '不能改：它教 AI 用 pf 命令，要和主机的版本对得上，改了 AI 会跑错命令。' },
-  { id: 'polyforge-feedback', name: '反馈问题', note: '把 Polyforge 的问题提给维护者',
-    fixed: '不能改：它会把内容发到公开的地方，去掉私人信息、先给你看这几步不能少。' },
 ];
 
 const catalogIds = new Set(catalog.map(({ id }) => id));
@@ -128,12 +125,17 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     throw failure(500, `技能的设置读不出来，没有改动它：${file}`);
   }
 
-  function load(): Saved {
-    const saved = readSaved();
+  function withShipped(saved: Saved): Saved {
     for (const { id, body } of shipped) {
       saved[id] = withOfficial(builtinOnly(saved[id] ?? {}), { text: body });
     }
     return saved;
+  }
+
+  function load(): Saved {
+    const saved = readSaved();
+    retireSavedSkills(saved, versionText);
+    return withShipped(saved);
   }
 
   const customIdsOf = (saved: Saved) => Object.keys(saved).filter(id => !catalogIds.has(id));
@@ -172,10 +174,17 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     return next;
   }
 
-  const settled = serial(async () => {
-    const saved = load();
-    if (shipped.length || customIdsOf(saved).length) await apply(saved);
-  }).catch(() => undefined);
+  async function settle(): Promise<void> {
+    const raw = textIn(file);
+    const saved = readSaved();
+    const retired = settleRetiredSkills({
+      state, file, draftRoot: skillDraftRoot(state), saved, raw, store, versionText, currentOf: inUse,
+    });
+    withShipped(saved);
+    if (shipped.length || customIdsOf(saved).length || retired) await apply(saved);
+  }
+
+  const settled = serial(settle).catch(() => undefined);
 
   function kindOf(saved: Saved, id: unknown): SkillKind {
     if (shipped.some(entry => entry.id === id)) return { kind: 'builtin', id: id as string };

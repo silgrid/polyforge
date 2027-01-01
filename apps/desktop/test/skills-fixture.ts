@@ -30,9 +30,9 @@ export async function saveAs(page: Page, choice: '覆盖' | '新版本') {
 export const state = (page: Page) => editor(page).locator('header').getByRole('status');
 export const told = (page: Page, said: string) => expect(page.getByRole('status').filter({ hasText: said })).toHaveText(said);
 
-const shorter = '# 回复格式\n\n- 第一句给结论或下一步，不要开场白。\n- 一条一行，最多五条，最要紧的放最前面。\n- 出错只写原因和怎么改。\n- 文件写路径，不把整个文件贴出来。';
+const shorter = '# 写智能体\n\n用户说想让它做什么，你来写提示词。\n- 先问清用途、模型和权限。\n- 写好再给用户看。';
 export const shorterReplies = { versions: [{ at: '2026-12-26 10:12', text: shorter }] };
-export const updated = { 'output-format': { ...shorterReplies, seen: '# 回复格式\n\n- 第一句给结论或下一步，不要开场白。\n- 一条一行，最多十条，最要紧的放最前面。\n- 出错只写原因和怎么改。' } };
+export const updated = { 'agent-authoring': { ...shorterReplies, seen: '# 写智能体\n\n用户说想让它做什么，你来写提示词。\n- 先问清用途和权限。' } };
 
 export function changes(page: Page) {
   const sent: SkillChange[] = [];
