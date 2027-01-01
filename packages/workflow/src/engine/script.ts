@@ -3,15 +3,18 @@ import type { ChildProcess } from 'node:child_process';
 import { closeSync, createReadStream, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { actionOf, type LaneActionMeta, type LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError, processStart, spawnGrouped, stopGroup, write } from '@polyforge/kernel';
 import type { Run, ScriptEnd, ToolDone } from '../model/run.ts';
+import type { InlineAction, RegisteredAction } from './actions.ts';
 import { nextLog, type Commands } from './commands.ts';
 import { checkScriptOwes, inputFacts, resolveInputs } from './inputs.ts';
 import {
   append, checkHandoff, evidence, handoff, handoffs, replaceRows, rows, stamp, writeHandoffs,
   type Evidence, type Handoff, type VersionMark,
 } from './records.ts';
+import { formatLogTail, SCRIPT_LOG_TAIL_BYTES } from './script-progress.ts';
 import type { ScriptHostMessage, ScriptInput, ScriptLaunch, ScriptRequest } from './script-run.ts';
 import { laneHeader } from './snapshot.ts';
 import type { RunOptions, RunParts, StepSettings } from './step.ts';
@@ -27,8 +30,6 @@ const reasons: Partial<Record<Cut['cause'], string>> = {
   'step.overtime': '超过了时长上限',
   script_error: '脚本报错了',
 };
-const tailBytes = 8192;
-const tailLines = 20;
 
 // The result file is what a script came to, and the first to link it decides: the script with what it returned, or the host with why it cut it short.
 function claim(result: string, cut: Cut) {
@@ -87,24 +88,52 @@ function upsertStepHandoff(
   writeHandoffs(dir);
 }
 
+function isInlineExecutable(action: RegisteredAction | undefined): action is InlineAction {
+  return Boolean(action && action.mode === 'inline' && 'run' in action && typeof action.run === 'function');
+}
+
+export function checkStepActions(steps: readonly LaneStep[], actions: Readonly<Record<string, LaneActionMeta>>): void {
+  for (const step of steps) {
+    const tool = actionOf(step);
+    if (tool && tool !== 'script' && !Object.hasOwn(actions, tool)) {
+      throw new PfError(ERROR_CODES.ErrDaemonConflict, `步骤 ${step.id} 使用的动作 ${tool} 当前业务没有提供`);
+    }
+    for (const name of step.actions ?? []) {
+      const action = name === 'script' || !Object.hasOwn(actions, name) ? undefined : actions[name];
+      if (!action) {
+        throw new PfError(ERROR_CODES.ErrDaemonConflict, `步骤 ${step.id} 声明的动作 ${name} 当前业务没有提供`);
+      }
+      if (action.alone) {
+        throw new PfError(
+          ERROR_CODES.ErrDaemonConflict,
+          `步骤 ${step.id} 声明的动作 ${name} 要独占整次运行，只能整步使用（run: tool:${name}），不能在脚本里调用`,
+        );
+      }
+    }
+  }
+}
+
+type ScriptParts = Pick<RunParts, 'dir' | 'stamp' | 'checkFields' | 'program' | 'actions'>;
+
 export function scripts(
   { guard, log }: RunOptions,
-  { dir: dirOf, stamp: markOf, checkFields, program }: Pick<RunParts, 'dir' | 'stamp' | 'checkFields' | 'program'>,
+  { dir: dirOf, stamp: markOf, checkFields, program, actions: rawActions }: ScriptParts,
   cmds: Pick<Commands, 'begin' | 'end' | 'cleanup'>,
 ) {
   const jobs = new Map<string, Job>();
   const files = ({ wi: runId, step, round }: Run) => {
     const base = join(dirOf(runId), 'scripts', `${step}@${round}`);
-    return { launch: `${base}.json`, result: `${base}.result.json` };
+    return { launch: `${base}.json`, result: `${base}.result.json`, calls: `${base}.calls.jsonl` };
   };
 
   function prepare(run: Run, path: string, input: Pick<ScriptInput, 'params' | 'inputs' | 'context' | 'workspace'>, at: VersionMark) {
     const dir = dirOf(run.wi);
-    const { launch, result } = files(run);
+    const { launch, result, calls } = files(run);
     const lane = join(dir, 'lane');
     const last = handoffs(dir).at(-1);
     mkdirSync(join(launch, '..'), { recursive: true });
     rmSync(result, { force: true });
+    rmSync(calls, { force: true });
     const row: Launched = {
       ...nextLog(dir),
       started: new Date().toISOString(),
@@ -122,6 +151,54 @@ export function scripts(
     return result;
   }
 
+  async function invokeAction(run: Run, actionName: string, input: unknown, signal: AbortSignal): Promise<unknown> {
+    if (signal.aborted) {
+      throw new PfError(ERROR_CODES.ErrDaemonConflict, `步骤 ${run.step} 已停止，不再执行动作 ${actionName}`);
+    }
+    const name = typeof actionName === 'string' ? actionName.trim() : '';
+    if (!name) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'call 需要非空动作名');
+    const spec = laneHeader(run.lane).steps.find(({ id }) => id === run.step);
+    if (!spec?.actions?.includes(name)) {
+      throw new PfError(ERROR_CODES.ErrDaemonForbidden, `步骤 ${run.step} 没有在 actions 里声明动作 ${name}`);
+    }
+    const raw = name === 'script' ? undefined : rawActions?.[name];
+    const registered = name === 'script' ? undefined : guard.action(name);
+    const target = raw ?? (isInlineExecutable(registered) ? registered : undefined);
+    if (!target) {
+      throw new PfError(ERROR_CODES.ErrDaemonConflict, `当前业务没有提供动作 ${name}`);
+    }
+    if (target.alone) {
+      throw new PfError(
+        ERROR_CODES.ErrDaemonConflict,
+        `动作 ${name} 要独占整次运行，只能整步使用（run: tool:${name}），不能在脚本里调用`,
+      );
+    }
+    const started = new Date().toISOString();
+    const { calls } = files(run);
+    try {
+      const result = target.mode === 'inline'
+        ? await target.run({ run, step: run.step, input, stopped: [], prepared: undefined, signal })
+        : await target.run({ run, step: run.step, input, stopped: [], signal });
+      append(calls, {
+        action: name,
+        ...(input !== undefined && { input }),
+        ...(result !== undefined && { result }),
+        started,
+        ended: new Date().toISOString(),
+      });
+      return result;
+    } catch (error) {
+      append(calls, {
+        action: name,
+        ...(input !== undefined && { input }),
+        error: error instanceof PfError ? error.detail : errorText(error),
+        started,
+        ended: new Date().toISOString(),
+      });
+      throw error;
+    }
+  }
+
   async function handleRequest(run: Run, owner: string, message: ScriptRequest, signal: AbortSignal): Promise<unknown> {
     if (message.op === 'record.begin') {
       const { id: _id, op: _op, ...beginInput } = message;
@@ -133,19 +210,32 @@ export function scripts(
     if (message.op === 'records') {
       return evidence(dirOf(run.wi));
     }
+    if (message.op === 'call') {
+      return invokeAction(run, message.action, message.input, signal);
+    }
     if (message.op === 'stamp') {
       return await markOf?.(run) ?? {};
     }
     throw new Error('Unknown script request');
   }
 
-  function attachChannel(child: ChildProcess, run: Run, owner: string, signal: AbortSignal) {
+  function attachChannel(
+    child: ChildProcess,
+    run: Run,
+    owner: string,
+    signal: AbortSignal,
+    inflight: Set<Promise<unknown>>,
+  ) {
     child.on('message', (raw: unknown) => {
       const message = raw as ScriptRequest;
-      void handleRequest(run, owner, message, signal).then(
+      const task = handleRequest(run, owner, message, signal).then(
         value => sendMessage(child, { id: message.id, ok: true, value }),
         error => sendMessage(child, { id: message.id, ok: false, error: error instanceof PfError ? error.detail : errorText(error) }),
       );
+      if (message.op === 'call') {
+        inflight.add(task);
+        void task.finally(() => inflight.delete(task));
+      }
     });
   }
 
@@ -179,6 +269,7 @@ export function scripts(
         }
         const params = { ...header.params, ...stepSettings?.params };
         const spec = header.steps.find(({ id }) => id === step);
+        checkStepActions(spec ? [spec] : [], guard.actions());
         const resolved = resolveInputs(inputFacts(guard, now, dirOf(runId)), spec, params);
         const payload = { ...input, params, ...(resolved && { inputs: resolved }), workspace };
         const result = prepare({ ...now, step, round: now.round + 1 }, script, payload, at);
@@ -207,6 +298,7 @@ export function scripts(
     if (left <= 0) stopJob(job, 'step.overtime');
     const owner = `script:${runId}:${step}:${round}`;
     const ipcAbort = new AbortController();
+    const inflight = new Set<Promise<unknown>>();
     let end = '';
     if (!existsSync(job.result)) {
       let child: ReturnType<typeof spawnGrouped> | undefined;
@@ -225,7 +317,7 @@ export function scripts(
           if (procStart) launched.start = procStart;
           write(launch, Buffer.from(JSON.stringify(launched)), 0o644);
         }
-        attachChannel(child.child, run, owner, ipcAbort.signal);
+        attachChannel(child.child, run, owner, ipcAbort.signal, inflight);
         job.kill = () => {
           ipcAbort.abort();
           child!.stop();
@@ -241,6 +333,7 @@ export function scripts(
         end = errorText(error);
       } finally {
         ipcAbort.abort();
+        while (inflight.size) await Promise.allSettled([...inflight]);
         cmds.cleanup(owner);
       }
       claim(job.result, { cause: 'no_result', text: end });
@@ -290,17 +383,20 @@ export function scripts(
     const at: VersionMark = endMark ?? startMark ?? {};
     const hash = createHash('sha256');
     let tail = Buffer.alloc(0);
+    let totalBytes = 0;
     if (existsSync(join(dir, log))) {
       for await (const chunk of createReadStream(join(dir, log))) {
         hash.update(chunk);
-        tail = Buffer.concat([tail, chunk]).subarray(-tailBytes);
+        totalBytes += chunk.length;
+        tail = Buffer.concat([tail, chunk]).subarray(-SCRIPT_LOG_TAIL_BYTES);
       }
     }
-    const output = tail.toString().replace(/^\uFFFD+/, '').trimEnd().split('\n').slice(-tailLines).join('\n');
+    const { output } = formatLogTail(tail, totalBytes > SCRIPT_LOG_TAIL_BYTES);
     const end: ScriptEnd = { status, exit: status === 'done' ? 0 : 1, text, fields, log, output };
     const stepEvidence: Evidence = {
       id, log, cwd: dir, argv: [script], label: step, ...stamp(run, at), started,
-      ended: statSync(result).mtime.toISOString(), exit: end.exit, passed: end.exit === 0, sha256: hash.digest('hex'),
+      ended: statSync(result).mtime.toISOString(), exit: end.exit, passed: end.exit === 0,
+      synthetic: true, sha256: hash.digest('hex'),
     };
     upsertStepEvidence(dir, stepEvidence);
     const body = status === 'fail' && output ? `${text}\n\n日志 ${log} 的最后几行：\n\n${output}` : text;

@@ -79,6 +79,45 @@ export function mintStepToken(tokens: Pick<TokenRegistry, 'mint'>, input: {
     spawnN: input.spawnN, project: input.project });
 }
 
+export function stepDispatch(
+  tokens: TokenRegistry,
+  cell: () => HubEngine,
+  env: Readonly<Record<string, string | undefined>>,
+  opts: { cell: string; daemonID: string; workspaces(): string[]; run(wi: string): { seq: number; project: string } },
+) {
+  return (wi: string, step: string) => {
+    const { cfg, core, live } = cell();
+    const { seq, project } = opts.run(wi);
+    const token = mintStepToken(tokens, { cell: opts.cell, wi, step, spawnN: seq, project });
+    const window = cfg.supervision.toolWindowMs;
+    const stepAgent = {
+      harnessRoot: cfg.harnessRoot || cfg.dataDir,
+      operatorAgentDir: cfg.operatorAgentDir,
+      operatorAgentDirExplicit: cfg.operatorAgentDirExplicit,
+    };
+    return {
+      language: live.getAgentLanguage(), stepAgent, stationPath: env.PATH, commandPath: core.commandPath,
+      env: {
+        PF_DAEMON_ID: opts.daemonID, PF_DAEMON_SOCKET: cfg.socketPath, PF_STEP_TOKEN: token,
+        PF_STATION_WORKSPACES: JSON.stringify(opts.workspaces()),
+        ...(env.POLYFORGE_CONFIG_DIR && { POLYFORGE_CONFIG_DIR: env.POLYFORGE_CONFIG_DIR }),
+        ...(window > 0 && { PF_TOOL_WINDOW_MS: String(window) }),
+      },
+      bind: (id: string) => tokens.bindSession(token, id), revoke: () => tokens.revoke(token),
+    };
+  };
+}
+
+export function butlerPass(tokens: TokenRegistry, cell: string, project: string, socketPath: string) {
+  return (wi: string, generation: number) => {
+    const token = tokens.mint({ kind: 'butler', cell, project, wi, step: '', spawnN: generation, round: 0 });
+    return {
+      env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: socketPath },
+      bind: (id: string) => tokens.bindSession(token, id), revoke: () => tokens.revoke(token),
+    };
+  };
+}
+
 export function taskCandidates(project: string, defaultModels: readonly string[] | undefined): string[] {
   const list = (defaultModels ?? []).filter(candidate => {
     const pick = candidatePicks(candidate);
@@ -119,8 +158,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;
   let headers: LaneHeader[] = [];
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
-  const claims = laneClaims({ root, hub: client, machineID: machine, workspace, contentFactsOf,
-    lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '', c.live.getDefaultModels()) });
+  const claims = laneClaims({ root, hub: client, machineID: machine, workspace, contentFactsOf, lanes, actions: () => guard.actionMeta(),
+    settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '', c.live.getDefaultModels()) });
   const guard: Guard = new Guard({ root, hub, slots, bus, log,
     capsule: { remoteBase: cfg.gitRemoteBase, sessionID: claims.sessionID, log,
       history: id => sessions.store.history(id, Infinity).messages,
@@ -246,16 +285,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     waitsFor: station.waitsFor, stopStarted: station.stopStarted,
     stepServices: productionSteps({ root, guard, hub: client, message: (id, project) => mailbox.ownerMessage({ hub, project }, id) }),
     questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
-    dispatch(wi, step) {
-      const token = mintStepToken(tokens, { cell: hub, wi, step, spawnN: guard.get(wi).seq, project: guard.get(wi).lane.project });
-      const window = cfg.supervision.toolWindowMs;
-      return { language: c.live.getAgentLanguage(), stepAgent, stationPath: opts.env.PATH, commandPath: c.core.commandPath,
-        env: { PF_DAEMON_ID: machine, PF_DAEMON_SOCKET: cfg.socketPath, PF_STEP_TOKEN: token,
-        PF_STATION_WORKSPACES: JSON.stringify(registeredWorkspacePaths(file)),
-        ...(opts.env.POLYFORGE_CONFIG_DIR && { POLYFORGE_CONFIG_DIR: opts.env.POLYFORGE_CONFIG_DIR }),
-        ...(window > 0 && { PF_TOOL_WINDOW_MS: String(window) }) },
-        bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
-    },
+    dispatch: stepDispatch(tokens, () => c, opts.env, {
+      cell: hub, daemonID: machine, workspaces: () => registeredWorkspacePaths(file),
+      run: wi => ({ seq: guard.get(wi).seq, project: guard.get(wi).lane.project }),
+    }),
     candidate: namedCandidate,
     attrs: async (wi, patch, previous) => {
       for (const [key, value] of Object.entries(patch)) await client.writeAttrs(wi, { key, value, if: previous });

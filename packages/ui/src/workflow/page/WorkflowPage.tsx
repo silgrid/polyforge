@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead } from '@polyforge/contract';
 import { connectionLost, failedText, isLaneBuiltin, partitionLibrary, pickLibraryItem, shareAuthor, useNarrow, usePhone, useReadAgain, useShares } from '@polyforge/ui/kit/browser';
 import { Button, ConfirmActionDialog, EmptyState, ErrorDetail, LibraryList, ShareScopeTabs, shareSearchIcon, SharedPage, useConfirmAction, useInstalledFold, useScope, useShareTab, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
-import { pendingSave } from '../index.ts';
+import { pendingSave, workflowHasScripts } from '../index.ts';
 import { improvementPrompt, trialPrompt } from './lane-analysis-client.ts';
 import { LaneAnalysisDialog } from './workflow-analysis.tsx';
 import { readAgent } from './workflow-agent.tsx';
@@ -330,6 +330,9 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                 setInstalledFolded(false);
                 selectWorkflow(id);
               }}
+              installNotice={content => workflowHasScripts(content.files)
+                ? '里面的脚本会以你的身份在这台主机上运行。'
+                : undefined}
               renderContent={content => <WorkflowSharePreview files={content.files} settings={settings} />} />
               : listLoading ? <p role="status" className="wf-muted">正在读取工作流…</p>
               : <div data-folded={folded || undefined} className={`wf-layout${selectedEntry && !browsing ? ' has-selection' : ''}`}>

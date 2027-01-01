@@ -3,8 +3,8 @@ import { isRunID, RunsScope, TICKET_LANE_FIELDS } from '@polyforge/contract';
 import { answerJSON, type Identity, type RouteHandler } from '@polyforge/contract/host';
 import { topics } from '@polyforge/events';
 import {
-  butlerPick, directoryButler, directoryExecution, memberMailboxPort, namedCandidate, programOf, quotaWaitOf,
-  runAddressBook, runQuota, sessionStepParts, stepCandidate, ticketOnly, type ToolOptions,
+  butlerPass, butlerPick, directoryButler, directoryExecution, memberMailboxPort, namedCandidate, programOf, quotaWaitOf,
+  runAddressBook, runQuota, sessionStepParts, stepCandidate, stepDispatch, ticketOnly, type ToolOptions,
 } from '@polyforge/execution';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
@@ -25,7 +25,7 @@ const { hub, project } = RunsScope;
 
 export function assembleRuns(services: StationServices, tokens: TokenRegistry, cell: () => HubEngine, { env }: Pick<EngineOptions, 'env'>): RunsCell {
   const { bus, sessions, slots, mailbox, log } = services;
-  const { hostDataDir, workflowsDir, harnessRoot, dataDir, operatorAgentDir, operatorAgentDirExplicit, socketPath, configPath, supervision } = cell().cfg;
+  const { hostDataDir, workflowsDir, socketPath, configPath, supervision } = cell().cfg;
   const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = supervision;
   const root = join(hostDataDir, 'runs'), daemonID = `${hub}:${hostDataDir}`, file = configFile(configPath), live = () => cell().live;
   const programs = { base: env, commandPath: () => cell().core.commandPath, secrets: () => [cell().core.effectiveKey], daemonID };
@@ -62,14 +62,10 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
       if (workspace && services.workspaceState(workspace) !== 'active') throw new PfError('DAEMON-409', '工作空间停用了，启用后再接着跑');
     },
     memberFailed: failure => { bus.publish(topics.run(hub, failure.wi), 'member.failed', failure); },
-    dispatch(wi, step) {
-      const token = tokens.mint({ kind: 'step', cell: hub, project, wi, step, round: 0, spawnN: runs.guard.get(wi).seq });
-      return { language: live().getAgentLanguage(), stationPath: env.PATH, commandPath: cell().core.commandPath,
-        stepAgent: { harnessRoot: harnessRoot || dataDir, operatorAgentDir, operatorAgentDirExplicit },
-        env: { PF_DAEMON_ID: daemonID, PF_DAEMON_SOCKET: socketPath, PF_STEP_TOKEN: token, PF_STATION_WORKSPACES: JSON.stringify(registeredWorkspacePaths(file)),
-          ...(env.POLYFORGE_CONFIG_DIR && { POLYFORGE_CONFIG_DIR: env.POLYFORGE_CONFIG_DIR }), ...(toolWindowMs > 0 && { PF_TOOL_WINDOW_MS: String(toolWindowMs) }) },
-        bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
-    },
+    dispatch: stepDispatch(tokens, cell, env, {
+      cell: hub, daemonID, workspaces: () => registeredWorkspacePaths(file),
+      run: wi => ({ seq: runs.guard.get(wi).seq, project }),
+    }),
     tell: ({ id, from, to, wi, text }) => mailbox.tell(`session:${to}`, { id, from: `session:${from}`, text, workItem: wi }),
     steps: {
       ...sessionStepParts(run => String(run.lane.workspace)),
@@ -82,10 +78,7 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
       agent: (name, key) => boundSettings(name, key).workflows?.[name]?.agent },
     executor: { handbook: runHandbook, threshold: () => services.threshold(), addressBook: wi => runAddressBook(runs.guard, root, wi, '启动智能体'),
       select: (cwd, models = live().getDefaultModels()) => butlerPick(services, cwd, models),
-      pass(wi, generation) {
-        const token = tokens.mint({ kind: 'butler', cell: hub, project, wi, step: '', spawnN: generation, round: 0 });
-        return { env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: socketPath }, bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
-      } },
+      pass: butlerPass(tokens, hub, project, socketPath) },
   });
   const { guard, rows } = runs;
   return { ...runs, quotaOf, tools: runs.life, projects: { rowFor: (_: string, wi: string) => rows.get(wi) },

@@ -1,12 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
+import { scriptOf } from '@polyforge/contract';
 import { scriptEnd, type LedgerEntry } from '@polyforge/execution/model';
 import { clockMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { candidateName, candidateText, type SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import type { GoTo } from '@polyforge/ui/session/pane';
 import type { WorkLabels } from './ButlerAsk.tsx';
 import { stateText, stepWord, type RunStepState, type RunStepView } from './run-steps.ts';
+import type { RunTarget } from './run-client.ts';
 import type { RenderStep } from './RunView.tsx';
+import { ScriptProgressView } from './ScriptProgressView.tsx';
 import { stepTool, toolLines } from './step-tool.ts';
 import './run-pane.css';
 import './run-view.css';
@@ -16,8 +19,9 @@ const stateTone: Partial<Record<RunStepState, string>> = { running: 'green', don
 
 export type StepFlyoutProps = {
   step: RunStepView;
-  run: string;
+  spec: { run: string; script?: string };
   ledger: readonly LedgerEntry[];
+  runTarget?: RunTarget;
   waiting?: boolean;
   labels: WorkLabels;
   catalogs?: SettingsHarnessCatalogs;
@@ -29,7 +33,21 @@ export type StepFlyoutProps = {
   onClose: () => void;
 };
 
-export function StepFlyout({ step, run, ledger, waiting = false, labels, catalogs, settings, renderStep, anchor, phone, opener, onClose }: StepFlyoutProps) {
+export function StepFlyout({
+  step,
+  spec,
+  ledger,
+  runTarget,
+  waiting = false,
+  labels,
+  catalogs,
+  settings,
+  renderStep,
+  anchor,
+  phone,
+  opener,
+  onClose,
+}: StepFlyoutProps) {
   const box = useRef<HTMLDialogElement>(null);
   const latest = useRef(opener);
   useLayoutEffect(() => { latest.current = opener; });
@@ -63,10 +81,12 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
   useEffect(() => () => { if (closing.current) latest.current()?.focus({ preventScroll: true }); }, []);
 
   const name = labels.stepLabel(step.id);
-  const session = run === 'session' || Boolean(step.woken);
+  const session = spec.run === 'session' || Boolean(step.woken);
+  const isScript = !session && Boolean(scriptOf(spec));
   const idle = step.startedAt === undefined;
   const tool = session ? undefined : stepTool(ledger, step.id);
   const script = scriptEnd(tool);
+  const scriptRunning = isScript && !idle && !tool;
   const started = !idle || step.round > 1;
   const rounds: { round: number; turn?: number }[] = started && step.sessions.at(-1)?.round !== step.round ? [...step.sessions, { round: step.round }] : step.sessions;
   const [picked, setPicked] = useState<{ step: string; round: number; goTo: GoTo }>();
@@ -110,12 +130,14 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
       : <div className="step-flyout-note" tabIndex={0} role="region" aria-label={session ? `${name}的会话` : `${name}的结果`}>
         {session ? <p className="step-flyout-none">{nothing}</p>
           : idle ? <p className="step-flyout-none">{step.state === 'skipped' ? '这一步跳过了，没有结果。' : '这一步还没开始，没有结果。'}</p>
-          : <><p className="step-flyout-who">{run === 'tool:script' ? '脚本' : '程序'}</p>
-            {toolLines(tool).map((row, index) => <p key={index}>{row.repo && <b>{row.repo}</b>} {row.text}
+          : <><p className="step-flyout-who">{isScript ? '脚本' : '程序'}</p>
+            {!(scriptRunning && runTarget) && toolLines(tool).map((row, index) => <p key={index}>{row.repo && <b>{row.repo}</b>} {row.text}
               {row.commit && <> <code>{row.commit.slice(0, 7)}</code></>}
               {row.link && <> <a href={row.link} target="_blank" rel="noreferrer">{row.link}</a></>}</p>)}
             {script && !tool?.cause && <p className="step-flyout-text">{script.text}</p>}
             {script && Object.entries(script.fields).map(([key, value]) => <p key={key}><code>{key}</code> {value}</p>)}
+            {isScript && runTarget && !past && step.turn !== undefined
+              && <ScriptProgressView target={runTarget} step={step.id} turn={step.turn} running={scriptRunning} />}
             {script?.output && <><p className="step-flyout-who">日志 {script.log} 的最后几行</p><pre>{script.output}</pre></>}</>}
       </div>}
   </dialog>;

@@ -162,6 +162,9 @@ test('phone: publish, install, rename on conflict, and withdraw across agents, s
   await expectHeadAligned(page);
   await expectFitsScreen(page);
   await page.getByRole('button', { name: '安装', exact: true }).tap();
+  await expect(dialog(page)).toContainText('里面的脚本会以你的身份在这台主机上运行');
+  await expectFitsScreen(page);
+  await dialog(page).getByRole('button', { name: '安装', exact: true }).tap();
   await expect(page.getByRole('button', { name: '去本机查看', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '去本机查看', exact: true }).tap();
   await expect(page.getByRole('heading', { level: 1, name: 'team-wf' })).toBeVisible();

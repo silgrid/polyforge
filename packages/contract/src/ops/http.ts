@@ -61,6 +61,7 @@ export const pageRuns = {
   start: op('http', 'POST /api/polyforge/workflow-runs', login),
   stop: op('http', 'POST /api/polyforge/workflow-runs/{id}/stop', login),
   goOn: op('http', 'POST /api/polyforge/workflow-runs/{id}/continue', login),
+  script: op('http', 'GET /api/polyforge/runs/{wi}/script', login),
 };
 export const pageHostUpdate = {
   candidate: op('http', 'GET /api/host/update/candidate', login),

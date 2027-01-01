@@ -115,10 +115,42 @@ export function WithdrawShareDialog({ name, rows, onWithdraw, onClose }: {
   </Dialog>;
 }
 
-export function RenameInstallDialog({ kind, row, taken, initialError, onInstall, onClose }: {
+export function InstallConfirmDialog({ kind, row, notice, onInstall, onClose }: {
+  kind: ShareKind;
+  row: ShareRow;
+  notice: string;
+  onInstall: () => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const action = useAction();
+
+  function submit() {
+    void action.run(async () => {
+      const done = await onInstall();
+      if (done) toast(`已安装「${row.name}」，可点「去本机查看」。`);
+      onClose();
+    });
+  }
+
+  return <Dialog size="small" title={`安装「${row.name}」？`}
+    onClose={() => { if (!action.busy) onClose(); }}
+    footer={<>
+      <Button disabled={action.busy} onClick={onClose}>取消</Button>
+      <Button kind="primary" busy={action.busy} onClick={submit}>安装</Button>
+    </>}>
+    <div className="share-dialog-stack">
+      <p>将从 <strong>{row.hub}</strong> 安装 {row.user_name} 公开的{shareKindLabels[kind]}（版本 {row.version}）。</p>
+      <p className="share-dialog-warning">{notice}</p>
+      {action.error && <ErrorDetail className="desktop-form-error" detail={action.detail}>{action.error}</ErrorDetail>}
+    </div>
+  </Dialog>;
+}
+
+export function RenameInstallDialog({ kind, row, taken, notice, initialError, onInstall, onClose }: {
   kind: ShareKind;
   row: ShareRow;
   taken: ReadonlySet<string>;
+  notice?: string;
   initialError?: string;
   onInstall: (as: string) => Promise<void>;
   onClose: () => void;
@@ -151,6 +183,7 @@ export function RenameInstallDialog({ kind, row, taken, initialError, onInstall,
       <p>本机已经有{conflictTarget}的{shareKindLabels[kind]}。给装来的换一个，原本那份不受影响。</p>
       {kind === 'skill' && <p className="share-dialog-muted">名字保持为「{row.name}」。两个的「什么时候用」一样时，AI 可能用其中任一个。</p>}
       {kind === 'automation' && <p className="share-dialog-muted">名称保持为「{row.name}」，装来后默认停用。</p>}
+      {notice && <p className="share-dialog-warning">{notice}</p>}
       <Field label={inputLabel} error={problem || undefined}>
         <input aria-label={inputLabel} className="pf-inline-input" autoComplete="off" data-autofocus=""
           value={value} disabled={action.busy} aria-invalid={Boolean(problem) || undefined}

@@ -46,6 +46,25 @@ const sharedWorkflow = {
   shared_at: '2026-12-30T10:00:00Z',
   content: { files: makeFiles('docs-review', '文档校对流程', '检查链接和措辞。') },
 };
+const sessionOnlyDefs = [
+  { id: 'build', run: 'session', brief: 'steps/build.md', budget: '30m' },
+];
+const makePlainFiles = (lane: string, summary: string, body: string) => ({
+  'LANE.md': `---\nformat: 1\nlane: ${JSON.stringify(lane)}\nsummary: ${JSON.stringify(summary)}\nsteps: ${JSON.stringify(sessionOnlyDefs)}\n---\n${body}\n`,
+  'steps/build.md': `构建说明：${body}`,
+});
+const plainWorkflow = {
+  hub: 'team',
+  kind: 'workflow',
+  user_id: 'usr_xiaoman',
+  user_name: '小满',
+  item: 'plain-review',
+  name: 'plain-review',
+  note: '纯会话校对流程',
+  version: '20261230.1',
+  shared_at: '2026-12-30T10:00:00Z',
+  content: { files: makePlainFiles('plain-review', '纯会话校对流程', '只靠会话校对文档。') },
+};
 const conflictWorkflow = {
   hub: 'partner',
   kind: 'workflow',
@@ -69,7 +88,7 @@ async function openWorkflows(page: Page, reset: Record<string, unknown>) {
 test('workflow: publish, block overwrite, install, rename on conflict, clone/new editable, and withdraw', async ({ page }) => {
   await openWorkflows(page, {
     lanes: [localLane],
-    shares: { hubs: [{ hub: 'team' }, { hub: 'partner' }], rows: [sharedWorkflow, conflictWorkflow] },
+    shares: { hubs: [{ hub: 'team' }, { hub: 'partner' }], rows: [sharedWorkflow, plainWorkflow, conflictWorkflow] },
   });
 
   await expect(main(page).locator('.wf-head .wf-count')).toHaveCount(0);
@@ -125,9 +144,19 @@ test('workflow: publish, block overwrite, install, rename on conflict, clone/new
   await expect(main(page)).toContainText('文档校对流程');
   await expect(main(page)).toContainText('steps/build.md');
   await main(page).getByRole('button', { name: '安装', exact: true }).click();
+  await expect(dialog(page)).toContainText('里面的脚本会以你的身份在这台主机上运行');
+  await dialog(page).getByRole('button', { name: '安装', exact: true }).click();
+  await expect(dialog(page)).toHaveCount(0);
+
+  await hubNav.getByRole('button', { name: /^plain-review/ }).click();
+  await expect(main(page)).toContainText('纯会话校对流程');
+  await main(page).getByRole('button', { name: '安装', exact: true }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(main(page).getByRole('button', { name: '去本机查看', exact: true })).toBeVisible();
 
   await hubNav.getByRole('button', { name: /^release-check/ }).last().click();
   await main(page).getByRole('button', { name: '安装', exact: true }).click();
+  await expect(dialog(page)).toContainText('里面的脚本会以你的身份在这台主机上运行');
   const input = dialog(page).getByRole('textbox', { name: '安装后的名字' });
   await input.fill('');
   await expect(dialog(page).getByRole('button', { name: '安装', exact: true })).toBeDisabled();
