@@ -40,6 +40,7 @@ export type CoreLaneStep = {
   budget?: string;
   interrupt?: 'never';
   inputs?: Record<string, string>;
+  actions?: string[];
   owes?: LaneOwe[];
   fields?: Record<string, LaneFieldRule>;
   access?: { files?: string; network?: string; deny?: string[] };

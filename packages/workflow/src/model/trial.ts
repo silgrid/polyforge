@@ -38,7 +38,7 @@ function readSays(step: LaneStep, value: unknown, extra: TrialFlags): TrialSays 
   const script = scriptOf(step) !== undefined;
   const fail = (what: string) => new TrialError(`${step.id} ${what}`, step.id);
   const flagKeys = extra[step.run] ?? [];
-  const baseKeys = session ? ['handoff', 'red', 'missing', 'status'] : script ? ['handoff', 'status'] : ['status'];
+  const baseKeys = session || script ? ['handoff', 'red', 'missing', 'status'] : ['status'];
   const keys = [...flagKeys, ...baseKeys];
   if (!record(value)) throw fail(`要写成 {${step.id}: {…}}；可用的：${keys.join('、')}`);
   const unknown = Object.keys(value).find(key => !keys.includes(key));

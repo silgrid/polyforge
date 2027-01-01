@@ -158,8 +158,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;
   let headers: LaneHeader[] = [];
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
-  const claims = laneClaims({ root, hub: client, machineID: machine, workspace, contentFactsOf,
-    lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '', c.live.getDefaultModels()) });
+  const claims = laneClaims({ root, hub: client, machineID: machine, workspace, contentFactsOf, lanes, actions: () => guard.actionMeta(),
+    settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '', c.live.getDefaultModels()) });
   const guard: Guard = new Guard({ root, hub, slots, bus, log,
     capsule: { remoteBase: cfg.gitRemoteBase, sessionID: claims.sessionID, log,
       history: id => sessions.store.history(id, Infinity).messages,

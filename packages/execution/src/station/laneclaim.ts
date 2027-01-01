@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import type { LaneHeader, LanePin } from '@polyforge/contract';
+import { TICKET_ACTIONS, type LaneActionMeta, type LaneHeader, type LanePin } from '@polyforge/contract';
 import { ERROR_CODES, type api } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import { asPfError, PfError, writeAsync } from '@polyforge/kernel';
 import type { freezeSettings } from '@polyforge/workspace';
-import { LaneError } from '@polyforge/workflow/host';
+import { checkStepActions, LaneError } from '@polyforge/workflow/host';
 import { placeCapsule } from '../guard/index.ts';
 import { adoption } from './adopt.ts';
 
@@ -26,6 +26,7 @@ export interface LaneClaimOptions {
   lanes: Lanes;
   contentFactsOf(content: string): api.ContentFacts;
   settings(item: api.WorkItem): Settings | Promise<Settings>;
+  actions?(): Readonly<Record<string, LaneActionMeta>>;
   repos?(item: api.WorkItem, claim: api.SessionClaim, signal?: AbortSignal): ClaimRepo[] | Promise<ClaimRepo[]>;
 }
 interface Intent {
@@ -91,6 +92,7 @@ export function laneClaims(options: LaneClaimOptions) {
       throw missingLane();
     });
     const { header, pin, versionLabel } = await kept(item.id, requested) ?? await readLane();
+    checkStepActions(header.steps, options.actions?.() ?? TICKET_ACTIONS);
     if (!adopted && header.acceptance !== 'none') {
       const facts = options.contentFactsOf(item.content ?? '');
       const issue = !facts.acceptance ? 'missing acceptance' : !facts.analysis ? 'missing analysis' : '';

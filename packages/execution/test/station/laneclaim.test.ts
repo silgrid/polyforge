@@ -224,3 +224,40 @@ test('adoption stages the pinned handoff and both carriers only for a new matchi
   assert.deepEqual(adopted.repos, [{ name: 'src', source: src, target: 'main', adopt: head, wip }]);
   assert.equal(adopted.content, '');
 });
+
+test('lanes whose script declares an exclusive or unprovided action are refused before claiming at AIHub', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'claim-actions-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let sessionClaims = 0;
+  for (const [label, action, pattern] of [
+    ['exclusive', 'merge', /merge.*独占/],
+    ['unprovided', 'notify', /notify.*没有提供/],
+  ] as const) {
+    const badHeader: LaneHeader = {
+      lane: 'demo',
+      format: 1,
+      summary: 'bad script action',
+      steps: [{ id: 'send', run: 'scripts/send.ts', budget: '5m', actions: [action] }],
+    };
+    const opts = options(root, {
+      async getWorkItem() { return item; },
+      async getWorkItemRaw() { return Buffer.from(JSON.stringify(item)); },
+      async sessionClaim() {
+        sessionClaims++;
+        assert.fail(`must not claim for ${label} script action`);
+      },
+    });
+    const claims = laneClaims({
+      ...opts,
+      lanes: {
+        read: async () => ({ header: badHeader, pin }),
+        snapshot: async () => ({ header: badHeader, pin }),
+        frozen: async () => ({ header: badHeader, pin }),
+      },
+    });
+    await assert.rejects(claims.submit(item.id), pattern, `submit ${label}`);
+    await assert.rejects(claims.claim(item.id), pattern, `claim ${label}`);
+    assert.equal(sessionClaims, 0, label);
+    assert.deepEqual(claims.pending(), [], label);
+  }
+});

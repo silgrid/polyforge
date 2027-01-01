@@ -47,7 +47,8 @@ confirms. The review checks the lane's `fits`.
 | `interrupt` | no | Only on a script step, and only `never`: a host update waits for the script to finish, at most its `budget`. Without it the update stops the script. |
 | `metric` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). Summary column the step's rounds fill: `review`, `fixup` or `verification`. A `review` step's handoff `verdict` must be `merge`, `fixup` or `redo`; other steps' `verdict` is unrestricted. |
 | `back` | no | List of existing step IDs. Draw return arrows and advise the butler; **not** a guard constraint. |
-| `inputs` | no | Declared step inputs (`param:<name>`, `handoff:<step>.<field>` or `file:<path>`, with optional trailing `?`), resolved when preparing the dispatch and recorded on the round; parameter changes after preparation take effect on the next round. |
+| `inputs` | no | Declared step inputs (`param:<name>`, `handoff:<step>.<field>` or `file:<path>`, with optional trailing `?`), resolved when preparing the dispatch and recorded on the round (`handoff:` reads the step's latest round only when it ended `done`, regardless of version; `file:` resolves to an absolute path and checks existence); parameter changes after preparation take effect on the next round. Missing required inputs refuse the dispatch; saving and validation check that referenced parameters, steps and owed handoff fields exist, naming the line number. |
+| `actions` | no | Only on a script step: list of registered non-exclusive action names the script may invoke with `call(action, input)`. Checked before running (refusing unprovided or `alone: true` actions) and again on each call. |
 | `owes` | no | List of required files, evidence labels or handoff fields; see [Checking a result](#checking-a-result). |
 | `fields` | no | Rules per handoff header field, e.g. `{verdict: {in: [merge, redo], pass: [merge]}}`: `in` lists accepted values at handoff, `pass` lists values that satisfy `--done` and pre-merge checks (`pf run check` checks presence only). A step with `metric: review` keeps `verdict` restricted to `merge`, `fixup` and `redo`. |
 | `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. For Claude Code and Codex `network: off` turns their web tools off; a command still reaches the network. |
@@ -72,48 +73,69 @@ the step's result:
 | Received | Meaning |
 | --- | --- |
 | `params` | The workflow's parameters, every value a string. |
+| `inputs` | Resolved values declared in `inputs` (`param:`, `handoff:`, `file:` absolute path); optional missing entries are absent (`undefined`). |
 | `dir`, `workspace` | This run's directory, which is also the working directory, and the workspace's directory. |
 | `last` | The previous handoff, `{ step, status, text, fields }`; absent when there is none. |
 | `context` | What the butler added to this dispatch with `--context`; absent when nothing. |
 | `run(program, args, { cwd })` | Runs a program without a shell and resolves to its output; a nonzero exit throws. |
+| `record(label, argv, options)` | Runs one command through the host's command channel, writes its own log and evidence row stamped at the version when it ran, respects `heavy`/`exclusive` slots, and resolves to `{ id, exit, log }`; a nonzero exit does not throw. |
+| `records()` | Reads all evidence rows recorded so far in this run across steps and rounds. |
+| `call(action, input)` | Invokes a business action declared in this step's `actions` and registered on the engine's action table (non-exclusive only); logs `{ action, input, result/error, started, ended }` in `scripts/<step>@<round>.calls.jsonl` (not in `ledger.jsonl` or `evidence.jsonl`) and resolves to the JSON result. |
 | `log(...)` | Writes to the step's log, as `console.log` does. |
 
 It returns `{ status, text, fields }`: `status` is `done`, `fail` or `ask`,
 `text` a nonempty string, and `fields`, which may be left out, one-line values
-that become the handoff's header fields. A script that throws, or returns
-anything else, has failed.
+that become the handoff's header fields. Failures distinguish three outcomes:
+business failure (`status: 'fail'` without `cause`, details in `fields`),
+execution failure (`cause`: `script_error`, `step.overtime`, `stopped`, or
+`no_result`), and human decision (`status: 'ask'`). When a script returns
+`done`, the host immediately checks every entry in its `owes` (and checks again
+when settling after a restart); any missing file, missing/non-passing handoff
+field or missing/failing round evidence flips the handoff to `fail` naming what
+is missing.
 
-The host writes the result as the step's handoff and as one row of evidence,
-labelled with the step's id: exit 0 for `done`, 1 for `fail` and `ask`. The
-handoff is checked as a session's is. So `owes` and `done` name a script step's
-`handoff` fields and `{evidence: <step id>}` as they name a session's. A script
-that runs past its `budget`, counted from the record of its start, is stopped,
-or exits without a result is handed off as `fail` with the reason and the last
-lines of its log; what it returns after that does not count. One the host's own
-restart cut short has no handoff and no evidence, unless its result was already
-whole: then the host records it when it is back and does not run the script
-again. Only what the step's latest round brought counts.
+The host writes the result as the step's handoff and as one host-synthesized
+row of evidence marked `synthetic: true` and labelled with the step's id: exit
+0 for `done`, 1 for `fail` and `ask`, stamped at the script's end version (or
+start version if unavailable). Existing `{evidence: <step id>}` entries in
+`owes` and `done` still match this row. Each `record()` call writes a real
+command evidence row stamped when that command ran. In ticket lanes, pre-merge
+and completion commit verification counts only real command evidence (from
+`record()` or `pf step run`) and session `done` handoffs — never `synthetic:
+true` script rows or script handoffs. A script that runs past its `budget`,
+counted from the record of its start, is stopped, or exits without a result is
+handed off as `fail` with `cause`, the reason and the last lines of its log;
+what it returns after that does not count. Its process group id is stored in
+the round's launch file so a host restart stops the whole group before
+re-dispatching, and a script process whose host IPC channel disconnects stops
+its own process group as well. One the host's own restart cut short has no
+handoff and no host-synthesized step row (already-completed `record()` command
+rows remain in `evidence.jsonl`), unless its result was already whole: then the
+host rechecks `owes`, records it when it is back and does not run the script
+again.
+Only what the step's latest round brought counts.
 
 The butler starts a script or a registered background `tool:<name>` action with `pf agent start --role step`, as it starts a session,
 without `--model`; it takes one of the host's running slots, and its end wakes
 the butler as `tool.done` with `tool` naming the action (for scripts, `tool: script` and the `result`). While it runs
 no other step can be dispatched; non-exclusive actions leave awake steps running and letters wake the others, whereas exclusive actions (`alone: true`) stop awake steps and hold host upgrades. Ticket inline actions (`sync`, `publish`, `merge`) return directly and do not wake the butler again. A run in flight that uses a newly registered `run: tool:<name>` action or a script step cannot roll back to an older host version that does not recognize it — finish or stop the run before rolling back (runs using only session steps, `sync`/`publish`/`merge`, or `fields` can roll back directly). The script's environment is a session step's without any
-token.
+token, and `pf` refuses calls that carry `PF_WI_ID` and `PF_DAEMON_ID` without
+`PF_STEP_TOKEN` (`DAEMON-403`).
 
 With a script step in the lane, every text file under `scripts/` is part of the
 lane: it is saved, versioned and frozen with it. A script imports only `.ts`
 files under `scripts/`, with the extension written out, and Node's own modules
 under their `node:` names; it calls anything else the project has installed with
-`run`. Node only removes the types: import a type with `import type`, and use no
+`run` or `record`. Node only removes the types: import a type with `import type`, and use no
 `enum`. Saving and `pf workflows validate` only look for the file that `run`
 names; an import Node cannot load fails when its step runs.
 
 A script may be stopped halfway and run again, so write it to be repeatable. Do
-not call `pf` in it, not to file tickets, not to send letters: nothing stops
-such a call and nothing promises what it does. Return what the script found, and
-the butler acts on it. A script's `done` counts as proof that the commits it ran
-on are verified, as a session's does, so do not put one that only sends word
-between a code change and its verification.
+not call `pf` in it: `pf` refuses calls without `PF_STEP_TOKEN`; use `record`
+for commands, `call` for business actions, and return what the script found so
+the butler acts on it. A script returning `done` without `record` does not
+count as commit verification proof before a merge; a script that verifies code
+must run its checks through `record` on the final commit.
 
 ### Body
 
@@ -486,8 +508,10 @@ merged, it checks by the rules of [completing a run](#completing-a-run):
 
 1. Each entry of the lane's `done` that a step before the merge step owes. An
    entry only a later step owes waits for `--done`.
-2. For each repository still to be merged, this ticket has passing evidence or a
-   `done` handoff on its current head. A repository without changes, or whose PR
+2. For each repository still to be merged, this ticket has passing non-synthetic
+   command evidence (from `pf step run` or a script's `record()`) or a session
+   step's `done` handoff on its current head (a script step's `synthetic: true`
+   host row and script handoffs do not count). A repository without changes, or whose PR
    is already merged, is not checked. Skipping the verify step does not lift
    this: a merge commit that sync made has no proof until the owner waives it.
 
@@ -506,9 +530,10 @@ does not waive a head that differs from `--heads`, a lost landing lock, a moved
 target or a failed required check.
 
 `--heads` says which heads to merge: one that is not the current head is refused.
-Without `--heads`, the tool also takes the head of the last evidence record, and
-refuses when that record did not pass, whatever passed before it. With no
-evidence at all it takes the head of the last handoff that ended `done`.
+Without `--heads`, the tool also takes the head of the last non-synthetic
+evidence record, and refuses when that record did not pass, whatever passed
+before it. With no non-synthetic evidence at all it takes the head of the last
+session handoff that ended `done`.
 
 #### After a merge
 
@@ -534,8 +559,9 @@ Every lane gets three checks:
 
 1. No step session or tool is running and no woken step is live.
 2. The work item has a `wrap_report`.
-3. For each repository that was merged, this ticket has passing evidence or a
-   `done` handoff on the head that was merged.
+3. For each repository that was merged, this ticket has passing non-synthetic
+   command evidence or a session step's `done` handoff on the head that was
+   merged.
 
 A lane's `done` adds its own entries. An entry belongs to the steps whose
 `owes` lists it:
@@ -582,7 +608,7 @@ The format is the same; these fields mean something else or refuse the run:
 
 | Field | Without a ticket |
 |---|---|
-| Unregistered `run: tool:*`, `branch`, `hub` with verbs | Refused before anything is created. |
+| Unregistered `run: tool:*`, unprovided or exclusive `actions`, `branch`, `hub` with verbs | Refused before anything is created. |
 | `evidence: plan-fast`, `plan-light`, `plan-full`, in `done` or a step's `owes` | Refused the same way. |
 | `evidence`, any other label | The rows `pf step run --label` records; there are no heads to compare. |
 | `exclusive` | One run of the lane at a time in a workspace. |
@@ -716,8 +742,8 @@ everything it owes is there and passed; a mapping states what differs:
 | --- | --- | --- |
 | `code` | session, `tool:sync` (ticket lanes) | On a session, `true` commits a code change. A sync brings in new commits of the target by default; `true` means it brings in the code to merge, `false` that it brings in nothing. |
 | `handoff` | session, script | Handoff fields to replace, such as `{verdict: redo}`. |
-| `red` | session | Evidence labels that ran and failed. |
-| `missing` | session | Entries of the step's `owes` not delivered, such as `file:artifacts/a.md`. |
+| `red` | session, script | Evidence labels that ran and failed. |
+| `missing` | session, script | Entries of the step's `owes` not delivered, such as `file:artifacts/a.md` or `evidence:plan-light`. |
 | `status` | session, script, tools | `fail`, or `ask` on a session or a script: hands off that way instead of `done`. |
 
 The end of the list means the run completes; a last item `ask` or `fail` means
