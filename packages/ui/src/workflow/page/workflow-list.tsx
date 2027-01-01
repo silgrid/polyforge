@@ -1,7 +1,15 @@
 import type { LaneCopySummary, LaneEntry } from '@polyforge/contract';
-import { isLaneBuiltin, isLaneModified, libraryTags, shareAuthor, type SharesState } from '@polyforge/ui/kit/browser';
+import { isInstalledVersion, isLaneBuiltin, isLaneModified, libraryTags, shareAuthor, type SharesState } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, Field, LibraryTags } from '@polyforge/ui/kit/components';
-import { entryVersion } from './workflow-detail.tsx';
+import { laneVersionName, shortHash } from '../index.ts';
+
+function entryVersion(entry: Pick<LaneEntry, 'builtin' | 'customized' | 'origin' | 'pending' | 'versionLabel' | 'hash'>) {
+  if (entry.builtin) return '官方';
+  if (entry.pending) return '';
+  const label = entry.versionLabel || (entry.hash ? `sha256:${shortHash(entry.hash)}` : '');
+  if (isInstalledVersion(entry.origin, label)) return label;
+  return laneVersionName(entry.customized || Boolean(entry.origin), label);
+}
 
 const copyKindText: Record<LaneCopySummary['kind'], string> = { new: '新建', edit: '编辑副本', clone: '复制一份' };
 
@@ -43,15 +51,21 @@ export function WorkflowEntryRow({ entry, selected, readOnly, shares, resaveBusy
     shareRows: shares.rows,
     statusTags: entry.pending ? [{ label: '待完成保存', tone: 'amber' }] : undefined,
   });
+  const version = entryVersion(entry);
   const stepText = entry.error ? '不可读' : `${entry.header?.steps.length ?? 0} 步`;
-  const summary = entry.header?.summary ? ` · ${entry.header.summary}` : '';
+  const meta = [
+    author ? `${author}公开` : '',
+    version,
+    stepText,
+    entry.header?.summary ?? '',
+  ].filter(Boolean).join(' · ');
   return <div className="wf-item-row">
     <button type="button" className="pf-list-row wf-item" aria-pressed={selected} onClick={() => onSelect(entry.name)}>
       <span className="wf-item-top">
         <strong>{entry.name}</strong>
         <LibraryTags tags={tags} />
       </span>
-      <span className="wf-item-meta">{author ? `${author}公开 · ` : ''}{entryVersion(entry)} · {stepText}{summary}</span>
+      <span className="wf-item-meta">{meta}</span>
       {entry.error && <small className="wf-error">{entry.error}</small>}
     </button>
     {!readOnly && entry.pending && entry.id && <div className="wf-item-side">

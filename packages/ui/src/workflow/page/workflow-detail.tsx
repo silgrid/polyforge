@@ -14,12 +14,6 @@ import type { WorkflowEditorPlace } from './workflow-editor.tsx';
 export type DetailState = { loading: boolean; read?: LaneRead; error?: string };
 export type LaneVersionsState = { loading: boolean; rows: LaneVersionView[]; error?: string };
 
-export function entryVersion(entry: Pick<LaneEntry, 'builtin' | 'customized' | 'origin' | 'versionLabel' | 'hash'>) {
-  if (entry.builtin) return '官方';
-  const label = entry.versionLabel || (entry.hash ? `sha256:${shortHash(entry.hash)}` : '');
-  if (isInstalledVersion(entry.origin, label)) return label;
-  return laneVersionName(entry.customized || Boolean(entry.origin), label);
-}
 function owesText(step: LaneStep) {
   if (!step.owes?.length) return '—'; return step.owes.map(item => typeof item === 'string' ? item
     : 'file' in item ? `file:${item.file}` : 'evidence' in item ? `evidence:${item.evidence}` : `handoff:${item.handoff}`).join('、');
@@ -269,7 +263,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     shareRows,
     statusTags: entry.pending ? [{ label: '待完成保存', tone: 'amber' }] : undefined,
   });
-  const versionTag = official ? undefined : label || undefined;
+  const versionTag = official || entry.pending ? undefined : label || undefined;
   const useActionControl = runs && header && (entry.ticketOnly
     ? <>
       <span className="wf-need-ticket">要有工单才能跑</span>

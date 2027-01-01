@@ -52,10 +52,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       customDev.id = 'wf_2222222222222222';
       customDev.customized = true;
       if (options.customizedDevelop.news) customDev.news = true;
-      if (options.customizedDevelop.pending) {
-        customDev.pending = true;
-        customDev.versionLabel = '待完成保存';
-      }
+      if (options.customizedDevelop.pending) customDev.pending = true;
       lanes.set('develop', customDev);
       if (!versionsMap.has('develop')) {
         versionsMap.set('develop', [{ label: '20261231.1', hash: customDev.hash, savedAt: '2026-12-31T01:00:00Z', current: true }]);
@@ -77,7 +74,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
         local.trial = options.teamTrial;
         local.files['LANE.md'] = `---\nformat: 1\nlane: "team-review"\nsummary: "检查"\nsteps: ${JSON.stringify(teamSteps)}\n---\n正文内容`;
       }
-      if (options.pendingLane) { local.pending = true; local.versionLabel = '待完成保存'; }
+      if (options.pendingLane) local.pending = true;
       lanes.set('team-review', local);
     }
     if (options.bareLane) lanes.set('bare', { name: 'bare', builtin: false, versionLabel: '1', hash: `sha256:${'d'.repeat(64)}`,
@@ -92,13 +89,13 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
   const entryOf = (lane: FakeLane) => lane.error ? { name: lane.name, source: lane.builtin ? 'factory' : 'workspace', version: lane.builtin ? 1 : 0,
     builtin: lane.builtin, error: lane.error } : ({ name: lane.name, source: lane.builtin ? 'factory' : 'workspace', version: lane.builtin ? 1 : 0,
     hash: lane.hash, builtin: lane.builtin, ...(lane.customized ? { customized: true } : {}), ...(lane.news ? { news: true } : {}),
-    versionLabel: lane.versionLabel, header: lane.header,
+    versionLabel: lane.pending ? '待完成保存' : lane.versionLabel, header: lane.header,
     ...(lane.id ? { id: lane.id } : {}), ...(lane.pending ? { pending: true } : {}) });
   const readOf = (lane: FakeLane) => ({ files: lane.files, header: lane.header,
     pin: { source: lane.builtin ? 'factory' : 'workspace', name: lane.name, version: lane.builtin ? 1 : 0, hash: lane.hash },
     hash: lane.hash, builtin: lane.builtin, ...(lane.customized ? { customized: true } : {}), ...(lane.news ? { news: true } : {}),
     ...(lane.trial !== undefined ? { trial: lane.trial } : {}),
-    versionLabel: lane.versionLabel });
+    versionLabel: lane.pending ? lane.hash.replace(/^sha256:/, '').slice(0, 12) : lane.versionLabel });
   const control = { versionsError: false, versionContentError: false };
   let conflictDone = false, discardConflictDone = false, startConflictDone = false;
   let versionsErrorDone = false, versionContentErrorDone = false;
@@ -1412,12 +1409,47 @@ test('未保存 list: continue editing, pending resave, discard conflict and dis
     .toEqual([`/api/lanes/copies/${fresh.id}`, `/api/lanes/copies/${broken.id}`]);
 });
 
+test('discard dialog shares busy state and error between discard and resave', async ({ page }) => {
+  const fresh = { id: 'wf_2222222222222222', kind: 'new', baseHash: versionHash('2'), createdAt: '2026-12-20T01:00:00Z',
+    name: 'notes', summary: '新笔记', hash: versionHash('3'),
+    files: { 'LANE.md': '---\nformat: 1\nlane: notes\nsummary: 新笔记\nsteps:\n  - id: work\n    run: session\n---\n正文\n' } };
+  await fakeHost(page, { copies: [fresh], discardConflictOnce: true });
+  const gate = Promise.withResolvers<void>();
+  let saveCalls = 0;
+  await page.route(`**/api/lanes/copies/${fresh.id}/save`, async route => {
+    saveCalls += 1;
+    await gate.promise;
+    await route.fulfill({ status: 500, json: { error: '磁盘空间不足' } });
+  });
+  await page.goto(url);
+  const drafts = list(page).getByRole('region', { name: '未保存', exact: true });
+  await drafts.locator(`[data-copy="${fresh.id}"]`).getByRole('button', { name: '丢弃' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: '丢弃', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveCount(1);
+  await expect(dialog.getByRole('alert')).toContainText('待完成保存');
+
+  await dialog.getByRole('button', { name: '重存', exact: true }).click();
+  await expect.poll(() => saveCalls).toBe(1);
+  await expect(dialog.getByRole('button', { name: '丢弃', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '重存', exact: true })).toBeDisabled();
+
+  gate.resolve();
+  await expect(dialog.getByRole('alert')).toHaveCount(1);
+  await expect(dialog.getByRole('alert')).toContainText('重存失败');
+  await expect(dialog.getByRole('alert')).toContainText('磁盘空间不足');
+  await expect(dialog.getByRole('button', { name: '丢弃', exact: true })).toBeEnabled();
+});
+
 test('a saved lane waiting to finish saving shows 待完成保存 and resaves from its list row', async ({ page }) => {
   const { bodies } = await fakeHost(page, { pendingLane: true });
   await page.goto(url);
   const row = list(page).locator('.wf-item-row').filter({ hasText: 'team-review' });
   await expect(row).toContainText('待完成保存');
   await expect(row.locator('.pf-tag')).toHaveText(['待完成保存']);
+  await expect(row.locator('.wf-item-meta')).not.toContainText('待完成保存');
+  await row.getByRole('button', { name: /^team-review/ }).click();
+  await expect(detail(page).locator('.agents-detail-head .pf-tag')).toHaveText(['待完成保存']);
   await row.getByRole('button', { name: '重存' }).click();
   await expect.poll(() => bodies.filter(item => item.path === '/api/lanes/copies/wf_1111111111111111/save').length).toBe(1);
   await expect(row).not.toContainText('待完成保存');
@@ -1429,7 +1461,8 @@ test('a customized built-in waiting to finish saving stays in 已安装 and does
   await page.goto(url);
   const devRow = group(page, '已安装').getByRole('button', { name: /^develop/ });
   await expect(devRow.locator('.pf-tag')).toHaveText(['内置', '待完成保存']);
-  await expect(detail(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '待完成保存', '本地 待完成保存']);
+  await expect(devRow.locator('.wf-item-meta')).not.toContainText('待完成保存');
+  await expect(detail(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '待完成保存']);
 });
 
 test('history refreshes when resave changes the lane entry', async ({ page }) => {

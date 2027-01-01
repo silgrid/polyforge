@@ -58,7 +58,6 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const [resaveBusy, setResaveBusy] = useState('');
   const discarding = useConfirmAction<LaneCopySummary>();
   const [discardConflict, setDiscardConflict] = useState(false);
-  const [discardResaveError, setDiscardResaveError] = useState('');
 
   const needle = query.trim().toLowerCase();
   const filtered = list.entries.filter(entry => {
@@ -170,34 +169,40 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
     setEditor({ copyId, ...(title ? { title } : {}), ...(lastSavedName ? { lastSavedName } : {}) });
   }
 
-  async function resaveCopy(id: string, fromDiscard = false) {
+  async function resaveCopy(id: string) {
     if (!client || resaveBusy) return;
     setResaveBusy(id);
     setPageError('');
-    if (fromDiscard) setDiscardResaveError('');
     try {
       const read = await client.saveCopy(id);
-      if (fromDiscard) discarding.cancel();
       reload();
       reread();
       selectSaved(read);
     } catch (caught) {
-      const error = failedText('重存失败', caught);
-      if (fromDiscard) setDiscardResaveError(error);
-      else setPageError(error);
+      setPageError(failedText('重存失败', caught));
     } finally { setResaveBusy(''); }
+  }
+
+  async function resaveFromDiscard(copy: LaneCopySummary) {
+    if (!client) return;
+    try {
+      const read = await client.saveCopy(copy.id);
+      reload();
+      reread();
+      selectSaved(read);
+    } catch (caught) {
+      throw new Error(failedText('重存失败', caught));
+    }
   }
 
   function askDiscard(copy: LaneCopySummary) {
     setDiscardConflict(false);
-    setDiscardResaveError('');
     discarding.ask(copy);
   }
 
   async function confirmDiscard(copy: LaneCopySummary) {
     if (!client) return;
     setDiscardConflict(false);
-    setDiscardResaveError('');
     try {
       await client.discardCopy(copy.id);
       reload();
@@ -376,11 +381,12 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
         title={discarding.subject ? `丢弃「${copyName(discarding.subject)}」？` : ''}
         points={discarding.subject ? [!discarding.subject.lastSavedName ? '副本和它的会话会一起移除。' : '丢弃后回到已保存的内容。'] : []}
         confirmLabel="丢弃" onConfirm={confirmDiscard}
-        more={discarding.subject && (discardConflict || discardResaveError) ? <>
-          {discardConflict && <Button size="small" busy={resaveBusy === discarding.subject.id} disabled={!!resaveBusy}
-            onClick={() => void resaveCopy(discarding.subject!.id, true)}>重存</Button>}
-          {discardResaveError && <ErrorDetail className="desktop-confirm-error">{discardResaveError}</ErrorDetail>}
-        </> : undefined} />
+        more={discarding.subject && discardConflict
+          ? <Button size="small" busy={discarding.active === 'resave'} disabled={discarding.busy || !!resaveBusy}
+            onClick={() => void discarding.run('resave', resaveFromDiscard, {
+              title: `重存「${copyName(discarding.subject!)}」`, confirmLabel: '重存',
+            })}>重存</Button>
+          : undefined} />
     </>}
   </main>;
 }
