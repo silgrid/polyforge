@@ -385,8 +385,7 @@ test('edits automation with shared draft editor, runs trial once, and verifies s
   await itemRow(page, '检查待审 PR').click();
   await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
   await expect(editor).toBeVisible();
-  await expect(editor).toContainText('无改动');
-  await expect(editor).not.toContainText('还没改动');
+  await expect(editor).toContainText('还没改动');
   await expect(editor.getByRole('button', { name: '放弃修改', exact: true })).toBeVisible();
 
   await editor.getByRole('textbox', { name: '说明' }).fill('每 5 分钟检查待评审 PR（更新）');

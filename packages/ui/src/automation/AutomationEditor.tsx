@@ -294,7 +294,7 @@ export function AutomationEditor({
       readVersionShared={readVersionShared}
       kind="自动化"
       title={fresh ? '新建自动化' : `编辑「${titleName}」`}
-      untouchedLabel={fresh ? '还是空的' : '无改动'}
+      untouchedLabel={fresh ? '还是空的' : '还没改动'}
       dropLabel={automationDropLabel(draft)}
       editing={{ unsaved, flush, writesDone }}
       ready={ready}
