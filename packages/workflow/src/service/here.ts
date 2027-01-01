@@ -27,9 +27,14 @@ function sourceOf(entry: LaneEntry): HereSource {
   return 'custom';
 }
 
+function maskParamValue(key: string, value: string): string {
+  if (value !== '' && mask(`${key}=x`) === `${key}=***`) return '***';
+  return mask(value);
+}
+
 function maskedParams(params: Record<string, string> | undefined): Record<string, string> {
   if (!params) return {};
-  return Object.fromEntries(Object.entries(params).map(([key, value]) => [key, mask(value)]));
+  return Object.fromEntries(Object.entries(params).map(([key, value]) => [key, maskParamValue(key, value)]));
 }
 
 export async function hereWorkflows(

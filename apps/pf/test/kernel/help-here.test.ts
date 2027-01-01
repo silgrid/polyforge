@@ -4,6 +4,8 @@ import type { HostHere } from '@polyforge/contract';
 import { fakeStation, runPf } from '../helpers.ts';
 import { deadSocketPath } from '../isolation.ts';
 
+const longSpacedWorkflow = `每周  报告 ${'名'.repeat(85)}`;
+
 function sampleReport(): HostHere {
   return {
     projects: { items: [{ profile: 'default', projects: ['polyforge', 'demo'] }] },
@@ -56,7 +58,7 @@ function sampleReport(): HostHere {
           ticketOnly: true,
         },
         {
-          name: '每周 报告', summary: '第一行摘要\n第二行摘要', source: 'custom',
+          name: longSpacedWorkflow, summary: `第一行摘要\n${'摘'.repeat(100)}`, source: 'custom',
           params: {},
           steps: [{ id: 'fetch', kind: 'script' }, { id: 'write', kind: 'session' }],
           done: ['file:artifacts/notes.md'],
@@ -142,8 +144,10 @@ test('pf help here requests GET /host/here with cwd, renders all seven sections 
   assert.match(text.stdout, /用 Polyforge {2}polyforge.*内置.*教 AI 用 pf 命令/);
   assert.match(text.stdout, /接口变更核对 {2}api-check.*自定义/);
   assert.match(text.stdout, /develop.*内置.*default delivery lane/);
-  const spacedWfLine = lines.find(line => line.includes('每周 报告'))!;
-  assert.match(spacedWfLine, /第一行摘要 第二行摘要/);
+  const spacedWfLine = lines.find(line => line.includes(longSpacedWorkflow))!;
+  assert.ok(spacedWfLine, 'overview keeps full workflow name with consecutive spaces');
+  assert.match(spacedWfLine, /第一行摘要 摘+…$/);
+  assert.equal(lines.some(line => line.includes('摘'.repeat(90))), false);
   const brokenWfLine = lines.find(line => line.includes('broken-flow'))!;
   assert.match(brokenWfLine, /损坏/);
   assert.match(brokenWfLine, /steps\/missing\.md is missing/);
@@ -200,6 +204,10 @@ test('pf help here caps overview at 10 items per kind and pf help here <kind> li
   const allJson = await runPf(['help', 'here', 'agent', '--json'], env);
   assert.equal(allJson.code, 0, allJson.stderr);
   assert.equal(JSON.parse(allJson.stdout).length, 12);
+
+  const allWf = await runPf(['help', 'here', 'workflow'], env);
+  assert.equal(allWf.code, 0, allWf.stderr);
+  assert.ok(allWf.stdout.includes(longSpacedWorkflow));
 });
 
 test('pf help here <kind> <name-or-id> renders detail for each kind, quotes spaced workflow names, separates effort from model, and hides commands for broken workflows', { timeout: 30_000 }, async (t) => {
@@ -244,11 +252,11 @@ test('pf help here <kind> <name-or-id> renders detail for each kind, quotes spac
   assert.doesNotMatch(wfTicket.stdout, /pf file create/);
   assert.doesNotMatch(wfTicket.stdout, /pf workflow start develop/);
 
-  const wfSpaced = await runPf(['help', 'here', 'workflow', '每周 报告'], env);
+  const wfSpaced = await runPf(['help', 'here', 'workflow', longSpacedWorkflow], env);
   assert.equal(wfSpaced.code, 0, wfSpaced.stderr);
   assert.match(wfSpaced.stdout, /fetch \(script\)/);
-  assert.match(wfSpaced.stdout, /pf workflow start '每周 报告' --text/);
-  assert.match(wfSpaced.stdout, /Start with ticket: pf submit <wi>.*'每周 报告'/);
+  assert.ok(wfSpaced.stdout.includes(`pf workflow start '${longSpacedWorkflow}' --text`));
+  assert.ok(wfSpaced.stdout.includes(`Start with ticket: pf submit <wi> (for a ready ticket bound to '${longSpacedWorkflow}')`));
 
   const wfBroken = await runPf(['help', 'here', 'workflow', 'broken-flow'], env);
   assert.equal(wfBroken.code, 0, wfBroken.stderr);
@@ -300,7 +308,7 @@ test('pf help here handles duplicate names, missing names with suggestions, and 
   const miss = await runPf(['help', 'here', 'workflow', 'zzzzz'], env);
   assert.equal(miss.code, 1);
   assert.match(miss.stderr, /develop/);
-  assert.match(miss.stderr, /每周 报告/);
+  assert.ok(miss.stderr.includes(longSpacedWorkflow));
 
   const badKind = await runPf(['help', 'here', 'agents', 'coder'], env);
   assert.equal(badKind.code, 2);

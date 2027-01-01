@@ -64,26 +64,26 @@ function formatAgentLine(row: HereAgent): string {
   if (row.callable) tags.push('可派');
   if (row.onDuty) tags.push('值守');
   const note = briefText(row.note);
-  return `${briefText(row.name)}  ${row.id}  [${tags.join(', ')}]${note ? `  ${note}` : ''}`;
+  return `${row.name}  ${row.id}  [${tags.join(', ')}]${note ? `  ${note}` : ''}`;
 }
 
 function formatSkillLine(row: HereSkill): string {
   const summary = briefText(row.note || row.when);
-  return `${briefText(row.name || row.id)}  ${row.id}  [${sourceLabels[row.source]}]${summary ? `  ${summary}` : ''}`;
+  return `${row.name || row.id}  ${row.id}  [${sourceLabels[row.source]}]${summary ? `  ${summary}` : ''}`;
 }
 
 function formatWorkflowLine(row: HereWorkflow): string {
   if (row.error) {
-    return `${briefText(row.name)}  [${sourceLabels[row.source]}, 损坏]  ${briefText(row.error)}`;
+    return `${row.name}  [${sourceLabels[row.source]}, 损坏]  ${briefText(row.error)}`;
   }
   const summary = briefText(row.summary);
-  return `${briefText(row.name)}  [${sourceLabels[row.source]}]${summary ? `  ${summary}` : ''}`;
+  return `${row.name}  [${sourceLabels[row.source]}]${summary ? `  ${summary}` : ''}`;
 }
 
 function formatAutomationLine(row: HereAutomation): string {
   const status = row.enabled ? '启用' : '停用';
   const note = briefText(row.note);
-  return `${briefText(row.name)}  ${row.id}  [${sourceLabels[row.source]}, ${status}]${note ? `  ${note}` : ''}`;
+  return `${row.name}  ${row.id}  [${sourceLabels[row.source]}, ${status}]${note ? `  ${note}` : ''}`;
 }
 
 function formatTopicLine(item: HereTopic): string {

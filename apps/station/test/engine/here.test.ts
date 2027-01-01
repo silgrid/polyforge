@@ -510,7 +510,13 @@ test('values are masked via kernel.mask, broken workflows carry masked error wit
       format: 1,
       lane: 'secret-params',
       summary: `summary with ${secretKey}`,
-      params: { endpoint: secretUrl, auth: secretParam },
+      params: {
+        mode: 'fast',
+        api_key: '普通字符串',
+        my_token: 'token with spaces',
+        endpoint: secretUrl,
+        auth: secretParam,
+      },
       steps: [{ id: 'work', run: 'session', brief: 'steps/work.md' }],
     }, '# Goal\n'),
     'steps/work.md': 'brief',
@@ -567,11 +573,16 @@ test('values are masked via kernel.mask, broken workflows carry masked error wit
 
   const jsonRes = await w.runPfCmd(['help', 'here', '--json']);
   assert.equal(jsonRes.code, 0, jsonRes.stderr);
-  for (const leak of [secretKey, secretToken, 'topsecretpass', 'verysecretvalue123']) {
+  for (const leak of [secretKey, secretToken, 'topsecretpass', 'verysecretvalue123', '普通字符串', 'token with spaces']) {
     assert.equal(jsonRes.stdout.includes(leak), false, `JSON leaked ${leak}`);
   }
   const doc = JSON.parse(jsonRes.stdout) as HostHere;
   assert.ok('items' in doc.workflows && 'items' in doc.topics && 'items' in doc.agents);
+
+  const maskedWf = doc.workflows.items.find(item => item.name === 'secret-params')!;
+  assert.equal(maskedWf.params.mode, 'fast');
+  assert.equal(maskedWf.params.api_key, '***');
+  assert.equal(maskedWf.params.my_token, '***');
 
   const broken = doc.workflows.items.find(item => item.name === 'broken-lane')!;
   assert.ok(broken.error);
