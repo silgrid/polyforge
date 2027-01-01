@@ -98,7 +98,7 @@ test('what makes it the liaison is not the user\'s, in the page or in what an AI
   await w.change({ action: 'draft', id: agent });
   const settings = [{ public: false }, { onDuty: false }, { callable: true }, { handover: { auto: false } }, { picks: { access: 'allow-all' } }, { opening: '开始' }];
   for (const change of settings) {
-    await assert.rejects(w.change({ action: 'draft-change', id: agent, change }), /联络员只能改/, JSON.stringify(change));
+    await assert.rejects(w.change({ action: 'draft-change', id: agent, change }), /联络员只能修改/, JSON.stringify(change));
   }
   await assert.rejects(w.change({ action: 'draft-change', id: agent, change: { name: '甲' } }), /不能改名/);
   await assert.rejects(w.change({ action: 'delete', id: agent }), /不能删除/);

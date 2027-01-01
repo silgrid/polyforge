@@ -211,9 +211,17 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
     </div>}
     <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name}」？`} points={deletePoints} confirmLabel="删除"
       onConfirm={({ id }) => change({ action: 'delete', id })} done={back} />
-    <ConfirmActionDialog action={dropping} title={dropping.subject ? `${dropLabel(dropping.subject)}「${draftName(dropping.subject)}」？` : ''}
-      points={[dropping.subject?.fresh ? '此草稿和编辑对话都会删除。' : '未保存的修改会删除，已保存的不受影响。对话保留，下次编辑可继续使用。']} confirmLabel={dropping.subject ? dropLabel(dropping.subject) : ''}
-      onConfirm={({ id }) => change({ action: 'draft-drop', id })} />
+    <ConfirmActionDialog
+      action={dropping}
+      title={dropping.subject ? `${dropLabel(dropping.subject)}「${draftName(dropping.subject)}」？` : ''}
+      points={[
+        dropping.subject?.fresh
+          ? '此草稿和编辑对话都会删除。'
+          : '未保存的修改会删除，已保存的不受影响。对话保留，下次编辑可继续使用。',
+      ]}
+      confirmLabel={dropping.subject ? dropLabel(dropping.subject) : ''}
+      onConfirm={({ id }) => change({ action: 'draft-drop', id })}
+    />
     <ConfirmActionDialog action={restarting} title={`重新编辑「${restarting.subject && draftName(restarting.subject)}」？`} confirmLabel="重新编辑"
       points={['未保存的修改会删除，将从当前使用的版本重新开始。对话保留。']}
       onConfirm={async ({ id, writesDone }) => {

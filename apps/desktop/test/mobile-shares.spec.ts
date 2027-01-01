@@ -114,8 +114,8 @@ test('phone: publish, install, rename on conflict, and withdraw across agents, s
   await expectFitsScreen(page);
   await dialog(page).getByRole('textbox', { name: '安装后的名称' }).fill('整理发布说明（手机）');
   await dialog(page).getByRole('button', { name: '安装', exact: true }).tap();
-  await expect(page.getByRole('button', { name: '去本机查看', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '去本机查看', exact: true }).tap();
+  await expect(page.getByRole('button', { name: '去此主机查看', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '去此主机查看', exact: true }).tap();
   await expect(page.getByRole('heading', { level: 1, name: '整理发布说明（手机）' })).toBeVisible();
 
   await fromDrawer(page, '技能');
@@ -138,8 +138,8 @@ test('phone: publish, install, rename on conflict, and withdraw across agents, s
   await expectHeadAligned(page);
   await expectFitsScreen(page);
   await page.getByRole('button', { name: '安装', exact: true }).tap();
-  await expect(page.getByRole('button', { name: '去本机查看', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '去本机查看', exact: true }).tap();
+  await expect(page.getByRole('button', { name: '去此主机查看', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '去此主机查看', exact: true }).tap();
   await expect(page.locator('.agents-detail-head h1')).toHaveText('团队核对');
 
   await fromDrawer(page, '工作流');
@@ -165,7 +165,7 @@ test('phone: publish, install, rename on conflict, and withdraw across agents, s
   await expect(dialog(page)).toContainText('里面的脚本会以你的身份在这台主机上运行');
   await expectFitsScreen(page);
   await dialog(page).getByRole('button', { name: '安装', exact: true }).tap();
-  await expect(page.getByRole('button', { name: '去本机查看', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '去本机查看', exact: true }).tap();
+  await expect(page.getByRole('button', { name: '去此主机查看', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '去此主机查看', exact: true }).tap();
   await expect(page.getByRole('heading', { level: 1, name: 'team-wf' })).toBeVisible();
 });

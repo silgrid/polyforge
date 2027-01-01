@@ -209,7 +209,7 @@ to any other.
     beside the old one and beside yours; then choose 「改用官方」 or 「继续用我的」. An agent you never changed takes the new text by itself.
   - When another version came into use while you were editing, for example from your phone, 「保存」 waits for your choice:
     「重新编辑」, once confirmed, drops your changes and begins with the one in use, 「保存为新版本」 adds yours as a new version.
-  - *Share to AIHub and install from AIHub.* The page has two tabs: 「本机」 and 「AIHub 公开」 (the same rules apply to skills
+  - *Share to AIHub and install from AIHub.* The page has two tabs: 「此主机」 and 「AIHub 公开」 (the same rules apply to skills
     and workflows). Only shared team AIHubs appear — the built-in AIHub is left out (when only it is connected, 「AIHub 公开」
     asks you to connect a shared AIHub and 「公开」 does not appear in version history). An outdated AIHub says it has not upgraded
     yet and cannot be published to; an unreachable one shows its error without affecting other AIHubs or the local list.
@@ -434,7 +434,7 @@ Claude Code, Pi, Codex and Antigravity share the six that come with the host as 
 - **A skill of your own by the same name** in `~/.claude/skills`, `~/.pi/agent/skills` or `~/.agents/skills` is left alone. The
   page names which Harness uses it. Move it away and restart the host to use the one from this page. Creating a new skill
   refuses a call name already taken by a built-in skill, another custom skill or any entry in those three directories.
-- **Share and install on AIHub.** Follows the same 「本机」 / 「AIHub 公开」 rules as [agents](#agents-sessions-with-a-fixed-brief).
+- **Share and install on AIHub.** Follows the same 「此主机」 / 「AIHub 公开」 rules as [agents](#agents-sessions-with-a-fixed-brief).
   Publishing a skill uploads its name, 「使用场景」 and body (the read-only skill, 用 Polyforge, cannot be
   published). When installing a skill whose call name is already taken on this host, the rename dialog asks for a new call name
   (lowercase letters, digits and hyphens) while keeping its display name, and notes that when two skills share the same
@@ -573,7 +573,7 @@ ticket use these settings too. 「不再单独设置」 puts the project back on
 phone changes these as well; it only reads the start agent. A project whose settings
 have a mistake is mended on its own page: 「到概况里修」.
 
-- **Share and install on AIHub.** Follows the same 「本机」 / 「AIHub 公开」 rules, 「已安装」 / 「自定义」 grouping (foldable 「已安装」, same tags and detail-header action order as agents and skills, and the same grouping in project default workflow and ticket creation selects without querying AIHub) as [agents](#agents-sessions-with-a-fixed-brief).
+- **Share and install on AIHub.** Follows the same 「此主机」 / 「AIHub 公开」 rules, 「已安装」 / 「自定义」 grouping (foldable 「已安装」, same tags and detail-header action order as agents and skills, and the same grouping in project default workflow and ticket creation selects without querying AIHub) as [agents](#agents-sessions-with-a-fixed-brief).
   Publishing a workflow version uploads all files of that version (`LANE.md`, step briefs, `AGENT.md` and `scripts/`, but not
   `trial.yaml` and not per-project host settings). You can preview steps, body, briefs, scripts and start agent before
   installing; an installed workflow cannot be renamed in place (use 「复制一份」 instead). Publishing, installing, renaming and
@@ -984,7 +984,7 @@ gives it orders. Of its settings you choose the models, the spares too, also in 
 under 「设置 › 此主机 › 默认模型」. The rest is fixed: there is one per host, teammates
 always see it, it only looks, and it cannot be deleted. It is in no list of sessions.
 
-A change waits for a restart. Its page and its talk then say 「联络员改过了，重启后生效」, also
+A change waits for a restart. Its page and its talk then say 「联络员已修改，重启后生效」, also
 after a host upgrade that brings a new prompt. 「重启联络员」 lets it finish what it is at,
 write a note and go on in a new session with the new prompt; letters keep coming in, and
 those under 「未处理」 stay. 「暂不切换」 calls it off until the last step. If it comes to

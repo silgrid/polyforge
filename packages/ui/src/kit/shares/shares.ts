@@ -23,7 +23,7 @@ export const shareKindLabels: Record<ShareKind, string> = {
 
 export const shareUsesSlug = (kind: ShareKind): boolean => kind === 'skill' || kind === 'automation';
 
-export const shareHistoryNote = '自定义版本可公开到 AIHub；已公开的版本不能覆盖保存。';
+export const shareHistoryNote = '自定义版本可公开到 AIHub；曾公开的版本不能覆盖保存。';
 
 export const shareRowKey = (row: Pick<ShareRow, 'hub' | 'user_id' | 'item'>) =>
   `${row.hub}\0${row.user_id}\0${row.item}`;

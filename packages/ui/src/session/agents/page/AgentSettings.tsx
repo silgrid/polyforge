@@ -24,7 +24,13 @@ export function FixedSettings({ agent: { models = [] }, harnessCatalogs, session
   const change = useWhole(models, models => hold(() => onPicks({ models: models.length ? models : undefined })));
   return <section className="agents-card agents-settings" aria-label="设置"><header><h2>设置</h2></header>
     <Setting title="模型" busy={saving}>
-      <AgentModels models={models} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} unset="跟随主机：使用第一个已安装的 Harness 及其默认模型。" onChange={change} />
+      <AgentModels
+        models={models}
+        harnessCatalogs={harnessCatalogs}
+        sessionDefaults={sessionDefaults}
+        unset="跟随主机：使用第一个已安装的 Harness 及其默认模型。"
+        onChange={change}
+      />
     </Setting>
     <Setting title="固定设置">
       {fixedSettings.map(([label, value]) => <Field key={label} label={label}><span className="pf-inline-control">{value}</span></Field>)}

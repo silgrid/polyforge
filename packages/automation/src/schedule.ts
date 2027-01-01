@@ -103,7 +103,7 @@ export function formatScheduleText(schedule: AutomationSchedule): string {
   if (schedule.kind === 'continuous') return '持续运行';
   if (schedule.kind === 'once') return `单次 ${schedule.at}（${schedule.zone}）`;
   if ('everyMinutes' in schedule) return `每 ${schedule.everyMinutes} 分钟`;
-  if (schedule.everyHours !== undefined) return `每隔 ${schedule.everyHours} 小时，从 ${schedule.at} 起（${schedule.zone}）`;
+  if (schedule.everyHours !== undefined) return `每隔 ${schedule.everyHours} 小时（基准时间 ${schedule.at}，${schedule.zone}）`;
   if (schedule.days?.length) {
     const days = schedule.days.map(day => scheduleWeekdays[day - 1] ?? String(day)).join('、');
     return `每周${days} ${schedule.at}（${schedule.zone}）`;

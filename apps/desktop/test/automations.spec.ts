@@ -695,7 +695,7 @@ test('AIHub sharing shows Chinese notice for old AIHub, installs disabled, publi
   await main(page).getByRole('button', { name: /^每周巡检汇总/ }).click();
   await main(page).getByRole('button', { name: '安装', exact: true }).click();
   await expect(page.locator('.desktop-toast')).toContainText('已安装「每周巡检汇总」');
-  await main(page).getByRole('button', { name: '去本机查看', exact: true }).click();
+  await main(page).getByRole('button', { name: '去此主机查看', exact: true }).click();
   await expect(detail(page).getByRole('heading', { level: 1, name: '每周巡检汇总' })).toBeVisible();
   await expect(detail(page).getByRole('switch', { name: '启用 每周巡检汇总' })).not.toBeChecked();
 

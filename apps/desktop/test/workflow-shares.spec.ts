@@ -10,7 +10,7 @@ const nav = (page: Page) => main(page).getByRole('navigation', { name: '工作�
 const detail = (page: Page) => main(page).getByRole('region', { name: '工作流详情' });
 const history = (page: Page) => detail(page).getByRole('region', { name: '历史版本' });
 const dialog = (page: Page) => page.getByRole('dialog');
-const tab = (page: Page, name: '本机' | 'AIHub 公开') => main(page).getByRole('tab', { name, exact: true });
+const tab = (page: Page, name: '此主机' | 'AIHub 公开') => main(page).getByRole('tab', { name, exact: true });
 const saveMenu = (page: Page) => page.getByRole('menu', { name: '保存方式', exact: true });
 
 const stepDefs = [
@@ -94,7 +94,7 @@ test('workflow: publish, block overwrite, install, rename on conflict, clone/new
   await expect(main(page).locator('.wf-head .wf-count')).toHaveCount(0);
   await nav(page).getByRole('button', { name: /^release-check/ }).click();
   await expect(detail(page).locator('pre.wf-markdown').filter({ hasText: 'console.log("ok");' })).toHaveCount(1);
-  await expect(history(page)).toContainText('自定义版本可公开到 AIHub；已公开的版本不能覆盖保存。');
+  await expect(history(page)).toContainText('自定义版本可公开到 AIHub；曾公开的版本不能覆盖保存。');
   const verRow = history(page).locator('[data-version="20261230.1"]');
   await verRow.getByRole('button', { name: '公开', exact: true }).click();
   await expect(dialog(page)).toContainText('trial.yaml');
@@ -152,7 +152,7 @@ test('workflow: publish, block overwrite, install, rename on conflict, clone/new
   await expect(main(page)).toContainText('纯会话校对流程');
   await main(page).getByRole('button', { name: '安装', exact: true }).click();
   await expect(dialog(page)).toHaveCount(0);
-  await expect(main(page).getByRole('button', { name: '去本机查看', exact: true })).toBeVisible();
+  await expect(main(page).getByRole('button', { name: '去此主机查看', exact: true })).toBeVisible();
 
   await hubNav.getByRole('button', { name: /^release-check/ }).last().click();
   await main(page).getByRole('button', { name: '安装', exact: true }).click();
@@ -165,7 +165,7 @@ test('workflow: publish, block overwrite, install, rename on conflict, clone/new
   await input.fill('release-check-team');
   await dialog(page).getByRole('button', { name: '安装', exact: true }).click();
 
-  await tab(page, '本机').click();
+  await tab(page, '此主机').click();
   const installedGroup = nav(page).getByRole('region', { name: '已安装', exact: true });
   await expect(installedGroup.getByRole('button', { name: /^docs-review/ }).locator('.pf-tag')).toHaveText(['AIHub · 小满']);
   await expect(installedGroup).toContainText('小满公开');
@@ -179,7 +179,7 @@ test('workflow: publish, block overwrite, install, rename on conflict, clone/new
   await expect(installedGroup.getByRole('button', { name: /^已安装/ })).toHaveAttribute('aria-expanded', 'false');
   await tab(page, 'AIHub 公开').click();
   await hubNav.getByRole('button', { name: /^docs-review/ }).click();
-  await main(page).getByRole('button', { name: '去本机查看', exact: true }).click();
+  await main(page).getByRole('button', { name: '去此主机查看', exact: true }).click();
   await expect(installedGroup.getByRole('button', { name: /^已安装/ })).toHaveAttribute('aria-expanded', 'true');
   await expect(detail(page).locator('.agents-detail-head .pf-tag')).toHaveText(['AIHub · 小满', 'AIHub 20261230.1']);
   await expect(history(page).locator('[data-version="official"]')).toContainText('AIHub 20261230.1');
@@ -261,7 +261,7 @@ test('workflow upstream news: keep mine, adopt newer version, and hub degradatio
     },
   });
   await tab(page, 'AIHub 公开').click();
-  await tab(page, '本机').click();
+  await tab(page, '此主机').click();
   await expect(banner).toContainText('小满公开了新版本（20261231.3），当前使用的版本不受影响');
   let releaseAdopt!: () => void;
   const adoptGate = new Promise<void>(resolve => { releaseAdopt = resolve; });
@@ -283,7 +283,7 @@ test('workflow upstream news: keep mine, adopt newer version, and hub degradatio
   await expect(main(page)).toContainText('无法读取 AIHub offline-hub：网络不通');
 
   await page.request.post('/__fixture/shares', { data: { hubs: [], rows: [] } });
-  await tab(page, '本机').click();
+  await tab(page, '此主机').click();
   await tab(page, 'AIHub 公开').click();
   await expect(main(page)).toContainText('请先连接一个与队友共用的 AIHub');
   await main(page).getByRole('button', { name: '去设置', exact: true }).click();

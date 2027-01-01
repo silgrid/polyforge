@@ -127,7 +127,7 @@ export function InstallConfirmDialog({ kind, row, notice, onInstall, onClose }: 
   function submit() {
     void action.run(async () => {
       const done = await onInstall();
-      if (done) toast(`已安装「${row.name}」，可点击「去本机查看」。`);
+      if (done) toast(`已安装「${row.name}」，可点击「去此主机查看」。`);
       onClose();
     });
   }
@@ -411,7 +411,7 @@ export function ShareScopeTabs({ tab, localCount, shares, className, onChange }:
   onChange: (next: 'local' | 'hub') => void;
 }) {
   return <PageTabs className={className ? `share-tabs ${className}` : 'share-tabs'} label="查看范围" value={tab} onChange={onChange} tabs={[
-    { id: 'local', label: '本机', count: localCount },
+    { id: 'local', label: '此主机', count: localCount },
     { id: 'hub', label: 'AIHub 公开', count: shares.hubs.length ? shares.rows.length : undefined },
   ]} />;
 }

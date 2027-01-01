@@ -135,9 +135,9 @@ test('every last-run state renders and opens its session; duty, ask, deregistere
         on: true,
         timers: [
           { id: 't-done', at: '09:00', zone: localZone, workspace: '/fixture/work', project: 'gmi/polyforge', text: '完成的任务', next, last: { at: now - 30 * 60_000, text: '已完成', session: 's-done' } },
-          { id: 't-busy', at: '10:00', zone: localZone, workspace: '/fixture/work', project: 'gmi/网关', text: '在做的任务', next, last: { at: now - 20 * 60_000, text: '在做', session: 's-busy' } },
-          { id: 't-wait', at: '11:00', zone: localZone, workspace: '/fixture/site', project: 'default/polyforge', text: '等回答的任务', next, last: { at: now - 15 * 60_000, text: '等你回答', session: 's-wait' } },
-          { id: 't-stop', at: '12:00', zone: localZone, workspace: '/fixture/notes', text: '停下的任务', next, last: { at: now - 10 * 60_000, text: '停下了没做完', session: 's-stop' } },
+          { id: 't-busy', at: '10:00', zone: localZone, workspace: '/fixture/work', project: 'gmi/网关', text: '在做的任务', next, last: { at: now - 20 * 60_000, text: '进行中', session: 's-busy' } },
+          { id: 't-wait', at: '11:00', zone: localZone, workspace: '/fixture/site', project: 'default/polyforge', text: '等回答的任务', next, last: { at: now - 15 * 60_000, text: '待答复', session: 's-wait' } },
+          { id: 't-stop', at: '12:00', zone: localZone, workspace: '/fixture/notes', text: '停下的任务', next, last: { at: now - 10 * 60_000, text: '已停止', session: 's-stop' } },
           { id: 't-gone', at: '13:00', zone: otherZone, workspace: '/fixture/deleted-dir', text: '已删会话的任务', next, last: { at: goneLastAt } },
           { id: 't-off', at: '07:30', days: [1, 4], zone: localZone, workspace: '/fixture/work', project: 'gmi/polyforge', text: '关机跳过的任务', next, last: { at: now - 5 * 3_600_000, text: '跳过了：那时主机关着', skipped: true } },
           { id: 't-skip-busy', at: '09:00', every: 4, zone: localZone, workspace: '/fixture/work', project: 'gmi/网关', text: '忙着跳过的任务', next, last: { at: now - 5 * 60_000, text: '跳过了：上一次还没做完', skipped: true, session: 's-running' } },
@@ -161,9 +161,9 @@ test('every last-run state renders and opens its session; duty, ask, deregistere
   await expect(rows).toHaveCount(8);
 
   await expect(rows.nth(0).getByRole('button', { name: /上次 .+ · 已完成/ })).toBeVisible();
-  await expect(rows.nth(1).getByRole('button', { name: /上次 .+ · 在做/ })).toBeVisible();
-  await expect(rows.nth(2).getByRole('button', { name: /上次 .+ · 等你回答/ })).toBeVisible();
-  await expect(rows.nth(3).getByRole('button', { name: /上次 .+ · 停下了没做完/ })).toBeVisible();
+  await expect(rows.nth(1).getByRole('button', { name: /上次 .+ · 进行中/ })).toBeVisible();
+  await expect(rows.nth(2).getByRole('button', { name: /上次 .+ · 待答复/ })).toBeVisible();
+  await expect(rows.nth(3).getByRole('button', { name: /上次 .+ · 已停止/ })).toBeVisible();
 
   await expect(rows.nth(4)).toContainText('deleted-dir（已移除）');
   await expect(rows.nth(4)).toContainText(otherZone);

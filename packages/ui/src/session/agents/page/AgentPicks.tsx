@@ -48,8 +48,12 @@ export function AgentPicks({ agent, busy, harnessCatalogs, sessionDefaults, onCh
   const defaults = defaultsFor(models, sessionDefaults);
   const presets = defaults?.permission?.presets ?? [];
   const refused = harness ? presets.filter(preset => !preset.available) : [];
-  const accessOptions = [follow, ...presets.map(preset => refused.includes(preset)
-    ? { value: preset.id, label: `${preset.label}（本机不可用）`, disabled: true } : { value: preset.id, label: preset.label })];
+  const accessOptions = [
+    follow,
+    ...presets.map(preset => refused.includes(preset)
+      ? { value: preset.id, label: `${preset.label}（此主机不可用）`, disabled: true }
+      : { value: preset.id, label: preset.label }),
+  ];
   if (access && !sessionDefaults) accessOptions.push({ value: access, label: '正在读取…' });
 
   return <><Setting title="模型" busy={busy}>
@@ -124,9 +128,18 @@ function ModelPicks({ row: { harness, model, effort }, harnessCatalogs, sessionD
     <Pick label="模型" value={chosen} options={modelOptions} disabled={!harness}
       onChange={value => onChange(row => ({ ...row, model: value ? JSON.parse(value) as ModelRef : undefined,
         effort: row.effort && effortsOf(value).includes(row.effort) ? row.effort : undefined }))} />
-    <Pick label="Effort" value={effort} options={[follow, ...levels.map(value => ({ value, label: effortLabel(value) }))]} disabled={!levels.length}
-      hint={harness && !harnessFacts[harness].efforts.length ? `${harnessLabel(harness)} 没有单独的 Effort，强弱在模型名里选。` : model ? !effort && '选择模型后，由 Harness 自动决定。' : harness && !levels.length && '先选定模型，才能选 Effort。'}
-      onChange={value => onChange(row => ({ ...row, effort: value || undefined }))} />
+    <Pick
+      label="Effort"
+      value={effort}
+      options={[follow, ...levels.map(value => ({ value, label: effortLabel(value) }))]}
+      disabled={!levels.length}
+      hint={harness && !harnessFacts[harness].efforts.length
+        ? `${harnessLabel(harness)} 没有单独的 Effort，强弱在模型名里选。`
+        : model
+          ? !effort && '选择模型后，由 Harness 自动决定。'
+          : harness && !levels.length && '先选定模型，才能选 Effort。'}
+      onChange={value => onChange(row => ({ ...row, effort: value || undefined }))}
+    />
   </div>;
 }
 

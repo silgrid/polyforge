@@ -39,8 +39,8 @@ function shareInstallNotes(
   const bySlug = shareUsesSlug(kind);
   const renamedText = installedShown && (bySlug ? installedShown.id !== shown!.item : installedShown.name !== shown!.name)
     ? bySlug
-      ? `本机已安装，调用名为 ${installedShown.id}。`
-      : `本机已安装为「${installedShown.name}」。`
+      ? `此主机已安装，调用名为 ${installedShown.id}。`
+      : `此主机已安装为「${installedShown.name}」。`
     : undefined;
   const conflictText = shown && !localTarget && taken
     ? bySlug
@@ -200,7 +200,7 @@ export function SharedPage<K extends ShareKind>({
     void installing.run(async () => {
       try {
         await doInstall(row);
-        toast(`已安装「${row.name}」，可点击「去本机查看」。`);
+        toast(`已安装「${row.name}」，可点击「去此主机查看」。`);
       } catch (caught) {
         if (isTakenError(caught)) {
           setRenaming({ row, notice: shownNotice, error: errorText(caught) });
@@ -277,7 +277,7 @@ export function SharedPage<K extends ShareKind>({
             <p className="agents-note">{shown.user_name}公开于 {dateMinute(shown.shared_at)}{shown.note ? ` · ${shown.note}` : ''}</p>
           </div>
           <div className="agents-actions">
-            {localTarget ? <Button onClick={() => onGoLocal(localTarget.id)}>去本机查看</Button>
+            {localTarget ? <Button onClick={() => onGoLocal(localTarget.id)}>去此主机查看</Button>
               : <Button kind="primary" busy={installing.busy} disabled={waitingNotice} onClick={() => startInstall(shown)}>安装</Button>}
             {installedShown && <Button disabled>已安装</Button>}
             {shown.removable && <Button kind="danger-outline" onClick={() => setWithdrawing(shown)}>取消公开</Button>}

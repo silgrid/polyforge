@@ -80,7 +80,16 @@ export function AgentEditor({
     signature: tryoutSignature,
   };
 
-  return <DraftEditor draft={draft} builtin={builtin} origin={origin} currentVersion={currentVersion} readVersionShared={readVersionShared} kind="智能体" title={fresh ? '新建智能体' : `编辑「${draft.name}」`} untouchedLabel={fresh ? '还是空的' : '未修改'} dropLabel={dropLabel(draft)}
+  return <DraftEditor
+    draft={draft}
+    builtin={builtin}
+    origin={origin}
+    currentVersion={currentVersion}
+    readVersionShared={readVersionShared}
+    kind="智能体"
+    title={fresh ? '新建智能体' : `编辑「${draft.name}」`}
+    untouchedLabel={fresh ? '还是空的' : '未修改'}
+    dropLabel={dropLabel(draft)}
     editing={editing} ready={!problem && Boolean(textOf('name').trim() && textOf('prompt').trim())} reload={reload} latestDraft={latestDraft}
     tryout={tryout} workspaces={workspaces} startTryout={startTryout} closeTryout={closeTryout} renderTryoutSession={renderTryoutSession}
     ensureSession={ensureSession} renderSession={renderSession} sessionShare={sessionShare} onSessionShare={onSessionShare}

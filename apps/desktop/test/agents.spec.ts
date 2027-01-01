@@ -250,7 +250,7 @@ test('changing the Harness or the model puts back what no longer fits', async ({
   await expect(select(page, 'Harness').locator('option')).toHaveText(['Claude Code', 'Pi', 'Codex', 'Antigravity']);
   await expect(picked(page, '模型')).toHaveText('Opus 5.5');
   await expect(picked(page, 'Effort')).toHaveText('极高');
-  await expect(detail(page).getByText('选了模型时，由 Harness 自己定。')).toHaveCount(0);
+  await expect(detail(page).getByText('选择模型后，由 Harness 自动决定。')).toHaveCount(0);
 
   await select(page, '模型').selectOption('Sonnet 4.5');
   await expect(picked(page, 'Effort')).toHaveText(follow);
@@ -271,7 +271,7 @@ test('changing the Harness or the model puts back what no longer fits', async ({
   await expect(select(page, '模型').locator('option')).toHaveText([follow, 'glm-5.3 · 网关']);
   await expect(select(page, 'Effort')).toBeDisabled();
   await expect(detail(page).getByText('先选定模型，才能选 Effort。')).toBeVisible();
-  await expect(select(page, '权限').locator('option:disabled')).toHaveText('防误操作（本机不可用）');
+  await expect(select(page, '权限').locator('option:disabled')).toHaveText('防误操作（此主机不可用）');
   await expect(detail(page).getByText('防误操作：这台主机上的 Pi 太旧。')).toBeVisible();
   await select(page, '模型').selectOption('glm-5.3 · 网关');
   await expect.poll(last).toEqual(picks({ harness: 'pi', model: { id: 'glm-5.3', provider: 'gw' } }));

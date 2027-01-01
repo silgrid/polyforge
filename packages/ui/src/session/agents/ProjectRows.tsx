@@ -25,8 +25,13 @@ export function AgentPlaces({ icon, agent, sessions, workspaces, bare, onPick }:
 }) {
   const row = (cwd?: string, project?: string) => {
     const where = cwd ? project || agent.onDuty ? '' : '未绑定项目 · ' : '在主机根目录打开 · ';
-    return { note: onDutyAt(agent, sessions, cwd) ? onDutyNow : (project && agent.openings?.[project]) ?? `${where}${agent.opening ? '使用默认开场消息' : '等你先说'}`,
-      run: () => onPick(startOf(agent, cwd, project)) };
+    const note = onDutyAt(agent, sessions, cwd)
+      ? onDutyNow
+      : (project && agent.openings?.[project]) ?? `${where}${agent.opening ? '使用默认开场消息' : '等你先说'}`;
+    return {
+      note,
+      run: () => onPick(startOf(agent, cwd, project)),
+    };
   };
   return <>{agent.onDuty ? workspaces.map(item => <MenuRow key={item.path} icon={icon} name="folder" title={item.name} {...row(item.path, onlyProject(item))} />)
     : <ProjectRows icon={icon} workspaces={workspaces} bare={bare} row={row} />}

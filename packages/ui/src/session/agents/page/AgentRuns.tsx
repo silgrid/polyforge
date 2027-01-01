@@ -25,7 +25,8 @@ export function AgentRuns({ agent, workspaces, rows, running, activity, renderRo
   const own = byLatest(rows.filter(row => row.agent?.id === agent && !row.blank && !row.continued));
   const keyOf = (row: Session) => projectOf(row, workspaces).key ?? unknown;
   const placed = (row: Session) => workspaceProjectLabel(row, workspaces);
-  const kinds = Object.entries(Object.groupBy(own, keyOf)).map(([value, rows]) => ({ value, label: value === unknown ? '未记录项目' : placed(rows![0]!) }))
+  const kinds = Object.entries(Object.groupBy(own, keyOf))
+    .map(([value, rows]) => ({ value, label: value === unknown ? '未记录项目' : placed(rows![0]!) }))
     .sort((a, b) => Number(a.value === unknown) - Number(b.value === unknown));
   const picked = kinds.some(({ value }) => value === wanted) ? wanted : '';
   const sides = Object.groupBy(own.filter(row => !picked || keyOf(row) === picked), row => row.startedBy ? 'sent' : 'own');
@@ -43,8 +44,18 @@ export function AgentRuns({ agent, workspaces, rows, running, activity, renderRo
     row.lastMessageAt !== undefined && relativeTime(row.lastMessageAt, now), ...ageFacts(row.age).map(({ text }) => text)].filter(Boolean).join(' · ');
   return <section className="agents-card agents-runs" aria-label="会话">
     <header><h2>会话</h2>
-      {own.length > 0 && <span className="pf-inline-segments" role="group" aria-label="筛选会话">{([['own', '我创建的'], ['sent', '会话派发的']] as const).map(([value, label]) =>
-        <button key={value} type="button" aria-pressed={seen === value} onClick={() => { setSide(value); setTurned(0); }}>{label} {sides[value]?.length ?? 0}</button>)}</span>}
+      {own.length > 0 && <span className="pf-inline-segments" role="group" aria-label="筛选会话">
+        {([['own', '我创建的'], ['sent', '会话派发的']] as const).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={seen === value}
+            onClick={() => { setSide(value); setTurned(0); }}
+          >
+            {label} {sides[value]?.length ?? 0}
+          </button>
+        ))}
+      </span>}
       {kinds.length > 1 && <InlineSelect layout="bare" label="项目" value={picked} options={[{ value: '', label: '全部项目' }, ...kinds]}
         onChange={value => { setWanted(value); setTurned(0); return false; }} />}</header>
     {stopping.error && <ErrorDetail className="desktop-form-error">{stopping.error}</ErrorDetail>}

@@ -99,6 +99,6 @@ test('formatScheduleText renders every schedule kind in Chinese', () => {
   );
   assert.equal(
     formatScheduleText({ kind: 'repeat', at: '08:00', zone: 'Asia/Shanghai', everyHours: 4 }),
-    '每隔 4 小时，从 08:00 起（Asia/Shanghai）',
+    '每隔 4 小时（基准时间 08:00，Asia/Shanghai）',
   );
 });

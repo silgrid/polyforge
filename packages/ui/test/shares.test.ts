@@ -10,6 +10,7 @@ import { HostError } from '../src/kit/host-login.ts';
 import {
   adoptAutomationWithHash,
   shareAliasProblem,
+  shareHistoryNote,
   shareKindLabels,
   shareOverwriteNote,
   shareUsesSlug,
@@ -42,7 +43,7 @@ const exportsOf = (source: string) => {
   return module.exports as Record<string, unknown>;
 };
 
-const { AdoptAutomationDialog, InstallConfirmDialog, PublishShareDialog, RenameInstallDialog, WithdrawShareDialog } = exportsOf(
+const { AdoptAutomationDialog, InstallConfirmDialog, PublishShareDialog, RenameInstallDialog, ShareScopeTabs, WithdrawShareDialog } = exportsOf(
   bundle(new URL('../src/kit/shares/ShareDialogs.tsx', import.meta.url).pathname),
 ) as typeof import('../src/kit/shares/ShareDialogs.tsx');
 const { SharedPage } = exportsOf(
@@ -157,6 +158,25 @@ test('PublishShareDialog and RenameInstallDialog render automation scope and cal
     shareOverwriteNote({ hasCurrent: true, currentShared: true }),
     '公开过的版本不能覆盖，改动会保存为新版本。',
   );
+  assert.equal(shareHistoryNote, '自定义版本可公开到 AIHub；曾公开的版本不能覆盖保存。');
+  const tabsHtml = renderToStaticMarkup(createElement(ShareScopeTabs, {
+    tab: 'local',
+    localCount: 2,
+    shares: {
+      kind: 'automation',
+      reply: { hubs: [{ hub: 'team' }], rows: [sampleRow] },
+      hubs: [{ hub: 'team' }],
+      readyHubs: [{ hub: 'team' }],
+      rows: [sampleRow],
+      loading: false,
+      error: undefined,
+      reload: noop,
+      act: (async () => ({ ok: true })) as SharesState['act'],
+    },
+    onChange: noop,
+  }));
+  assert.match(tabsHtml, />此主机/);
+  assert.doesNotMatch(tabsHtml, />本机/);
 });
 
 test('suggestShareAlias truncates 63 and 64 char slugs to fit the suffix and trims trailing hyphens for skill and automation', () => {
