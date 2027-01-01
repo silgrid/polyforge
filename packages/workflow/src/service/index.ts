@@ -243,7 +243,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
     return { id, source: { kind: 'workspace' }, versions: [] };
   }
   function assertIdle(id: string) {
-    if (sessions?.busy(id)) throw new LaneError('lane-conflict', `lane ${id} has a running session; stop it before writing`);
+    if (sessions?.busy(id)) throw new LaneError('lane-running', `lane ${id} has a running session; stop it before writing`);
   }
   function beginWrite(): Promise<LaneManifest | null> { return reconcileLocked(factory, custom, sessions, fields); }
   function findEntryKeys(manifest: LaneManifest, id: string) {

@@ -291,7 +291,6 @@ empty: [build, review, sync, verify, publish, merge]
 format: 1
 lane: weekly
 summary: 每周把提交整理成一份周报。
-acceptance: none
 params: {since: last monday, repo: .repo/web-app}
 done: [{file: artifacts/report.md}]
 steps:

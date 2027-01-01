@@ -298,7 +298,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       if (method === 'PUT') {
         if (writeBusy > 0) {
           writeBusy--;
-          return send({ error: `lane ${copy.id} has a running session; stop it before writing`, code: 'lane-conflict' }, 409);
+          return send({ error: `lane ${copy.id} has a running session; stop it before writing`, code: 'lane-running' }, 409);
         }
         if (writeConflicts > 0) {
           writeConflicts--;
@@ -431,7 +431,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     }
     if (pathname === '/api/lanes/versions/start' && method === 'POST') {
       if (options.startConflictOnce && !startConflictDone) {
-        startConflictDone = true; return send({ error: '工作流会话正在回复中，无法从旧版本开始编辑', code: 'lane-conflict' }, 409);
+        startConflictDone = true; return send({ error: '工作流会话正在回复中，无法从旧版本开始编辑', code: 'lane-running' }, 409);
       }
       const name = String(body.name), versionKey = String(body.version), lane = lanes.get(name);
       if (!lane) return send({ error: 'lane not found' }, 404);

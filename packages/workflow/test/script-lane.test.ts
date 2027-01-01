@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { scriptOf, TICKET_LANE_FIELDS, type LaneFiles } from '@polyforge/contract';
-import { customWorkflowsDir, freezeHeader, readLaneDirectory, workflow } from '../index.ts';
+import { authoringErrors, customWorkflowsDir, freezeHeader, parseHeader, readLaneDirectory, workflow } from '../index.ts';
 import { laneCode, laneFiles, makeFactory, temp } from './write-lane.ts';
 
 const md = (step: string, more = '') => `---\nformat: 1\nlane: weekly\nsummary: s\nsteps:\n  - {id: collect, ${step}}\n${more}---\n正文\n`;
@@ -123,6 +123,7 @@ test('the example of the workflow format article can be saved and validated', as
   const article = await readFile(new URL('../../../skills/polyforge/verbs/workflow-format.md', import.meta.url), 'utf8');
   const files = Object.fromEntries([...article.matchAll(/^```\w+ weekly\/(\S+)\n([\s\S]*?)^```$/gm)].map(match => [match[1]!, match[2]!]));
   assert.deepEqual(Object.keys(files).sort(), ['LANE.md', 'scripts/collect.ts', 'scripts/lib/words.ts', 'steps/write.md', 'trial.yaml']);
+  assert.deepEqual(authoringErrors(parseHeader(files['LANE.md']!), undefined, files['LANE.md']!), []);
   const saved = await lanes.saveCopy(await copy(files)), { 'trial.yaml': trial, ...kept } = files;
   assert.deepEqual([saved.files, saved.trial], [kept, trial]);
   assert.equal((await readLaneDirectory(join(custom, 'weekly'), TICKET_LANE_FIELDS)).hash, saved.hash);

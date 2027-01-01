@@ -1,5 +1,5 @@
 import {
-  LANE_AGENT_FILE, TICKET_ACTIONS, TICKET_EVIDENCE, TICKET_LANE_FIELDS, errorText, scriptOf,
+  LANE_AGENT_FILE, TICKET_ACTIONS, TICKET_EVIDENCE, TICKET_LANE_FIELDS, scriptOf,
   type LaneActionMeta, type LaneAgent, type LaneFiles, type LaneHeader, type LaneOwe, type LaneRead, type LaneStep,
 } from '@polyforge/contract';
 import { oweKey, parseAgent, parseHeader, splitHead } from '@polyforge/workflow/model';
@@ -54,7 +54,7 @@ export function workflowHasScripts(files: LaneFiles): boolean {
   }
 }
 export function runningConflict(error: unknown): boolean {
-  return error instanceof HttpError && error.status === 409 && (/running/i.test(String(error.payload.code ?? '')) || /running session|会话.*(?:运行|回复)/i.test(errorText(error)));
+  return error instanceof HttpError && error.status === 409 && error.payload.code === 'lane-running';
 }
 export function pendingSave(error: unknown): boolean {
   if (error instanceof HttpError) {

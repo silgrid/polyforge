@@ -312,9 +312,9 @@ test('versions and version content list history, reject missing content, and sta
   await assert.rejects(lanes.versionContent('missing', listed[0]!.label), isCode('lane-not-found'));
   const edit = await lanes.openCopy({ kind: 'edit', name: 'historic' });
   sessions!.setBusy(edit.id, true);
-  await assert.rejects(lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'x\n' }), isCode('lane-conflict'));
-  await assert.rejects(lanes.saveCopy(edit.id), isCode('lane-conflict'));
-  await assert.rejects(lanes.startFromVersion('historic', listed[0]!.label), isCode('lane-conflict'));
+  await assert.rejects(lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'x\n' }), isCode('lane-running'));
+  await assert.rejects(lanes.saveCopy(edit.id), isCode('lane-running'));
+  await assert.rejects(lanes.startFromVersion('historic', listed[0]!.label), isCode('lane-running'));
   sessions!.setBusy(edit.id, false);
   const started = await lanes.startFromVersion('historic', listed[0]!.label);
   assert.equal(started.id, edit.id);
@@ -388,7 +388,7 @@ test('delete closes the session, archives, removes old lastSavedName directories
   const oldLeftContent = join(local, '_versions/content', contentHash(laneFiles('old-left')).slice(7));
   assert.equal(existsSync(oldLeftContent), false);
   port.setBusy(edit.id, true);
-  await assert.rejects(lanes.remove('custom', { ifHash: current.hash }), isCode('lane-conflict'));
+  await assert.rejects(lanes.remove('custom', { ifHash: current.hash }), isCode('lane-running'));
   assert.equal(port.calls.length, 0);
   port.setBusy(edit.id, false);
   await lanes.remove('custom', { ifHash: current.hash });
@@ -421,7 +421,7 @@ test('discard deletes unsaved new copies with close/archive and resets saved cop
   const port = sessions!;
   const fresh = await lanes.openCopy({ kind: 'new', name: 'throwaway' });
   port.setBusy(fresh.id, true);
-  await assert.rejects(lanes.discardCopy(fresh.id), isCode('lane-conflict'));
+  await assert.rejects(lanes.discardCopy(fresh.id), isCode('lane-running'));
   port.setBusy(fresh.id, false);
   await lanes.discardCopy(fresh.id);
   assert.equal(existsSync(join(local, `_drafts/${fresh.id}`)), false);
