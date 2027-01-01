@@ -31,8 +31,8 @@ test('GET /api/polyforge/runs/{wi}/script serves script progress and record log 
   mkdirSync(join(dir, 'artifacts', 'runs'), { recursive: true });
   const bus = createBus();
   const guard = new Guard(
-    { root, hub: 'default', bus, slots: new Slots({ job: 1, task: 1, heavy: 1 }), stepTimeoutMs: 60_000, stop: async () => {}, pendingwrites: { async enqueue() {} } },
-    { dir: () => dir, copy: () => undefined, apart: () => undefined, unreachable: () => false, landing: () => ({ queues: () => false, async leave() {}, async recover() {} }) },
+    { root, hub: 'default', bus, slots: new Slots({ job: 1, task: 1, heavy: 1 }), stepTimeoutMs: 60_000, stop: async () => {} },
+    { dir: () => dir, apart: () => undefined },
   );
   const header = freezeHeader({
     lane: 'check',
