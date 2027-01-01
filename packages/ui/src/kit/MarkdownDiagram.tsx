@@ -125,7 +125,7 @@ function usePicture(code: string, language: DiagramLanguage, dark: boolean | und
     });
     return () => { live = false; };
   }, [code, language, theme, key, frame]);
-  return cached ?? (made?.key === key ? made.picture : undefined);
+  return cached ?? (made && made.key === key ? made.picture : undefined);
 }
 
 export const useSvgPicture = (code: string) => usePicture(code, 'svg', false) as SvgReady | PictureError | undefined;
