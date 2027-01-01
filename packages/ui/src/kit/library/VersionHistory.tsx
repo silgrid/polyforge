@@ -25,12 +25,12 @@ const official = 'official';
 const signs = { add: '＋', remove: '−' };
 
 export const versionName = ({ builtin, origin }: Kind, version?: string) =>
-  version ? `${builtin || origin ? '本地 ' : ''}${version}` : origin ? `AIHub ${origin.version}` : '官方';
+  version ? `${builtin || origin ? '自定义 ' : ''}${version}` : origin ? `AIHub ${origin.version}` : '官方';
 
 export const inUseText = (kind: Kind, version?: string) =>
   !version && kind.origin
-    ? `现在用的是 AIHub ${kind.origin.version}。`
-    : `现在用的是${kind.builtin || kind.origin ? '' : ' '}${versionName(kind, version)}。`;
+    ? `当前使用的是 AIHub ${kind.origin.version}。`
+    : `当前使用的是${kind.builtin || kind.origin ? '' : ' '}${versionName(kind, version)}。`;
 
 export function savedToast(kind: Kind, saved: { overwrite?: true; version?: string; newVersion?: string }, unchanged: string) {
   if (saved.overwrite && saved.version) return `已覆盖 ${versionName(kind, saved.version)}。`;
@@ -51,8 +51,8 @@ export function useVersions<Text>(subject: Versioned, readVersions: (id: string,
     toast(said);
   }, { key });
   const use = (version?: string) => answer({ action: 'use', id: subject.id, version }, version ?? official,
-    `${inUseText(subject, version)}${version ? '' : '你改的都在「历史版本」里。'}`);
-  const keep = () => answer({ action: 'keep', id: subject.id }, 'keep', '继续用你的。官方下次再更新，还会提示。');
+    `${inUseText(subject, version)}${version ? '' : '你的修改都在「历史版本」里。'}`);
+  const keep = () => answer({ action: 'keep', id: subject.id }, 'keep', '继续使用当前版本。官方下次更新时仍会提示。');
 
   return { history: current?.data, unread: current?.failure, refresh, viewed, view, choosing, use, keep };
 }
@@ -71,9 +71,9 @@ function KeepButton({ small, versions: { choosing, keep } }: { small?: boolean; 
 export function OfficialUpdate({ versions }: { versions: VersionsView }) {
   const { history, view } = versions;
   return <section className="pf-notice" aria-label="官方有更新">
-    <span role="status">官方有更新，你改的没有动。</span>
+    <span role="status">官方有更新，你的修改不受影响。</span>
     <div>
-      <Button kind="plain" size="small" disabled={!history?.news} onClick={() => view({ as: 'news' })}>看改了什么</Button>
+      <Button kind="plain" size="small" disabled={!history?.news} onClick={() => view({ as: 'news' })}>查看改动</Button>
       <UseButton small versions={versions}>改用官方</UseButton>
       <KeepButton small versions={versions} />
     </div>
@@ -175,7 +175,7 @@ function VersionRow({ subject, entry: { version, saved, shared }, versions, shar
       {compared && <Button kind="plain" size="small" onClick={() => versions.view({ as: 'changes', version })}>{compareLabel}</Button>}
       {!used && <UseButton small version={version} versions={versions}>用这个版本</UseButton>}
       {version && available.length > 0 && <Button size="small" onClick={() => onPublish({ version, label: name, hubs: available })}>公开</Button>}
-      {online.length > 0 && <Button size="small" kind="danger-outline" onClick={() => onWithdraw(online)}>撤下</Button>}
+      {online.length > 0 && <Button size="small" kind="danger-outline" onClick={() => onWithdraw(online)}>取消公开</Button>}
     </div>
   </li>;
 }
@@ -230,10 +230,10 @@ function ShareNewsDialog<Text>({ subject, news, shares, versions, parts, readSha
   }, { name: subject.name });
 
   return <>
-    <NewsCompareDialog title={`「${subject.name}」有新版本`} upstreamLabel="新版本改了什么"
+    <NewsCompareDialog title={`「${subject.name}」有新版本`} upstreamLabel="新版本改动"
       busy={shareActions.action.busy} loading={!compare && !current?.failure} loadError={current?.failure}
       onRetry={refresh} onClose={close} footer={shareActions.footer} error={shareActions.error}
-      upstream={compare && <Changes before={`已装的 ${subject.origin!.version}`} after={`新版本 ${news.version}`} changes={compare.news} title={parts.title} />}
+      upstream={compare && <Changes before={`已安装的 ${subject.origin!.version}`} after={`新版本 ${news.version}`} changes={compare.news} title={parts.title} />}
       mine={subject.version
         ? compare && <Changes before={`新版本 ${news.version}`} after={versionName(subject, subject.version)} changes={compare.mine} title={parts.title} />
         : undefined} />
@@ -243,12 +243,12 @@ function ShareNewsDialog<Text>({ subject, news, shares, versions, parts, readSha
 
 function NewsDialog<Text>({ subject, news, history, versions, parts }: OpenDialogProps<Text> & { news: AgentTextChange[] }) {
   const own = history.versions.find(({ version }) => version === subject.version);
-  return <NewsCompareDialog title={`「${subject.name}」官方有更新`} upstreamLabel="官方改了什么"
+  return <NewsCompareDialog title={`「${subject.name}」官方有更新`} upstreamLabel="官方改动"
     busy={versions.choosing.busy} onClose={() => versions.view(undefined)}
     footer={<><KeepButton versions={versions} /><UseButton primary versions={versions}>改用官方</UseButton></>}
     error={<ChoiceError versions={versions} />}
-    upstream={<Changes before="以前的官方" after="现在的官方" changes={news} title={parts.title} />}
-    mine={<Changes before="现在的官方" after={versionName(subject, subject.version)} changes={own?.changes ?? []} title={parts.title} />} />;
+    upstream={<Changes before="旧版官方" after="新版官方" changes={news} title={parts.title} />}
+    mine={<Changes before="新版官方" after={versionName(subject, subject.version)} changes={own?.changes ?? []} title={parts.title} />} />;
 }
 
 function OneVersionDialog<Text>({ subject, as, version, history, versions, parts }: OpenDialogProps<Text> & { as: 'text' | 'changes'; version?: string }) {
@@ -279,7 +279,7 @@ function WholeText<Text>({ text, parts }: { text: Text; parts: VersionParts<Text
 }
 
 function Changes({ before, after, changes, title }: { before: string; after: string; changes: AgentTextChange[]; title: (part: string) => ReactNode }) {
-  if (!changes.length) return <p className="agents-note">两份一样。</p>;
+  if (!changes.length) return <p className="agents-note">内容相同。</p>;
   return <div className="session-tool-diff agents-changes">
     <p className="agents-changes-key"><span data-change="remove">− {before}</span><span data-change="add">＋ {after}</span></p>
     {changes.map(({ part, lines }) => <Fragment key={part}>
@@ -298,6 +298,6 @@ function ChangedLines({ lines }: Pick<AgentTextChange, 'lines'>) {
       {index > 0 && at > shown[index - 1]!.at + 1 && <hr />}
       <p data-change={change}><b>{change && signs[change]}</b><span>{text}</span></p>
     </Fragment>)}
-    {same > 0 && <small>其余 {same} 行一样。</small>}
+    {same > 0 && <small>其余 {same} 行相同。</small>}
   </>;
 }

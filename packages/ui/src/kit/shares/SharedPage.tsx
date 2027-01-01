@@ -24,7 +24,7 @@ export type ShareLocalItem = {
 function HubIssues({ hubs }: { hubs: readonly ShareHubStatus[] }) {
   return <div className="share-hub-issues" role="status">
     {hubs.map(hub => <p key={hub.hub}>
-      {hub.old ? `AIHub ${hub.hub} 还没升级到能公开的版本。` : `读不到 AIHub ${hub.hub}：${hub.error}`}
+      {hub.old ? `AIHub ${hub.hub} 版本过低，暂不支持公开。` : `无法读取 AIHub ${hub.hub}：${hub.error}`}
     </p>)}
   </div>;
 }
@@ -44,8 +44,8 @@ function shareInstallNotes(
     : undefined;
   const conflictText = shown && !localTarget && taken
     ? bySlug
-      ? `本机已有调用名「${shown.item}」，点「安装」时会先让你换个调用名。`
-      : `本机已有同名的「${shown.name}」，点「安装」时会先让你换个名字。`
+      ? `此主机已有调用名「${shown.item}」，点击「安装」时需更换调用名。`
+      : `此主机已有同名的「${shown.name}」，点击「安装」时需更换名称。`
     : undefined;
   return { renamedText, conflictText };
 }
@@ -114,7 +114,7 @@ function sharePageGuard(
   }
   if (!shares.hubs.length) {
     return <EmptyState actions={<Button kind="primary" onClick={onOpenSettings}>去设置</Button>}>
-      要先连接一个和队友共用的 AIHub。
+      请先连接一个与队友共用的 AIHub。
     </EmptyState>;
   }
   return undefined;
@@ -200,7 +200,7 @@ export function SharedPage<K extends ShareKind>({
     void installing.run(async () => {
       try {
         await doInstall(row);
-        toast(`已安装「${row.name}」，可点「去本机查看」。`);
+        toast(`已安装「${row.name}」，可点击「去本机查看」。`);
       } catch (caught) {
         if (isTakenError(caught)) {
           setRenaming({ row, notice: shownNotice, error: errorText(caught) });
@@ -258,7 +258,7 @@ export function SharedPage<K extends ShareKind>({
             </button>;
           })}
         </section> : (inHub.length > 0 || allRead) && <p className="agents-empty">
-          {inHub.length ? `没有匹配的公开${label}。` : `这个 AIHub 还没有公开的${label}。`}
+          {inHub.length ? `没有匹配的公开${label}。` : `此 AIHub 暂无公开的${label}。`}
         </p>}
       </nav>
       {shown && <section className="agents-detail pf-inline-scope" aria-label="AIHub 内容预览">
@@ -280,7 +280,7 @@ export function SharedPage<K extends ShareKind>({
             {localTarget ? <Button onClick={() => onGoLocal(localTarget.id)}>去本机查看</Button>
               : <Button kind="primary" busy={installing.busy} disabled={waitingNotice} onClick={() => startInstall(shown)}>安装</Button>}
             {installedShown && <Button disabled>已安装</Button>}
-            {shown.removable && <Button kind="danger-outline" onClick={() => setWithdrawing(shown)}>撤下</Button>}
+            {shown.removable && <Button kind="danger-outline" onClick={() => setWithdrawing(shown)}>取消公开</Button>}
           </div>
         </header>
         {installing.error && <ErrorDetail className="desktop-form-error" detail={installing.detail}>{installing.error}</ErrorDetail>}

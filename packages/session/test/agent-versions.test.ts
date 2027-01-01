@@ -515,3 +515,14 @@ test('a setting-only or fresh draft carries no save choices and fresh refuses ov
   await w.act({ action: 'draft-save', id: fresh });
   assert.deepEqual([w.agent(fresh).callable, w.names(fresh)], [true, ['20261231.1']]);
 });
+
+test('overwriting a published version is refused with the unified save-as-new-version message', async t => {
+  const w = world(t);
+  const id = await w.make('共享助手', '初版');
+  w.host.agents.shares.mark(id, '20261231.1', { hub: 'team', hash: 'sha256:abc' });
+  await w.begin(id, '改版');
+  await assert.rejects(
+    w.act({ action: 'draft-save', id, overwrite: true }),
+    { httpStatus: 409, detail: '公开过的版本不能覆盖，请保存为新版本。' },
+  );
+});

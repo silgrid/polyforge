@@ -1144,7 +1144,7 @@ test('a Claude sub-agent running in the foreground goes to the background first,
   await input.fill('先读 a.md');
   await input.press('Enter');
   await detach;
-  await expect(sent.getByRole('alert')).toHaveText('插话未送达：此主机版本不能转话前台运行的子 agent，请先升级主机。');
+  await expect(sent.getByRole('alert')).toHaveText('插话未送达：此主机版本不能转话前台运行的子代理，请先升级主机。');
   expect((await request.post('/__fixture/detach', { data: { id: 'seed-claude', agentId, refuse: 'Claude 没有把它转到后台，没有转话。' } })).ok()).toBe(true);
   detach = detached();
   await sent.getByRole('button', { name: '重试' }).click();

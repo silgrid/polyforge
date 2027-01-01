@@ -97,10 +97,10 @@ test('phone: publish, install, rename on conflict, and withdraw across agents, s
   await expectFitsScreen(page);
   await dialog(page).getByRole('button', { name: '公开', exact: true }).tap();
   await expect(page.getByRole('listitem', { name: '20261224.1', exact: true })).toContainText('已公开');
-  await page.getByRole('listitem', { name: '20261224.1', exact: true }).getByRole('button', { name: '撤下', exact: true }).tap();
+  await page.getByRole('listitem', { name: '20261224.1', exact: true }).getByRole('button', { name: '取消公开', exact: true }).tap();
   await expect(dialog(page)).toBeVisible();
   await expectFitsScreen(page);
-  await dialog(page).getByRole('button', { name: '撤下', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '取消公开', exact: true }).tap();
   await expect(page.getByRole('listitem', { name: '20261224.1', exact: true })).not.toContainText('已公开');
   await page.getByRole('button', { name: '返回列表', exact: true }).tap();
 
@@ -112,7 +112,7 @@ test('phone: publish, install, rename on conflict, and withdraw across agents, s
   await page.getByRole('button', { name: '安装', exact: true }).tap();
   await expect(dialog(page)).toBeVisible();
   await expectFitsScreen(page);
-  await dialog(page).getByRole('textbox', { name: '安装后的名字' }).fill('整理发布说明（手机）');
+  await dialog(page).getByRole('textbox', { name: '安装后的名称' }).fill('整理发布说明（手机）');
   await dialog(page).getByRole('button', { name: '安装', exact: true }).tap();
   await expect(page.getByRole('button', { name: '去本机查看', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '去本机查看', exact: true }).tap();
@@ -125,10 +125,10 @@ test('phone: publish, install, rename on conflict, and withdraw across agents, s
   await expectFitsScreen(page);
   await dialog(page).getByRole('button', { name: '公开', exact: true }).tap();
   await expect(page.getByRole('listitem', { name: '20261231.1', exact: true })).toContainText('已公开');
-  await page.getByRole('listitem', { name: '20261231.1', exact: true }).getByRole('button', { name: '撤下', exact: true }).tap();
+  await page.getByRole('listitem', { name: '20261231.1', exact: true }).getByRole('button', { name: '取消公开', exact: true }).tap();
   await expect(dialog(page)).toBeVisible();
   await expectFitsScreen(page);
-  await dialog(page).getByRole('button', { name: '撤下', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '取消公开', exact: true }).tap();
   await expect(page.getByRole('listitem', { name: '20261231.1', exact: true })).not.toContainText('已公开');
   await page.getByRole('button', { name: '返回列表', exact: true }).tap();
 
@@ -152,7 +152,7 @@ test('phone: publish, install, rename on conflict, and withdraw across agents, s
   await page.locator('[data-version="20261230.1"]').getByRole('button', { name: '撤下', exact: true }).tap();
   await expect(dialog(page)).toBeVisible();
   await expectFitsScreen(page);
-  await dialog(page).getByRole('button', { name: '撤下', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '取消公开', exact: true }).tap();
   await expect(page.locator('[data-version="20261230.1"]')).not.toContainText('已公开');
   await page.getByRole('button', { name: '返回列表', exact: true }).tap();
 

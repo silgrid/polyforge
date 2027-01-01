@@ -18,8 +18,4 @@ packages/ui/src/workitem/work-item-meta.ts	第二批改完就删
 packages/ui/src/workitem/find/	第二批改完就删
 packages/ui/src/session/agents/	第二批改完就删
 packages/ui/src/session/skills/	第二批改完就删
-packages/ui/src/kit/library/	第二批改完就删
-packages/ui/src/kit/shares/	第二批改完就删
-packages/ui/src/kit/SplitEditor.tsx	第二批改完就删
-packages/ui/src/kit/requests/	第二批改完就删
 apps/desktop/src/renderer/App.tsx	第二批改完就删

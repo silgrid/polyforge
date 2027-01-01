@@ -1141,7 +1141,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     if (input.overwrite === true) {
       if (!saved) return [{ error: '新建的还没有版本，不能覆盖。' }, 409];
       if (isAgentVersionShared(saved.id, saved.version)) {
-        return [{ error: '公开过的版本不能覆盖，请存成新版本。' }, 409];
+        return [{ error: '公开过的版本不能覆盖，请保存为新版本。' }, 409];
       }
       if (!saved.version || !base || base.version !== saved.version || !sameAgentText(base, saved)) {
         return [{ error: saved.version ? '开始编辑以后，在用的内容换过了，不能覆盖。' : '现在用的是官方版本，不能覆盖。' }, 409];

@@ -66,20 +66,20 @@ test('agent: publish, replace notice, multi-hub withdraw, block overwrite, insta
 
   await expect(agentMain(page).locator('.agents-head .agents-count')).toHaveCount(0);
   await agentRow(page, '整理发布说明').click();
-  await expect(agentHistory(page)).toContainText('自己的版本能公开到 AIHub；公开过的不能覆盖保存。');
+  await expect(agentHistory(page)).toContainText('自定义版本可公开到 AIHub；已公开的版本不能覆盖保存。');
   const ver = agentVersion(page, '20261224.1');
   await ver.getByRole('button', { name: '公开', exact: true }).click();
   await expect(dialog(page)).toContainText('不会带上');
-  await expect(dialog(page)).toContainText('模型、权限和按项目写的话');
+  await expect(dialog(page)).toContainText('模型、权限和各项目的开场消息');
   await dialog(page).getByRole('button', { name: '公开', exact: true }).click();
-  await agentTold(page, '已公开到「team」，别人现在能看到并安装。');
+  await agentTold(page, '已公开到「team」，其他人现在可以查看并安装。');
   await expect(ver).toContainText('已公开');
   await expect(agentRow(page, '整理发布说明')).toContainText('已公开');
   await expect(agentDetail(page).locator('.agents-detail-head .pf-tag[data-tone="green"]')).toHaveText('已公开');
 
   await ver.getByRole('button', { name: '公开', exact: true }).click();
   await dialog(page).getByRole('button', { name: '公开', exact: true }).click();
-  await agentTold(page, '已公开到「partner」，别人现在能看到并安装。');
+  await agentTold(page, '已公开到「partner」，其他人现在可以查看并安装。');
 
   await agentBtn(page, '编辑').click();
   await agentBox(page, '提示词').fill('改过后的提示词。');
@@ -93,13 +93,13 @@ test('agent: publish, replace notice, multi-hub withdraw, block overwrite, insta
   await agentSave(page);
   await expect(agentSaveMenu(page).getByRole('menuitem')).toHaveText([/^新版本/]);
   await expect(agentSaveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
-  await expect(agentSaveMenu(page)).toContainText('公开过的版本不能覆盖，改动会存成新版本。');
+  await expect(agentSaveMenu(page)).toContainText('公开过的版本不能覆盖，改动会保存为新版本。');
   await agentSaveMenu(page).getByRole('menuitem', { name: /^新版本/ }).click();
   await expect(agentDetail(page).locator('.agents-detail-head .pf-tag[data-tone="green"]')).toHaveCount(0);
 
   const v2 = agentVersion(page, '20261231.1');
   await v2.getByRole('button', { name: '公开', exact: true }).click();
-  await expect(dialog(page)).toContainText('会换掉现在公开的 20261224.1。');
+  await expect(dialog(page)).toContainText('将替换当前公开的 20261224.1。');
   await dialog(page).getByRole('button', { name: '取消', exact: true }).click();
   await ver.getByRole('button', { name: '用这个版本', exact: true }).click();
   await expect(agentDetail(page).locator('.agents-detail-head .pf-tag[data-tone="green"]')).toHaveText('已公开');
@@ -116,19 +116,19 @@ test('agent: publish, replace notice, multi-hub withdraw, block overwrite, insta
   await hubNav.getByRole('button', { name: /^接口巡检/ }).click();
   await expect(agentMain(page)).toContainText('逐条核对 OpenAPI 和真实返回值。');
   await agentMain(page).getByRole('button', { name: '安装', exact: true }).click();
-  await agentTold(page, '已安装「接口巡检」，可点「去本机查看」。');
+  await agentTold(page, '已安装「接口巡检」，可点击「去本机查看」。');
 
   await hubNav.getByRole('combobox', { name: '按 AIHub 筛选' }).selectOption('all');
   await hubNav.getByRole('button', { name: /^整理发布说明/ }).last().click();
   await agentMain(page).getByRole('button', { name: '安装', exact: true }).click();
-  const input = dialog(page).getByRole('textbox', { name: '安装后的名字' });
+  const input = dialog(page).getByRole('textbox', { name: '安装后的名称' });
   await input.fill('');
   await expect(dialog(page).getByRole('button', { name: '安装', exact: true })).toBeDisabled();
   await input.fill('整理发布说明');
   await expect(dialog(page).getByRole('button', { name: '安装', exact: true })).toBeDisabled();
   await input.fill('整理发布说明（小满）');
   await dialog(page).getByRole('button', { name: '安装', exact: true }).click();
-  await agentTold(page, '已安装为「整理发布说明（小满）」，原本那份不受影响。');
+  await agentTold(page, '已安装为「整理发布说明（小满）」，原有的不受影响。');
 
   await tab(page, '本机').click();
   const installedGroup = agentList(page).getByRole('region', { name: '已安装', exact: true });
@@ -159,21 +159,21 @@ test('agent: publish, replace notice, multi-hub withdraw, block overwrite, insta
   await agentSave(page);
   await expect(agentSaveMenu(page).getByRole('menuitem')).toHaveText([/^新版本/]);
   await expect(agentSaveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
-  await expect(agentSaveMenu(page)).toContainText('装来的版本不能覆盖，改动会存成你的新版本。');
+  await expect(agentSaveMenu(page)).toContainText('已安装的版本不能覆盖，改动会保存为新版本。');
   await page.keyboard.press('Escape');
   await agentEditor(page).getByRole('button', { name: '放弃修改', exact: true }).click();
   await dialog(page).getByRole('button', { name: '放弃修改', exact: true }).click();
 
   await agentList(page).getByRole('region', { name: '自定义', exact: true }).getByRole('button', { name: /^整理发布说明/ }).click();
-  await agentVersion(page, '20261224.1').getByRole('button', { name: '撤下', exact: true }).click();
-  await dialog(page).getByRole('combobox', { name: '从哪个 AIHub 撤下' }).selectOption('partner');
-  await dialog(page).getByRole('button', { name: '撤下', exact: true }).click();
-  await agentTold(page, '已从「partner」撤下，已经装过的主机不受影响。');
+  await agentVersion(page, '20261224.1').getByRole('button', { name: '取消公开', exact: true }).click();
+  await dialog(page).getByRole('combobox', { name: '从哪个 AIHub 取消公开' }).selectOption('partner');
+  await dialog(page).getByRole('button', { name: '取消公开', exact: true }).click();
+  await agentTold(page, '已从「partner」取消公开，已安装的主机不受影响。');
   await expect(agentVersion(page, '20261224.1')).toContainText('已公开到 team');
 
-  await agentVersion(page, '20261224.1').getByRole('button', { name: '撤下', exact: true }).click();
-  await dialog(page).getByRole('button', { name: '撤下', exact: true }).click();
-  await agentTold(page, '已从「team」撤下，已经装过的主机不受影响。');
+  await agentVersion(page, '20261224.1').getByRole('button', { name: '取消公开', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '取消公开', exact: true }).click();
+  await agentTold(page, '已从「team」取消公开，已安装的主机不受影响。');
   await expect(agentVersion(page, '20261224.1')).not.toContainText('已公开');
   await expect(agentDetail(page).locator('.agents-detail-head .pf-tag[data-tone="green"]')).toHaveCount(0);
 });
@@ -190,11 +190,11 @@ test('skill: publish, block overwrite, install, rename slug on conflict, and wit
   await hubNav.getByRole('button', { name: /^发版日志检查/ }).click();
   await expect(skillMain(page)).toContainText('确认错误码带上下文。');
   await skillMain(page).getByRole('button', { name: '安装', exact: true }).click();
-  await skillTold(page, '已安装「发版日志检查」，可点「去本机查看」。');
+  await skillTold(page, '已安装「发版日志检查」，可点击「去本机查看」。');
 
   await hubNav.getByRole('button', { name: /^队友聊票/ }).click();
   await skillMain(page).getByRole('button', { name: '安装', exact: true }).click();
-  await expect(dialog(page)).toContainText('两个的「什么时候用」一样时，AI 可能用其中任一个');
+  await expect(dialog(page)).toContainText('两个的「使用场景」相同时，AI 可能使用其中任一个');
   const slugInput = dialog(page).getByRole('textbox', { name: '安装后的调用名' });
   await slugInput.fill('');
   await expect(dialog(page).getByRole('button', { name: '安装', exact: true })).toBeDisabled();
@@ -202,7 +202,7 @@ test('skill: publish, block overwrite, install, rename slug on conflict, and wit
   await expect(dialog(page).getByRole('button', { name: '安装', exact: true })).toBeDisabled();
   await slugInput.fill('team-ticket-talk');
   await dialog(page).getByRole('button', { name: '安装', exact: true }).click();
-  await skillTold(page, '已安装为「team-ticket-talk」，原本那份不受影响。');
+  await skillTold(page, '已安装为「team-ticket-talk」，原有的不受影响。');
 
   await tab(page, '本机').click();
   const installedGroup = skillList(page).getByRole('region', { name: '已安装', exact: true });
@@ -220,13 +220,13 @@ test('skill: publish, block overwrite, install, rename slug on conflict, and wit
   await skillHead(page, '保存').click();
   await expect(skillSaveMenu(page).getByRole('menuitem')).toHaveText([/^新版本/]);
   await expect(skillSaveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
-  await expect(skillSaveMenu(page)).toContainText('装来的版本不能覆盖，改动会存成你的新版本。');
+  await expect(skillSaveMenu(page)).toContainText('已安装的版本不能覆盖，改动会保存为新版本。');
   await page.keyboard.press('Escape');
   await skillEditor(page).getByRole('button', { name: '放弃修改', exact: true }).click();
   await dialog(page).getByRole('button', { name: '放弃修改', exact: true }).click();
 
   await skillRow(page, '提交前核对').click();
-  await expect(skillHistory(page)).toContainText('自己的版本能公开到 AIHub；公开过的不能覆盖保存。');
+  await expect(skillHistory(page)).toContainText('自定义版本可公开到 AIHub；已公开的版本不能覆盖保存。');
   await skillVersion(page, '20261231.1').getByRole('button', { name: '公开', exact: true }).click();
   await dialog(page).getByRole('button', { name: '公开', exact: true }).click();
   await expect(skillVersion(page, '20261231.1')).toContainText('已公开');
@@ -236,13 +236,13 @@ test('skill: publish, block overwrite, install, rename slug on conflict, and wit
   await skillHead(page, '保存').click();
   await expect(skillSaveMenu(page).getByRole('menuitem')).toHaveText([/^新版本/]);
   await expect(skillSaveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
-  await expect(skillSaveMenu(page)).toContainText('公开过的版本不能覆盖，改动会存成新版本。');
+  await expect(skillSaveMenu(page)).toContainText('公开过的版本不能覆盖，改动会保存为新版本。');
   await page.keyboard.press('Escape');
   await skillEditor(page).getByRole('button', { name: '放弃修改', exact: true }).click();
   await dialog(page).getByRole('button', { name: '放弃修改', exact: true }).click();
 
-  await skillVersion(page, '20261231.1').getByRole('button', { name: '撤下', exact: true }).click();
-  await dialog(page).getByRole('button', { name: '撤下', exact: true }).click();
+  await skillVersion(page, '20261231.1').getByRole('button', { name: '取消公开', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '取消公开', exact: true }).click();
   await expect(skillVersion(page, '20261231.1')).not.toContainText('已公开');
   await expect(skillDetail(page).locator('.agents-detail-head .pf-tag[data-tone="green"]')).toHaveCount(0);
 });
@@ -268,8 +268,8 @@ test('upstream news: compare upstream and local changes, block close while busy,
   await expect(agentRow(page, '接口巡检').locator('.pf-tag')).toHaveText(['AIHub · 小满', '已修改', '有更新']);
   await agentRow(page, '接口巡检').click();
   const banner = agentDetail(page).getByRole('region', { name: 'AIHub 有新版本' });
-  await expect(banner).toContainText('小满公开了新版本（20261231.2），你现在用的没有动');
-  await banner.getByRole('button', { name: '看改了什么', exact: true }).click();
+  await expect(banner).toContainText('小满公开了新版本（20261231.2），当前使用的版本不受影响');
+  await banner.getByRole('button', { name: '查看改动', exact: true }).click();
   await expect(dialog(page)).toContainText('核对鉴权头。');
   await dialog(page).getByRole('button', { name: '和我的对照', exact: true }).click();
   await expect(dialog(page)).toContainText('顺便查错误码。');
@@ -299,12 +299,12 @@ test('upstream news: compare upstream and local changes, block close while busy,
   await expect(agentMain(page).getByRole('navigation', { name: 'AIHub 公开的智能体' })
     .getByRole('button', { name: /^接口巡检/ }).locator('.pf-tag')).toContainText(['有更新']);
   await tab(page, '本机').click();
-  await expect(banner).toContainText('小满公开了新版本（20261231.3），你现在用的没有动');
+  await expect(banner).toContainText('小满公开了新版本（20261231.3），当前使用的版本不受影响');
   await banner.getByRole('button', { name: '改用新的', exact: true }).click();
   await expect(banner).toHaveCount(0);
   await expect(agentDetail(page).getByRole('region', { name: '提示词' })).toContainText('核对鉴权头和限流。');
   await expect(agentVersion(page, 'AIHub 20261231.3')).toContainText('当前版本');
-  await expect(agentVersion(page, '本地 20261230.1')).toBeVisible();
+  await expect(agentVersion(page, '自定义 20261230.1')).toBeVisible();
 });
 
 test('skill upstream news: keep mine then adopt newer version', async ({ page }) => {
@@ -332,7 +332,7 @@ test('skill upstream news: keep mine then adopt newer version', async ({ page })
   await expect(skillRow(page, '发版日志检查').locator('.pf-tag')).toHaveText(['AIHub · 小满', '已修改', '有更新']);
   await skillRow(page, '发版日志检查').click();
   const banner = skillDetail(page).getByRole('region', { name: 'AIHub 有新版本' });
-  await banner.getByRole('button', { name: '看改了什么', exact: true }).click();
+  await banner.getByRole('button', { name: '查看改动', exact: true }).click();
   await expect(dialog(page)).toContainText('确认告警级别。');
   await dialog(page).getByRole('button', { name: '和我的对照', exact: true }).click();
   await expect(dialog(page)).toContainText('确认错误码和耗时。');
@@ -357,13 +357,13 @@ test('with several AIHubs to choose from the dialog still says who sees it, and 
   await agentRow(page, '整理发布说明').click();
   await agentVersion(page, '20261224.1').getByRole('button', { name: '公开', exact: true }).click();
   await expect(dialog(page).getByRole('combobox', { name: '公开到哪个 AIHub' })).toBeVisible();
-  await expect(dialog(page)).toContainText('同一个 AIHub 的人都能看到并安装。');
+  await expect(dialog(page)).toContainText('同一个 AIHub 的成员都可以查看并安装。');
   await dialog(page).getByRole('button', { name: '取消', exact: true }).click();
 
   await page.request.post('/__fixture/shares', { data: { hubs: [{ hub: 'team', error: '连不上' }], rows: [] } });
   await tab(page, 'AIHub 公开').click();
-  await expect(agentMain(page)).toContainText('读不到 AIHub team：连不上');
-  await expect(agentMain(page).getByText('还没有公开的智能体')).toHaveCount(0);
+  await expect(agentMain(page)).toContainText('无法读取 AIHub team：连不上');
+  await expect(agentMain(page).getByText('暂无公开的智能体')).toHaveCount(0);
 });
 
 test('filtering by AIHub words its empty list by that AIHub alone', async ({ page }) => {
@@ -379,12 +379,12 @@ test('filtering by AIHub words its empty list by that AIHub alone', async ({ pag
   await expect(list.getByRole('button', { name: /^接口巡检/ })).toBeVisible();
 
   await filter.selectOption('lab');
-  await expect(list).toContainText('这个 AIHub 还没有公开的智能体。');
+  await expect(list).toContainText('此 AIHub 暂无公开的智能体。');
 
   await filter.selectOption('offline-hub');
   await expect(list.getByRole('button', { name: /^接口巡检/ })).toHaveCount(0);
   await expect(list.locator('.agents-empty')).toHaveCount(0);
-  await expect(agentMain(page)).toContainText('读不到 AIHub offline-hub：连接超时');
+  await expect(agentMain(page)).toContainText('无法读取 AIHub offline-hub：连接超时');
 });
 
 test('hub states: built-in only, old hub excluded from publish, and full list read failure', async ({ page }) => {
@@ -392,7 +392,7 @@ test('hub states: built-in only, old hub excluded from publish, and full list re
   await agentRow(page, '整理发布说明').click();
   await expect(agentHistory(page).getByRole('button', { name: '公开', exact: true })).toHaveCount(0);
   await tab(page, 'AIHub 公开').click();
-  await expect(agentMain(page)).toContainText('要先连接一个和队友共用的 AIHub');
+  await expect(agentMain(page)).toContainText('请先连接一个与队友共用的 AIHub');
   await agentMain(page).getByRole('button', { name: '去设置', exact: true }).click();
   await expect(page.locator('[data-settings-page]')).toHaveAttribute('data-settings-page', 'cells');
   await page.keyboard.press('Escape');
@@ -409,8 +409,8 @@ test('hub states: built-in only, old hub excluded from publish, and full list re
   });
   await tab(page, '本机').click();
   await tab(page, 'AIHub 公开').click();
-  await expect(agentMain(page)).toContainText('AIHub legacy-hub 还没升级到能公开的版本');
-  await expect(agentMain(page)).toContainText('读不到 AIHub offline-hub：连接超时');
+  await expect(agentMain(page)).toContainText('AIHub legacy-hub 版本过低，暂不支持公开');
+  await expect(agentMain(page)).toContainText('无法读取 AIHub offline-hub：连接超时');
   await expect(agentMain(page).getByRole('button', { name: /^接口巡检/ })).toBeVisible();
 
   await tab(page, '本机').click();
@@ -418,7 +418,7 @@ test('hub states: built-in only, old hub excluded from publish, and full list re
   await agentRow(page, '整理发布说明').click();
   await agentVersion(page, '20261224.1').getByRole('button', { name: '公开', exact: true }).click();
   await expect(dialog(page)).toContainText('公开到 team');
-  await expect(dialog(page)).toContainText('同一个 AIHub 的人都能看到并安装。');
+  await expect(dialog(page)).toContainText('同一个 AIHub 的成员都可以查看并安装。');
   await expect(dialog(page)).not.toContainText('legacy-hub');
   await expect(dialog(page)).not.toContainText('offline-hub');
   await dialog(page).getByRole('button', { name: '取消', exact: true }).click();

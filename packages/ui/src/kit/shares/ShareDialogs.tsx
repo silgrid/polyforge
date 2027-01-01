@@ -20,15 +20,15 @@ export const shareSearchIcon = <svg className="shell-icon" aria-hidden="true" vi
   strokeLinecap="round"><path d="M11 11l3 3M12 7.4a4.6 4.6 0 1 1-9.2 0 4.6 4.6 0 0 1 9.2 0Z" /></svg>;
 
 const publishScopes: Record<ShareKind, ReactNode> = {
-  skill: <p><strong>会带上：</strong>名字、什么时候用和正文。</p>,
+  skill: <p><strong>会带上：</strong>名称、使用场景和正文。</p>,
   agent: <>
-    <p><strong>会带上：</strong>名字、一句说明、默认开场消息和提示词。</p>
-    <p><strong>不会带上：</strong>模型、权限和按项目写的话。</p>
+    <p><strong>会带上：</strong>名称、说明、默认开场消息和提示词。</p>
+    <p><strong>不会带上：</strong>模型、权限和各项目的开场消息。</p>
   </>,
-  workflow: <p><strong>会带上：</strong>这个版本的全部文件（LANE.md、步骤说明、启动智能体和脚本），不带试跑数据 trial.yaml。</p>,
+  workflow: <p><strong>会带上：</strong>此版本的全部文件（LANE.md、步骤说明、启动智能体和脚本），不含试跑数据 trial.yaml。</p>,
   automation: <>
     <p><strong>会带上：</strong>名称、说明、执行计划、会发出的 topic、单次超时和脚本。</p>
-    <p><strong>不会带上：</strong>启停状态、运行记录、事件和 data 目录里的数据。</p>
+    <p><strong>不会带上：</strong>启停状态、运行记录、事件和 data 目录中的数据。</p>
   </>,
 };
 
@@ -51,7 +51,7 @@ export function PublishShareDialog({ kind, id, name, versionLabel, hubs, rows, o
     if (!chosen) return;
     void action.run(async () => {
       await onPublish(chosen);
-      toast(`已公开到「${chosen}」，别人现在能看到并安装。`);
+      toast(`已公开到「${chosen}」，其他人现在可以查看并安装。`);
       onClose();
     });
   }
@@ -69,10 +69,10 @@ export function PublishShareDialog({ kind, id, name, versionLabel, hubs, rows, o
           {hubs.map(item => <option key={item.hub} value={item.hub}>{item.hub}</option>)}
         </select>
       </Field> : <p>公开到 <strong>{chosen}</strong>。</p>}
-      <p>同一个 AIHub 的人都能看到并安装。</p>
-      {existing && <p className="share-dialog-replace">会换掉现在公开的 {existing.version}。</p>}
+      <p>同一个 AIHub 的成员都可以查看并安装。</p>
+      {existing && <p className="share-dialog-replace">将替换当前公开的 {existing.version}。</p>}
       <div className="share-dialog-list">{publishScopes[kind]}</div>
-      <p className="share-dialog-muted">公开后这个版本不能覆盖保存，随时可以撤下。</p>
+      <p className="share-dialog-muted">公开后此版本不能覆盖保存，随时可以取消公开。</p>
       {action.error && <ErrorDetail className="desktop-form-error" detail={action.detail}>{action.error}</ErrorDetail>}
     </div>
   </Dialog>;
@@ -92,24 +92,24 @@ export function WithdrawShareDialog({ name, rows, onWithdraw, onClose }: {
     if (!target) return;
     void action.run(async () => {
       await onWithdraw(target);
-      toast(`已从「${target.hub}」撤下，已经装过的主机不受影响。`);
+      toast(`已从「${target.hub}」取消公开，已安装的主机不受影响。`);
       onClose();
     });
   }
 
-  return <Dialog size="small" title={`撤下「${name}」？`} onClose={() => { if (!action.busy) onClose(); }}
+  return <Dialog size="small" title={`取消公开「${name}」？`} onClose={() => { if (!action.busy) onClose(); }}
     footer={<>
       <Button disabled={action.busy} onClick={onClose}>取消</Button>
-      <Button kind="danger" busy={action.busy} disabled={!target} onClick={submit}>撤下</Button>
+      <Button kind="danger" busy={action.busy} disabled={!target} onClick={submit}>取消公开</Button>
     </>}>
     <div className="share-dialog-stack">
-      {rows.length > 1 ? <Field label="从哪个 AIHub 撤下">
-        <select aria-label="从哪个 AIHub 撤下" className="pf-inline-select" value={target?.hub ?? ''} disabled={action.busy}
+      {rows.length > 1 ? <Field label="从哪个 AIHub 取消公开">
+        <select aria-label="从哪个 AIHub 取消公开" className="pf-inline-select" value={target?.hub ?? ''} disabled={action.busy}
           onChange={event => setHub(event.target.value)}>
           {rows.map(row => <option key={row.hub} value={row.hub}>{row.hub}（{row.version}）</option>)}
         </select>
-      </Field> : target && <p>将从「{target.hub}」撤下版本 {target.version}，其他人不能再新装。</p>}
-      <p>已经装过的主机不受影响。</p>
+      </Field> : target && <p>将从「{target.hub}」取消公开版本 {target.version}，其他人将无法再安装。</p>}
+      <p>已安装的主机不受影响。</p>
       {action.error && <ErrorDetail className="desktop-form-error" detail={action.detail}>{action.error}</ErrorDetail>}
     </div>
   </Dialog>;
@@ -127,7 +127,7 @@ export function InstallConfirmDialog({ kind, row, notice, onInstall, onClose }: 
   function submit() {
     void action.run(async () => {
       const done = await onInstall();
-      if (done) toast(`已安装「${row.name}」，可点「去本机查看」。`);
+      if (done) toast(`已安装「${row.name}」，可点击「去本机查看」。`);
       onClose();
     });
   }
@@ -159,20 +159,20 @@ export function RenameInstallDialog({ kind, row, taken, notice, initialError, on
   const action = useAction();
   const bySlug = shareUsesSlug(kind);
   const problem = shareAliasProblem(kind, value, taken);
-  const inputLabel = bySlug ? '安装后的调用名' : '安装后的名字';
-  const conflictTarget = bySlug ? `调用名「${row.item}」` : `叫「${row.name}」`;
+  const inputLabel = bySlug ? '安装后的调用名' : '安装后的名称';
+  const conflictTarget = bySlug ? `调用名「${row.item}」` : `同名「${row.name}」`;
 
   function submit() {
     if (problem) return;
     const finalName = value.trim();
     void action.run(async () => {
       await onInstall(finalName);
-      toast(`已安装为「${finalName}」，原本那份不受影响。`);
+      toast(`已安装为「${finalName}」，原有的不受影响。`);
       onClose();
     });
   }
 
-  return <Dialog size="small" title={bySlug ? '改个调用名再安装' : '改个名字再安装'}
+  return <Dialog size="small" title={bySlug ? '更换调用名再安装' : '更换名称再安装'}
     onClose={() => { if (!action.busy) onClose(); }}
     onSubmit={submit}
     footer={<>
@@ -180,9 +180,9 @@ export function RenameInstallDialog({ kind, row, taken, notice, initialError, on
       <Button type="submit" kind="primary" busy={action.busy} disabled={Boolean(problem)}>安装</Button>
     </>}>
     <div className="share-dialog-stack">
-      <p>本机已经有{conflictTarget}的{shareKindLabels[kind]}。给装来的换一个，原本那份不受影响。</p>
-      {kind === 'skill' && <p className="share-dialog-muted">名字保持为「{row.name}」。两个的「什么时候用」一样时，AI 可能用其中任一个。</p>}
-      {kind === 'automation' && <p className="share-dialog-muted">名称保持为「{row.name}」，装来后默认停用。</p>}
+      <p>此主机已有{conflictTarget}的{shareKindLabels[kind]}。请为安装项更换一个，原有的不受影响。</p>
+      {kind === 'skill' && <p className="share-dialog-muted">名称保持为「{row.name}」。两个的「使用场景」相同时，AI 可能使用其中任一个。</p>}
+      {kind === 'automation' && <p className="share-dialog-muted">名称保持为「{row.name}」，安装后默认停用。</p>}
       {notice && <p className="share-dialog-warning">{notice}</p>}
       <Field label={inputLabel} error={problem || undefined}>
         <input aria-label={inputLabel} className="pf-inline-input" autoComplete="off" data-autofocus=""
@@ -206,9 +206,9 @@ export function ShareNewsNotice({ news, busy, activeAction, onCompare, onAdopt, 
   onKeep: () => void;
 }) {
   return <section className="pf-notice" aria-label="AIHub 有新版本">
-    <span role="status">{news.user_name}公开了新版本（{news.version}），你现在用的没有动。</span>
+    <span role="status">{news.user_name}公开了新版本（{news.version}），当前使用的版本不受影响。</span>
     <div>
-      <Button kind="plain" size="small" disabled={busy} onClick={onCompare}>看改了什么</Button>
+      <Button kind="plain" size="small" disabled={busy} onClick={onCompare}>查看改动</Button>
       <Button size="small" disabled={busy} busy={activeAction === 'adopt'} onClick={onAdopt}>改用新的</Button>
       <Button size="small" disabled={busy} busy={activeAction === 'keep'} onClick={onKeep}>继续用我的</Button>
     </div>
@@ -261,7 +261,7 @@ export function AdoptAutomationDialog({
       if (!done) return;
       onAdopted();
       onClose();
-      toast(`已改用新版本（AIHub ${version}）。你自己存过的版本都在「历史版本」里。`);
+      toast(`已改用新版本（AIHub ${version}）。你保存过的版本都在「历史版本」里。`);
     });
   }
 
@@ -302,7 +302,7 @@ export function useShareNewsActions(
     void action.run(async () => {
       await shares.act({ action: 'adopt', kind: shares.kind, id });
       onDone();
-      toast(`已改用新版本（AIHub ${news.version}）。你自己存过的版本都在「历史版本」里。`);
+      toast(`已改用新版本（AIHub ${news.version}）。你保存过的版本都在「历史版本」里。`);
     }, { key: 'adopt' });
   };
   const keep = () => {
@@ -310,7 +310,7 @@ export function useShareNewsActions(
     void action.run(async () => {
       await shares.act({ action: 'keep', kind: shares.kind, id, hash: news.hash });
       onDone();
-      toast('继续用你的。对方下次再公开新版本，还会提醒。');
+      toast('继续使用当前版本。对方下次公开新版本时仍会提醒。');
     }, { key: 'keep' });
   };
   const footer = <>
@@ -380,7 +380,7 @@ export function NewsCompareDialog({
 }) {
   const [showingMine, setShowingMine] = useState(false);
   return <Dialog size="large" title={title} onClose={() => { if (!busy) onClose(); }} footer={footer}>
-    {mine !== undefined && <div className="pf-inline-segments share-news-side" role="group" aria-label="看哪份差别">
+    {mine !== undefined && <div className="pf-inline-segments share-news-side" role="group" aria-label="选择对比内容">
       <button type="button" aria-pressed={!showingMine} onClick={() => setShowingMine(false)}>{upstreamLabel}</button>
       <button type="button" aria-pressed={showingMine} onClick={() => setShowingMine(true)}>和我的对照</button>
     </div>}

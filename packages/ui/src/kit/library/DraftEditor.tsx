@@ -222,10 +222,10 @@ export function DraftEditor({
     return choiceOf(draft.save);
   }
 
-  const onBeforeSend = async () => await flush() ? undefined : `${kind}内容还没存上，没有发送。`;
-  const state = busy ? 'AI 正在回复 · 回复完才能改' : untouched ? untouchedLabel : '未保存';
+  const onBeforeSend = async () => await flush() ? undefined : `${kind}内容保存失败，未发送。`;
+  const state = busy ? 'AI 正在回复 · 回复后可编辑' : untouched ? untouchedLabel : '未保存';
   const dropdown = saveDropdown ?? Boolean(!fresh && !moved && (draft.save || unsaved));
-  const tabs = mobileTabs ? { label: '看哪边', session: tryout.state ? '试用' : '和 AI 聊', main: `${kind}内容`, leaveMain: flush } : undefined;
+  const tabs = mobileTabs ? { label: '切换视图', session: tryout.state ? '试用' : '和 AI 聊', main: `${kind}内容`, leaveMain: flush } : undefined;
   const handleBack = () => {
     void tryout.close();
     onBack?.();
