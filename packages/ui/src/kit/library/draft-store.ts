@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { errorText } from '@polyforge/contract';
-import { connectionLost, useReadAgain } from '@polyforge/ui/kit/browser';
+import { useReadAgain } from '../after-outage.ts';
+import { connectionLost } from '../host-login.ts';
 
 type Row = { id: string; version?: string };
 type State<Reply> = { reply: Reply; error?: string };

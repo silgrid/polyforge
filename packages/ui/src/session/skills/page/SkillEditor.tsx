@@ -1,8 +1,6 @@
 import type { Skill, SkillDraft } from '@polyforge/contract';
-import { ErrorDetail } from '@polyforge/ui/kit/components';
-import { DraftEditor } from '../../versions/DraftEditor.tsx';
-import type { DraftEditorHost, DraftSaveOptions } from '../../versions/DraftEditor.tsx';
-import { useDraftEditing, useDraftWrites } from '../../versions/draft-editing.tsx';
+import { DraftEditor, ErrorDetail, useDraftEditing, useDraftWrites } from '@polyforge/ui/kit/components';
+import type { DraftEditorHost, DraftSaveOptions } from '@polyforge/ui/kit/components';
 import { readVersions, skillTexts } from '../skills.ts';
 import type { ChangeSkill, SkillDraftField } from '../skills.ts';
 

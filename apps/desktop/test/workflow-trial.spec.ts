@@ -150,7 +150,7 @@ test('编辑副本里先写入刚打的字再试跑；再改就收起旧结果',
   await open(page, failing);
   await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
   const body = editor(page).getByRole('textbox', { name: '工作流正文 Markdown' });
-  await expect(editor(page).locator('.wf-copy-actions button')).toHaveText(['试跑', '保存', '放弃改动']);
+  await expect(editor(page).locator('.agents-actions button')).toHaveText(['试跑', '保存', '放弃修改']);
   const calls: string[] = [];
   page.on('request', request => { if (/\/copies\/wf_/.test(request.url())) calls.push(`${request.method()} ${request.url().split('/').at(-1)}`); });
   await body.fill('先写入再试跑');
@@ -169,7 +169,9 @@ test('编辑副本里先写入刚打的字再试跑；再改就收起旧结果',
   await expect(editor(page).getByRole('heading', { name: '预览' })).toHaveCount(0);
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
   await page.getByRole('menu', { name: '保存方式', exact: true }).getByRole('menuitem', { name: /^新版本/ }).click();
-  await expect(page.getByRole('list', { name: '保存差异' }).getByRole('listitem')).toHaveText(['正文 第 1 行：正文 → 又改了']);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(editor(page)).toHaveCount(0);
+  await expect.poll(() => calls.at(-1)).toBe('POST save');
 });
 
 test('试跑读不到结果时写出原因，可以再点', async ({ page }) => {

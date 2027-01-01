@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/agents/LiaisonRestart.tsx, packages/ui/src/session/agents/AgentMenu.tsx, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/session/Handover.tsx, packages/ui/src/messaging/Liaison.tsx, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/kit/requests/page-client.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx
+// carries: packages/ui/src/session/agents/LiaisonRestart.tsx, packages/ui/src/session/agents/AgentMenu.tsx, packages/ui/src/session/agents/page/*, packages/ui/src/kit/library/*, packages/ui/src/session/Handover.tsx, packages/ui/src/messaging/Liaison.tsx, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/kit/requests/page-client.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx
 import { expect as quick, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { box, button, changes, content, detail, history, inUse, list, model, models, prepare, row, saveAs, told, version } from './agents-fixture.ts';

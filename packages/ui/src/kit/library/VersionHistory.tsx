@@ -2,9 +2,15 @@ import { Fragment, useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { AgentTextChange, ShareHubStatus, ShareMark, ShareOrigin, ShareRow, ShareTextCompare, Version, Versions } from '@polyforge/contract';
-import { dateMinute, publishableHubs, readShareContent, shareAuthor, shareHistoryNote, useScopedRead } from '@polyforge/ui/kit/browser';
-import type { SharesState } from '@polyforge/ui/kit/browser';
-import { Button, Dialog, ErrorDetail, NewsCompareDialog, Pager, SafeSessionMarkdown, ShareNewsNotice, toast, useAction, useShareNewsActions, useShareVersionDialogs } from '@polyforge/ui/kit/components';
+import { useScopedRead } from '../after-outage.ts';
+import { dateMinute } from '../format.ts';
+import { Pager } from '../Pager.tsx';
+import { SafeSessionMarkdown } from '../SafeSessionMarkdown.tsx';
+import { NewsCompareDialog, ShareNewsNotice, useShareNewsActions, useShareVersionDialogs } from '../shares/ShareDialogs.tsx';
+import { publishableHubs, readShareContent, shareAuthor, shareHistoryNote } from '../shares/shares.ts';
+import type { SharesState } from '../shares/shares.ts';
+import { Button, Dialog, ErrorDetail, toast, useAction } from '../ui/index.ts';
+import './library.css';
 
 type Kind = { builtin: boolean; origin?: ShareOrigin };
 export type Versioned = Kind & { id: string; name: string; version?: string; fixed?: string; shared?: ShareMark[] };

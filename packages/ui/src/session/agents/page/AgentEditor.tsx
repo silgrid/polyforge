@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import type { AgentChange, AgentDraft, ShareOrigin, Workspace } from '@polyforge/contract';
-import { Button, ErrorDetail, RemoveButton } from '@polyforge/ui/kit/components';
+import { Button, DraftEditor, ErrorDetail, RemoveButton, useDraftEditing, useDraftWrites } from '@polyforge/ui/kit/components';
+import type { DraftEditorHost, DraftSaveOptions } from '@polyforge/ui/kit/components';
 import { projectName, projectsIn } from '../../model/session-groups.ts';
-import { DraftEditor } from '../../versions/DraftEditor.tsx';
-import type { DraftEditorHost, DraftSaveOptions } from '../../versions/DraftEditor.tsx';
-import { useDraftEditing, useDraftWrites } from '../../versions/draft-editing.tsx';
 import { agentTexts, openingProject } from '../drafts.ts';
 import type { DraftField } from '../drafts.ts';
 import { readVersions, type ChangeAgent } from '../agents.ts';

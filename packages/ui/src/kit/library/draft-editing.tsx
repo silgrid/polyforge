@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { InputHTMLAttributes } from 'react';
 import { errorText } from '@polyforge/contract';
-import { ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/components';
+import { ErrorDetail, toast, useClosed } from '../ui/index.ts';
 import type { HeldTexts } from './held-texts.ts';
 
 const typingRest = 500;

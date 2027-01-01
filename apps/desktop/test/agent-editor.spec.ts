@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionRows.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/pages/ListedSession.tsx
+// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/library/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionRows.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/pages/ListedSession.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { add, box, button, changes, chat, content, detail, drafted, editor, fixture, follow, kind, line, lines, list, main, message, models, notes, open,
@@ -48,7 +48,7 @@ test('a new agent opens beside a conversation the user starts, can be written by
   await box(page, '一句说明').fill('看接口和文档对不对得上');
   await expect(head(page, '保存')).toBeDisabled();
   await box(page, '提示词').fill('对照接口文档检查代码。');
-  await expect(tag(page)).toHaveText('没保存');
+  await expect(tag(page)).toHaveText('未保存');
   const refuse = (route: Route) => route.request().postDataJSON()?.action === 'draft-save'
     ? route.fulfill({ status: 500, json: { error: '写不进 agents.json。' } }) : route.fallback();
   await page.route('**/api/settings/agents', refuse);
@@ -80,7 +80,7 @@ test('the content follows as soon as one tool ends, is locked while the AI repli
   await expect(content(page).getByRole('combobox', { name: 'Harness' }).locator('option:checked')).toHaveText('Codex');
   await locked(page);
   await finish(page);
-  await expect(tag(page)).toHaveText('没保存');
+  await expect(tag(page)).toHaveText('未保存');
   await content(page).getByRole('combobox', { name: 'Harness' }).selectOption('Pi');
   await content(page).getByRole('switch', { name: /^公开给队友/ }).uncheck();
   await expect.poll(() => drafts(page)).toEqual([expect.objectContaining({ models: [{ harness: 'pi' }], public: false, name: '代审 PR' })]);

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/skills/*, packages/ui/src/session/skills/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/ui/Dialog.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/SessionNavigation.tsx, apps/desktop/src/renderer/app-shell.css
+// carries: packages/ui/src/session/skills/*, packages/ui/src/session/skills/page/*, packages/ui/src/kit/library/*, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/ui/Dialog.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/SessionNavigation.tsx, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { openPhoneApp } from './phone-fixture.ts';
@@ -56,7 +56,7 @@ async function editAndPutBack(page: Page) {
   await expect(state(page)).toHaveText('AI 正在回复 · 回复完才能改');
   await aiWrites(page, 'output-format', '# 回复格式\n\n- 只说结论。');
   expect((await page.request.post('/__fixture/release', { data: { id: sessionId } })).ok()).toBe(true);
-  await expect(state(page)).toHaveText('没保存');
+  await expect(state(page)).toHaveText('未保存');
   await side(page, '技能内容').tap();
   await expect(text(page)).toHaveValue('# 回复格式\n\n- 只说结论。');
   await text(page).fill('# 回复格式\n\n- 只说结论，再给下一步。');

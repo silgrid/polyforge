@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/page-range.ts
+// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/library/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/page-range.ts
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { box, button, changes, content, detail, editor, history, inUse, list, main, notes, open, refuseWrites, row, save, saveAs, saveMenu, saved, select, told, updated, version } from './agents-fixture.ts';
@@ -9,7 +9,7 @@ test.use({ viewport: { width: 1360, height: 900 } });
 const dialog = (page: Page) => page.getByRole('dialog');
 const press = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true }).last().click();
 const changed = (page: Page, change: 'add' | 'remove') => dialog(page).locator(`p[data-change="${change}"]`);
-const notice = (page: Page) => editor(page).getByRole('region', { name: '在用的内容换过了' });
+const notice = (page: Page) => editor(page).getByRole('region', { name: '当前使用的版本已更新' });
 const update = (page: Page) => detail(page).getByRole('region', { name: '官方有更新' });
 async function elsewhere(page: Page, version: string) {
   const answer = await page.request.post('/api/settings/agents', { data: { action: 'use', id: 'notes', version } });
@@ -137,7 +137,7 @@ test('an agent of one\'s own has versions too: compared with the one in use, ten
   await expect(dialog(page)).toContainText('历史版本和编辑它的聊天一起删掉。');
 });
 
-for (const [choice, after] of [['存成新版本', '分三组写。'], ['重新编辑', '写成 1 组。']] as const) {
+for (const [choice, after] of [['保存为新版本', '分三组写。'], ['重新编辑', '写成 1 组。']] as const) {
   test(`a version used elsewhere while editing is not replaced without asking: ${choice}`, async ({ page }) => {
     await open(page, { agentVersions: { notes: { versions: saved(2) } } });
     const sent = changes(page);
@@ -147,11 +147,11 @@ for (const [choice, after] of [['存成新版本', '分三组写。'], ['重新�
     const written = page.waitForResponse(response => response.request().postDataJSON()?.action === 'draft-change');
     await box(page, '提示词').blur();
     await written;
-    await expect(editor(page).locator('header').getByRole('status')).toHaveText('没保存');
+    await expect(editor(page).locator('header').getByRole('status')).toHaveText('未保存');
     await elsewhere(page, '20261224.1');
     await expect(notice(page)).toHaveCount(0);
     await saveAs(page, '新版本');
-    await expect(notice(page)).toContainText('开始编辑以后，在用的内容换过了。');
+    await expect(notice(page)).toContainText('开始编辑后，当前使用的版本已更新。');
     await expect(editor(page).getByRole('alert')).toHaveCount(0);
     await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
     await shot(page, '电脑-换过了');
@@ -188,10 +188,10 @@ test('text the host never took is listed, and 编辑 goes on with it after anoth
 
   await button(page, '编辑').click();
   await expect(box(page, '提示词')).toHaveValue('没写进去的。');
-  await expect(editor(page).locator('header').getByRole('status')).toHaveText('没保存');
+  await expect(editor(page).locator('header').getByRole('status')).toHaveText('未保存');
   await save(page);
-  await expect(notice(page)).toContainText('开始编辑以后，在用的内容换过了。');
-  await notice(page).getByRole('button', { name: '存成新版本' }).click();
+  await expect(notice(page)).toContainText('开始编辑后，当前使用的版本已更新。');
+  await notice(page).getByRole('button', { name: '保存为新版本' }).click();
   await expect(detail(page).getByRole('region', { name: '提示词' })).toContainText('没写进去的。');
   await expect(unsaved).toHaveCount(0);
 });
@@ -236,7 +236,7 @@ for (const [which, draft] of Object.entries(drafts)) {
     await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
     const refused = await page.request.post('/api/settings/agents', { data: { action: 'draft-save', id: draft.id } });
     expect(refused.status()).toBe(409);
-    await notice(page).getByRole('button', { name: '存成新版本' }).click();
+    await notice(page).getByRole('button', { name: '保存为新版本' }).click();
     await expect(detail(page).getByRole('region', { name: '提示词' })).toContainText(draft.prompt);
   });
 }
