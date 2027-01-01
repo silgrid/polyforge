@@ -33,14 +33,13 @@ import { polyforgeDataRoot } from '@polyforge/session/host';
 import type { Bus } from '@polyforge/events';
 import { createEventStreams } from './event-stream.ts';
 import { serveApp } from './static.ts';
-import { validId } from '@polyforge/session/host';
-import type { Harness, Session } from '@polyforge/session/host';
+import { validId, type Harness, type Session } from '@polyforge/session/host';
 import { executionPages } from './faces/execution.ts';
 import { butlerPf, laneCopyCwd, laneSessionPort } from '@polyforge/execution';
 import { butlerPages } from './faces/butler.ts';
 import { createLaneAnalysis } from './faces/lane-analysis.ts';
-
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
+import { automationPages } from './faces/automations.ts';
 import { projectSettingsPages } from './faces/project-settings.ts';
 import { host as hostPages, searchAgents, teamHub } from './faces/host.ts';
 import { createNotices } from '@polyforge/messaging/host';
@@ -316,7 +315,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     'HEAD /files/{path...}': previewOrigin,
     '* /preview/{path...}': previewOrigin,
   };
-  const sessionFace = sessionPages({ sessions: services.sessions, events, workspaces, workspacePlaces, filePlace, readRoot, writeRoot, readHost });
+  const sessionFace = sessionPages({ sessions: services.sessions, automations: services.automations, events, workspaces, workspacePlaces, filePlace, readRoot, writeRoot, readHost });
   const accountFace = harnessAccountPages({ harnessAccounts, harnessQuota, sessions: services.sessions, catalogsChanged });
   const pages: PageBindings = {
     ...executionPages(services, { lanes, settled }), ...face?.pages,
@@ -334,13 +333,9 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     'GET /api/version': ({ res }) => json(res, 200, config.native!.release),
     ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices, removals.add),
     ...sharesPages({
-      pf,
-      cwd: workspace,
-      builtin: aihub.defaultHub,
-      agents: services.sessions.agents.shares,
-      skills: services.sessions.skills.shares,
-      workflows: workflowShares,
-      settled,
+      pf, cwd: workspace, builtin: aihub.defaultHub, settled,
+      agents: services.sessions.agents.shares, skills: services.sessions.skills.shares,
+      workflows: workflowShares, automations: services.automations.shares,
     }),
     ...dashboardPages({
       pf,
@@ -366,7 +361,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
     ...butlerPages(services, state, handbook),
     ...projectSettingsPages(services, pf.configPath || defaultConfigPath(), async () => (await lanes.list()).map(({ name }) => name)),
-    ...sessionFace.pages,
+    ...sessionFace.pages, ...automationPages({ automations: services.automations }),
     'POST /api/workstation/maintenance': maintenancePage,
     ...settingsPages({ harnesses, pi: allAdapters.pi, modelConnections, harnessEnv, harnessMcp, harnessInstructions, subagentSettings, sessionDefaults,
       agents: services.sessions.agents, skills: services.sessions.skills, settings, clientState, native: !!config.native, catalogsChanged }),
@@ -536,6 +531,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     if (closing) return;
     closing = true;
     services.sessions.stopTimers();
+    const automationsClosed = services.automations.stop();
     const harnessesClosed = harnesses.close();
     const accountsClosed = harnessAccounts.close();
     const quotaClosed = harnessQuota.close();
@@ -555,7 +551,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
       listener.close(() => resolve());
       listener.closeAllConnections();
     })));
-    await Promise.allSettled([harnessesClosed, accountsClosed, quotaClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks, settled]);
+    await Promise.allSettled([automationsClosed, harnessesClosed, accountsClosed, quotaClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks, settled]);
   }
 
   void services.catchUp();

@@ -144,7 +144,7 @@ Workflow lanes are the host's, not a workspace's: see
 A clone sits at `.repo/<repository name>`, so two projects of one workspace
 must not register different repositories under the same name; put such
 projects in two workspaces. Everything that reads `.repo/<name>` would read
-the same clone for both: landings and the release object, the clones a submit
+the same clone for both: landings, the clones a submit
 finds missing, the check declarations a plan review reads,
 the host's capabilities, the repository rows of `pf doctor`, and a session
 reading code. A ticket's run is not affected: it clones by address.

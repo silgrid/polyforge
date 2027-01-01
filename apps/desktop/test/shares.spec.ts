@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/shares/*, packages/ui/src/session/versions/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/agents/AgentMenu.tsx, packages/ui/src/session/skills/page/*
+// carries: packages/ui/src/kit/library/*, packages/ui/src/kit/shares/*, packages/ui/src/session/versions/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/agents/AgentMenu.tsx, packages/ui/src/session/skills/page/*
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { box as agentBox, button as agentBtn, detail as agentDetail, editor as agentEditor, history as agentHistory, list as agentList, main as agentMain, notes, open as openAgents, row as agentRow, save as agentSave, saveMenu as agentSaveMenu, told as agentTold, version as agentVersion } from './agents-fixture.ts';
@@ -131,14 +131,26 @@ test('agent: publish, replace notice, multi-hub withdraw, block overwrite, insta
   await agentTold(page, '已安装为「整理发布说明（小满）」，原本那份不受影响。');
 
   await tab(page, '本机').click();
-  const hubGroup = agentList(page).getByRole('region', { name: '来自 AIHub', exact: true });
-  await expect(hubGroup.getByRole('button', { name: /^接口巡检/ })).toContainText('来自 AIHub');
-  await expect(hubGroup).toContainText('小满公开');
-  await expect(hubGroup.getByRole('button', { name: /^整理发布说明（小满）/ })).toContainText('来自 AIHub');
+  const installedGroup = agentList(page).getByRole('region', { name: '已安装', exact: true });
+  await expect(installedGroup.getByRole('button', { name: /^接口巡检/ })).toContainText('AIHub · 小满');
+  await expect(installedGroup.getByRole('button', { name: /^接口巡检/ }).locator('.agents-face')).not.toHaveAttribute('data-own');
+  await expect(installedGroup).toContainText('小满公开');
+  await expect(installedGroup.getByRole('button', { name: /^整理发布说明（小满）/ })).toContainText('AIHub · 小满');
 
-  await agentList(page).getByRole('region', { name: '自己定义的', exact: true }).getByRole('button', { name: /^整理发布说明/ }).click();
+  const customGroup = agentList(page).getByRole('region', { name: '自定义', exact: true });
+  await expect(customGroup.getByRole('button', { name: /^整理发布说明/ }).locator('.agents-face')).toHaveAttribute('data-own', 'true');
+  await customGroup.getByRole('button', { name: /^整理发布说明/ }).click();
   await expect(agentDetail(page).getByRole('region', { name: '提示词' })).toContainText('分两组写。');
   await expect(agentDetail(page).getByRole('region', { name: '提示词' })).not.toContainText('按模块写发布说明。');
+
+  const fold = installedGroup.getByRole('button', { name: /^已安装/ });
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await tab(page, 'AIHub 公开').click();
+  await hubNav.getByRole('button', { name: /^接口巡检/ }).click();
+  await agentMain(page).getByRole('button', { name: '去本机查看', exact: true }).click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await expect(agentDetail(page).getByRole('heading', { level: 1, name: '接口巡检' })).toBeVisible();
 
   await agentRow(page, '接口巡检').click();
   await expect(agentVersion(page, 'AIHub 20261230.1')).toBeVisible();
@@ -152,7 +164,7 @@ test('agent: publish, replace notice, multi-hub withdraw, block overwrite, insta
   await agentEditor(page).getByRole('button', { name: '放弃修改', exact: true }).click();
   await dialog(page).getByRole('button', { name: '放弃修改', exact: true }).click();
 
-  await agentList(page).getByRole('region', { name: '自己定义的', exact: true }).getByRole('button', { name: /^整理发布说明/ }).click();
+  await agentList(page).getByRole('region', { name: '自定义', exact: true }).getByRole('button', { name: /^整理发布说明/ }).click();
   await agentVersion(page, '20261224.1').getByRole('button', { name: '撤下', exact: true }).click();
   await dialog(page).getByRole('combobox', { name: '从哪个 AIHub 撤下' }).selectOption('partner');
   await dialog(page).getByRole('button', { name: '撤下', exact: true }).click();
@@ -193,8 +205,9 @@ test('skill: publish, block overwrite, install, rename slug on conflict, and wit
   await skillTold(page, '已安装为「team-ticket-talk」，原本那份不受影响。');
 
   await tab(page, '本机').click();
-  const hubGroup = skillList(page).getByRole('region', { name: '来自 AIHub', exact: true });
-  await expect(hubGroup.getByRole('button', { name: /^发版日志检查/ })).toContainText('来自 AIHub');
+  const installedGroup = skillList(page).getByRole('region', { name: '已安装', exact: true });
+  await expect(installedGroup.getByRole('button', { name: /^发版日志检查/ })).toContainText('AIHub · 小满');
+  await expect(installedGroup.getByRole('button', { name: /^发版日志检查/ }).locator('.agents-face')).not.toHaveAttribute('data-own');
 
   await skillRow(page, '聊票').click();
   await expect(skillBody(page)).toContainText('把一件事聊到可以交给别的 AI 独立完成');
@@ -252,7 +265,7 @@ test('upstream news: compare upstream and local changes, block close while busy,
     },
   });
 
-  await expect(agentRow(page, '接口巡检')).toContainText('有新版本');
+  await expect(agentRow(page, '接口巡检').locator('.pf-tag')).toHaveText(['AIHub · 小满', '已修改', '有更新']);
   await agentRow(page, '接口巡检').click();
   const banner = agentDetail(page).getByRole('region', { name: 'AIHub 有新版本' });
   await expect(banner).toContainText('小满公开了新版本（20261231.2），你现在用的没有动');
@@ -283,6 +296,8 @@ test('upstream news: compare upstream and local changes, block close while busy,
     },
   });
   await tab(page, 'AIHub 公开').click();
+  await expect(agentMain(page).getByRole('navigation', { name: 'AIHub 公开的智能体' })
+    .getByRole('button', { name: /^接口巡检/ }).locator('.pf-tag')).toContainText(['有更新']);
   await tab(page, '本机').click();
   await expect(banner).toContainText('小满公开了新版本（20261231.3），你现在用的没有动');
   await banner.getByRole('button', { name: '改用新的', exact: true }).click();
@@ -311,8 +326,10 @@ test('skill upstream news: keep mine then adopt newer version', async ({ page })
     },
   });
   await tab(page, 'AIHub 公开').click();
+  await expect(skillMain(page).getByRole('navigation', { name: 'AIHub 公开的技能' })
+    .getByRole('button', { name: /^发版日志检查/ }).locator('.pf-tag')).toContainText(['有更新']);
   await tab(page, '本机').click();
-  await expect(skillRow(page, '发版日志检查')).toContainText('有新版本');
+  await expect(skillRow(page, '发版日志检查').locator('.pf-tag')).toHaveText(['AIHub · 小满', '已修改', '有更新']);
   await skillRow(page, '发版日志检查').click();
   const banner = skillDetail(page).getByRole('region', { name: 'AIHub 有新版本' });
   await banner.getByRole('button', { name: '看改了什么', exact: true }).click();
@@ -416,4 +433,32 @@ test('hub states: built-in only, old hub excluded from publish, and full list re
   await page.unroute('**/api/shares?*');
   await agentMain(page).getByRole('button', { name: '重试', exact: true }).click();
   await expect(agentMain(page).getByRole('button', { name: /^接口巡检/ })).toBeVisible();
+});
+
+test('sidebar and popover color avatars only for custom agents, not AIHub-installed ones', async ({ page }) => {
+  const hubAgent = {
+    id: 'api-check',
+    name: '接口巡检',
+    note: '发版前核对接口契约',
+    prompt: '逐条核对 OpenAPI。',
+    origin: { hub: 'team', user: 'usr_xiaoman', item: 'api-check', by: '小满', version: '20261230.1', at: '2026-12-30T10:20:00Z', hash: 'h1' },
+  };
+  await openAgents(page, {
+    agents: [notes, hubAgent],
+    sessions: [
+      { id: 's-own', name: '写说明', cwd: '/fixture/work', harness: 'claude', agent: { id: 'notes', name: '整理发布说明' } },
+      { id: 's-hub', name: '查接口', cwd: '/fixture/work', harness: 'claude', agent: { id: 'api-check', name: '接口巡检' } },
+    ],
+  });
+  const rail = page.getByRole('complementary', { name: '会话导航' });
+  const ownRow = rail.locator('[data-rail-agent="notes"]');
+  const hubRow = rail.locator('[data-rail-agent="api-check"]');
+  await expect(ownRow.locator('.rail-agent-face')).toHaveAttribute('data-own', 'true');
+  await expect(hubRow.locator('.rail-agent-face')).not.toHaveAttribute('data-own');
+
+  await ownRow.click();
+  await expect(page.getByRole('dialog', { name: '整理发布说明的会话' }).locator('.rail-agent-face')).toHaveAttribute('data-own', 'true');
+  await page.keyboard.press('Escape');
+  await hubRow.click();
+  await expect(page.getByRole('dialog', { name: '接口巡检的会话' }).locator('.rail-agent-face')).not.toHaveAttribute('data-own');
 });

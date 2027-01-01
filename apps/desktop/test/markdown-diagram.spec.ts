@@ -1,9 +1,34 @@
-// carries: packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/svg-sanitize.ts, packages/ui/src/kit/mermaid-render.ts, apps/desktop/src/renderer/elk-unsupported.ts, packages/ui/src/kit/markdown-diagram.css, packages/ui/src/kit/SafeSessionMarkdown.tsx, apps/desktop/src/renderer/ThemeMenu.tsx
+// carries: packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/diagram-stream.ts, packages/ui/src/kit/svg-sanitize.ts, packages/ui/src/kit/visual-sanitize.ts, packages/ui/src/kit/mermaid-render.ts, apps/desktop/src/renderer/elk-unsupported.ts, packages/ui/src/kit/markdown-diagram.css, packages/ui/src/kit/SafeSessionMarkdown.tsx, apps/desktop/src/renderer/ThemeMenu.tsx
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
+import { flowVisual, skillVisualExamples, wideTableVisual } from './visual-fixtures.ts';
+
+const compareVisual = `<style>
+.cmp{container-type:inline-size;font-size:13px;line-height:1.45}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.card{padding:10px 12px;border:1px solid var(--line-solid);border-radius:var(--r8);background:var(--surface)}
+.card.pick{border-color:var(--blue);background:var(--blue-bg)}
+.card h4{margin:0 0 4px;font-size:14px}.card p{margin:0;color:var(--muted);font-size:12px}
+@container (max-width:420px){.cols{grid-template-columns:minmax(0,1fr)}}
+</style><div class="cmp"><div class="cols">
+  <div class="card"><h4>纯 SVG</h4><p>沿用矢量代码</p></div>
+  <div class="card pick"><h4>网页片段 visual</h4><p>自动换行与主题跟随</p></div>
+  <div class="card"><h4>独立小窗</h4><p>需额外隔离源</p></div>
+</div></div>`;
+
+const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const hostileVisual = `<style>:host{position:fixed;inset:0;background:red}.leak{background:url(https://example.test/bg.png)}.pin{position:fixed;inset:0;z-index:99999;padding:6px;background:var(--red-bg);color:var(--red)}</style>
+<script>window.__visualRan=1</script>
+<div class="pin leak" onclick="window.__visualRan=2" style="background-image:url(https://example.test/i.png);padding-left:12px">受限块</div>
+<div popover="auto">浮层</div><dialog open>弹窗</dialog>
+<form action="https://example.test/p"><input><textarea>y</textarea><select><option>z</option></select><button>提交</button></form>
+<iframe src="https://example.test/f" srcdoc="<script>parent.__visualRan=3</script>"></iframe>
+<a href="https://example.test/n">链接</a><img src="https://example.test/x.png" onerror="window.__visualRan=4">
+<img src="${tinyPng}" width="16" height="16"><video src="https://example.test/v.mp4"></video><canvas></canvas>
+<svg viewBox="0 0 20 20" onload="window.__visualRan=5"><foreignObject width="20" height="20"><div>外来</div></foreignObject><rect width="20" height="20" fill="var(--chart-1)"/></svg>`;
 
 const fence = (language: string, code: string) => ['```' + language, code, '```'].join('\n');
 
@@ -304,30 +329,73 @@ test('「SVG」 saves the picture as shown: image.svg for an svg fence, mermaid-
   expect(chart.text).toContain('<style>');
 });
 
-test('while the reply streams a diagram fence is its code, 预览 disabled until the reply ends', async ({ page, request }) => {
+test('streaming diagrams show 正在画图… while open, draw once their fence closes, and settle without redraw or flash', async ({ page, request }) => {
   await reply(page, '先看结构。');
-  await page.getByLabel('消息', { exact: true }).fill('画一张图');
+  await page.getByLabel('消息', { exact: true }).fill('画三张图');
   await page.getByLabel('消息', { exact: true }).press('Enter');
   const streaming = page.locator('article[data-streaming]');
   await expect(streaming).toContainText('流式');
-  const svg = '<svg viewBox="0 0 120 30"><text x="4" y="20">流式图</text></svg>';
-  await emit(request, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: `\n\n${fence('svg', svg)}\n` } });
-  const card = streaming.locator('.session-diagram');
-  const head = await cardHead(card, 'svg');
-  await expect(head.getByRole('button')).toHaveText(['预览', '复制']);
-  const toggle = head.getByRole('button', { name: '预览', exact: true });
-  await expect(toggle).toBeDisabled();
-  await expect(toggle).toHaveAttribute('title', '流式输出完成后可预览');
-  await expect(card.getByRole('img')).toHaveCount(0);
-  await expect(card.locator('pre')).toHaveText(`${svg}\n`);
 
-  const text = `流式\n\n${fence('svg', svg)}\n`;
-  await history(page, [['画图', '先看结构。'], ['画一张图', text]]);
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', reply: { role: 'assistant', content: [{ type: 'text', text }] } } })).ok()).toBe(true);
+  const visual = '<div class="v">流式卡片</div>';
+  const svg = '<svg viewBox="0 0 120 30"><text x="4" y="20">流式图</text></svg>';
+  const flow = 'graph LR\n  A[甲] --> B[乙]';
+
+  const openChunk = '\n\n```visual\n<div class="v">流式';
+  await emit(request, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: openChunk } });
+  const pendingVisual = streaming.locator('.session-diagram[data-language="visual"]');
+  await expect(pendingVisual.getByRole('status')).toHaveText('正在画图…');
+  await expect(pendingVisual.locator('pre')).toHaveCount(0);
+  await expect(pendingVisual.locator('.visual-picture-host')).toHaveCount(0);
+
+  const closeAll = `卡片</div>\n\`\`\`\n\n${fence('svg', svg)}\n\n${fence('mermaid', flow)}\n\n继续说明`;
+  await emit(request, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: closeAll } });
+
+  const visualHost = streaming.locator('.session-diagram[data-language="visual"] .visual-picture-host');
+  const svgHost = streaming.locator('.session-diagram[data-language="svg"] .svg-picture-host');
+  const mermaidHost = streaming.locator('.session-diagram[data-language="mermaid"] .svg-picture-host');
+  await expect(visualHost).toBeVisible();
+  await expect(svgHost.locator('text')).toHaveText('流式图');
+  await expect(mermaidHost.locator('text').filter({ hasText: '乙' })).toHaveCount(1, { timeout: 15_000 });
+
+  await Promise.all([
+    visualHost.evaluate(el => { (el.shadowRoot as ShadowRoot & { __stamp?: number }).__stamp = 1; }),
+    svgHost.evaluate(el => { (el.shadowRoot as ShadowRoot & { __stamp?: number }).__stamp = 2; }),
+    mermaidHost.evaluate(el => { (el.shadowRoot as ShadowRoot & { __stamp?: number }).__stamp = 3; }),
+  ]);
+
+  const tail = '，后面还有更多正文。';
+  await emit(request, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: tail } });
+  await expect(streaming).toContainText('后面还有更多正文');
+  expect(await visualHost.evaluate(el => (el.shadowRoot as ShadowRoot & { __stamp?: number }).__stamp)).toBe(1);
+  expect(await svgHost.evaluate(el => (el.shadowRoot as ShadowRoot & { __stamp?: number }).__stamp)).toBe(2);
+  expect(await mermaidHost.evaluate(el => (el.shadowRoot as ShadowRoot & { __stamp?: number }).__stamp)).toBe(3);
+
+  await page.evaluate(() => {
+    const seen = window as unknown as { __pendingSeen: number; __pendingStop?: () => void };
+    seen.__pendingSeen = 0;
+    const thread = document.querySelector('[aria-label="会话历史"]')!;
+    const observer = new MutationObserver(() => {
+      if (thread.querySelector('.session-diagram-pending')) seen.__pendingSeen++;
+    });
+    observer.observe(thread, { childList: true, subtree: true });
+    seen.__pendingStop = () => observer.disconnect();
+  });
+
+  const full = `流式${openChunk}${closeAll}${tail}`;
+  await history(page, [['画图', '先看结构。'], ['画三张图', full]]);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', reply: { role: 'assistant', content: [{ type: 'text', text: full }] } } })).ok()).toBe(true);
   await expect(streaming).toHaveCount(0);
-  const settled = page.getByRole('region', { name: '会话历史' }).locator('.session-diagram').last();
-  await expect(settled.getByRole('img', { name: 'SVG 图' }).locator('text')).toHaveText('流式图');
-  await expect(settled.getByRole('button', { name: '源代码', exact: true })).toBeEnabled();
+
+  const settled = page.getByRole('region', { name: '会话历史' }).locator('.session-markdown').last();
+  await expect(settled.locator('.session-diagram[data-language="visual"] .visual-picture-host')).toBeVisible();
+  await expect(settled.locator('.session-diagram[data-language="svg"] .svg-picture-host text')).toHaveText('流式图');
+  await expect(settled.locator('.session-diagram[data-language="mermaid"] .svg-picture-host text').filter({ hasText: '乙' })).toHaveCount(1);
+  const pendingSeen = await page.evaluate(() => {
+    const seen = window as unknown as { __pendingSeen: number; __pendingStop?: () => void };
+    seen.__pendingStop?.();
+    return seen.__pendingSeen;
+  });
+  expect(pendingSeen).toBe(0);
 });
 
 const cardSvg = '<svg viewBox="0 0 420 120"><rect x="10" y="20" width="120" height="60" rx="8" fill="none" stroke="currentColor"/>'
@@ -335,11 +403,211 @@ const cardSvg = '<svg viewBox="0 0 420 120"><rect x="10" y="20" width="120" heig
   + '<rect x="290" y="20" width="120" height="60" rx="8" fill="none" stroke="currentColor"/><text x="350" y="55" text-anchor="middle">主机</text></svg>';
 const cards = ['结构如下：', '', fence('svg', cardSvg), '', '流程：', '', fence('mermaid', 'graph LR\n  A[提交] --> B[集成分支] --> C[可发版]'), '', '坏的：', '', fence('mermaid', 'graph TD\n  A -->')].join('\n');
 
+test('a visual fence renders frameless, follows light/dark/mist themes, keeps SVG arrows/gradients, details and wide-table scroll, and toggles source', async ({ page }) => {
+  const [, barVisual] = skillVisualExamples();
+  const four = [
+    '流程：', '', fence('visual', flowVisual), '',
+    '方案对比：', '', fence('visual', compareVisual), '',
+    '接口耗时：', '', fence('visual', barVisual!), '',
+    '明细：', '', fence('visual', wideTableVisual),
+  ].join('\n');
+  const markdown = await reply(page, four);
+  const visuals = markdown.locator('.session-diagram[data-language="visual"]');
+  await expect(visuals).toHaveCount(4);
+  const first = visuals.nth(0);
+  await expect(first.locator('.visual-picture-host')).toBeVisible();
+  await expect(first.locator('.session-code-head')).toHaveCount(0);
+  await expect(first.locator('.visual-picture-host')).not.toHaveAttribute('role', 'img');
+  await expect(visuals.nth(1).getByRole('img')).toHaveCount(0);
+
+  const flowInfo = await first.locator('.visual-picture-host').evaluate(host => {
+    const root = host.shadowRoot!;
+    return {
+      text: root.textContent?.includes('写清范围与验收'),
+      marker: root.querySelectorAll('marker').length,
+      gradient: root.querySelectorAll('linearGradient').length,
+      use: root.querySelectorAll('use').length,
+      hasDetails: Boolean(root.querySelector('details')),
+    };
+  });
+  expect(flowInfo).toEqual({ text: true, marker: 1, gradient: 1, use: 2, hasDetails: true });
+
+  await first.locator('.visual-picture-host summary').click();
+  await expect(first.locator('.visual-picture-host details')).toHaveAttribute('open', '');
+
+  const tableScroll = await visuals.nth(3).locator('.visual-picture-host').evaluate(host => {
+    const box = host.shadowRoot!.querySelector('.pf-visual-table')!;
+    box.scrollLeft = 80;
+    return { client: box.clientWidth, scroll: box.scrollWidth, left: box.scrollLeft };
+  });
+  expect(tableScroll.scroll).toBeGreaterThan(tableScroll.client);
+  expect(tableScroll.left).toBeGreaterThan(0);
+
+  const barColors = () => visuals.nth(2).locator('.visual-picture-host').evaluate(host => {
+    const root = host.shadowRoot!;
+    return {
+      bar: getComputedStyle(root.querySelector('.b i')!).backgroundColor,
+      text: getComputedStyle(root.querySelector('.c')!).color,
+    };
+  });
+  const lightColors = await barColors();
+  await chooseTheme(page, '深色');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const darkColors = await barColors();
+  expect(darkColors.bar).not.toBe(lightColors.bar);
+  expect(darkColors.text).not.toBe(lightColors.text);
+
+  await chooseTheme(page, '雾青');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'mist');
+  const mistColors = await barColors();
+  expect(mistColors.bar).not.toBe(darkColors.bar);
+  expect(mistColors.bar).not.toBe(lightColors.bar);
+
+  await first.locator('.visual-picture-host').click();
+  await expect(page.getByRole('dialog', { name: '放大查看' })).toHaveCount(0);
+
+  await page.mouse.move(1, 1);
+  const actions = first.locator('.visual-picture-actions');
+  await expect(actions).toHaveCSS('opacity', '0');
+  await first.locator('.visual-picture').hover();
+  await expect(actions).toHaveCSS('opacity', '1');
+  await actions.getByRole('button', { name: '源代码', exact: true }).click();
+  await expect(first.locator('.session-code')).toHaveCount(1);
+  await expect(first.locator('.session-code-head').getByRole('button')).toHaveText(['预览', '复制']);
+  await first.getByRole('button', { name: '预览', exact: true }).click();
+  await expect(first.locator('.visual-picture-host')).toBeVisible();
+});
+
+test('SKILL.md visual examples fit cleanly inside their own boxes at desktop and 360px widths', async ({ page }) => {
+  const examples = skillVisualExamples();
+  expect(examples).toHaveLength(2);
+  const checkBounds = async (markdown: Locator) => {
+    const hosts = markdown.locator('.session-diagram[data-language="visual"] .visual-picture-host');
+    await expect(hosts).toHaveCount(2);
+    for (let i = 0; i < 2; i++) {
+      const bounds = await hosts.nth(i).evaluate(host => {
+        const root = host.shadowRoot!;
+        const box = host.getBoundingClientRect();
+        const overX = [...root.querySelectorAll('*')].some(el => {
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && (rect.left < box.left - 0.5 || rect.right > box.right + 0.5);
+        });
+        const plot = root.querySelector('.p');
+        const plotRect = plot?.getBoundingClientRect();
+        const overPlot = plot && plotRect
+          ? [...plot.querySelectorAll('*')].some(el => {
+            const rect = el.getBoundingClientRect();
+            return rect.height > 0 && (rect.top < plotRect.top - 0.5 || rect.bottom > plotRect.bottom + 0.5);
+          })
+          : false;
+        const labels = [...root.querySelectorAll('.l > span')].map(el => el.getBoundingClientRect());
+        const overlap = labels.some((rect, idx) => idx > 0 && rect.left < labels[idx - 1]!.right - 0.5);
+        return { overX, overPlot, overlap };
+      });
+      expect(bounds, `example ${i}`).toEqual({ overX: false, overPlot: false, overlap: false });
+    }
+  };
+  const markdown = await reply(page, examples.map(code => fence('visual', code)).join('\n\n'));
+  await checkBounds(markdown);
+  await page.setViewportSize({ width: 360, height: 900 });
+  await checkBounds(markdown);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test('a hostile visual fragment runs no script, makes no external request, drops forms/popovers/dialog, and traps fixed positioning', async ({ page }) => {
+  const external: string[] = [];
+  page.on('request', req => {
+    if (req.url().includes('example.test')) external.push(req.url());
+  });
+  const markdown = await reply(page, fence('visual', hostileVisual));
+  const host = markdown.locator('.session-diagram[data-language="visual"] .visual-picture-host');
+  await expect(host).toBeVisible();
+  const audit = await host.evaluate(node => {
+    const root = node.shadowRoot!;
+    const all = [...root.querySelectorAll('*')];
+    const pin = root.querySelector('.pin') as HTMLElement;
+    const pinBox = pin.getBoundingClientRect();
+    const hostBox = node.getBoundingClientRect();
+    const rules = root.adoptedStyleSheets.slice(1).flatMap(sheet => [...sheet.cssRules].map(rule => rule.cssText)).join('\n');
+    return {
+      forbidden: all.map(el => el.localName.toLowerCase()).filter(tag =>
+        ['script', 'iframe', 'form', 'input', 'textarea', 'select', 'button', 'dialog', 'video', 'audio', 'canvas', 'foreignobject'].includes(tag)),
+      events: all.flatMap(el => [...el.attributes].map(attr => attr.name.toLowerCase())).filter(name => name.startsWith('on')),
+      popovers: all.filter(el => el.hasAttribute('popover')).length,
+      hrefs: [...root.querySelectorAll('a')].map(el => el.getAttribute('href')),
+      imgs: [...root.querySelectorAll('img')].map(el => el.getAttribute('src')),
+      pinInlineBg: pin.style.backgroundImage,
+      pinInlinePad: pin.style.paddingLeft,
+      pinInside: pinBox.top >= hostBox.top - 1 && pinBox.bottom <= hostBox.bottom + 1
+        && pinBox.left >= hostBox.left - 1 && pinBox.right <= hostBox.right + 1,
+      rules,
+      hostPosition: getComputedStyle(node).position,
+    };
+  });
+  expect(external).toEqual([]);
+  expect(audit.forbidden).toEqual([]);
+  expect(audit.events).toEqual([]);
+  expect(audit.popovers).toBe(0);
+  expect(audit.hrefs).toEqual([null]);
+  expect(audit.imgs.length).toBe(1);
+  expect(audit.imgs[0]).toMatch(/^data:image\/png;base64,/);
+  expect(audit.pinInlineBg).toBe('');
+  expect(audit.pinInlinePad).toBe('12px');
+  expect(audit.pinInside).toBe(true);
+  expect(audit.rules).not.toContain(':host');
+  expect(audit.rules).not.toContain('example.test');
+  expect(audit.hostPosition).not.toBe('fixed');
+  expect(await page.evaluate(() => (window as Window & { __visualRan?: number }).__visualRan)).toBeUndefined();
+});
+
+test('a visual over 200 KB or empty after sanitization stays a code card with its reason', async ({ page }) => {
+  const huge = `<div>${'图'.repeat(70_000)}</div>`;
+  const emptyAfter = '<style>.a{color:red}</style><script>window.__visualRan = 9</script><form><button>送出</button></form><dialog>弹窗</dialog><img src="https://example.test/x.png">';
+  const markdown = await reply(page, [fence('visual', huge), '', fence('visual', emptyAfter)].join('\n'));
+  const diagrams = markdown.locator('.session-diagram[data-language="visual"]');
+  await expect(diagrams.first().getByRole('status')).toHaveText('图表超过 200 KB，显示源码。');
+  await expect(diagrams.last().getByRole('status')).toHaveText('图表净化后没有可显示的内容，显示源码。');
+  await expect(markdown.locator('.visual-picture-host')).toHaveCount(0);
+  await expect(diagrams.last().locator('pre')).toHaveText(`${emptyAfter}\n`);
+  await expect(diagrams.last().locator('.session-code-head').getByRole('button')).toHaveText(['复制']);
+});
+
 test.describe('phone 390', () => {
   test.use({
     viewport: { width: 390, height: 1400 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
     userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36',
   });
+  test('phone 390: visual cards stack vertically, wide table scrolls in its own box, actions stay visible below', async ({ page }) => {
+    const [, barVisual] = skillVisualExamples();
+    const four = [fence('visual', flowVisual), '', fence('visual', compareVisual), '', fence('visual', barVisual!), '', fence('visual', wideTableVisual)].join('\n');
+    const markdown = await reply(page, four);
+    const visuals = markdown.locator('.session-diagram[data-language="visual"]');
+    await expect(visuals).toHaveCount(4);
+    await expect(visuals.nth(1).locator('.visual-picture-host')).toBeVisible();
+
+    const stacked = await visuals.nth(1).locator('.visual-picture-host').evaluate(host => {
+      const boxes = [...host.shadowRoot!.querySelectorAll('.card')].map(el => el.getBoundingClientRect());
+      return boxes.map(({ x, y }) => ({ x: Math.round(x), y: Math.round(y) }));
+    });
+    expect(stacked.length).toBe(3);
+    expect(stacked[1]!.x).toBe(stacked[0]!.x);
+    expect(stacked[1]!.y).toBeGreaterThan(stacked[0]!.y);
+    expect(stacked[2]!.y).toBeGreaterThan(stacked[1]!.y);
+
+    const table = await visuals.nth(3).locator('.visual-picture-host').evaluate(host => {
+      const box = host.shadowRoot!.querySelector('.pf-visual-table')!;
+      return { client: box.clientWidth, scroll: box.scrollWidth };
+    });
+    expect(table.scroll).toBeGreaterThan(table.client);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+    const actions = visuals.nth(0).locator('.visual-picture-actions');
+    await expect(actions).toHaveCSS('opacity', '1');
+    const hostBox = (await visuals.nth(0).locator('.visual-picture-host').boundingBox())!;
+    const actionsBox = (await actions.boundingBox())!;
+    expect(actionsBox.y).toBeGreaterThanOrEqual(hostBox.y + hostBox.height - 1);
+  });
+
   test('phone 390: the head over each picture, the code under the same head', async ({ page }, info) => {
     const markdown = await reply(page, cards);
     const diagrams = markdown.locator('.session-diagram');

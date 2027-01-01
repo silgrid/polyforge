@@ -167,7 +167,7 @@ test("an attrs write on the owner's word carries that message to AIHub", T, asyn
     ['integration', '2026-11-11T08:00:00Z', 400, 'names no owner message'],
     ['integration', '2099-11-11T09:10:00Z', 400, 'names no owner message'],
     ['integration', '2099-11-11T09:20:00Z', 400, 'names no owner message'],
-    ['integration_batch', '', 403, `may not write attrs key \\"integration_batch\\" (the step's hub.attrs: [integration])`],
+    ['other_key', '', 403, `may not write attrs key \\"other_key\\" (the step's hub.attrs: [integration])`],
     ['Bad', '', 400, 'not of the shape'],
   ];
   for (const [key, perOwner, code, want] of cases) {

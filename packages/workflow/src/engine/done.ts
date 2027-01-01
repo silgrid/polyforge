@@ -6,7 +6,7 @@ import { lastRound, type Run } from '../model/run.ts';
 import { checkKey, hasFile, isFresh, oweParts, owesOf } from './check.ts';
 import type { Guard } from './guard.ts';
 import { evidence, handoffs, passed, type Evidence, type Heads } from './records.ts';
-import { frozenLane, reposOf } from './snapshot.ts';
+import { laneHeader } from './snapshot.ts';
 import type { Planned, RunOptions, RunParts, StepSettings } from './step.ts';
 
 export type Item = { key: string; why?: string; note?: string; waivable?: boolean };
@@ -14,9 +14,9 @@ export type Facts = { run: Run; dir: string; current: Heads; rows: Evidence[]; l
 
 export const short = (sha: string | undefined) => sha?.slice(0, 7) ?? '未知';
 const command = (argv: string[]) => (argv[0] === 'sh' && argv[1] === '-c' ? argv[2]! : argv.join(' ')).replace(/\s+/g, ' ').trim();
-function red({ run }: Facts, e: Evidence): string {
-  const repo = e.repo ?? reposOf(run.lane).find(({ dir }) => e.cwd === dir || e.cwd.startsWith(dir + '/'))?.name;
-  return `${command(e.argv)} 没通过（${repo ? `仓 ${repo}，` : ''}退出码 ${e.exit}，证据 ${e.id}）`;
+function red({ run }: Facts, e: Evidence, where?: RunParts['where']): string {
+  const at = where?.(run, e);
+  return `${command(e.argv)} 没通过（${at ? `${at}，` : ''}退出码 ${e.exit}，证据 ${e.id}）`;
 }
 
 export function running(guard: Guard, runId: string): string[] {
@@ -33,7 +33,7 @@ function stale({ current }: Facts, last: Evidence): string {
   return `最后一次跑在 ${at(last.heads)}，现在是 ${at(current)}`;
 }
 
-async function planEvidence(facts: Facts, key: string, step: string, planned: Planned): Promise<Item> {
+async function planEvidence(facts: Facts, key: string, step: string, planned: Planned, where?: RunParts['where']): Promise<Item> {
   if (!planned.commands.length) return { key, note: '当前计划里没有要跑的命令' };
   const ran = facts.rows.filter(e => e.label === oweParts(key).name);
   const fresh = ran.filter(e => isFresh(facts.current, e.heads));
@@ -41,21 +41,24 @@ async function planEvidence(facts: Facts, key: string, step: string, planned: Pl
   const last = new Map(fresh.map(e => [checkKey(e), e]));
   const why = planned.commands.flatMap(c => {
     const row = last.get(checkKey(c));
-    return !row ? [`${command(c.argv)} 没跑（仓 ${c.repo}）`] : passed(row) ? [] : [red(facts, row)];
+    return !row ? [`${command(c.argv)} 没跑（仓 ${c.repo}）`] : passed(row) ? [] : [red(facts, row, where)];
   });
   return { key, ...(why.length && { why: why.join('；') }) };
 }
 
-function roundEvidence(facts: Facts, key: string, step: string, owing: Set<string>): Item {
+function roundEvidence(facts: Facts, key: string, step: string, owing: Set<string>, where?: RunParts['where']): Item {
   const round = lastRound(facts.run.wi, facts.ledger, id => owing.has(id));
   const ran = facts.rows.filter(e => e.label === oweParts(key).name && owing.has(e.step) && e.round === round);
   const fresh = ran.filter(e => isFresh(facts.current, e.heads));
   if (!fresh.length) return { key, why: ran.length ? stale(facts, ran.at(-1)!) : `步骤 ${step} 最后一轮没有跑过` };
-  const why = [...new Map(fresh.map(e => [e.unit ? `unit ${e.unit}` : checkKey(e), e])).values()].filter(e => !passed(e)).map(e => red(facts, e));
+  const latest = [...new Map(fresh.map(e => [e.unit ? `unit ${e.unit}` : checkKey(e), e])).values()];
+  const why = latest.filter(e => !passed(e)).map(e => red(facts, e, where));
   return { key, ...(why.length && { why: why.join('；') }) };
 }
 
-async function declared({ plan }: Pick<RunParts, 'plan'>, facts: Facts, key: string, steps: readonly LaneStep[]): Promise<Item[]> {
+async function declared(
+  { plan, where }: Pick<RunParts, 'plan' | 'where'>, facts: Facts, key: string, steps: readonly LaneStep[],
+): Promise<Item[]> {
   const { run, dir } = facts;
   const settings: StepSettings = run.settings;
   const owing = steps.filter(s => owesOf(s).includes(key));
@@ -76,7 +79,7 @@ async function declared({ plan }: Pick<RunParts, 'plan'>, facts: Facts, key: str
   let planned;
   try { planned = await plan(run, dir, taken[0]?.id ?? '', name); }
   catch (error) { return [{ key, why: `计划算不出来：${(error as Error).message.replace(/\s+/g, ' ')}` }]; }
-  return [planned ? await planEvidence(facts, key, step, planned) : roundEvidence(facts, key, step, ids)];
+  return [planned ? await planEvidence(facts, key, step, planned, where) : roundEvidence(facts, key, step, ids, where)];
 }
 
 export async function ownerReply({ mailbox, hub }: RunOptions, { words }: Pick<RunParts, 'words'>, { wi: runId, lane }: Run, perOwner: string | undefined) {
@@ -92,7 +95,9 @@ export async function factsOf({ guard }: RunOptions, { dir: dirOf, heads }: Pick
   return { run, dir, current: await heads(run), rows: evidence(dir), ledger: guard.ledger(run.wi) };
 }
 
-export async function laneItems(parts: Pick<RunParts, 'plan'>, facts: Facts, keys: string[], steps: readonly LaneStep[]): Promise<Item[]> {
+export async function laneItems(
+  parts: Pick<RunParts, 'plan' | 'where'>, facts: Facts, keys: string[], steps: readonly LaneStep[],
+): Promise<Item[]> {
   const items: Item[] = [];
   for (const key of keys) items.push(...(await declared(parts, facts, key, steps)).map(item => ({ ...item, waivable: true })));
   return items;
@@ -107,13 +112,17 @@ export function settle(items: Item[], perOwner: string | undefined) {
   return { waived: waived.map(item => item.key), lines };
 }
 
-export async function checkDone(options: RunOptions, parts: Pick<RunParts, 'dir' | 'heads' | 'plan' | 'owed' | 'words'>, { wi: runId, why, perOwner }: { wi: string; why: string; perOwner?: string }) {
+export async function checkDone(
+  options: RunOptions,
+  parts: Pick<RunParts, 'dir' | 'heads' | 'plan' | 'where' | 'owed' | 'words'>,
+  { wi: runId, why, perOwner }: { wi: string; why: string; perOwner?: string },
+) {
   const { guard } = options;
   const run = guard.get(runId);
   await ownerReply(options, parts, run, perOwner);
   const more = await parts.owed?.(runId);
   const facts = await factsOf(options, parts, run);
-  const { steps, done = [] } = frozenLane(run.lane).header;
+  const { steps, done = [] } = laneHeader(run.lane);
   const items = [...await laneItems(parts, facts, done.map(oweKey), steps), ...more?.(facts) ?? []];
   const busy = running(guard, runId);
   if (busy.length) items.unshift({ key: 'idle', why: busy.join('；') });

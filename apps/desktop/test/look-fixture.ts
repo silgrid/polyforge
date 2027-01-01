@@ -21,9 +21,22 @@ const team = { owner: 'usr_me', contacts: people, projects: [{ name: 'polyforge'
   conversations: people.slice(0, 2).map(({ id, name }, index) => ({ id: `talk_${id}`, kind: 'direct', peer: id, name, unread: index,
     last: { text: ['收到，谢谢。', '回归已经跑完。'][index], createdAt: now(), mine: false } })) };
 const letters = team.conversations.map(({ id, last }) => ({ conversation: id, messages: [{ id: 'm1', ...last }] }));
-const lanes = [['develop', '日常开发：构建、审查、验证、合并'], ['epic', '大需求：先拆票，再逐张跑'], ['notes', '起草并核对一篇笔记']].map(([name, summary], index) => ({ name,
+const lanes = [
+  ['develop', '日常开发：构建、审查、验证、合并'],
+  ['epic', '大需求：先拆票，再逐张跑'],
+  ['notes', '起草并核对一篇笔记'],
+  ['release-check', '发布前核对清单与变更说明'],
+].map(([name, summary], index) => ({ name,
   source: index < 2 ? 'factory' : 'workspace', version: 1, versionLabel: '1', builtin: index < 2, id: `wf_${index}`,
   header: { format: 1, lane: name, summary, steps: [{ id: 'draft', run: 'session' }, { id: 'check', run: 'session', back: ['draft'] }] } }));
+const customAgents = [
+  { id: 'notes', name: '整理发布说明', note: '把这一版的改动写成大白话', prompt: '分两组写。' },
+  { id: 'logs', name: '查线上日志', note: '找报错，说清影响了谁', prompt: '看线上日志。', callable: true },
+];
+const customSkills = [
+  { id: 'api-check', name: '接口变更核对', when: '改动接口字段时用。', text: '# 接口变更核对\n\n- 核对字段。' },
+  { id: 'release-log', name: '发版日志检查', when: '准备发版前用。', text: '# 发版日志检查\n\n- 核对告警。' },
+];
 const mcp = [{ name: 'files', address: 'npx @scope/server', state: 'connected' }, { name: 'docs', address: 'docs.example.test', state: 'sign-in', signIn: 'pi mcp login docs' }];
 
 export const lookThemes = [['light', '浅色'], ['mist', '雾青'], ['dark', '深色']] as const;
@@ -32,6 +45,8 @@ export async function openLookApp(page: Page, theme = 'light', { hub = profile }
   const cells = [{ profile, state: 'serving', configHash: 'sha-1' }, { profile: 'team', state: 'serving', configHash: 'sha-2' }];
   expect((await page.request.post('/__fixture/reset', { data: {
     clientState: { theme, dashboardAihub: hub },
+    agents: customAgents,
+    skills: { custom: customSkills },
     settings: { cells: [{ id: profile, name: profile, state: 'serving', server: 'https://hub.example.test', limit: 0, effectiveLimit: 8, workspaces: [] }],
       canAddCells: true, canWriteCells: true, harnessCatalogs: { pi: [{ id: 'swift', name: 'Fast Model', provider: 'fixture', providerName: 'fixture', efforts: ['low', 'high'] }] } },
     workspaces: { cells, list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile, projects: ['polyforge', 'web'] }, { profile: 'team', projects: ['polyforge'] }] }] },

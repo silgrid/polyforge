@@ -20,7 +20,7 @@
 .track { display: flex; gap: 3px; width: 100%; }
 .track i { flex: 1; height: 5px; border-radius: var(--r4); background: var(--rest); }
 .track i[data-s='done'] { background: var(--c1-soft); }
-.track i[data-s='now'] { background: var(--c1); }
+.track i[data-s='now'] { background: var(--chart-1); }
 .track i[data-s='wait'] { background: var(--low); }
 .track i[data-s='idle'], .track i[data-s='failed'] { background: var(--bad); }
 
@@ -38,7 +38,7 @@
   font-weight: var(--pf-ui-medium);
 }
 .dash-face::before { content: attr(data-face); }
-.dash-face[data-live] { background: var(--c1); color: #fff; }
+.dash-face[data-live] { background: var(--chart-1); color: #fff; }
 [data-theme='dark'] .dash-face[data-live] { background: var(--h2); }
 .dash-face[data-size='lg'] {
   width: calc(34px * var(--pf-ui-scale, 1));

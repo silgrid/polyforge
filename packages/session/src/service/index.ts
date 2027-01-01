@@ -1,6 +1,7 @@
-import type { LastReply } from '@polyforge/contract';
+import type { Agent, LastReply } from '@polyforge/contract';
 import { failure, PfError } from '@polyforge/kernel';
 import { allowAll, presets, sameAccess, type PresetId } from '../access/index.ts';
+import { createDraftChats } from '../draft-chat.ts';
 import { eventSendRefusal } from '../refusals.ts';
 import { createHarnessRegistry } from '../harness/registry.ts';
 import { recordPage } from '../model/index.ts';
@@ -92,6 +93,19 @@ export function sessions(options: SessionOptions) {
     list: (_principal: Principal): Session[] => Array.from(store.sessions.values())
       .filter(item => item.kind !== 'workflow' || _principal.kind === 'user').map(item => ({ ...item })),
     agents: pages.agents, agentsToName: pages.agentsToName, skills: pages.skills, busyHolds: pages.busyHolds,
+    draftChats(spec: { home: (id: string) => string; dir: (id: unknown) => string; authoring: Agent }) {
+      return createDraftChats<Principal>({
+        store,
+        start: pages.agentStart,
+        archive: (principal, id) => pages.patch(principal, { id, archived: true }),
+        async restore(principal, id) {
+          await pages.patch(principal, { id, archived: false });
+          await turns.hostFor(store.sessions.get(id)!).resume();
+        },
+        erase: (principal, id) => pages.erase(principal, { id, removeWorktrees: false }),
+        ...spec,
+      });
+    },
     stopInside: pages.stopInside, rows: pages.rows, liaison: pages.liaison, reader: pages.reader, ensure: pages.ensure,
     templates: pages.templates, startFrom: pages.startFrom, projectFor: pages.projectFor,
     refuseWorkflowStart: pages.refuseWorkflowStart,

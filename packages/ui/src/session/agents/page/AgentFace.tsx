@@ -1,4 +1,5 @@
 import type { Agent } from '@polyforge/contract';
+import { isCustom } from '@polyforge/ui/kit/browser';
 
-export const AgentFace = ({ agent: { name, builtin } }: { agent: Agent }) =>
-  <span className="agents-face" data-face={[...name][0]} data-own={!builtin || undefined} aria-hidden="true" />;
+export const AgentFace = ({ agent }: { agent: Agent }) =>
+  <span className="agents-face" data-face={[...agent.name][0]} data-own={isCustom(agent) || undefined} aria-hidden="true" />;

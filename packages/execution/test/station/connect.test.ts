@@ -383,3 +383,36 @@ test('a run resumed while AIHub is away takes its session back by itself', T, as
   await pausing;
   assert.deepEqual([guard.get('wi1').status, hub.status, attached()], ['needs_owner', 'paused', 1]);
 });
+
+test('known-red list and close read every page of the project to reach an older waived record', T, async t => {
+  const pages = new Map<string, { items: Record<string, unknown>[]; next_cursor?: string }>([
+    ['', { items: [{ id: 'wi_new', slug: 'demo#900', attrs: {} }], next_cursor: 'page-2' }],
+    ['page-2', { items: [{ id: 'wi_old', slug: 'demo#12', attrs: { known_red: {
+      branch: 'main', state: 'waived', batch: 'b1', source: 'l2',
+      tests: [{ repo: 'app', command: 'test', unit: 'u1', rerun: 'test' }],
+    } } }] }],
+  ]);
+  const cursors: string[] = [];
+  const written: { wi: string; key: string; value: Record<string, unknown> }[] = [];
+  const { connection } = await connected(t, {
+    async getProject() { return Buffer.from(JSON.stringify({ repos: [{ name: 'app' }] })); },
+    async listWorkItemsFilteredRaw(filter: { project?: string; after?: string }) {
+      const cursor = filter.after ?? '';
+      cursors.push(cursor);
+      return Buffer.from(JSON.stringify(pages.get(cursor) ?? { items: [] }));
+    },
+    async writeAttrs(wi: string, req: { key: string; value: Record<string, unknown> }) {
+      written.push({ wi, key: req.key, value: req.value });
+    },
+  });
+  const listed = await connection.tools.call({ kind: 'user' }, '/run/known-red', { project: 'demo' });
+  assert.deepEqual(cursors, ['', 'page-2']);
+  assert.deepEqual(listed.map((row: { wi: string }) => row.wi), ['wi_old']);
+  await connection.tools.call({ kind: 'user' }, '/run/known-red', {
+    project: 'demo', action: 'close', data: { wi: 'wi_old', state: 'fixed', batch: 'b2' },
+  });
+  assert.equal(written.length, 1);
+  assert.equal(written[0]?.wi, 'wi_old');
+  assert.equal(written[0]?.key, 'known_red');
+  assert.equal(written[0]?.value.state, 'fixed');
+});

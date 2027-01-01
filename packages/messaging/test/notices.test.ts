@@ -109,3 +109,24 @@ test('a read notice goes seven days after it was written, an unread one stays; o
   await assert.rejects(notices.read(id), { code: 'CORE-404' });
   assert.equal((await mailbox.local({ kind: 'user' }).inbox()).find(row => row.id === id)!.read, false);
 });
+
+test('an automation failure notice names the automation and leads to its page', async t => {
+  const { notices, put } = fixture(t);
+  await put({
+    id: 'automation-failed:pr-review-watch:1735689600000',
+    slug: '检查待审 PR',
+    reason: '自动化任务「检查待审 PR」连续失败 3 次：退出码 1',
+    text: '自动化任务「检查待审 PR」连续失败 3 次：退出码 1',
+    at: ago(0.5),
+  });
+  await put({
+    id: 'automation-failed:queue-watcher:1735689500000',
+    reason: '自动化任务「queue-watcher」连续 6 次启动失败，已停用。',
+    text: '自动化任务「queue-watcher」连续 6 次启动失败，已停用。',
+    at: ago(1),
+  });
+  assert.deepEqual(notices.list(true).map(({ title, reason, place }) => [title, reason, place]), [
+    ['自动化「检查待审 PR」运行失败', '自动化任务「检查待审 PR」连续失败 3 次：退出码 1', { automation: 'pr-review-watch' }],
+    ['自动化「queue-watcher」运行失败', '自动化任务「queue-watcher」连续 6 次启动失败，已停用。', { automation: 'queue-watcher' }],
+  ]);
+});

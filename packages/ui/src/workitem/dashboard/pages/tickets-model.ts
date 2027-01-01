@@ -13,7 +13,7 @@ import {
   projectDisplay, projectKey, stepMeta, uniqueAgents, waitingAskKeys,
 } from '../board.ts';
 import { bucketItems, timeBuckets, type TimeBucket } from '../charts/buckets.ts';
-import { HOUR_MS, median } from '../words.ts';
+import { closedTicketSpanMs, HOUR_MS, median } from '../words.ts';
 
 const SPAN_DEFS = [
   { label: '0–2时', title: '用了 0–2 小时', min: 0, max: 2 * HOUR_MS },
@@ -64,6 +64,7 @@ export type TicketsSummary = {
   madeTotal: number;
   spanBuckets: { label: string; title: string; tickets: TicketRow[] }[];
   medianTookMs: number | null;
+  noStartCount: number;
   projects: { key: string; name: string; count: number | null; done: number; open: number; tickets: TicketRow[] }[];
   mains: { session: string; title: string; owner: string; tickets: TicketRow[] }[];
   missedHubs: HubProblem[];
@@ -181,19 +182,20 @@ function buildMainRanks(stateAll: readonly TicketRow[]): TicketsSummary['mains']
 }
 
 function buildSpanBuckets(done: readonly TicketRow[]) {
-  const finished = done.filter(
-    row => row.ticket.started !== undefined && row.ticket.closed !== undefined && row.ticket.closed >= row.ticket.started,
-  );
+  const measured: { row: TicketRow; span: number }[] = [];
+  for (const row of done) {
+    const span = closedTicketSpanMs(row.ticket);
+    if (span !== undefined) measured.push({ row, span });
+  }
   const spanBuckets = SPAN_DEFS.map(def => ({
     label: def.label,
     title: def.title,
-    tickets: finished.filter(row => {
-      const took = row.ticket.closed! - row.ticket.started!;
-      return took >= def.min && took < def.max;
-    }),
+    tickets: measured
+      .filter(item => item.span >= def.min && item.span < def.max)
+      .map(item => item.row),
   }));
-  const medianTookMs = median(finished.map(row => row.ticket.closed! - row.ticket.started!)) ?? null;
-  return { spanBuckets, medianTookMs };
+  const medianTookMs = median(measured.map(item => item.span)) ?? null;
+  return { spanBuckets, medianTookMs, noStartCount: done.length - measured.length };
 }
 
 export function buildTicketsSummary(input: {
@@ -231,7 +233,7 @@ export function buildTicketsSummary(input: {
   const buckets = timeBuckets(filter.range, now);
   const madeGroups = bucketItems(buckets, allRows, row => row.ticket.created);
   const doneGroups = bucketItems(buckets, done, row => row.ticket.closed);
-  const { spanBuckets, medianTookMs } = buildSpanBuckets(done);
+  const { spanBuckets, medianTookMs, noStartCount } = buildSpanBuckets(done);
   const loading = hubsUnread(relevantHubs, reads.tickets, missedHubs);
 
   return {
@@ -247,6 +249,7 @@ export function buildTicketsSummary(input: {
     madeTotal: madeGroups.reduce((sum, group) => sum + group.length, 0),
     spanBuckets,
     medianTookMs,
+    noStartCount,
     projects: buildProjectRanks(relevantHubs, stateAll, missedSet, filter, hubs),
     mains: filter.scope === 'team' ? [] : buildMainRanks(stateAll),
     missedHubs,

@@ -3,8 +3,8 @@ import type { CSSProperties, FocusEvent, HTMLAttributes, KeyboardEvent, ReactNod
 import { errorText } from '@polyforge/contract';
 import { Icon } from './ui.tsx';
 import { SettingRowContext } from './layout.tsx';
-
-export type SettingsChoice = { value: string; label: string; disabled?: boolean };
+import { hasChoice, hasChoices, SelectOptions, type SettingsChoice, type SettingsSelectOption } from './select-options.tsx';
+export type { SettingsChoice, SettingsChoiceGroup, SettingsSelectOption } from './select-options.tsx';
 import './inline.css';
 
 export type InlinePhase = 'idle' | 'saving' | 'saved';
@@ -448,19 +448,19 @@ export function InlineSwitch({ checked, onChange, id: ownId, ...row }: InstantRo
 }
 
 export function InlineSelect({ value, options, onChange, placeholder = '未配置', id: ownId, ...row }: InstantRow & {
-  value?: string; options: readonly SettingsChoice[]; onChange?: (value: string) => InstantWork; placeholder?: string;
+  value?: string; options: readonly SettingsSelectOption[]; onChange?: (value: string) => InstantWork; placeholder?: string;
 }) {
   const instant = useInstant(value, onChange && ((next?: string) => onChange(next ?? '')));
   const id = useRowControlId(ownId);
   const helpId = useRowHelpId();
   const errorId = `${id}-error`;
-  const known = options.some(option => option.value === instant.value);
+  const known = hasChoice(options, instant.value);
   return <InstantShell {...row} phase={instant.phase} error={instant.error} errorId={errorId}>
     <select id={id} className="pf-inline-select" aria-label={row.label} value={known ? instant.value : ''}
       aria-invalid={instant.error ? true : undefined} aria-describedby={describedBy(helpId, instant.error ? errorId : undefined)}
-      disabled={row.disabled || !instant.enabled || !options.length} onChange={event => instant.change(event.target.value)}>
+      disabled={row.disabled || !instant.enabled || !hasChoices(options)} onChange={event => instant.change(event.target.value)}>
       {!known && <option value="" disabled>{instant.value || placeholder}</option>}
-      {options.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
+      <SelectOptions options={options} />
     </select>
   </InstantShell>;
 }

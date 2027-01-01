@@ -198,8 +198,8 @@ export function StepArea({ spans, from, now, x, top, bottom }: {
   const peakX = Math.min(Math.max(x(peak[0]), x(from) + 40), x(now) - 38);
   return (
     <>
-      <path className="wash" d={`${path}V${round1(bottom)}z`} fill="var(--c1)" />
-      <path className="line" d={path} stroke="var(--c1)" />
+      <path className="wash" d={`${path}V${round1(bottom)}z`} fill="var(--chart-1)" />
+      <path className="line" d={path} stroke="var(--chart-1)" />
       <text className="val" x={round1(peakX)} y={round1(y(peak[1]) - 7)} textAnchor="middle">
         {`最多 ${peak[1]} 个`}
       </text>

@@ -31,10 +31,10 @@ export function Sparkline({ values, label, big = false }: SparklineProps) {
       data-spark=""
     >
       {points.length > 1 && (
-        <path className="wash" d={`${d}L${round1(end[0])} ${height}L4 ${height}z`} fill="var(--c1)" />
+        <path className="wash" d={`${d}L${round1(end[0])} ${height}L4 ${height}z`} fill="var(--chart-1)" />
       )}
-      {points.length > 1 && <path className="line" d={d} stroke="var(--c1)" />}
-      <circle className="dot" cx={round1(end[0])} cy={round1(end[1])} r={4} fill="var(--c1)" />
+      {points.length > 1 && <path className="line" d={d} stroke="var(--chart-1)" />}
+      <circle className="dot" cx={round1(end[0])} cy={round1(end[1])} r={4} fill="var(--chart-1)" />
     </svg>
   );
 }

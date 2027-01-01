@@ -1,6 +1,6 @@
 import { type AihubClient } from '@polyforge/hub';
 import { socket as routes, workedBySession } from '@polyforge/contract';
-import { api, cli as cliT, decode, ERROR_CODES, hasAcceptance, hasAnalysis, releasePlanOf, trimSpace, wistatus } from '@polyforge/contract/host';
+import { api, cli as cliT, decode, ERROR_CODES, hasAcceptance, hasAnalysis, trimSpace, wistatus } from '@polyforge/contract/host';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import type { WorkContext } from '../context.ts';
 import { approvalMissing, displayName, errorReason, moveToReady, reviewCommand, worded } from '../file/ops.ts';
@@ -67,10 +67,10 @@ async function submitReviewCheck(wi: api.WorkItem, name: string, laneRequires: L
   if (!wistatus.PrepStatuses.includes(wi.status)) return;
   const bundle = bundleOf(wi);
   if (bundle === '') {
-    const [why, next, page] = releasePlanOf(wi.attrs).plan !== null
-      ? ['it is a version ticket', `Confirm its release: pf file release confirm ${name}`, '这是版本工单，要维护者先在工单页点「确认发版」']
-      : ['a passed review binds one', reviewFirst(name), '这张工单还没有工作流，先在会话里审查一次，审查通过时会绑上'];
-    throw worded(new Error(`submit: ${name} names no workflow (${why}), so it was not submitted.\n${next}`), page);
+    throw worded(
+      new Error(`submit: ${name} names no workflow (a passed review binds one), so it was not submitted.\n${reviewFirst(name)}`),
+      '这张工单还没有工作流，先在会话里审查一次，审查通过时会绑上',
+    );
   }
   if (wi.status !== wistatus.StatusDraft || !(await laneRequires(wi.project ?? '', bundle, wi.lane_pin ?? null))) return;
   throw worded(new Error(`submit: ${name} is a draft whose plan is not reviewed yet, so it was not submitted.\n${reviewFirst(name)}`),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardStatuses, deriveCardStatus, deriveWorkItemState, displayStatusReads, startable, waitingWords, type CardStatusFacts } from '../src/index.ts';
+import { cardStatuses, deriveCardStatus, deriveWorkItemState, displayStatusReads, startable, waitingWords, workItemDisplayStatuses, type CardStatusFacts } from '../src/index.ts';
 const run = (over: Partial<NonNullable<CardStatusFacts['run']>> = {}) => ({ status: 'active' as const, awaiting: 'session' as const, returnedToDraft: false, claimed: true, ownerPaused: false, ...over });
 const W = (over: Partial<NonNullable<CardStatusFacts['run']>>, extra: Partial<CardStatusFacts> = {}): CardStatusFacts => ({ aiStatus: 'running', run: run(over), ...extra });
 test('each status table row yields its status, group and reason', () => {
@@ -62,7 +62,7 @@ test('「开跑」 is offered on a ready ticket alone that nothing blocks; every
     [ready({ workflow: false }), 'ready', '没有工作流，不能开跑：要先在会话里审查一次'],
   ];
   for (const [facts, status, reason] of cases) {
-    for (const state of [deriveCardStatus(facts)!, deriveWorkItemState(facts), deriveWorkItemState({ ...facts, versionTicket: true })]) {
+    for (const state of [deriveCardStatus(facts)!, deriveWorkItemState(facts)]) {
       assert.deepEqual([state.status, state.reason], [status, reason], JSON.stringify(facts));
       assert.equal(startable(state.status, state.reason), status === 'ready' && reason === undefined);
     }
@@ -106,9 +106,9 @@ test('what a ticket waits for names its predecessors, apart from the ones that e
   assert.equal(waitingWords([{ slug: 'p#1', status: 'failed' }, { slug: 'p#2', status: 'ready' }, { slug: 'p#3', status: 'canceled' }, { slug: 'p#4', status: 'parked' }]),
     '前置工单 p#1 已失败；前置工单 p#3 已取消；等 p#2、p#4 完成');
 });
-test('version tickets, old runs and tickets another host runs make no card', () => {
-  for (const facts of [{ aiStatus: 'needs_owner', versionTicket: true }, { aiStatus: 'done', run: run({ status: 'done', awaiting: null, claimed: false }) },
-    { aiStatus: 'draft', versionTicket: true }, { aiStatus: 'running' }, { aiStatus: 'paused' }, { aiStatus: 'wrapping' }] as CardStatusFacts[]) assert.equal(deriveCardStatus(facts), undefined);
+test('old runs and tickets another host runs make no card', () => {
+  for (const facts of [{ aiStatus: 'done', run: run({ status: 'done', awaiting: null, claimed: false }) },
+    { aiStatus: 'running' }, { aiStatus: 'paused' }, { aiStatus: 'wrapping' }] as CardStatusFacts[]) assert.equal(deriveCardStatus(facts), undefined);
 });
 test('table order decides when several rows hold', () => {
   const cases: [CardStatusFacts, string | undefined][] = [
@@ -120,8 +120,13 @@ test('table order decides when several rows hold', () => {
   for (const [facts, status] of cases) assert.equal(deriveCardStatus(facts)?.status, status);
 });
 test('work-item display status uses the table first, then the AIHub status fallback', () => {
+  assert.deepEqual(workItemDisplayStatuses.map(({ value }) => value), [
+    'awaiting_answer', 'stuck', 'butler_down', 'awaiting_check', 'awaiting_analysis', 'parked', 'running',
+    'butler_starting', 'wrapping', 'paused', 'start_failed', 'queued', 'ready', 'draft', 'done', 'canceled', 'failed',
+  ]);
+  assert.equal(Object.keys(displayStatusReads).length, 17);
   const cases: [CardStatusFacts, string][] = [[{ aiStatus: 'running', run: run(), hasQuestion: true }, 'awaiting_answer'],
-    [{ aiStatus: 'needs_owner', versionTicket: true }, 'awaiting_release'], [{ aiStatus: 'needs_owner' }, 'awaiting_analysis'],
+    [{ aiStatus: 'needs_owner' }, 'awaiting_analysis'],
     ...['draft', 'ready', 'running', 'paused', 'parked', 'wrapping', 'done', 'canceled', 'failed'].map(status => [{ aiStatus: status }, status] as [CardStatusFacts, string])];
   for (const [facts, status] of cases) assert.equal(deriveWorkItemState(facts).status, status, JSON.stringify(facts));
 });

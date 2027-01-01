@@ -61,7 +61,11 @@ const controlPages: Record<string, (page: Page) => Promise<unknown>> = {
   '工单': async page => { await openWorkItems(page); await page.locator('.work-row').nth(1).click(); },
   '记忆': page => openPage(page, '记忆'),
   '工作流': async page => { await openPage(page, '工作流'); await page.locator('.wf-item').nth(2).click(); await expect(page.getByText('说明文件')).toBeVisible(); },
-  '智能体': async page => { await openPage(page, '智能体'); await expect(page.getByRole('region', { name: '智能体详情' })).toBeVisible(); },
+  '智能体': async page => {
+    await openPage(page, '智能体');
+    await page.getByRole('navigation', { name: '智能体列表' }).getByRole('button', { name: /^写代码/ }).click();
+    await expect(page.getByRole('region', { name: '智能体详情' })).toBeVisible();
+  },
   '大盘 › 总览': async page => { await openDashboard(page, '总览'); await expect(page.getByRole('main', { name: '大盘', exact: true })).toBeVisible(); },
   '大盘 › 工单': async page => { await openDashboard(page, '工单'); await expect(page.getByRole('group', { name: '看谁的', exact: true })).toBeVisible(); },
   '大盘 › 任务': async page => { await openDashboard(page, '任务'); await expect(page.getByRole('region', { name: '工作流和定时器', exact: true })).toBeVisible(); },

@@ -1,45 +1,75 @@
-import { Fragment, useEffect, useLayoutEffect, useRef } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { Session } from '@polyforge/contract';
-import { placePopoverRight } from '../kit/menu.ts';
+import { placePopoverRight, positionPopoverRight } from '../kit/menu.ts';
 import { isPinned } from './model/session-groups.ts';
-import type { AgentGroup } from './model/session-groups.ts';
+
+export type SessionListSection = {
+  label: string;
+  rows: readonly Session[];
+  separatePins?: boolean;
+  limit?: number;
+};
+
+export type SessionListMore = {
+  label: string;
+  note?: string;
+  onClick: () => void;
+};
 
 export type AgentSessionsProps = {
-  group: AgentGroup;
+  title: string;
+  ariaLabel: string;
+  summary: string;
+  leading?: ReactNode;
+  sections: readonly SessionListSection[];
+  more?: SessionListMore;
   anchor: HTMLElement;
   phone: boolean;
   closeIcon: ReactNode;
   renderRow: (row: Session) => ReactNode;
-  onMore: () => void;
   onClose: (how: 'escape' | 'outside' | 'button') => void;
 };
 
-const agentTotal = (group: AgentGroup) => group.duty.length + group.live.length + group.recentTotal;
+const popoverRightOptions = { gap: 6, maxWidth: 336, maxHeight: 476 };
 
-function summaryText(group: AgentGroup) {
-  const parts = [
-    group.duty.length > 0 && `${group.duty.length} 个值守`,
-    group.live.length > 0 && `${group.live.length} 在跑`,
-    group.recentTotal > 0 && `${group.recentTotal} 做完`,
-  ].filter(Boolean);
-  return parts.join(' · ') || `${agentTotal(group)} 个会话`;
-}
-
-export function AgentSessions({ group, anchor, phone, closeIcon, renderRow, onMore, onClose }: AgentSessionsProps) {
+export function AgentSessions({
+  title,
+  ariaLabel,
+  summary,
+  leading,
+  sections,
+  more,
+  anchor,
+  phone,
+  closeIcon,
+  renderRow,
+  onClose,
+}: AgentSessionsProps) {
   const popup = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
 
   useLayoutEffect(() => {
     const box = popup.current;
     if (!box) return;
-    if (!phone) return placePopoverRight(box, anchor, { gap: 6, maxWidth: 336, maxHeight: 476 });
+    if (!phone) return placePopoverRight(box, anchor, popoverRightOptions);
     box.showPopover();
     return () => {
       if (box.matches(':popover-open')) box.hidePopover();
     };
   }, [anchor, phone]);
+
+  useLayoutEffect(() => {
+    if (!anchor.isConnected || anchor.getClientRects().length === 0) {
+      closeRef.current('outside');
+      return;
+    }
+    const box = popup.current;
+    if (box && !phone) positionPopoverRight(box, anchor, popoverRightOptions);
+  });
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -54,7 +84,7 @@ export function AgentSessions({ group, anchor, phone, closeIcon, renderRow, onMo
       const target = event.target;
       if (!(target instanceof Element)) return;
       if (popup.current?.contains(target) || anchor.contains(target)) return;
-      if (target.closest('[data-rail-agent], dialog')) return;
+      if (target.closest('[data-rail-agent], [data-rail-started], dialog')) return;
       closeRef.current('outside');
     };
     document.addEventListener('keydown', onKeyDown);
@@ -65,39 +95,47 @@ export function AgentSessions({ group, anchor, phone, closeIcon, renderRow, onMo
     };
   }, [anchor, phone]);
 
-  function renderSection(label: string, rows: readonly Session[], separatePins = false) {
+  function renderSection({ label, rows, separatePins = false, limit }: SessionListSection) {
     if (!rows.length) return null;
-    return <section className="rail-agent-group" aria-label={label}>
+    const collapsed = limit !== undefined && !expanded.has(label) && rows.length > limit;
+    const shown = collapsed ? rows.slice(0, limit) : rows;
+    return <section key={label} className="rail-agent-group" aria-label={label}>
       <h3>{label}</h3>
-      {rows.map((row, at) => <Fragment key={row.id}>
-        {separatePins && at > 0 && isPinned(rows[at - 1]!) && !isPinned(row) && <hr className="shell-pins-line" />}
+      {shown.map((row, at) => <Fragment key={row.id}>
+        {separatePins && at > 0 && isPinned(shown[at - 1]!) && !isPinned(row) && <hr className="shell-pins-line" />}
         {renderRow(row)}
       </Fragment>)}
+      {collapsed && <button
+        type="button"
+        className="rail-agent-more"
+        onClick={({ currentTarget }) => {
+          const section = currentTarget.closest('section');
+          flushSync(() => setExpanded(prev => new Set(prev).add(label)));
+          section?.querySelectorAll<HTMLElement>('.shell-session-item')[limit]?.querySelector<HTMLElement>('button')?.focus();
+        }}
+      >
+        <span>再看 {rows.length - shown.length} 个</span>
+      </button>}
     </section>;
   }
 
-  const total = agentTotal(group);
-  const hasMore = group.recentTotal > group.recent.length;
-
   const head = <header className="rail-agent-pop-head">
-    <span className="rail-agent-face" data-face={[...group.name][0]} data-own={!group.builtin || undefined} aria-hidden="true" />
-    <span className="rail-agent-pop-title"><strong>{group.name}</strong></span>
-    <span className="rail-agent-pop-count">{summaryText(group)}</span>
+    {leading}
+    <span className="rail-agent-pop-title"><strong>{title}</strong></span>
+    <span className="rail-agent-pop-count">{summary}</span>
     {phone && <button type="button" aria-label="关闭" className="desktop-button desktop-dialog-close" data-kind="icon" data-size="small"
       onClick={() => onClose('button')}>{closeIcon}</button>}
   </header>;
 
   const body = <div className="rail-agent-list">
-    {renderSection('值守', group.duty)}
-    {renderSection('在跑', group.live)}
-    {renderSection('最近', group.recent, true)}
-    {hasMore && <button type="button" className="rail-agent-more" onClick={onMore}>
-      <span>更多</span>
-      <small>去大盘看全部 {total} 条 ›</small>
+    {sections.map(renderSection)}
+    {more && <button type="button" className="rail-agent-more" onClick={more.onClick}>
+      <span>{more.label}</span>
+      {more.note && <small>{more.note}</small>}
     </button>}
   </div>;
 
-  return <div ref={popup} popover="manual" role="dialog" aria-label={`${group.name}的会话`}
+  return <div ref={popup} popover="manual" role="dialog" aria-label={ariaLabel}
     className={phone ? 'rail-agent-sheet-layer' : 'rail-agent-pop'}>
     {phone ? <>
       <button type="button" className="rail-agent-scrim" aria-label="收起会话列表" onClick={() => onClose('outside')} />

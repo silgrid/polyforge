@@ -55,6 +55,7 @@ test('only known, valid saved values are taken', () => {
   assert.deepEqual(decodeClientState({ conversationPanel: 'debug', memoryPanel: 'debug' }), { conversationPanel: 'debug', memoryPanel: 'debug' });
   assert.deepEqual(decodeClientState({ agentsPanel: 'files' }), { agentsPanel: 'files' });
   assert.deepEqual(decodeClientState({ skillsPanel: 'files' }), { skillsPanel: 'files' });
+  assert.deepEqual(decodeClientState({ automationsPanel: 'files' }), { automationsPanel: 'files' });
   assert.deepEqual(decodeClientState({ dataWorkspace: 'relative', sessionRecentDays: 400, showFilteredSessions: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 1.5 }), {});
   assert.deepEqual(decodeClientState({ fileTreeWidth: 240, fileTreeHidden: true }), { fileTreeWidth: 240, fileTreeHidden: true });
@@ -70,6 +71,23 @@ test('only known, valid saved values are taken', () => {
   assert.deepEqual(decodeClientState({ abilitiesFolded: 'yes' }), {});
   assert.deepEqual(decodeClientState({ agentsFolded: true }), { agentsFolded: true });
   assert.deepEqual(decodeClientState({ agentsFolded: 'yes' }), {});
+  assert.deepEqual(decodeClientState({
+    skillsInstalledFolded: true,
+    agentsInstalledFolded: false,
+    workflowsInstalledFolded: true,
+    automationsInstalledFolded: false,
+  }), {
+    skillsInstalledFolded: true,
+    agentsInstalledFolded: false,
+    workflowsInstalledFolded: true,
+    automationsInstalledFolded: false,
+  });
+  assert.deepEqual(decodeClientState({
+    skillsInstalledFolded: 'yes',
+    agentsInstalledFolded: 1,
+    workflowsInstalledFolded: null,
+    automationsInstalledFolded: {},
+  }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 0 }), { sessionRecentDays: 0 });
   assert.equal(defaultClientState.theme, 'system');
   assert.deepEqual(decodeClientState({ theme: 'system', aihubTheme: 'dark' }), { theme: 'system' });

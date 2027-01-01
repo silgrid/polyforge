@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createBus } from '@polyforge/events';
 import { engineDownText, engineRetryMs, engineRetrySoonMs } from '@polyforge/execution';
 import { parseHostOpState } from '@polyforge/host';
@@ -61,6 +61,8 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
       await engine.start();
       current = engine;
       failures = 0;
+      if (closing) return;
+      await pages.services.automations.start({ socket: engine.socket, configDir: dirname(configPath) });
     } catch (error) {
       down = errorText(error);
       opts.log(`pf daemon: ${error instanceof EngineRefusal ? 'refusing to start: ' : ''}${down}`);
@@ -81,6 +83,7 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
       await pages.services.mailbox.close();
       if (pages.services.slots.snapshot().paused || maintenance(config.state)) pages.services.leaveGoOn();
       await starting;
+      await pages.services.automations.stop();
       try { await current?.shutdown('the station is stopping'); }
       finally { await pages.close(); }
     })();

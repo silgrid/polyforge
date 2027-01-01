@@ -1,4 +1,4 @@
-import { LANE_AGENT_FILE, errorText, scriptOf, type LaneAgent, type LaneEntry, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
+import { LANE_AGENT_FILE, errorText, scriptOf, type LaneAgent, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
 import { parseAgent, splitHead } from '@polyforge/workflow/model';
 import { HttpError } from '../kit/requests/index.ts';
 export function versionText(value: string | undefined) {
@@ -52,7 +52,6 @@ export function pendingSave(error: unknown): boolean {
   }
   return false;
 }
-export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'customized'>) => entry.builtin === true || entry.customized === true;
 const runNames: Record<string, string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
 export function runText(step: LaneStep): string {
   const script = scriptOf(step);

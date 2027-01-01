@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
-import type { Agent, AgentChange, AgentDraft, AgentsReply, AgentVersions } from '@polyforge/contract';
+import type { Agent, AgentChange, AgentDraft, AgentsReply, AgentTimers, AgentVersions } from '@polyforge/contract';
 import { hostJson } from '@polyforge/ui/kit/browser';
+import type { LibraryTag } from '@polyforge/ui/kit/browser';
 import { createDraftStore, useDraftStore } from '../versions/draft-store.ts';
 import { agentTexts } from './drafts.ts';
 
@@ -15,6 +16,18 @@ const unread = { reply: none };
 
 export const readVersions = (id: string, signal?: AbortSignal) =>
   hostJson(`/api/settings/agents/${encodeURIComponent(id)}/versions`, { signal }) as Promise<AgentVersions>;
+
+export function agentHasTimers(timers: Record<string, AgentTimers> | undefined, id: string): boolean {
+  return Boolean(timers?.[id]?.on && timers[id]!.timers.length > 0);
+}
+
+export function agentTypeTags(agent: Pick<Agent, 'onDuty' | 'callable'>, hasTimers = false): LibraryTag[] {
+  const tags: LibraryTag[] = [];
+  if (agent.onDuty) tags.push({ label: '值守', tone: 'blue' });
+  if (hasTimers) tags.push({ label: '定时' });
+  if (agent.callable) tags.push({ label: 'AI 可派' });
+  return tags;
+}
 
 const createStore = (client: AgentsClient) => createDraftStore<Read, AgentChange>({
   none,

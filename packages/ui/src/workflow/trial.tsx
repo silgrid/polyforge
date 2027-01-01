@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LANE_TRIAL_PATHS, LANE_TRIAL_UNCHECKED, errorText, type LaneTrial, type LaneTrialPath, type LaneTrialRow } from '@polyforge/contract';
+import { errorText, laneTrialWords, type LaneTrial, type LaneTrialPath, type LaneTrialRow } from '@polyforge/contract';
 import { Button, ErrorDetail } from '../kit/components/index.ts';
 import './trial.css';
 
@@ -45,17 +45,18 @@ export function TrialResult({ run, onPath, onAsk, readOnly }: {
   if (run?.error) return <ErrorDetail>{`试跑没有跑完：${run.error}`}</ErrorDetail>;
   if (!run?.trial) return null;
   const { trial } = run, row = trial.paths.find(item => item.path === run.path);
+  const words = laneTrialWords(trial);
   const ask = `让 AI ${trial.missing ? '准备' : '改'}`;
   return <section className="wf-trial" aria-label="试跑结果">
     <p role="status" className="wf-trial-head" data-tone={trial.missing ? undefined : trial.ok ? 'green' : 'red'}>{headline(trial)}</p>
     {trial.paths.length > 0 && <div className="wf-trial-paths" role="group" aria-label="试跑的四种情况">
       {trial.paths.map(item => <Button key={item.path} aria-pressed={item.path === run.path} onClick={() => onPath(item.path)}>
-        {LANE_TRIAL_PATHS[item.path]} <span className="pf-tag" data-tone={statusTone[item.status]}>{statusText[item.status]}</span></Button>)}
+        {words.paths[item.path]} <span className="pf-tag" data-tone={statusTone[item.status]}>{statusText[item.status]}</span></Button>)}
     </div>}
     {row && <p>{row.status === 'na' ? row.reason : row.status === 'pass' ? endText[row.end ?? 'done'] : row.at && `停在 ${row.at}`}</p>}
-    <Reasons title="真工单的检查" lines={row?.engine ?? []}/>
+    <Reasons title={words.engine} lines={row?.engine ?? []}/>
     <Reasons title="试跑另查的" lines={[...trial.problems, ...row?.extra ?? []]}/>
     {!trial.ok && (readOnly ? <p>{`在电脑上打开，${ask}`}</p> : onAsk && <Button kind="primary" onClick={() => onAsk(trial)}>{ask}</Button>)}
-    <small>{`只查产出、证据、交接和合并、完成时的检查对不对得上。没有查：${LANE_TRIAL_UNCHECKED}。`}</small>
+    <small>{`${words.checked}没有查：${words.unchecked}。`}</small>
   </section>;
 }

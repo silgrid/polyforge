@@ -78,9 +78,6 @@ The three pillars, in features:
   covers in a header comment (`// carries: components/Panel*`), and the
   light tier runs the suites whose declaration the change hits
   ([carries](docs/contributing.md#carries--declaring-what-an-e2e-suite-covers)).
-- **A release lane** — cutting a release is itself a work item on the
-  release bundle: build, verify and deploy run as gate steps
-  ([release](docs/reference/release.md)).
 - **Per-step model candidates and health telemetry** — the models that
   may run a step are declared per project and step, `pf submit
   --models` pins them for one run, a dying model rotates to the next

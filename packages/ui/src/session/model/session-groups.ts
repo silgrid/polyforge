@@ -1,5 +1,5 @@
 import { harnessLabel } from '@polyforge/contract';
-import type { Agent, Session, Workspace } from '@polyforge/contract';
+import type { Agent, Session, ShareOrigin, Workspace } from '@polyforge/contract';
 import { filterSessions } from '../../kit/session-filter.ts';
 import type { SessionFilter } from '../../kit/session-filter.ts';
 import type { ActivityOf } from '../session-activity.ts';
@@ -79,11 +79,22 @@ const pinnedFirst = (rows: readonly Session[]) =>
   [...rows.filter(isPinned).sort((a, b) => a.pinnedAt! - b.pinnedAt!), ...rows.filter(row => !isPinned(row))];
 
 export const recentAgentLimit = 8;
+export const startedDoneLimit = 10;
+
+export type StartedGroup = {
+  id: string;
+  live: Session[];
+  done: Session[];
+  total: number;
+  running: number;
+  awaiting: number;
+};
 
 export type AgentGroup = {
   id: string;
   name: string;
   builtin: boolean;
+  origin?: ShareOrigin;
   onDuty: boolean;
   running: number;
   awaiting: boolean;
@@ -93,7 +104,7 @@ export type AgentGroup = {
   recentTotal: number;
 };
 
-type AgentMeta = Pick<Agent, 'id' | 'name' | 'builtin' | 'onDuty'>;
+type AgentMeta = Pick<Agent, 'id' | 'name' | 'builtin' | 'onDuty' | 'origin'>;
 
 const isLiveActivity = (state?: string) => state === 'awaiting' || state === 'running' || state === 'background';
 
@@ -106,7 +117,7 @@ function buildAgentGroups(
 ): AgentGroup[] {
   const byAgent = new Map(agents?.map(agent => [agent.id, agent]));
   const eligible = rows.filter(row =>
-    row.agent && !row.blank && !row.continued && !row.archived && !row.deletedWorkspace && !row.fromStep && shown(row),
+    row.agent && !row.archived && !row.deletedWorkspace && !row.fromStep && shown(row),
   );
   const grouped = Map.groupBy(eligible, row => row.agent!.id);
   const entries: { group: AgentGroup; latestAt: number }[] = [];
@@ -132,6 +143,7 @@ function buildAgentGroups(
         id,
         name,
         builtin: Boolean(meta?.builtin),
+        ...(meta?.origin && { origin: meta.origin }),
         onDuty,
         running,
         awaiting,
@@ -149,6 +161,51 @@ function buildAgentGroups(
       || a.group.name.localeCompare(b.group.name),
     )
     .map(entry => entry.group);
+}
+
+function buildStartedGroups(
+  rows: readonly Session[],
+  shown: (row: Session) => boolean,
+  activity?: ActivityOf,
+): Map<string, StartedGroup> {
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const heirCache = new Map<string, string>();
+  const heir = (id: string): string => {
+    const cached = heirCache.get(id);
+    if (cached) return cached;
+    const next = byId.get(id)?.handedTo;
+    const resolved = next ? heir(next) : id;
+    heirCache.set(id, resolved);
+    return resolved;
+  };
+  const byOwner = new Map<string, Map<string, Session>>();
+  for (const row of rows) {
+    if (!row.startedBy || row.fromStep) continue;
+    const target = byId.get(heir(row.id));
+    if (!target || target.blank || target.continued || target.archived || target.deletedWorkspace || target.fromStep || !shown(target)) {
+      continue;
+    }
+    const ownerId = heir(row.startedBy);
+    const owner = byId.get(ownerId);
+    if (!owner || owner.archived || owner.deletedWorkspace) continue;
+    let bucket = byOwner.get(ownerId);
+    if (!bucket) {
+      bucket = new Map();
+      byOwner.set(ownerId, bucket);
+    }
+    bucket.set(target.id, target);
+  }
+  const groups = new Map<string, StartedGroup>();
+  for (const [id, members] of byOwner) {
+    const ordered = byLatest([...members.values()]);
+    const live = ordered
+      .filter(row => isLiveActivity(activity?.(row.id)))
+      .toSorted((a, b) => Number(activity?.(b.id) === 'awaiting') - Number(activity?.(a.id) === 'awaiting') || latest(b) - latest(a));
+    const done = ordered.filter(row => !isLiveActivity(activity?.(row.id)));
+    const awaiting = live.filter(row => activity?.(row.id) === 'awaiting').length;
+    groups.set(id, { id, live, done, total: live.length + done.length, running: live.length, awaiting });
+  }
+  return groups;
 }
 
 type SessionGroupsInput = {
@@ -181,7 +238,8 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term,
   const archivedGroups = [...Map.groupBy(archived.filter(matches), groupKey)]
     .map(([key, rows]) => ({ key, label: key === agentsKey ? agentsLabel : groupLabel(rows[0], workspaces), rows: byLatest(rows) }))
     .sort((a, b) => latest(b.rows[0]) - latest(a.rows[0]));
-  const agentGroups = buildAgentGroups(rows, workspaces, shown, agents, activity);
+  const agentGroups = buildAgentGroups(sessions, workspaces, shown, agents, activity);
+  const startedGroups = buildStartedGroups(rows, shown, activity);
 
   const workspaceRows = new Map<string, Session[]>(enabled.map(item => [item.path, []]));
   const directoryRows = new Map<string, Session[]>();
@@ -208,7 +266,7 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term,
     .map(([path, rows]) => ({ path, rows: pinnedFirst(rows), workspace: workspaces.find(item => item.path === path) }));
 
   return {
-    pickable, dutyRows, agentGroups,
+    pickable, dutyRows, agentGroups, startedGroups,
     workspaceGroups, directoryRows: new Map([...directoryRows].map(([cwd, rows]) => [cwd, pinnedFirst(rows)])), deletedRows,
     generalRows: pinnedFirst(generalRows), agentRows: pinnedFirst(agentRows),
     groupKeys: [...workspaceGroups.map(group => workspaceKey(group.path)), ...[...directoryRows.keys()].map(directoryKey),

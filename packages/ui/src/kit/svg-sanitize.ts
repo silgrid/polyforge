@@ -17,13 +17,15 @@ const xlinkNamespace = 'http://www.w3.org/1999/xlink';
 
 // An instance of its own: mermaid adds hooks to the shared default while it renders.
 let purifier: ReturnType<typeof DOMPurify> | undefined;
-const purify = () => purifier ??= DOMPurify(window);
+export const purify = () => purifier ??= DOMPurify(window);
 
 const fragmentUrl = /url\(\s*(["']?)#[^"'()\s]*\1\s*\)/gi;
-const externalUrl = (value: string) => /url\s*\(/i.test(value.replace(fragmentUrl, ''));
+const externalUrl = (value: string) => /(?:url|image-set)\s*\(/i.test(value.replace(fragmentUrl, ''));
 
 // A backslash there could spell url( in a CSS escape.
-const urlAttributes = new Set(['fill', 'stroke', 'filter', 'clip-path', 'mask', 'marker-start', 'marker-mid', 'marker-end', 'cursor']);
+const urlAttributes = new Set([
+  'fill', 'stroke', 'filter', 'clip-path', 'mask', 'marker-start', 'marker-mid', 'marker-end', 'cursor',
+]);
 
 function cleanDeclarations(style: CSSStyleDeclaration) {
   for (let index = style.length - 1; index >= 0; index--) {
@@ -53,6 +55,59 @@ function cleanRules(owner: CSSStyleSheet | CSSGroupingRule) {
   }
 }
 
+export function extractSheet(root: Element | DocumentFragment): CSSStyleSheet | undefined {
+  let css = '';
+  for (const style of Array.from(root.querySelectorAll('style'))) {
+    css += `${style.textContent ?? ''}\n`;
+    style.remove();
+  }
+  if (!css.trim()) return undefined;
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  cleanRules(sheet);
+  return sheet;
+}
+
+export function cleanElements(elements: Element[], allowDataImage?: (value: string) => unknown): [number, string][] {
+  const styles: [number, string][] = [];
+  const scratch = document.createElement('span').style;
+  elements.forEach((element, index) => {
+    const tag = element.localName.toLowerCase();
+    for (const attribute of Array.from(element.attributes)) {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value;
+      if (name === 'href' || name === 'xlink:href') {
+        const keepData = tag === 'image' && Boolean(allowDataImage?.(value.trim()));
+        // A link would navigate the app; any other reference must stay inside the picture.
+        if (!keepData && (tag === 'a' || !value.trim().startsWith('#'))) element.removeAttributeNode(attribute);
+      } else if (name === 'src' || name === 'srcset') {
+        if (tag !== 'img' || name !== 'src') element.removeAttributeNode(attribute);
+      } else if (name === 'style') {
+        scratch.cssText = value;
+        cleanDeclarations(scratch);
+        if (scratch.cssText) styles.push([index, scratch.cssText]);
+        element.removeAttributeNode(attribute);
+      } else if (externalUrl(value) || (urlAttributes.has(name) && value.includes('\\'))) {
+        element.removeAttributeNode(attribute);
+      }
+    }
+  });
+  return styles;
+}
+
+export function applyStyles(elements: Element[], styles: [number, string][]) {
+  for (const [index, declarations] of styles) {
+    const element = elements[index];
+    if (element instanceof HTMLElement || element instanceof SVGElement) element.style.cssText = declarations;
+  }
+}
+
+export function mountShadow(host: HTMLElement, sheets: CSSStyleSheet[], nodes: Node[]) {
+  const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+  root.adoptedStyleSheets = sheets;
+  root.replaceChildren(...nodes);
+}
+
 function withNamespaces(code: string) {
   return code.replace(/<svg(?=[\s/>])([^>]*)>/, (tag, attributes: string) => {
     let added = '';
@@ -80,38 +135,8 @@ export function sanitizeSvg(code: string, { xml }: { xml: boolean }): SvgPicture
   const template = Array.from(fragment?.children ?? []).find((node): node is SVGSVGElement => node instanceof SVGSVGElement);
   if (!template) return 'empty';
 
-  let css = '';
-  for (const style of Array.from(template.querySelectorAll('style'))) {
-    css += `${style.textContent ?? ''}\n`;
-    style.remove();
-  }
-  let sheet: CSSStyleSheet | undefined;
-  if (css.trim()) {
-    sheet = new CSSStyleSheet();
-    sheet.replaceSync(css);
-    cleanRules(sheet);
-  }
-
-  const styles: [number, string][] = [];
-  const scratch = document.createElement('span').style;
-  const elements = [template, ...Array.from(template.querySelectorAll('*'))];
-  elements.forEach((element, index) => {
-    for (const attribute of Array.from(element.attributes)) {
-      const name = attribute.name.toLowerCase();
-      const value = attribute.value;
-      if (name === 'href' || name === 'xlink:href') {
-        // A link would navigate the app; any other reference must stay inside the picture.
-        if (element.localName === 'a' || !value.trim().startsWith('#')) element.removeAttributeNode(attribute);
-      } else if (name === 'style') {
-        scratch.cssText = value;
-        cleanDeclarations(scratch);
-        if (scratch.cssText) styles.push([index, scratch.cssText]);
-        element.removeAttributeNode(attribute);
-      } else if (externalUrl(value) || (urlAttributes.has(name) && value.includes('\\'))) {
-        element.removeAttributeNode(attribute);
-      }
-    }
-  });
+  const sheet = extractSheet(template);
+  const styles = cleanElements([template, ...Array.from(template.querySelectorAll('*'))]);
   const title = Array.from(template.children).find(child => child.localName === 'title')?.textContent?.trim() || undefined;
   return { template, sheet, styles, title };
 }
@@ -167,15 +192,9 @@ export function svgFile(picture: SvgPicture): string {
 }
 
 export function mountSvg(host: HTMLElement, picture: SvgPicture) {
-  const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
-  root.adoptedStyleSheets = picture.sheet ? [baseSheet(), picture.sheet] : [baseSheet()];
   const svg = document.importNode(picture.template, true);
-  const elements = [svg, ...Array.from(svg.querySelectorAll('*'))];
-  for (const [index, declarations] of picture.styles) {
-    const element = elements[index];
-    if (element instanceof SVGElement) element.style.cssText = declarations;
-  }
+  applyStyles([svg, ...Array.from(svg.querySelectorAll('*'))], picture.styles);
   size(svg);
   svg.setAttribute('aria-hidden', 'true');
-  root.replaceChildren(svg);
+  mountShadow(host, picture.sheet ? [baseSheet(), picture.sheet] : [baseSheet()], [svg]);
 }

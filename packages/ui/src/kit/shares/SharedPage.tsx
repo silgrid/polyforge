@@ -9,8 +9,9 @@ import { ListSearch } from '../CheckboxSelect.tsx';
 import { BackIcon } from '../ui/icons.tsx';
 import { Button, EmptyState, ErrorDetail, toast, useAction } from '../ui/index.ts';
 import { RenameInstallDialog, shareSearchIcon, WithdrawShareDialog } from './ShareDialogs.tsx';
-import { isTakenError, readShareContent, shareKindLabels, shareRowKey } from './shares.ts';
+import { isTakenError, readShareContent, shareKindLabels, shareRowKey, shareUsesSlug } from './shares.ts';
 import type { SharesState } from './shares.ts';
+import '../library/library.css';
 import './shares.css';
 
 export type ShareLocalItem = {
@@ -26,6 +27,27 @@ function HubIssues({ hubs }: { hubs: readonly ShareHubStatus[] }) {
       {hub.old ? `AIHub ${hub.hub} 还没升级到能公开的版本。` : `读不到 AIHub ${hub.hub}：${hub.error}`}
     </p>)}
   </div>;
+}
+
+function shareInstallNotes(
+  kind: ShareKind,
+  shown: ShareRow | undefined,
+  installedShown: ShareLocalItem | undefined,
+  localTarget: ShareLocalItem | undefined,
+  taken: boolean,
+): { renamedText?: string; conflictText?: string } {
+  const bySlug = shareUsesSlug(kind);
+  const renamedText = installedShown && (bySlug ? installedShown.id !== shown!.item : installedShown.name !== shown!.name)
+    ? bySlug
+      ? `本机已安装，调用名为 ${installedShown.id}。`
+      : `本机已安装为「${installedShown.name}」。`
+    : undefined;
+  const conflictText = shown && !localTarget && taken
+    ? bySlug
+      ? `本机已有调用名「${shown.item}」，点「安装」时会先让你换个调用名。`
+      : `本机已有同名的「${shown.name}」，点「安装」时会先让你换个名字。`
+    : undefined;
+  return { renamedText, conflictText };
 }
 
 export function SharedPage<K extends ShareKind>({
@@ -78,8 +100,9 @@ export function SharedPage<K extends ShareKind>({
   );
   const contentRead = useScopedRead(shownKey ? `${shownKey}:${shown?.hash}` : undefined, Boolean(shown), readContent, errorText);
 
-  const takenKeys = new Set(localItems.map(item => kind === 'skill' ? item.id : item.name));
-  const isTaken = (row: ShareRow) => takenKeys.has(kind === 'skill' ? row.item : row.name);
+  const bySlug = shareUsesSlug(kind);
+  const takenKeys = new Set(localItems.map(item => bySlug ? item.id : item.name));
+  const isTaken = (row: ShareRow) => takenKeys.has(bySlug ? row.item : row.name);
   const publishedLocal = (row: ShareRow) =>
     localItems.find(item => item.id === row.item && onlineMark(kind, item.shared, item.id, [row]).length > 0);
 
@@ -126,16 +149,9 @@ export function SharedPage<K extends ShareKind>({
   const allRead = !hubIssues.some(hub => activeFilter === 'all' || hub.hub === activeFilter);
   const installedShown = shown ? installedAs(kind, shown, localItems) : undefined;
   const localTarget = installedShown ?? (shown ? publishedLocal(shown) : undefined);
-  const renamedText = installedShown && (kind === 'skill' ? installedShown.id !== shown!.item : installedShown.name !== shown!.name)
-    ? kind === 'skill'
-      ? `本机已安装，调用名为 ${installedShown.id}。`
-      : `本机已安装为「${installedShown.name}」。`
-    : undefined;
-  const conflictText = shown && !localTarget && isTaken(shown)
-    ? kind === 'skill'
-      ? `本机已有调用名「${shown.item}」，点「安装」时会先让你换个调用名。`
-      : `本机已有同名的「${shown.name}」，点「安装」时会先让你换个名字。`
-    : undefined;
+  const { renamedText, conflictText } = shareInstallNotes(
+    kind, shown, installedShown, localTarget, Boolean(shown && isTaken(shown)),
+  );
 
   return <>
     {hubIssues.length > 0 && <HubIssues hubs={hubIssues} />}
@@ -167,7 +183,7 @@ export function SharedPage<K extends ShareKind>({
                 <strong>{row.name}</strong>
                 {row.mine && <span className="pf-tag" data-tone="green">我公开的</span>}
                 {installed && <span className="pf-tag" data-tone="green">已安装</span>}
-                {news && <span className="pf-tag" data-tone="blue">有新版本</span>}
+                {news && <span className="pf-tag" data-tone="blue">有更新</span>}
               </span>
               <small>{row.note}<span className="share-list-meta">{meta}</span></small>
             </button>;

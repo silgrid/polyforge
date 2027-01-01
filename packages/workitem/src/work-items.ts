@@ -10,10 +10,9 @@ import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pai
 import { refused, type Data, type ReadAt, type WorkReads } from './service.ts';
 import { commentAnswer, commentInput, failureReport, jsonOf, pfStatus, PfRefusal, readFailure, verifyWritten, type api, type CommentInput, type ReadFailure } from '@polyforge/contract/host';
 import { wistatus } from '@polyforge/contract/host';
-import { afterDependenciesOf, briefOf, parkedPredecessors, queueOrder, releasePlanOf, renderGateSection, ticketReviewOf } from '@polyforge/contract/host';
+import { afterDependenciesOf, briefOf, parkedPredecessors, queueOrder, ticketReviewOf } from '@polyforge/contract/host';
 import { asPfError, errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
-import { errorReason, fileAnalysisConfirm, fileCreate, fileReadyExempt, pageWords, worded } from './verbs/file/ops.ts';
-import { fileReleaseConfirm } from './verbs/file/release.ts';
+import { errorReason, fileCreate, fileReadyExempt, pageWords, worded } from './verbs/file/ops.ts';
 import { noWorkspace, submitTicket, type LaneRequires } from './verbs/submit/ops.ts';
 
 type OpContext = Parameters<typeof fileCreate>[0];
@@ -217,7 +216,6 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   const source = line(row.source, Infinity);
   const attrs = row.attrs as Data | undefined;
   const approval = wistatus.approvalNeeded(source ?? '', attrs);
-  const version = line((attrs?.release as Data | undefined)?.milestone, Infinity);
   const brief = status === wistatus.StatusNeedsOwner && typeof row.content === 'string' ? briefOf(row.content) ?? undefined : undefined;
   const review = (status === wistatus.StatusDraft || status === wistatus.StatusNeedsOwner) && typeof row.content === 'string'
     ? ticketReviewOf(row.content) : null;
@@ -226,7 +224,7 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   return { id, slug, project: pair.project, profile: pair.profile,
     status, goal: cappedText(row.goal, 16_000) ?? '', ...(bundle ? { bundle_name: bundle } : {}),
     ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}),
-    ...(source ? { source } : {}), ...(approval ? { approval: true } : {}), ...(version ? { version } : {}),
+    ...(source ? { source } : {}), ...(approval ? { approval: true } : {}),
     ...(brief ? { brief } : {}), ...(review ? { review } : {}),
     ...(row.waiting_on === 'owner' ? { waitsOnOwner: true } : {}), ...(blockers.length ? { blockers } : {}), ...(parked.length ? { blockerParked: parked } : {}) };
 }
@@ -460,13 +458,7 @@ export async function prepareWork(ctx: OpContext, cli: CliContext, { wi, action,
     const { raw } = await submitTicket(ctx, { wi, approve, onReady, laneRequires: (...lane) => cli.requiresAcceptance(...lane) });
     return jsonOf(raw);
   }
-  if (action === 'close') return onClosed?.(await closeChecked(ctx, wi));
-  if (!releasePlanOf((await ctx.hub.getWorkItem(wi)).attrs).plan) return fileAnalysisConfirm(ctx, { ref: wi, approve });
-  const r = await fileReleaseConfirm(ctx, { ref: wi, now: Date.now() });
-  if (r.raw !== null) return r.raw;
-  throw new PfError('CORE-409', r.check.result.pass
-    ? `版本工单在 ${r.check.ticket.status}，不在等你确认：发版门禁交给维护者之后才能确认`
-    : `发版门禁没有通过，什么都没有改：\n${renderGateSection(r.check.result, new Date().toISOString())}`);
+  return onClosed?.(await closeChecked(ctx, wi));
 }
 
 async function closeChecked({ hub }: OpContext, wi: string) {
@@ -764,7 +756,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   const heldStep = (wi: string, project: string, facts: LocalCardFacts) =>
     facts.manual.some(row => row.wi === wi && row.project === project && row.state !== 'paused') ? { currentStep: sessionLane } : {};
 
-  function cardFactsFor(item: { id: string; status: string; project: string; version?: string; bundle_name?: string; waitsOnOwner?: boolean; blockers?: readonly Blocker[] },
+  function cardFactsFor(item: { id: string; status: string; project: string; bundle_name?: string; waitsOnOwner?: boolean; blockers?: readonly Blocker[] },
     facts: LocalCardFacts): CardStatusFacts {
     const same = (row: { wi: string; project: string }) => row.wi === item.id && row.project === item.project;
     const run = facts.runs.find(same), manual = facts.manual.find(same);
@@ -779,7 +771,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       ...(run.failWhy ? { failWhy: run.failWhy } : {}), ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),
       ...(run.finishReason ? { finishReason: run.finishReason } : {}), ...(run.gated ? { gated: true } : {}), ...(run.quota ? { quota: run.quota } : {}), ...(run.butler ? { butler: run.butler } : {}) };
     return {
-      aiStatus: item.status, versionTicket: Boolean(item.version), bySession: workedBySession(item.bundle_name),
+      aiStatus: item.status, bySession: workedBySession(item.bundle_name),
       submitted, ...(ready ? { ready } : {}), hasQuestion: facts.questions.includes(item.id),
       ...(manual ? { manualState: manual.state === 'paused' ? 'paused' as const : 'executing' as const } : {}),
       ...(runFacts ? { run: runFacts } : {}),
@@ -1103,7 +1095,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     if (kind === 'prep') {
       const { wi, action, approve } = input;
       if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'action', 'approve'].includes(key)) || !validWorkItem(wi) ||
-          (action !== 'confirm' && action !== 'submit' && action !== 'close') || (approve !== undefined && typeof approve !== 'boolean')) {
+          (action !== 'submit' && action !== 'close') || (approve !== undefined && typeof approve !== 'boolean')) {
         throw refused(400, '工单 ID 或操作无效。');
       }
       return prep(input, { wi, action, approve }, verify);

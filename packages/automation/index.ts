@@ -11,3 +11,10 @@ export {
   type SendEventInput,
   type TrialEventNotice,
 } from './src/events.ts';
+export {
+  createAutomations,
+  type AutomationNotice,
+  type Automations,
+  type AutomationsOptions,
+} from './src/service.ts';
+export type { AutomationRuntime } from './src/runner.ts';

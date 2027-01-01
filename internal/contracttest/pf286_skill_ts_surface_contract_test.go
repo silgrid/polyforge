@@ -1,4 +1,4 @@
-// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/*.md, skills/output-format/SKILL.md, skills/lane-authoring/SKILL.md, skills/agent-authoring/SKILL.md, skills/skill-authoring/SKILL.md
+// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/*.md, skills/lane-authoring/SKILL.md, skills/agent-authoring/SKILL.md, skills/skill-authoring/SKILL.md, skills/automation-authoring/SKILL.md
 
 package test
 
@@ -16,7 +16,7 @@ var pf286TSActions = map[string]map[string]bool{
 	"run": {
 		"start": true, "step": true, "show": true, "evidence": true, "check": true, "decide": true,
 		"sync": true, "publish": true, "merge": true, "wrap": true, "stop": true,
-		"landings": true, "known-red": true, "release-object": true,
+		"landings": true, "known-red": true,
 	},
 	"ops":      {"status": true, "exclusive": true, "end-session": true},
 	"task":     {"list": true, "show": true, "cancel": true},

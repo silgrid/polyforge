@@ -39,6 +39,15 @@ export function createNotices({ mailbox, session }: NoticePorts) {
     if (kind === 'unsent') return unsent(row, letter, reason, words);
     if (kind === 'failure') return undelivered(letter, reason, words);
     if (kind === 'event-delivery') return { title: `${quoted(row.toName) ?? '智能体'}事件没送到`, reason };
+    if (kind === 'automation-failed') {
+      const split = letter.lastIndexOf(':');
+      const automation = split > 0 ? letter.slice(0, split) : letter;
+      return {
+        title: `自动化「${slug ?? automation}」运行失败`,
+        reason,
+        ...(automation && { place: { automation } }),
+      };
+    }
     const about = { 'ready-wait': '没跑起来', 'answer-lost': '你的答复没送到' }[kind];
     return !about ? { title: '系统通知', reason }
       : { title: `${slug ?? wi} ${about}`, reason,

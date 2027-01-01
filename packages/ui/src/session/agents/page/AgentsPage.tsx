@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Agent, AgentDraft, Workspace } from '@polyforge/contract';
-import { hasOnlineShare, shareAuthor, useShares } from '@polyforge/ui/kit/browser';
-import { Button, ConfirmActionDialog, ErrorDetail, ListSearch, SafeSessionMarkdown, ShareScopeTabs, ShareStatusTags, SharedPage, toast, useAction, useConfirmAction, useShareTab } from '@polyforge/ui/kit/components';
+import type { Agent, AgentChange, AgentDraft, Workspace } from '@polyforge/contract';
+import { agentTypeRank, hasOnlineShare, libraryTags, partitionLibrary, pickLibraryItem, shareAuthor, useShares } from '@polyforge/ui/kit/browser';
+import { Button, ConfirmActionDialog, ErrorDetail, LibraryList, LibraryTags, SafeSessionMarkdown, ShareScopeTabs, SharedPage, toast, useAction, useConfirmAction, useInstalledFold, useShareTab } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
-import { agentKinds } from '../AgentMenu.tsx';
-import { useAgents } from '../agents.ts';
+import { agentHasTimers, agentTypeTags, useAgents } from '../agents.ts';
 import type { AgentsClient, AgentsIcon } from '../agents.ts';
 import { agentTexts } from '../drafts.ts';
 import { onDutyRow } from '../LiaisonRestart.tsx';
@@ -37,6 +36,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   const shares = useShares('agent');
   const page = useRef<HTMLElement>(null);
   const [tab, switchTab] = useShareTab(shares);
+  const [installedFolded, setInstalledFolded] = useInstalledFold('agentsInstalledFolded');
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string>();
@@ -45,13 +45,23 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   const deleting = useConfirmAction<Agent>();
   const dropping = useConfirmAction<AgentDraft>();
   const restarting = useConfirmAction<AgentDraft & { writesDone: () => Promise<void> }>();
-  const agent = agents.find(row => row.id === selected) ?? agents[0];
   const back = () => setSelected(undefined);
   const words = query.trim().toLowerCase();
-  const kinds = agentKinds(agents.filter(row => {
+  const found = agents.filter(row => {
     const author = row.origin ? shareAuthor(row.origin, shares) : '';
     return `${row.name}\n${row.note}\n${author}`.toLowerCase().includes(words);
-  }));
+  });
+  const groupOptions = {
+    name: (row: Agent) => row.name,
+    builtin: (row: Agent) => row.builtin,
+    origin: (row: Agent) => row.origin,
+    author: (origin: NonNullable<Agent['origin']>) => shareAuthor(origin, shares),
+    typeRank: (row: Agent) => agentTypeRank(row, agentHasTimers(timers, row.id)),
+  };
+  const { installed: allInstalled } = partitionLibrary(agents, groupOptions);
+  const { installed, custom } = partitionLibrary(found, groupOptions);
+  const visible = [...(words.length > 0 || !installedFolded ? installed : []), ...custom];
+  const agent = pickLibraryItem({ selected, keyOf: row => row.id, all: agents, visible, installed: allInstalled });
 
   const draft = drafts.find(row => row.id === editing);
   const edited = agents.find(row => row.id === editing);
@@ -70,8 +80,32 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
     edit(asked);
   }, [asked]);
 
-  const restartTag = ({ id, fixed }: Agent) => fixed && onDutyRow(sessions.rows, id)?.outdated && <span className="pf-tag" data-tone="amber">重启后生效</span>;
-  const hasTimers = (id: string) => Boolean(timers?.[id]?.on && timers[id]!.timers.length);
+  function renderRow(row: Agent) {
+    const author = row.origin ? shareAuthor(row.origin, shares) : undefined;
+    const sub = author ? `${author}公开${row.note ? ` · ${row.note}` : ''}` : row.note;
+    const outdated = Boolean(row.fixed && onDutyRow(sessions.rows, row.id)?.outdated);
+    const tags = libraryTags({
+      builtin: row.builtin,
+      origin: row.origin,
+      author,
+      typeTags: agentTypeTags(row, agentHasTimers(timers, row.id)),
+      modified: Boolean((row.builtin || row.origin) && row.version),
+      officialNews: Boolean(row.news),
+      shareKind: 'agent',
+      shareId: row.id,
+      shared: row.shared,
+      shareRows: shares.rows,
+      statusTags: outdated ? [{ label: '重启后生效', tone: 'amber' }] : undefined,
+    });
+    const rowSessions = sessions.rows.filter(({ agent: rowAgent }) => rowAgent?.id === row.id);
+    return <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === agent} onClick={() => setSelected(row.id)}>
+      <AgentFace agent={row} />
+      <span className="agents-row-name"><strong>{row.name}</strong><LibraryTags tags={tags} /></span>
+      <span className="agents-work">{workSummary(rowSessions, sessions.activity)}</span>
+      {sub && <small>{sub}</small>}
+    </button>;
+  }
+
   const deletingTimers = Boolean(deleting.subject && timers?.[deleting.subject.id]?.timers.length);
   const deletingShared = Boolean(deleting.subject && hasOnlineShare('agent', deleting.subject.id, deleting.subject.shared, shares.rows, shares.error));
   const deletePoints = [
@@ -79,6 +113,23 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
     `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、没保存的修改' : ''}${deletingTimers ? '、定时器' : ''}和编辑它的聊天一起删掉。`,
     ...(deletingShared ? ['AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。'] : []),
   ];
+  const draftRows = unsaved.length > 0
+    ? unsaved.map(row => <div key={row.id} className="agents-draft" role="group" aria-label={draftName(row)}>
+      <span className="agents-row-name"><strong>{draftName(row)}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>
+      <Button size="small" onClick={() => setEditing(row.id)}>继续编辑</Button>
+      <Button size="small" kind="danger-outline" onClick={() => dropping.ask(row)}>丢弃</Button>
+    </div>)
+    : undefined;
+
+  function changeDetail(id: string, input: AgentChange) {
+    setSelected(id);
+    return change(input);
+  }
+
+  function editDetail(id: string) {
+    setSelected(id);
+    edit(id);
+  }
 
   /** Kept by the page: an agent shown again is still locked while a setting of it is being saved. */
   const lock = (id: string) => ({ saving: saving.includes(id), hold: async (save: () => Promise<unknown>) => {
@@ -107,6 +158,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
         onInstalled={() => reload()}
         onGoLocal={id => {
           switchTab('local');
+          setInstalledFolded(false);
           setSelected(id);
         }}
         renderContent={content => <div className="share-preview-stack">
@@ -127,36 +179,15 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
       {error ? <div className="agents-error"><ErrorDetail className="desktop-form-error">{error}</ErrorDetail><Button onClick={reload}>重试</Button></div>
         : !agents.length && <p className="agents-empty" role="status">正在读取智能体…</p>}
       {agents.length > 0 && <div className="agents-layout" data-detail={agent?.id === selected ? '' : undefined}>
-        <nav className="agents-list" aria-label="智能体列表">
-          <div className="list-toolbar"><ListSearch label="搜索智能体" value={query} onChange={setQuery} icon={<Icon name="search" />} /></div>
-          {unsaved.length > 0 && <section aria-label="没保存的"><h2>没保存的</h2>
-            {unsaved.map(row => <div key={row.id} className="agents-draft" role="group" aria-label={draftName(row)}>
-              <span className="agents-row-name"><strong>{draftName(row)}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>
-              <Button size="small" onClick={() => setEditing(row.id)}>继续编辑</Button>
-              <Button size="small" kind="danger-outline" onClick={() => dropping.ask(row)}>丢弃</Button></div>)}
-          </section>}
-          {kinds.map(({ label, rows }) => <section key={label} aria-label={label}><h2>{label}</h2>
-            {rows.map(row => {
-              const sub = row.origin ? `${shareAuthor(row.origin, shares)}公开${row.note ? ` · ${row.note}` : ''}` : row.note;
-              return <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === agent} onClick={() => setSelected(row.id)}>
-                <AgentFace agent={row} />
-                <span className="agents-row-name">
-                  <strong>{row.name}</strong>
-                  {row.onDuty && <span className="pf-tag" data-tone="blue">值守</span>}
-                  {hasTimers(row.id) && <span className="pf-tag">定时</span>}
-                  <ShareStatusTags kind="agent" id={row.id} origin={row.origin} shared={row.shared} shareRows={shares.rows}
-                    officialNews={Boolean(row.news && !row.fixed)} modified={Boolean((row.builtin || row.origin) && row.version)} />
-                  {restartTag(row)}
-                  {row.callable && <span className="pf-tag">AI 可派</span>}
-                </span>
-                <span className="agents-work">{workSummary(sessions.rows.filter(({ agent }) => agent?.id === row.id), sessions.activity)}</span>
-                {sub && <small>{sub}</small>}</button>;
-            })}
-          </section>)}
-          {!kinds.length && <p className="agents-empty">没有匹配的智能体。</p>}
-        </nav>
-        {agent && <AgentDetail key={agent.id} picked={selected} {...settings} {...lock(agent.id)} hostHandover={handover} agent={agent} timers={timers?.[agent.id]} icon={Icon} shares={shares} change={change} onRefresh={refresh} onReload={reload} sessions={sessions} onStart={onStart} onTalk={onTalk}
-          editing={opening.busy} onEdit={() => edit(agent.id)}
+        <LibraryList ariaLabel="智能体列表" searchLabel="搜索智能体" query={query} onQuery={setQuery}
+          searchIcon={<Icon name="search" />} drafts={draftRows} installed={installed} custom={custom}
+          folded={installedFolded} onToggleFold={() => setInstalledFolded(!installedFolded)}
+          renderRow={renderRow} emptyCustom="暂无自定义智能体，点右上角「新建智能体」创建。" emptySearch="没有匹配的智能体。" />
+        {agent && <AgentDetail key={agent.id} picked={selected} {...settings} {...lock(agent.id)} hostHandover={handover}
+          agent={agent} timers={timers?.[agent.id]} icon={Icon} shares={shares}
+          change={input => changeDetail(agent.id, input)} onRefresh={refresh} onReload={reload}
+          sessions={sessions} onStart={onStart} onTalk={onTalk}
+          editing={opening.busy} onEdit={() => editDetail(agent.id)}
           onDelete={() => deleting.ask(agent)} onBack={back} />}
       </div>}
       </>}

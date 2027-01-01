@@ -139,7 +139,48 @@
 }
 .shell-directory-rows { display: grid; gap: 1px; margin: 2px 0 4px 10px; padding-inline-start: 4px; border-inline-start: var(--hair) solid var(--line); }
 .shell-general-group { border-top: var(--hair) solid var(--line); margin-top: 7px; padding-top: 3px; }
-.shell-session-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--r8); }
+.shell-session-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--r8); --row-pad-y: 4px; }
+.shell-session-item:has(> .shell-group-menu[open]) { z-index: 3; }
+.shell-session-item:has(> .shell-session-started) {
+  display: grid;
+  grid-template-columns: 27px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  row-gap: 2px;
+  align-items: center;
+  align-content: center;
+  width: 100%;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  container: session-row / inline-size;
+}
+.shell-session-item:has(> .shell-session-started) > .shell-session-row {
+  grid-column: 1 / 4;
+  grid-row: 1 / 3;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
+  column-gap: 0;
+}
+.shell-session-item:has(> .shell-session-started) > .shell-session-row > :is(.shell-session-mark, .shell-session-state) { justify-self: start; }
+.shell-session-item:has(> .shell-session-started) > .shell-session-row > :is(.shell-session-title, .shell-session-on-duty) { grid-column: 2 / 4; }
+.shell-session-started {
+  position: relative;
+  z-index: 1;
+  grid-column: 3;
+  grid-row: 2;
+  justify-self: end;
+  margin: 0 6px var(--row-pad-y) 4px;
+  padding: 0 5px;
+  border: 0;
+  font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1)));
+  font-weight: var(--pf-ui-medium);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.shell-session-started:is(:hover, [aria-expanded='true']) { filter: brightness(.94); }
+.shell-session-started[aria-expanded='true'] { box-shadow: inset 0 0 0 var(--hair) currentColor; }
+@container session-row (max-width: 12em) {
+  .shell-session-started-state { display: none; }
+}
 .shell-session-item[data-current] { background: var(--nav-active); }
 .shell-session-row { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 7px; row-gap: 2px; align-items: center; align-content: center; flex: 1 1 auto; width: 100%; min-width: 0; color: var(--muted); font-weight: 400; line-height: 1.3; }
 .shell-session-row[aria-current] { color: var(--text); }
@@ -183,11 +224,31 @@
 .shell-session-pin { display: grid; place-items: center; flex: none; width: 28px; color: var(--muted); }
 .shell-session-pin .shell-icon { width: 12px; height: 12px; }
 @media (hover: hover) { .shell-session-item:is(:hover, :has(:focus-visible), :has(> .shell-group-menu[open])) > .shell-session-pin { display: none; } }
-@media (hover: none) { .shell-session-pin { width: 16px; } }
+@media (hover: none) {
+  .shell-session-pin { width: 16px; }
+  .shell-session-item:has(> .shell-session-started) { grid-template-columns: 27px minmax(0, 1fr) auto auto auto; }
+  .shell-session-item:has(> .shell-session-started) > .shell-session-pin { grid-column: 4; grid-row: 1 / 3; }
+  .shell-session-item:has(> .shell-session-started) > .shell-group-menu { grid-column: 5; grid-row: 1 / 3; }
+  @container session-row (max-width: 15em) {
+    .shell-session-started-state { display: none; }
+  }
+}
+@media (hover: none) and (min-width: 701px) {
+  .shell-session-item:has(> .shell-session-started) > :is(.shell-session-pin, .shell-group-menu) { grid-row: 1; height: 22px; }
+  .shell-session-item:has(> .shell-session-started) > .shell-group-menu summary { min-height: 22px; }
+  .shell-session-item:has(> .shell-session-started) > .shell-session-started { grid-column: 3 / 6; }
+  .app-shell[data-compact] .shell-session-item:has(> .shell-session-started) > :is(.shell-session-pin, .shell-group-menu) { height: 18px; }
+  .app-shell[data-compact] .shell-session-item:has(> .shell-session-started) > .shell-group-menu summary { min-height: 18px; }
+}
+@media (pointer: coarse) {
+  .shell-session-started::after { content: ''; position: absolute; inset: -2px 0 -4px -4px; }
+}
 /* The pin and the menu stand beside the title only: the line below keeps its place when the pointer comes. */
 @media (hover: hover) {
   .shell-session-item > :is(.shell-session-pin, .shell-group-menu) { position: absolute; inset: 0 0 auto auto; height: 22px; }
   .shell-session-item > .shell-group-menu summary { min-height: 22px; }
+  .app-shell[data-compact] .shell-session-item > :is(.shell-session-pin, .shell-group-menu) { height: 18px; }
+  .app-shell[data-compact] .shell-session-item > .shell-group-menu summary { min-height: 18px; }
   .shell-session-item:is(:hover, :has(:focus-visible, > .shell-session-pin, > .shell-group-menu[open])) .shell-session-row > :is(.shell-session-title, .shell-session-on-duty) { margin-inline-end: 24px; }
 }
 .shell-pins-line { width: calc(100% - 12px); margin: 3px 6px; border: 0; border-top: var(--hair) solid var(--line); }
@@ -246,10 +307,12 @@
 .shell-inline-action { display: inline-flex; min-height: 0; margin-inline-start: 4px; padding: 0 4px; color: var(--blue); text-decoration: underline; }
 @media (min-width: 701px) {
   .shell-directory-rows { gap: 2px; }
+  .shell-session-item { --row-pad-y: 5px; }
   .shell-session-row { min-height: 44px; padding-block: 5px; }
   .shell-workspace .shell-directory-toggle { min-height: 36px; }
   .app-shell[data-compact] :is(.shell-directory-toggle, .shell-section-toggle) { min-height: 22px; padding-block: 1px; }
   .app-shell[data-compact] .shell-directory-rows { gap: 0; }
+  .app-shell[data-compact] .shell-session-item { --row-pad-y: 2px; }
   .app-shell[data-compact] .shell-session-row { min-height: 36px; padding-block: 2px; row-gap: 2px; line-height: 1.25; }
 }
 .shell-archive-toggle { flex: none; min-height: 26px; margin-top: 4px; border-top: var(--hair) solid var(--line-soft); border-radius: 0; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
@@ -286,6 +349,7 @@
 .app-shell[data-phone] :is(.shell-rail-top-links, .shell-polyforge-card) { margin-bottom: 0; padding-block: 2px; }
 .shell-card-title { padding: 4px 6px 0; }
 .app-shell[data-phone] .shell-rail-links { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+.app-shell[data-phone] .shell-polyforge-card .shell-rail-links { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .app-shell[data-phone] .shell-rail-links .shell-button { flex-direction: column; justify-content: center; gap: 2px; min-height: 44px; padding: 4px 0; line-height: 1.2; white-space: nowrap; }
 :is(.shell-workspace, .shell-directory-section .shell-directory, .shell-deleted-section .shell-directory) > .shell-directory-head > .shell-directory-toggle {
   padding-inline-start: 15px; }
@@ -529,6 +593,11 @@
   .shell-rail :is(.shell-projects-heading, .shell-general-group > .shell-directory-head) > .shell-button { min-height: 32px; }
   :is(.shell-rail, .pf-settings, .run-conv-tools) :is(.shell-group-popover, .agent-menu) .shell-button { min-height: 44px; }
   .shell-rail :is(.shell-session-row, .shell-workspace .shell-directory-toggle) { padding-block: 2px; }
+  .shell-rail .shell-session-item { --row-pad-y: 2px; }
+  .shell-rail .shell-session-item:has(> .shell-session-started) { --row-pad-y: 5px; row-gap: 5px; }
+  .shell-rail .shell-session-item:has(> .shell-session-started) > .shell-session-row { padding-block: 10px 5px; row-gap: 5px; line-height: 1.45; }
+  .shell-rail .shell-session-started { padding: 3px 6px; line-height: 1.4; }
+  .shell-rail .shell-session-started::after { inset: -3px -4px -5px -6px; }
   .shell-rail :is(.shell-session-row, .shell-workspace-label) { line-height: 1.15; }
   .shell-rail .shell-session-row { row-gap: 2px; }
   .shell-rail .shell-session-title { font-size: calc(13px * var(--pf-ui-scale, 1)); }

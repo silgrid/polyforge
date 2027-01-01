@@ -66,7 +66,7 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
     if (!report.value) throw new Error('Expected --body');
     return send({ status: status.value as 'done' | 'fail' | 'ask', body: (handoff?.read ?? textOf)(report.value) });
   }
-  if (path === '/run/landings' || path === '/run/known-red' || path === '/run/release-object') {
+  if (path === '/run/landings' || path === '/run/known-red') {
     const { values, positionals } = parse(args, ['--project', '--from', '--to', '--data']);
     const name = values.project as string || project;
     if (!name) throw new Error('Expected project');
@@ -156,7 +156,7 @@ export const verbs: Record<string, Verb> = {
       '       pf run check <wi> <step>\n' +
       '       pf run decide <wi> (--next STEP|--rework STEP|--park --question TEXT [--option LABEL]...|--done|--fail) --why TEXT --expect STEP@ROUND [--evidence ID]... [--per-owner ID]\n' +
       '       pf run sync <wi> [--continue] | pf run merge <wi> [--heads JSON] [--per-owner ID]\n' +
-      '       pf run landings | release-object [--project NAME] [--from REF] [--to REF]\n' +
+      '       pf run landings [--project NAME] [--from REF] [--to REF]\n' +
       '       pf run known-red [list|open|close] [--project NAME] [--data JSON]',
     setup() {},
     async run(cli, _fs, args) {

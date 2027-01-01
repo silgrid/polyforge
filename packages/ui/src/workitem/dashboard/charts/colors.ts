@@ -11,5 +11,13 @@ const HARNESS_TONES: Record<string, ChartTone> = {
   agy: 'c4',
 };
 
-export const toneVar = (tone: ChartTone) => `var(--${tone})`;
+const CHART_VARS: Partial<Record<ChartTone, string>> = {
+  c0: '--chart-0',
+  c1: '--chart-1',
+  c2: '--chart-2',
+  c3: '--chart-3',
+  c4: '--chart-4',
+};
+
+export const toneVar = (tone: ChartTone) => `var(${CHART_VARS[tone] ?? `--${tone}`})`;
 export const harnessTone = (harness: string): ChartTone => HARNESS_TONES[harness] ?? 'c0';

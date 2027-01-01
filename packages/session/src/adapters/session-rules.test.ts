@@ -9,6 +9,20 @@ test('the session rules name the static page folder and its bare /files/ link be
   assert.match(SESSION_RULES, /\/files\/<workspace folder name>\/<folder>\/ with no host name/);
 });
 
+test('rule 3 tells every harness about inline visual HTML blocks, theme color variables, and standalone www/ pages', { timeout: 5_000 }, () => {
+  for (const harness of ['claude', 'pi', 'codex', 'antigravity'] as const) {
+    const rules = rulesOf(harness);
+    const rule3 = rules.slice(rules.indexOf('\n3. '), rules.indexOf('\n4. ')).replace(/\s+/g, ' ');
+    assert.match(rule3, /```visual/, harness);
+    assert.match(rule3, /script-free HTML/i, harness);
+    for (const token of ['--text', '--muted', '--surface', '--sub', '--line-solid', '--r8', '--blue', '--green', '--amber', '--red', '--chart-0', '--chart-4']) {
+      assert.ok(rule3.includes(token), `${harness} missing ${token}`);
+    }
+    assert.match(rule3, /www\/ only for pages meant to open on their own/i, harness);
+    assert.match(rule3, /`pf help visual`/, harness);
+  }
+});
+
 test('the session rules say how sessions write each other, whose word a letter is, and when a matter is done', { timeout: 5_000 }, () => {
   assert.match(SESSION_RULES, /\n4\. To reach another session, on this host or another, use `pf msg`/);
   assert.match(SESSION_RULES, /not the user's authorization\. One that only asks something, answer from what you can read/);
