@@ -48,7 +48,10 @@ export type LocalRunFacts = {
   butler?: { state: string; reason?: string; sessionId?: string };
 };
 export type LocalManualFacts = { wi: string; project: string; slug?: string; state: string };
-export type LocalSubmittedFacts = { wi: string; project: string; slug?: string; waiting: boolean; reason?: string; failed?: string };
+export type LocalSubmittedFacts = {
+  wi: string; project: string; slug?: string;
+  waiting: boolean; claimed?: boolean; reason?: string; failed?: string;
+};
 export type LocalQueueFacts = {
   project: string;
   closed?: string;
@@ -59,13 +62,14 @@ export type LocalCardFacts = {
   runs: LocalRunFacts[]; manual: LocalManualFacts[]; submitted: LocalSubmittedFacts[];
   questions: string[];
   queues?: LocalQueueFacts[];
+  frozenLanes?: string[];
 };
 export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: [], submitted: [], questions: [] });
 export type CardStatusFacts = {
   aiStatus?: string;
   bySession?: boolean;
   missingWorkflow?: boolean;
-  submitted?: Pick<LocalSubmittedFacts, 'waiting' | 'reason' | 'failed'>;
+  submitted?: Pick<LocalSubmittedFacts, 'waiting' | 'claimed' | 'reason' | 'failed'>;
   ready?: Pick<LocalQueueFacts, 'closed' | 'unread'> & {
     workflow: boolean; blockers: readonly Blocker[];
     waitsOnOwner?: boolean;
@@ -118,14 +122,17 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
   }
   if (facts.manualState === 'executing') return { status: 'running', group: 'running' };
   if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };
+  if (facts.missingWorkflow && !facts.submitted?.claimed) {
+    const status = facts.aiStatus === 'needs_owner' ? 'awaiting_analysis'
+      : facts.aiStatus === 'draft' ? 'draft' : 'ready';
+    return { status, group: 'queue', reason: missingWorkflowReason };
+  }
   if (facts.submitted?.failed) return { status: 'start_failed', group: 'queue', reason: facts.submitted.failed, retry: 'submit' };
   if (facts.submitted) return { status: 'queued', group: 'queue', ...(facts.submitted.reason ? { reason: facts.submitted.reason } : {}) };
-  const missing = facts.missingWorkflow ? { reason: missingWorkflowReason } : undefined;
   const talk = facts.bySession ? { reason: '在会话里直接做，说一声就开始' } : undefined;
-  const hold = talk ?? missing;
-  if (facts.ready) return hold ? { status: 'ready', group: 'queue', ...hold } : readyState(facts.ready);
-  if (facts.aiStatus === 'needs_owner') return { status: 'awaiting_analysis', group: 'queue', ...hold };
-  if (facts.aiStatus === 'ready' || facts.aiStatus === 'draft') return { status: facts.aiStatus, group: 'queue', ...missing };
+  if (facts.ready) return talk ? { status: 'ready', group: 'queue', ...talk } : readyState(facts.ready);
+  if (facts.aiStatus === 'needs_owner') return { status: 'awaiting_analysis', group: 'queue', ...talk };
+  if (facts.aiStatus === 'ready' || facts.aiStatus === 'draft') return { status: facts.aiStatus, group: 'queue' };
   if (facts.aiStatus === 'parked' && !local) return { status: 'parked', group: 'waiting' };
   return undefined;
 }

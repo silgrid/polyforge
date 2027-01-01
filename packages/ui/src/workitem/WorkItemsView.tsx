@@ -160,7 +160,7 @@ function ItemDetail({ section, row, given, workspace, onList, onRead, onOpenRunn
   useTopic(section === 'tasks' ? undefined : topics.wi(row.profile, row.project), retry, [], false);
   const item = read?.value ?? row;
   useEffect(() => { if (read?.value) onRead(read.value); }, [read?.value]);
-  const session = useSessionOpening(onFileInSession, '在会话里聊', itemChatDraft(item));
+  const session = useSessionOpening(onFileInSession, '在会话里聊', itemChatDraft(item, row.childCount));
   const chat = onFileInSession && <>
     <Button size="small" className="work-prep-chat" disabled={session.reading} onClick={() => void session.start(item.profile, item.project)}>
       {session.reading ? '正在查找工作空间…' : '在会话里聊'}</Button>

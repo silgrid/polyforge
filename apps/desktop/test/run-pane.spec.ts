@@ -1378,3 +1378,18 @@ test('任务详情断网时打开，恢复后自己接着读；主机拒绝的�
   await card.click();
   await expect(report.getByRole('alert')).toHaveText('无法读取任务详情：没有这个任务。');
 });
+
+test('队列里绑着已去掉工作流的就绪卡片显示原因和「去会话改」入口，不显示开跑按钮', async ({ page }) => {
+  const reason = '这个工作流已经去掉，到会话里换一个';
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: [
+    { key: 'wi:default:wi_old', wi: 'wi_old', slug: 'polyforge#699', profile: 'default', workspace: '/fixture/work',
+      project: 'polyforge', goal: '旧工作流工单', status: 'ready', group: 'queue', reason },
+  ], failures: [] } }));
+  await openPane(page, { rows: [], cards: [], analyses: [] }, 0);
+  await toQueue(page);
+  const card = queueCard(page, 'polyforge#699');
+  await expect(card).toContainText(reason);
+  await expect(card.locator('.desktop-button')).toHaveText(['去会话改']);
+  await card.getByRole('button', { name: '去会话改 polyforge#699' }).click();
+  await expect(page.getByRole('dialog', { name: '选择会话开聊' })).toContainText('polyforge#699');
+});

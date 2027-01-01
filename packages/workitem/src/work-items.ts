@@ -4,7 +4,7 @@ import { candidateString, contextUsage as readContextUsage, isCandidateParts, ob
   emptyLocalCardFacts, deriveCardStatus, deriveWorkItemState, displayStatusReads, noteKinds, sessionLane, terminalWorkItemStatuses, threadComment, validWorkItem, workedBySession, workItemDisplayStatuses,
   type Blocker, type CardRow, type CardsTruncated, type ContextUsage, type LocalCardFacts, type NoteKind, type PrepAction, type Service, type SubmitReply, type SubmitStage,
   type WorkItemDisplayStatus } from '@polyforge/contract';
-import { cardFactsFor, readLaneNames } from './card-facts.ts';
+import { cardFactsFor, readHostLaneNames, type LaneSummary } from './card-facts.ts';
 import { count } from '@polyforge/hub/host';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
   workspaceParam, type Cell, type Pair, type WorkspaceScope } from '@polyforge/workspace';
@@ -22,7 +22,7 @@ type CreateInput = { project: string; goal: string; bundle?: string; content: st
 type PrepInput = { wi: string; action: PrepAction; approve?: boolean; onReady?(): void; onClosed?(project: string): void };
 export interface WorkSource extends WorkReads {
   localCards?(at: ReadAt): Promise<LocalCardFacts> | LocalCardFacts;
-  laneNames?(): Promise<ReadonlySet<string> | null> | ReadonlySet<string> | null;
+  listLanes?(): Promise<readonly LaneSummary[]> | readonly LaneSummary[];
   tasks(at: ReadAt): Promise<unknown>;
   task(at: ReadAt, id: string): Promise<unknown>;
   notes(at: ReadAt, ref: string): Promise<unknown>;
@@ -223,8 +223,10 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
     ? ticketReviewOf(row.content) : null;
   const blockers = waitingFor(row.waiting_for);
   const parked = parkedPredecessors(blockers).slice(0, 20).map(w => w.slug);
+  const lanePinned = Boolean(record(row.lane_pin));
   return { id, slug, project: pair.project, profile: pair.profile,
-    status, goal: cappedText(row.goal, 16_000) ?? '', ...(bundle ? { bundle_name: bundle } : {}),
+    status, goal: cappedText(row.goal, 16_000) ?? '',
+    ...(bundle ? { bundle_name: bundle } : {}), ...(lanePinned ? { lanePinned: true } : {}),
     ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}),
     ...(source ? { source } : {}), ...(approval ? { approval: true } : {}),
     ...(brief ? { brief } : {}), ...(review ? { review } : {}),
@@ -780,7 +782,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       mapLimited(cells, pairConcurrency, cell => localFacts(cell)),
       mapLimited(cells, pairConcurrency, cell => activeJobs(cell, verify)),
       mapLimited(cells, pairConcurrency, cell => readCellTasks(cell, verify)),
-      readLaneNames(source.laneNames),
+      readHostLaneNames(source.listLanes),
     ]);
     const failures = new Map<string, { profile: string; project?: string; reason: string }>();
     const allFailures: ReadFailure[] = [];
@@ -1167,7 +1169,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const noteFields = listed ? (notes ? { notes } : {}) : { notesError: reason ? `${notesUnavailable}：${reason}。` : `${notesUnavailable}。` };
         const { blockers: _blockers, waitsOnOwner: _waits, ...shown } = item;
         const stopped = item.status === wistatus.StatusParked ? lastStop((value?.attrs as Data | undefined)?.events) : undefined;
-        const [{ facts }, lanes] = await Promise.all([localFacts(cell), readLaneNames(source.laneNames)]);
+        const [{ facts }, lanes] = await Promise.all([localFacts(cell), readHostLaneNames(source.listLanes)]);
         const { status: displayStatus, reason: displayReason } = deriveWorkItemState(cardFactsFor(item, facts, lanes));
         return { item: { ...shown, ...heldStep(item.id, item.project, facts), ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...(thread ? { thread } : {}),
           ...(value?.jira ? { jira: value.jira } : {}), ...noteFields,

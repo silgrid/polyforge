@@ -10,10 +10,13 @@ export function workType(row: WorkRow): string {
   return plainType;
 }
 
-export function itemChatDraft(item: WorkRow): string {
+export function itemChatDraft(item: WorkRow, childCount?: number): string {
   const ref = item.slug ?? item.id;
   if (item.displayReason === missingWorkflowReason && item.bundle) {
     const head = `工单 ${ref}（AIHub ${item.profile}）绑定的工作流 ${item.bundle} 已经去掉`;
+    if (item.childCount ?? childCount) {
+      return `${head}；子票还没开工就改绑，已经开工的改不了，子票做完后直接关掉它。`;
+    }
     return `${head}，请帮我换一个工作流（pf file edit ${ref} --bundle <工作流>）。`;
   }
   const head = `请按 ticket-talk 技能和我聊工单 ${ref}（AIHub ${item.profile}）：${item.goal}`;

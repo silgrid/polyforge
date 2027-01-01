@@ -1,3 +1,4 @@
+// carries: packages/workflow/src/engine/slots.ts, packages/workflow/src/engine/commands.ts, packages/execution/src/station/connect.ts, packages/hub/src/cells/reload.ts
 package test
 
 import (
@@ -79,11 +80,38 @@ type heavyEvidence struct {
 	Exit                 int
 }
 
+func heavyCalls(t *testing.T, dir string) []map[string]string {
+	t.Helper()
+	raw := strings.TrimSpace(v1ReadString(filepath.Join(dir, "artifacts", "heavy-calls.log")))
+	if raw == "" {
+		return nil
+	}
+	var out []map[string]string
+	for _, line := range strings.Split(raw, "\n") {
+		row := map[string]string{}
+		for _, field := range strings.Split(line, "|") {
+			if k, v, ok := strings.Cut(field, "="); ok {
+				row[k] = v
+			}
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
 func heavyResult(t *testing.T, dir string) heavyEvidence {
 	t.Helper()
+	type handoff struct{ Step, Status, Session string }
+	hs := committedRows[handoff](t, filepath.Join(dir, "handoffs.jsonl"))
+	if len(hs) != 1 || hs[0].Step != "check" || hs[0].Status != "done" || hs[0].Session == "" {
+		t.Fatalf("unexpected handoffs: %+v", hs)
+	}
 	rows := committedRows[heavyEvidence](t, filepath.Join(dir, "evidence.jsonl"))
-	if len(rows) != 1 || rows[0].Label != "heavy-run" || rows[0].Exit != 0 || !rows[0].Ended.After(rows[0].Started) {
-		t.Fatalf("unexpected evidence: %+v", rows)
+	if len(rows) != 1 || rows[0].Label != "heavy-run" {
+		t.Fatalf("expected one heavy-run evidence: %+v", rows)
+	}
+	if rows[0].Step != hs[0].Step || rows[0].Session == "" || rows[0].Session != hs[0].Session || rows[0].Exit != 0 || !rows[0].Ended.After(rows[0].Started) {
+		t.Fatalf("invalid evidence %+v for handoff %+v", rows[0], hs[0])
 	}
 	var run struct {
 		Status, Step string
@@ -133,9 +161,9 @@ func TestHeavyStepHoldsTheHeavyAdmission(t *testing.T) {
 		t.Fatalf("heavy command admission: first %+v, second %+v", x, y)
 	}
 	for _, dir := range []string{a, b} {
-		raw := strings.TrimSpace(v1ReadString(filepath.Join(dir, calls)))
-		if raw == "" || !strings.Contains(raw, "step=check") {
-			t.Fatalf("%s: unexpected heavy call log %q", dir, raw)
+		got := heavyCalls(t, dir)
+		if len(got) != 1 || got[0]["step"] != "check" || got[0]["spawn"] != "1" {
+			t.Fatalf("%s: expected one heavy call on check spawn 1, got %+v", dir, got)
 		}
 	}
 }

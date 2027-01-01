@@ -1,26 +1,28 @@
 import {
-  workedBySession,
-  type Blocker, type CardStatusFacts, type LocalCardFacts,
+  hostLaneNames, isMissingHostLane, workedBySession,
+  type Blocker, type CardStatusFacts, type LaneEntry, type LocalCardFacts,
 } from '@polyforge/contract';
 import { wistatus } from '@polyforge/contract/host';
 import { noWorkspace } from './verbs/submit/ops.ts';
+
+export type LaneSummary = Pick<LaneEntry, 'name' | 'source'>;
 
 type CardItem = {
   id: string;
   status: string;
   project: string;
-  version?: string;
   bundle_name?: string;
+  lanePinned?: boolean;
   waitsOnOwner?: boolean;
   blockers?: readonly Blocker[];
 };
 
-export async function readLaneNames(
-  reader?: () => Promise<ReadonlySet<string> | null> | ReadonlySet<string> | null,
+export async function readHostLaneNames(
+  reader?: () => Promise<readonly LaneSummary[]> | readonly LaneSummary[],
 ): Promise<ReadonlySet<string> | null> {
   if (!reader) return null;
   try {
-    return await reader();
+    return hostLaneNames(await reader());
   } catch {
     return null;
   }
@@ -62,12 +64,12 @@ export function cardFactsFor(
     ...(run.quota ? { quota: run.quota } : {}),
     ...(run.butler ? { butler: run.butler } : {}),
   };
-  const missingWorkflow = Boolean(
-    lanes && item.bundle_name && !workedBySession(item.bundle_name) && !lanes.has(item.bundle_name),
+  const reclaim = Boolean(
+    item.lanePinned || run || submitted?.claimed || facts.frozenLanes?.includes(item.id),
   );
+  const missingWorkflow = !reclaim && isMissingHostLane(item.bundle_name, lanes);
   return {
     aiStatus: item.status,
-    versionTicket: Boolean(item.version),
     bySession: workedBySession(item.bundle_name),
     ...(missingWorkflow ? { missingWorkflow: true } : {}),
     submitted,

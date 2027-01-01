@@ -6,7 +6,7 @@ import { fileComment, fileNoteList, fileShow, queue } from '@polyforge/workitem'
 import { createDashboardService, createWork, createWorkItemsService, prepareWork,
   type ReadAt, type WorkInput, type WorkReads, type WorkSource } from '@polyforge/workitem/host';
 import type { WorkspaceScope } from '@polyforge/workspace';
-import { emptyLocalCardFacts, runCard, type CardsReply, type LocalCardFacts, type WorkflowRun, type PrepAction, type Service } from '@polyforge/contract';
+import { emptyLocalCardFacts, runCard, type CardsReply, type LaneEntry, type LocalCardFacts, type WorkflowRun, type PrepAction, type Service } from '@polyforge/contract';
 import type { WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import { opsStatus, override, taskList, taskShow } from '@polyforge/execution';
@@ -38,21 +38,10 @@ export function memorySource(pf: Pf): MemorySource & MemoryWriter {
   };
 }
 
-export function laneNamesOf(
-  ready: Promise<unknown>,
-  lanes: { list: () => Promise<readonly { name: string; error?: string; source?: string }[]> },
-): () => Promise<ReadonlySet<string>> {
-  return async () => {
-    await ready;
-    const rows = await lanes.list();
-    return new Set(rows.filter(row => !row.error && row.source !== 'registry').map(({ name }) => name));
-  };
-}
-
 export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() => Promise<DefaultHub>) | undefined,
-  { now, machinesRevision, localCards, laneNames, runs, retryClaimed, closed, ...limits }: { now?: () => number; machinesRevision?: (profile: string) => number; jobsShareMs?: number; listTimeoutMs?: number;
+  { now, machinesRevision, localCards, listLanes, runs, retryClaimed, closed, ...limits }: { now?: () => number; machinesRevision?: (profile: string) => number; jobsShareMs?: number; listTimeoutMs?: number;
     localCards?: (profile: string) => Promise<LocalCardFacts> | LocalCardFacts;
-    laneNames?: () => Promise<ReadonlySet<string> | null> | ReadonlySet<string> | null;
+    listLanes?: () => Promise<readonly Pick<LaneEntry, 'name' | 'source'>[]>;
     runs?: () => WorkflowRun[];
     retryClaimed?: (profile: string, wi: string) => unknown;
     closed?: (profile: string, project: string, wi: string) => unknown } = {}): PageBindings {
@@ -86,7 +75,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
   const source: WorkSource = {
     ...reads,
     localCards: at => localCards?.(at.profile) ?? emptyLocalCardFacts(),
-    ...(laneNames ? { laneNames } : {}),
+    ...(listLanes ? { listLanes } : {}),
     queue: (at, input) => call('queue', at, async (ctx, cli) => {
       await cli.routedCellMapping();
       return jsonOf(await queue(ctx, input));

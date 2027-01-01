@@ -523,7 +523,7 @@ test('a clone that fails after the claim shows why and opens on a retry without 
 test('a clone cut off by a host stop is made again after the restart, on the same claim', T, async t => {
   const hub = await ticketHub(t, ['wi_clone']);
   const first = await world(true, hub.url);
-  t.after(() => dispose(first));
+  t.after(() => first.engine.shutdown('test'));
   remotes(first.dir, hub.tickets);
   const source = join(first.dir, 'app'), bare = join(first.dir, 'app.git');
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=f@example.invalid', ...args], { cwd: first.dir, stdio: 'pipe' });
@@ -861,7 +861,7 @@ test('a workspace disabled while a ticket is in line keeps its place, and it sta
 test('a submission behind a predecessor names it and starts once unblocked; a host paused meanwhile starts nothing', T, async t => {
   const hub = await ticketHub(t, ['wi_next']);
   const first = await world(true, hub.url);
-  t.after(() => dispose(first));
+  t.after(() => first.engine.shutdown('test'));
   remotes(first.dir, hub.tickets);
   first.services.slots.setMax('job', 0);
   await (first.services.hub('default') as Connection).submit('wi_next');
@@ -1335,4 +1335,29 @@ test('a ticket butler files only its project’s draft with the butler source', 
   assert.equal(posted[0].status, undefined);
   assert.deepEqual(posted[0].attrs, draft.attrs);
   assert.deepEqual(posted[0].claims_followups, draft.claims_followups);
+});
+
+test('a ticket previously claimed on a removed workflow that returns to ready with its frozen lane stays startable and reopens', T, async t => {
+  const hub = await ticketHub(t, ['wi_reclaim']);
+  const { w, c, card, opened } = await ticketWorld(t, hub);
+  const customLane = join(w.dir, 'data', 'custom-workflows', 'gone');
+  await mkdir(join(customLane, 'steps'), { recursive: true });
+  await writeFile(join(customLane, 'LANE.md'), '---\nformat: 1\nlane: gone\nsummary: retired\nacceptance: none\nsteps:\n  - id: work\n    run: session\n    brief: steps/work.md\n---\nwork\n');
+  await writeFile(join(customLane, 'steps', 'work.md'), 'work\n');
+  hub.tickets.wi_reclaim.bundle_name = 'gone';
+  const orig = await c.submit('wi_reclaim');
+  assert.equal(orig.accepted, true);
+  await opened('wi_reclaim');
+  const pin = (c.guard.get('wi_reclaim').lane as { lane_pin?: unknown }).lane_pin;
+  assert.ok(pin, 'first claim pinned the lane');
+  await c.guard.apply('wi_reclaim', { kind: 'decision', action: 'park', why: 'replan: changed', target: 'work' }, c.guard.get('wi_reclaim'));
+  await t.waitFor(() => assert.equal(c.claims.sessionID('wi_reclaim'), undefined), { timeout: 20_000 });
+  await rm(customLane, { recursive: true, force: true });
+  hub.tickets.wi_reclaim.status = 'ready';
+  hub.tickets.wi_reclaim.lane_pin = pin;
+  assert.ok((await c.cardFacts()).frozenLanes?.includes('wi_reclaim'));
+  assert.equal((await card('wi_reclaim')).status, 'ready');
+  await c.submit('wi_reclaim');
+  await opened('wi_reclaim');
+  assert.equal(c.guard.get('wi_reclaim').status, 'active');
 });

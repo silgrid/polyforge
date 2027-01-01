@@ -1,3 +1,4 @@
+import { workedBySession } from './session-lane.ts';
 import type { ShareMark, ShareOrigin } from './shares.ts';
 import type { WorkflowSessionView } from './workflow-session.ts';
 import { isRecord } from './wire/client/wire.ts';
@@ -78,7 +79,6 @@ export type LaneStepField = {
 export type LaneFields = {
   header?: Readonly<Record<string, LaneHeaderField>>;
   step?: Readonly<Record<string, LaneStepField>>;
-  builtinError?: (name: string, header: LaneHeader, official: LaneHeader) => string | undefined;
 };
 
 export const isNonEmptyText = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
@@ -106,10 +106,18 @@ export const TICKET_LANE_FIELDS = {
       check: value => isRecord(value) && isTextList(value.verbs) && (!('attrs' in value) || isTextList(value.attrs)),
     },
   } satisfies Record<keyof TicketLaneStepFields, LaneStepField>,
-  builtinError: (name, header, official) => official.acceptance === 'none' && header.acceptance !== 'none'
-    ? `内置工作流 ${name} 必须保留 acceptance: none，主机自动发起的运行没有验收，删掉会导致无法认领`
-    : undefined,
 } as const satisfies LaneFields;
+
+export function hostLaneNames(entries: readonly Pick<LaneEntry, 'name' | 'source'>[]): ReadonlySet<string> {
+  return new Set(entries.filter(row => row.source !== 'registry').map(row => row.name));
+}
+
+export function isMissingHostLane(
+  bundle: string | null | undefined,
+  names: ReadonlySet<string> | null | undefined,
+): boolean {
+  return Boolean(names && bundle && !workedBySession(bundle) && !names.has(bundle));
+}
 
 export const LANE_AGENT_FILE = 'AGENT.md';
 export const laneAgentAccess = ['allow-all', 'look'] as const;

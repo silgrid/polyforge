@@ -53,6 +53,7 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
     const mapped = c.plan().projects();
     const questionRows = await mailbox.for({ kind: 'user' }, { hub, project: mapped[0] ?? '' }).inbox('owner', { unread: true });
     const questions = [...new Set(questionRows.flatMap(m => m.hub === hub && m.project !== undefined && m.ref?.wi ? [m.ref.wi] : []))];
+    const frozen = claims.frozenLanes();
     return {
       runs: guard.list().map(run => localRunFacts(run, guard.ledger(run.wi), {
         claimed: claims.sessionID(run.wi) !== undefined,
@@ -63,8 +64,12 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
         ...(finishFailures.has(run.wi) ? { finishReason: finishFailures.get(run.wi)! } : {}),
       })),
       manual: manual.list().map(row => ({ wi: row.work_item_id, project: row.project, slug: row.slug, state: row.state })),
-      submitted: pendingStarts().map(({ at: _at, ...row }) => row),
+      submitted: pendingStarts().map(({ at: _at, ...row }) => ({
+        ...row,
+        ...(claims.sessionID(row.wi) !== undefined ? { claimed: true } : {}),
+      })),
       questions,
+      ...(frozen.length ? { frozenLanes: frozen } : {}),
       queues: mapped.map(project => {
         const row = projects.rows.get(project), closed = projects.unread.get(project)?.reason ?? (row ? undefined : starts.refusal(project));
         return { project, ...(closed && { closed }), ...row?.driver.queue() };

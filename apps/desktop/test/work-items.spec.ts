@@ -3483,4 +3483,10 @@ test('绑着已去掉的工作流、还没开跑的票在详情里写清原因�
   await expect(box).toContainText(reason);
   await expect(box.getByRole('button', { name: '在会话里聊' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('removed-workflow-draft.png') });
+
+  setRow('wi_291', { status: 'ready', bundle_name: 'epic', childCount: 2, displayStatus: 'ready', displayReason: reason });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  await box.getByRole('button', { name: '在会话里聊' }).click();
+  await expect(page.getByRole('status', { name: '新会话' })).toContainText('子票还没开工就改绑，已经开工的改不了，子票做完后直接关掉它');
 });

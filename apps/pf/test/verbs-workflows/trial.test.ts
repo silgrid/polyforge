@@ -14,7 +14,7 @@ function writeSampleLane(dir: string) {
     'acceptance: none',
     'done: [{evidence: cut}, {evidence: verify}]',
     'steps:',
-    '  - {id: cut, run: session, brief: steps/cut.md, owes: [{evidence: cut}]}',
+    '  - {id: cut, run: session, brief: steps/cut.md, hub: {verbs: [get]}, owes: [{evidence: cut}]}',
     '  - {id: verify, run: session, brief: steps/verify.md, owes: [{evidence: verify}]}',
     '  - {id: deploy, run: session, brief: steps/deploy.md}',
     '---',

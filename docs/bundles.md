@@ -43,8 +43,7 @@ changed in place, edits save as local versions, and upstream updates notify you
 to inspect the diff and choose whether to adopt the new version or keep yours.
 
 New, duplicated or renamed custom lanes cannot take a built-in's name; editing
-a built-in keeps its name and writes its local version (and must keep
-`acceptance: none` when the built-in declares it). A custom lane already there
+a built-in keeps its name and writes its local version. A custom lane already there
 with a built-in's name is treated as that built-in's local version, and a host
 upgrade notifies you when the official built-in changes without overwriting your
 version.

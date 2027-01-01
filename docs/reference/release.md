@@ -299,8 +299,8 @@ a green tag as proof that a different tree passed.
   containers or set resource limits. A missing prerequisite or incomplete
   run is not a pass. Host-only checks can differ from the container
   (a Docker client that only the host has). `make test` remains a developer target.
-- **Judge.** Inspect every exit, log and head. Use the integration lane's
-  isolation and attribution rules for failures. The local gate lists the
+- **Judge.** Inspect every exit, log and head. Isolate and attribute
+  failures cleanly before calling a new failure flaky. The local gate lists the
   tests it found flaky in its run directory's `flaky.tsv`; without `--strict`
   it passes with them (including `--release`), while `--strict` fails
   (used with `--release --strict --no-reuse` before rc and formal releases),
@@ -312,7 +312,7 @@ a green tag as proof that a different tree passed.
 ```
 make check     # build + vet + fmt + xrefs + test, all packages
 make test      # unit packages, then the e2e suite in parallel (a developer subset)
-# In the integrate session: pf step plan --tier full, then pf step run for each command.
+# Full-tier check in a step session: pf step plan --tier full, then pf step run for each command.
 make xrefs     # design-doc cross-references only
 go build ./...
 go test ./... -timeout 20m  # the same, e2e suite serial (over go's 10m default)

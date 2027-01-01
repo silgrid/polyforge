@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { queueSections, startable, type CardRow, type CardsTruncated } from '@polyforge/contract';
+import { missingWorkflowReason, queueSections, startable, type CardRow, type CardsTruncated } from '@polyforge/contract';
 import { Button, toast } from '@polyforge/ui/kit/components';
 import type { WorkLabels } from './ButlerAsk.tsx';
 import { unreadIn, type CardsRead, type OpenTicketChat } from './cards.ts';
@@ -67,8 +67,19 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
     const { key, wi, slug, status, brief, noWorkflow } = row;
     const ref = cardRef(row), title = cardTitle(row), state = sent[key];
     const confirm = status === 'awaiting_analysis', draft = status === 'draft', queued = status === 'queued', check = status === 'awaiting_check';
-    const talk = onChat && wi && slug && (draft || confirm) && <Button size="small" aria-label={`${draft ? '开聊' : '再聊聊'} ${ref}`}
-      onClick={() => onChat({ wi, slug, profile: row.profile, project: row.project, workspace: row.workspace })}>{draft ? '开聊' : '再聊聊'}</Button>;
+    const missing = row.reason === missingWorkflowReason;
+    const talkLabel = draft ? '开聊' : confirm ? '再聊聊' : '去会话改';
+    const chatTarget = {
+      wi: wi ?? '',
+      slug: slug ?? '',
+      profile: row.profile,
+      project: row.project,
+      workspace: row.workspace,
+      ...(missing ? { reason: row.reason } : {}),
+    };
+    const talk = onChat && wi && slug && (draft || confirm || missing) && (
+      <Button size="small" aria-label={`${talkLabel} ${ref}`} onClick={() => onChat(chatTarget)}>{talkLabel}</Button>
+    );
     const [label, doing] = check ? ['核对通过，关工单', '正在关工单…'] : confirm ? ['确认并开跑', '正在提交…'] : status === 'ready' ? ['开跑', '正在提交…'] : ['重试', '正在重试…'];
     const run = (confirm ? !noWorkflow && !row.reason : check || status === 'start_failed' || startable(status, row.reason)) && <Button kind={confirm || check ? 'primary' : 'secondary'} size="small" aria-label={`${label} ${ref}`}
       aria-disabled={state?.busy} onClick={() => void decide(row, check ? closeCard : submitCard)}>{state?.busy ? doing : label}</Button>;
