@@ -7,18 +7,29 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError, spawnGrouped, stopGroup, write } from '@polyforge/kernel';
 import type { Run, ScriptEnd, ToolDone } from '../model/run.ts';
 import { nextLog, type Commands } from './commands.ts';
+import { checkScriptOwes, resolveInputs } from './inputs.ts';
 import { append, checkHandoff, evidence, handoff, handoffs, stamp, writeHandoffs, type Evidence, type VersionMark } from './records.ts';
 import type { ScriptInput, ScriptLaunch, ScriptRequest, ScriptResponse } from './script-run.ts';
 import { laneHeader } from './snapshot.ts';
 import type { RunOptions, RunParts } from './step.ts';
 
-type Cut = { cause: 'stopped' | 'step.overtime' | 'no_result' | 'station_restart'; text?: string };
+export type ScriptHook = {
+  settle(run: Run): Promise<ToolDone | undefined>;
+  recover(run: Run): Promise<ToolDone | undefined>;
+  leave(runId: string): Promise<void>;
+};
+
+type Cut = { cause: 'stopped' | 'step.overtime' | 'no_result' | 'station_restart' | 'script_error'; text?: string };
 type SavedResult = Partial<Cut> & { value?: any; mark?: VersionMark };
 type Job = { result: string; left?: true; kill?(): void; gone: PromiseWithResolvers<void>; ended: PromiseWithResolvers<void> };
 type Launched = ScriptLaunch & { id: string; log: string; started: string; pgid?: number; mark?: VersionMark };
 
 const entry = fileURLToPath(new URL('./script-run.ts', import.meta.url));
-const reasons: Partial<Record<Cut['cause'], string>> = { stopped: '被停下了', 'step.overtime': '超过了时长上限' };
+const reasons: Partial<Record<Cut['cause'], string>> = {
+  stopped: '被停下了',
+  'step.overtime': '超过了时长上限',
+  script_error: '脚本报错了',
+};
 const tailBytes = 8192;
 const tailLines = 20;
 
@@ -52,7 +63,7 @@ export function scripts(
     return { launch: `${base}.json`, result: `${base}.result.json` };
   };
 
-  function prepare(run: Run, path: string, input: Pick<ScriptInput, 'params' | 'context' | 'workspace'>, at: VersionMark) {
+  function prepare(run: Run, path: string, input: Pick<ScriptInput, 'params' | 'inputs' | 'context' | 'workspace'>, at: VersionMark) {
     const dir = dirOf(run.wi);
     const { launch, result } = files(run);
     const lane = join(dir, 'lane');
@@ -126,7 +137,9 @@ export function scripts(
         still();
         signal?.throwIfAborted();
         if (guard.slots.snapshot().paused) throw new PfError(ERROR_CODES.ErrDaemonConflict, 'Host is paused');
-        const result = prepare({ ...now, step, round: now.round + 1 }, script, { ...input, workspace }, at);
+        const spec = laneHeader(now.lane).steps.find(({ id }) => id === step);
+        const resolved = resolveInputs(now, guard.ledger(runId), dirOf(runId), spec, input.params);
+        const result = prepare({ ...now, step, round: now.round + 1 }, script, { ...input, ...(resolved && { inputs: resolved }), workspace }, at);
         job = { result, gone: Promise.withResolvers(), ended: Promise.withResolvers() };
         jobs.set(runId, job);
       });
@@ -192,6 +205,7 @@ export function scripts(
   function read(run: Run, result: string): Pick<ScriptEnd, 'status' | 'text' | 'fields'> & { cause?: Cut['cause']; mark?: VersionMark } {
     const fail = (text: string) => ({ status: 'fail' as const, text, fields: {} });
     const { cause, text: end, value, mark }: SavedResult = JSON.parse(readFileSync(result, 'utf8'));
+    if (cause === 'script_error') return { cause, ...fail(`没跑完：脚本报错了（${end}）`), mark };
     if (cause) return { cause, ...fail(`没跑完：${reasons[cause] ?? `没交结果就退出了（${end}）`}`), mark };
     try {
       const { status, text, fields } = value ?? {};
@@ -213,8 +227,18 @@ export function scripts(
     const dir = dirOf(run.wi);
     const { launch, result } = files(run);
     if (!existsSync(result)) return;
-    const { cause, status, text, fields, mark: endMark } = read(run, result);
+    const parsed = read(run, result);
+    const { cause, mark: endMark } = parsed;
+    let { status, text, fields } = parsed;
     if (cause === 'station_restart') return;
+    if (!cause && status === 'done') {
+      const spec = laneHeader(run.lane).steps.find(({ id }) => id === step);
+      const missing = checkScriptOwes(run, dir, spec, fields);
+      if (missing.length) {
+        status = 'fail';
+        text = `脚本说做完了，但欠的输出不全：${missing.join('；')}`;
+      }
+    }
     const { id, log, started, mark: startMark, script }: Launched = JSON.parse(readFileSync(launch, 'utf8'));
     const at: VersionMark = endMark ?? startMark ?? {};
     const hash = createHash('sha256');

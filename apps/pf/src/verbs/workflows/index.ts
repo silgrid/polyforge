@@ -1,5 +1,5 @@
 import { basename, join, resolve } from 'node:path';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { LANE_FORMAT, LANE_TRIAL_PATHS, LANE_TRIAL_UNCHECKED } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
@@ -22,8 +22,9 @@ function shownLane(row: LaneRead) {
   return { files: row.files, header: row.header, pin: row.pin };
 }
 
-function authoring(dir: string, header: LaneHeader) {
-  return authoringErrors(header).map(error => `${join(dir, 'LANE.md')}: ${error}`);
+function authoring(dir: string, header: LaneHeader, md?: string) {
+  const source = md ?? readFileSync(join(dir, 'LANE.md'), 'utf8');
+  return authoringErrors(header, source).map(error => `${join(dir, 'LANE.md')}: ${error}`);
 }
 
 async function validate(cli: CliContext, paths: string[]) {
@@ -41,9 +42,9 @@ async function validate(cli: CliContext, paths: string[]) {
     const errors: string[] = [];
     let laneName = basename(dir);
     try {
-      const { header } = await readLaneDirectory(dir);
+      const { header, files } = await readLaneDirectory(dir);
       laneName = header.lane;
-      errors.push(...authoring(dir, header));
+      errors.push(...authoring(dir, header, files['LANE.md']));
     } catch (e) { errors.push(`${join(dir, 'LANE.md')}: ${errorText(e)}`); }
     lanes.push({ name: laneName, dir, errors, ok: !errors.length });
   }

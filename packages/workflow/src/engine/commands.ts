@@ -19,8 +19,6 @@ export type BeginCommand = {
 
 export type CommandInput = ({ phase: 'begin' } & BeginCommand) | { phase: 'end'; id: string; exit: number };
 
-export type CommandLease = { id: string; log: string; cwd: string; path: string } | { id: string; waiting: string };
-
 export function nextLog(dir: string) {
   const logs = join(dir, 'artifacts/runs');
   mkdirSync(logs, { recursive: true });
@@ -50,7 +48,7 @@ export function commands(options: RunOptions, { dir: dirOf, stamp: markOf, place
     }
   }
 
-  async function begin(run: Run, owner: string, input: BeginCommand, signal?: AbortSignal): Promise<CommandLease> {
+  async function begin(run: Run, owner: string, input: BeginCommand, signal?: AbortSignal) {
     const dir = dirOf(run.wi);
     const { repo, label, unit, expect, argv, heavy, exclusive = false, wait } = input;
     if (!Array.isArray(argv) || !argv[0] || !argv.every(a => typeof a === 'string')) throw new Error('Command required');
@@ -91,7 +89,7 @@ export function commands(options: RunOptions, { dir: dirOf, stamp: markOf, place
     }
   }
 
-  async function end(run: Run, owner: string, input: { id: string; exit: number }): Promise<Evidence> {
+  async function end(run: Run, owner: string, input: { id: string; exit: number }) {
     const dir = dirOf(run.wi);
     const key = keyOf(run.wi, input.id);
     const entry = pending.get(key);

@@ -6,6 +6,7 @@ import type { Evidence, VersionMark } from './records.ts';
 
 export type ScriptInput = {
   params: Record<string, string>;
+  inputs?: Record<string, string>;
   dir: string;
   workspace: string;
   last?: { step: string; status: string; text: string; fields: Record<string, string> };
@@ -35,6 +36,7 @@ const { scripts, script, result, input }: ScriptLaunch = JSON.parse(readFileSync
 
 let nextReq = 1;
 let finishing = false;
+let disconnected = false;
 const inflight = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
 
 function request<T>(payload: ScriptRequestBody): Promise<T> {
@@ -61,6 +63,7 @@ if (process.send) {
     else wait.reject(new Error(message.error));
   });
   process.on('disconnect', () => {
+    disconnected = true;
     for (const wait of inflight.values()) wait.reject(new Error('主机通道已断开'));
     inflight.clear();
     if (finishing) return;
@@ -73,23 +76,32 @@ if (process.send) {
   });
 }
 
+function writeResult(payload: unknown): void {
+  if (disconnected) return;
+  writeFileSync(`${result}.tmp`, JSON.stringify(payload), { flush: true });
+  try { linkSync(`${result}.tmp`, result); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  finally { rmSync(`${result}.tmp`); }
+}
+
 async function finish(value: any): Promise<never> {
+  if (disconnected) process.exit(1);
   finishing = true;
   let mark: VersionMark | undefined;
   if (process.connected) {
     try { mark = await request<VersionMark>({ op: 'stamp' }); } catch {}
   }
-  const saved = mark ? { value, mark } : { value };
-  writeFileSync(`${result}.tmp`, JSON.stringify(saved), { flush: true });
-  try { linkSync(`${result}.tmp`, result); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-  finally { rmSync(`${result}.tmp`); }
+  if (disconnected) process.exit(1);
+  writeResult(mark ? { value, mark } : { value });
   process.exit(value?.status === 'done' ? 0 : 1);
 }
 
-function failed(error: unknown): void {
+function failed(error: unknown): never {
+  if (disconnected) process.exit(1);
+  finishing = true;
   console.error(error);
-  void finish({ status: 'fail', text: (error as Error)?.message || String(error) });
+  writeResult({ cause: 'script_error', text: (error as Error)?.message || String(error) });
+  process.exit(1);
 }
 
 function run(program: string, args: readonly string[] = [], { cwd = input.dir }: { cwd?: string } = {}): Promise<string> {
@@ -146,7 +158,7 @@ registerHooks({
 try {
   const { default: start } = await import(pathToFileURL(script).href);
   if (typeof start !== 'function') throw new Error('脚本要用 export default 交出一个函数');
-  await finish(await start({ ...input, run, record, records, log: console.log }));
+  await finish(await start({ ...input, inputs: input.inputs ?? {}, run, record, records, log: console.log }));
 } catch (error) {
   failed(error);
 }

@@ -1,6 +1,11 @@
-import { LANE_FORMAT, LANE_TOOLS, scriptOf, type LaneHeader, type LaneOwe, type LaneStep } from '@polyforge/contract';
-import { parse, stringify } from 'yaml';
+import { LANE_FORMAT, LANE_TOOLS, scriptOf, stepUsesSession, type LaneHeader, type LaneOwe, type LaneStep } from '@polyforge/contract';
+import { isMap, isPair, isScalar, isSeq, LineCounter, parse, parseDocument, stringify } from 'yaml';
 export type { LaneHeader, LaneFiles, LaneStep, LanePin } from '@polyforge/contract';
+
+export type ParsedInput =
+  | { kind: 'param'; name: string; optional: boolean }
+  | { kind: 'handoff'; step: string; field: string; optional: boolean }
+  | { kind: 'file'; path: string; optional: boolean };
 
 export function splitHead(md: string) {
   const match = /^---\r?\n(?:([\s\S]*?)\r?\n)??---(?:\r?\n|$)/.exec(md);
@@ -33,6 +38,10 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+function isRelativePath(name: string) {
+  return text(name) && name.split(/[\\/]/).every(s => s && s !== '.' && s !== '..');
+}
+
 function owe(value: unknown) {
   if (typeof value === 'string') return /^(file|handoff|evidence):\s*\S/.test(value);
   if (!record(value) || Object.keys(value).length !== 1) return false;
@@ -51,6 +60,60 @@ function fieldRule(value: unknown) {
   return true;
 }
 
+export function parseInputSource(value: unknown): ParsedInput | undefined {
+  if (typeof value !== 'string') return undefined;
+  const optional = value.endsWith('?');
+  const raw = optional ? value.slice(0, -1) : value;
+  const colon = raw.indexOf(':');
+  if (colon <= 0) return undefined;
+  const kind = raw.slice(0, colon);
+  const rest = raw.slice(colon + 1);
+  if (kind === 'param') {
+    return /^[\w-]+$/.test(rest) ? { kind, name: rest, optional } : undefined;
+  }
+  if (kind === 'handoff') {
+    const dot = rest.indexOf('.');
+    if (dot <= 0) return undefined;
+    const step = rest.slice(0, dot);
+    const field = rest.slice(dot + 1);
+    return /^[a-z][a-z0-9-]*$/.test(step) && /^[\w-]+$/.test(field) ? { kind, step, field, optional } : undefined;
+  }
+  if (kind === 'file') {
+    return isRelativePath(rest) ? { kind, path: rest, optional } : undefined;
+  }
+  return undefined;
+}
+
+function inputLines(md?: string): Map<string, number> {
+  const lines = new Map<string, number>();
+  if (!md) return lines;
+  const split = splitHead(md);
+  if (!split) return lines;
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(split.yaml, { lineCounter });
+  const steps = doc.get('steps', true);
+  if (!isSeq(steps)) return lines;
+  for (let i = 0; i < steps.items.length; i++) {
+    const item = steps.items[i];
+    if (!isMap(item)) continue;
+    const inputs = item.get('inputs', true);
+    if (!inputs) continue;
+    if (isMap(inputs)) {
+      if (inputs.range) lines.set(String(i), lineCounter.linePos(inputs.range[0]).line + 1);
+      for (const pair of inputs.items) {
+        if (!isPair(pair) || !isScalar(pair.key)) continue;
+        const offset = (isScalar(pair.value) ? pair.value.range?.[0] : undefined) ?? pair.key.range?.[0];
+        if (offset !== undefined) lines.set(`${i}\0${String(pair.key.value)}`, lineCounter.linePos(offset).line + 1);
+      }
+    } else if (isScalar(inputs) && inputs.range) {
+      lines.set(String(i), lineCounter.linePos(inputs.range[0]).line + 1);
+    }
+  }
+  return lines;
+}
+
+const atLine = (line: number | undefined, text: string) => (line ? `第 ${line} 行：${text}` : text);
+
 export function oweKey(item: LaneOwe) {
   const [kind, name] = typeof item === 'string' ? [item.slice(0, item.indexOf(':')), item.slice(item.indexOf(':') + 1)] : Object.entries(item)[0]!;
   return `${kind}:${name.trim()}`;
@@ -62,7 +125,7 @@ export function laneName(name: string) {
 }
 
 export function relativeFile(name: string) {
-  check(text(name) && name.split(/[\\/]/).every(s => s && s !== '.' && s !== '..'), `文件路径 ${name}`);
+  check(isRelativePath(name), `文件路径 ${name}`);
   return name;
 }
 
@@ -72,6 +135,19 @@ export function parseHeader(md: string, name?: string): LaneHeader {
 
 export function parseCopyHeader(md: string, name?: string): LaneHeader {
   return readHeader(md, name, true);
+}
+
+function validateStepInputs(step: LaneStep, index: number, isScript: boolean, lines: Map<string, number>) {
+  if (!('inputs' in step)) return;
+  const stepLine = lines.get(String(index));
+  check(isScript || stepUsesSession(step), atLine(stepLine, `${step.id}.inputs 只有脚本和会话步骤能写`));
+  check(record(step.inputs), atLine(stepLine, `${step.id}.inputs`));
+  for (const [key, value] of Object.entries(step.inputs)) {
+    const line = lines.get(`${index}\0${key}`) ?? stepLine;
+    check(/^[\w-]+$/.test(key), atLine(line, `${step.id}.inputs.${key}`));
+    const badSource = `${step.id}.inputs.${key} 写法不对（应为 param:<参数>、handoff:<步骤>.<字段> 或 file:<路径>，末尾可加 ?）`;
+    check(parseInputSource(value) !== undefined, atLine(line, badSource));
+  }
 }
 
 function readHeader(md: string, name: string | undefined, copy: boolean): LaneHeader {
@@ -87,8 +163,10 @@ function readHeader(md: string, name: string | undefined, copy: boolean): LaneHe
   if ('fits' in h) check(text(h.fits?.conf_paths), 'fits.conf_paths');
   if ('done' in h) check(Array.isArray(h.done) && h.done.every(owe), 'done');
   check(Array.isArray(h.steps) && (copy || h.steps.length), 'steps');
+  const lines = inputLines(md);
   const ids = new Set<string>();
-  for (const s of h.steps) {
+  for (let i = 0; i < h.steps.length; i++) {
+    const s = h.steps[i]!;
     check(text(s?.id) && /^[a-z][a-z0-9-]*$/.test(s.id) && !ids.has(s.id), `steps.id ${s?.id}`);
     check(s.id !== 'session', 'steps.id session is reserved for manual claims');
     check(s.id !== 'butler', 'steps.id butler is reserved for the session that decides');
@@ -105,6 +183,7 @@ function readHeader(md: string, name: string | undefined, copy: boolean): LaneHe
       check(text(s.brief), `${s.id}.brief`);
       relativeFile(s.brief);
     }
+    validateStepInputs(s, i, script, lines);
     if ('metric' in s) check(s.metric === 'review' || s.metric === 'fixup' || s.metric === 'verification', `${s.id}.metric`);
     if ('budget' in s) check(text(s.budget) && /^(?:\d+(?:\.\d+)?(?:ms|s|m|h))+$/.test(s.budget)
       && /[1-9]/.test(s.budget), `${s.id}.budget`);
@@ -139,16 +218,50 @@ const HEADER_KEYS = {
 } satisfies Record<keyof LaneHeader, true>;
 const STEP_KEYS = {
   id: true, run: true, brief: true, budget: true, back: true, owes: true,
-  fields: true, access: true, metric: true, hub: true, interrupt: true,
+  fields: true, access: true, metric: true, hub: true, interrupt: true, inputs: true,
 } satisfies Record<keyof LaneStep, true>;
 
-export function authoringErrors(header: LaneHeader): string[] {
+function inputReferenceErrors(header: LaneHeader, lines: Map<string, number>): string[] {
+  const errors: string[] = [];
+  const params = header.params ?? {};
+  const stepsById = new Map(header.steps.map(step => [step.id, step]));
+  for (let i = 0; i < header.steps.length; i++) {
+    const step = header.steps[i]!;
+    if (!step.inputs) continue;
+    for (const [key, raw] of Object.entries(step.inputs)) {
+      const parsed = parseInputSource(raw);
+      if (!parsed) continue;
+      const line = lines.get(`${i}\0${key}`) ?? lines.get(String(i));
+      const report = (why: string) => errors.push(`LANE.md 格式错误：${atLine(line, `${step.id}.inputs.${key} ${why}`)}`);
+      if (parsed.kind === 'param') {
+        if (!Object.hasOwn(params, parsed.name)) report(`引用了不存在的参数 ${parsed.name}`);
+      } else if (parsed.kind === 'handoff') {
+        const target = stepsById.get(parsed.step);
+        if (!target) {
+          report(`引用了不存在的步骤 ${parsed.step}`);
+        } else if (target.id === step.id) {
+          report(`不能引用自己（${step.id}）的交接`);
+        } else {
+          const targetOwes = new Set((target.owes ?? []).map(oweKey));
+          if (!targetOwes.has(`handoff:${parsed.field}`)) {
+            report(`引用了步骤 ${parsed.step} 没有产出的字段 ${parsed.field}`);
+          }
+        }
+      }
+    }
+  }
+  return errors;
+}
+
+export function authoringErrors(header: LaneHeader, md?: string): string[] {
   const unknown = (where: string, value: object, known: object) => Object.keys(value).filter(key => !Object.hasOwn(known, key))
     .map(key => `LANE.md 格式错误：${where}不认识的键 ${key}；可用的键：${Object.keys(known).join('、')}`);
   const owed = new Set(header.steps.flatMap(step => step.owes ?? []).map(oweKey));
+  const lines = inputLines(md);
   return [
     ...unknown('', header, HEADER_KEYS),
     ...header.steps.flatMap(step => unknown(`${step.id} 有`, step, STEP_KEYS)),
     ...(header.done ?? []).map(oweKey).filter(key => !owed.has(key)).map(key => `LANE.md 格式错误：done 里有一项没有步骤会产出它：${key}`),
+    ...inputReferenceErrors(header, lines),
   ];
 }

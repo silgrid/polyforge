@@ -84,7 +84,7 @@ function prepareSharedFiles(targetName: string, content: unknown): { files: Lane
   const raw = content.files as LaneFiles;
   try {
     const parsed = parseHeader(raw['LANE.md']);
-    const errors = authoringErrors(parsed);
+    const errors = authoringErrors(parsed, raw['LANE.md']);
     if (errors.length) throw new Error(errors.join('；'));
     const nextHeader: LaneHeader = { ...parsed, lane: targetName };
     const renamed = parsed.lane === targetName
@@ -868,7 +868,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       const files = laneFiles(header, raw);
       try { validateLaneFiles(name, files); }
       catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
-      const errors = authoringErrors(header);
+      const errors = authoringErrors(header, md);
       const builtinError = await builtinHeaderError(name, header);
       if (builtinError) errors.push(builtinError);
       if (errors.length) throw new LaneError('lane-invalid', errors.join('；'));

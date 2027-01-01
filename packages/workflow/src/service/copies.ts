@@ -138,7 +138,7 @@ export function parseCopyFiles(files: LaneFiles): { header: LaneHeader | null; n
         const text = errorText(err);
         if (!errors.includes(text)) errors.push(text);
       }
-      errors.push(...authoringErrors(header));
+      errors.push(...authoringErrors(header, md));
     }
   }
   const name = header?.lane ?? raw.name;

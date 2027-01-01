@@ -21,6 +21,7 @@ export type LaneStep = {
   back?: string[];
   budget?: string;
   interrupt?: 'never';
+  inputs?: Record<string, string>;
   owes?: LaneOwe[];
   fields?: Record<string, LaneFieldRule>;
   access?: { files?: string; network?: string; deny?: string[] };
