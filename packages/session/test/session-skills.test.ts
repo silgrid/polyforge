@@ -378,7 +378,7 @@ const movedSections = [
       'stack=none\nhost_requires=pnpm|command -v pnpm|npm install -g pnpm@10',
       '容易错的地方：',
       '## diagnostics',
-      '`no analyzer`：写了 `stack=none` 时是正常的',
+      '`no analyzer`：写了 `stack=none` 且列了检查命令时是正常的',
       '## .polyforge/release-dev.md',
       '写清五件事：在哪台机器能做',
       '# 发开发版',
