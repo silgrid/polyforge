@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createEventStore } from '../src/events.ts';
 import { createAutomationRunner } from '../src/runner.ts';
 import { createAutomations } from '../src/service.ts';
+import { makeFakePf, waitFor } from './helpers.ts';
 
 const automationIndexUrl = fileURLToPath(new URL('../index.ts', import.meta.url));
 
@@ -19,15 +20,6 @@ function pidAlive(pid: number): boolean {
   } catch {
     return false;
   }
-}
-
-async function waitFor(check: () => boolean, timeoutMs = 15_000, stepMs = 40): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (check()) return;
-    await sleep(stepMs);
-  }
-  throw new Error('Timed out waiting for condition');
 }
 
 function writeHostRunner(dir: string): string {
@@ -47,7 +39,7 @@ const events = createEventStore(state, {
 const automations = createAutomations({
   state,
   events,
-  tickIntervalMs: 100,
+  timing: { tickMs: 100 },
 });
 
 const server = createServer(conn => {
@@ -87,32 +79,6 @@ process.on('SIGTERM', async () => {
 });
 `);
   return runnerFile;
-}
-
-function makeFakePf(dir: string) {
-  const script = join(dir, 'pf');
-  writeFileSync(script, `#!/usr/bin/env node
-import { createConnection } from 'node:net';
-const args = process.argv.slice(2);
-if (args[0] !== 'event' || args[1] !== 'send') process.exit(2);
-let topic, id, title, data;
-for (let i = 2; i < args.length; i++) {
-  if (args[i] === '--topic') topic = args[++i];
-  else if (args[i] === '--id') id = args[++i];
-  else if (args[i] === '--title') title = args[++i];
-  else if (args[i] === '--data') data = JSON.parse(args[++i]);
-}
-const payload = JSON.stringify({
-  topic, id, title, ...(data !== undefined && { data }),
-  runId: process.env.PF_AUTOMATION_RUN || '',
-}) + '\\n';
-const conn = createConnection(process.env.PF_DAEMON_SOCKET);
-let reply = '';
-conn.on('data', chunk => { reply += chunk.toString('utf8'); });
-conn.on('end', () => process.exit(reply.trim() === '200' ? 0 : 1));
-conn.on('error', () => process.exit(1));
-conn.end(payload);
-`, { mode: 0o755 });
 }
 
 function spawnHost(runnerFile: string, state: string, socketPath: string, pfDir: string, listen = false): ChildProcess {
@@ -421,7 +387,7 @@ test('once automation interrupted mid-run by kill -9 is marked restarted and nev
     state,
     events: createEventStore(state),
     now: () => now + 10 * 60_000,
-    tickIntervalMs: 60_000,
+    timing: { tickMs: 60_000 },
   });
   t.after(() => restarted.stop());
   await restarted.start({ socket: join(root, 'o2.sock'), configDir: state, pfDir });

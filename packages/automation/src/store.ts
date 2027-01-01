@@ -18,7 +18,6 @@ export const MAX_RUN_HISTORY = 20;
 
 export type KeptAutomation = Versions<AutomationText> & { origin?: ShareOrigin };
 export type SavedAutomations = Record<string, KeptAutomation>;
-
 export type StoredAutomationState = {
   enabled: boolean;
   nextAt?: number;
@@ -32,7 +31,7 @@ export function pickAutomationText(text: AutomationText): AutomationText {
     name: text.name,
     note: text.note,
     script: text.script,
-    schedule: structuredClone(text.schedule),
+    schedule: { ...text.schedule },
     topics: [...text.topics],
     ...(text.timeoutMinutes !== undefined && { timeoutMinutes: text.timeoutMinutes }),
   };
@@ -44,11 +43,7 @@ function automationChanges(before: AutomationText, after: AutomationText): Agent
     ['note', before.note, after.note],
     ['schedule', formatScheduleText(before.schedule), formatScheduleText(after.schedule)],
     ['topics', before.topics.join('\n'), after.topics.join('\n')],
-    [
-      'timeoutMinutes',
-      before.timeoutMinutes ? String(before.timeoutMinutes) : '',
-      after.timeoutMinutes ? String(after.timeoutMinutes) : '',
-    ],
+    ['timeoutMinutes', String(before.timeoutMinutes ?? ''), String(after.timeoutMinutes ?? '')],
     ['script', before.script, after.script],
   ];
   return fields
@@ -66,43 +61,28 @@ export function automationInUse(kept: KeptAutomation): AutomationInUse {
   return { ...pickAutomationText(content), ...(kept.using && { version: kept.using }) };
 }
 
-export function emptyAutomationState(): StoredAutomationState {
-  return { enabled: false, runs: [] };
+function jsonStore<T extends Record<string, unknown>>(file: string, label: string) {
+  return {
+    load(): T {
+      try {
+        const parsed = record(JSON.parse(textIn(file) ?? '{}'));
+        if (parsed) return parsed as T;
+      } catch {}
+      throw failure(500, `${label}读不出来，没有改动它：${file}`);
+    },
+    save(data: T): void {
+      try { writeFileAtomic(file, `${JSON.stringify(data, null, 2)}\n`); }
+      catch { throw failure(503, `无法保存${label}。`); }
+    },
+  };
 }
 
 export function createAutomationStore(state: string) {
-  const automationsFile = join(state, 'automations.json');
-  const stateFile = join(state, 'automation-state.json');
+  const automations = jsonStore<SavedAutomations>(join(state, 'automations.json'), '自动化任务的设置');
+  const states = jsonStore<SavedAutomationStates>(join(state, 'automation-state.json'), '自动化任务的状态');
 
-  function loadAutomations(): SavedAutomations {
-    try {
-      const parsed = record(JSON.parse(textIn(automationsFile) ?? '{}'));
-      if (parsed) return parsed as SavedAutomations;
-    } catch {}
-    throw failure(500, `自动化任务的设置读不出来，没有改动它：${automationsFile}`);
-  }
-
-  function saveAutomations(data: SavedAutomations): void {
-    try { writeFileAtomic(automationsFile, `${JSON.stringify(data, null, 2)}\n`); }
-    catch { throw failure(503, '无法保存自动化任务。'); }
-  }
-
-  function loadStates(): SavedAutomationStates {
-    try {
-      const parsed = record(JSON.parse(textIn(stateFile) ?? '{}'));
-      if (parsed) return parsed as SavedAutomationStates;
-    } catch {}
-    throw failure(500, `自动化任务的状态读不出来，没有改动它：${stateFile}`);
-  }
-
-  function saveStates(data: SavedAutomationStates): void {
-    try { writeFileAtomic(stateFile, `${JSON.stringify(data, null, 2)}\n`); }
-    catch { throw failure(503, '无法保存自动化任务状态。'); }
-  }
-
-  function stateOf(states: SavedAutomationStates, id: string): StoredAutomationState {
-    if (!states[id]) states[id] = emptyAutomationState();
-    return states[id]!;
+  function stateOf(all: SavedAutomationStates, id: string): StoredAutomationState {
+    return (all[id] ??= { enabled: false, runs: [] });
   }
 
   function upsertRun(entry: StoredAutomationState, run: AutomationRun): void {
@@ -114,10 +94,10 @@ export function createAutomationStore(state: string) {
 
   function recordOrphans(orphans: readonly OrphanedRun[], saved: SavedAutomations, at: number): void {
     if (orphans.length === 0) return;
-    const states = loadStates();
+    const all = states.load();
     for (const orphan of orphans) {
       if (!orphan.automationId) continue;
-      const entry = stateOf(states, orphan.automationId);
+      const entry = stateOf(all, orphan.automationId);
       upsertRun(entry, {
         id: orphan.runId,
         startedAt: orphan.startedAt,
@@ -133,45 +113,40 @@ export function createAutomationStore(state: string) {
         delete entry.nextAt;
       }
     }
-    saveStates(states);
+    states.save(all);
   }
 
   function projectRow(
     id: string,
     kept: KeptAutomation,
-    entry: StoredAutomationState,
+    entry: StoredAutomationState | undefined,
     trial: AutomationTrial | undefined,
     isRunning: boolean,
   ): Automation {
     const current = automationInUse(kept);
+    const row = entry ?? { enabled: false, runs: [] };
     const shared = automationVersions.sharedMarks(kept);
     return {
       id,
-      name: current.name,
-      note: current.note,
-      script: current.script,
-      schedule: current.schedule,
-      topics: current.topics,
-      ...(current.timeoutMinutes !== undefined && { timeoutMinutes: current.timeoutMinutes }),
-      enabled: entry.enabled,
-      ...(current.version && { version: current.version }),
+      ...current,
+      enabled: row.enabled,
       ...(kept.seen && { news: true }),
       ...(kept.origin && { origin: kept.origin }),
       ...(shared.length > 0 && { shared }),
-      ...(entry.enabled && entry.nextAt !== undefined && { nextAt: entry.nextAt }),
-      ...(entry.runs[0] && { lastRun: entry.runs[0] }),
-      runs: entry.runs,
+      ...(row.enabled && row.nextAt !== undefined && { nextAt: row.nextAt }),
+      ...(row.runs[0] && { lastRun: row.runs[0] }),
+      runs: row.runs,
       ...(trial && { trial }),
       running: isRunning,
-      ...(entry.consecutiveFailures ? { consecutiveFailures: entry.consecutiveFailures } : {}),
+      ...(row.consecutiveFailures ? { consecutiveFailures: row.consecutiveFailures } : {}),
     };
   }
 
   return {
-    loadAutomations,
-    saveAutomations,
-    loadStates,
-    saveStates,
+    loadAutomations: automations.load,
+    saveAutomations: automations.save,
+    loadStates: states.load,
+    saveStates: states.save,
     stateOf,
     upsertRun,
     recordOrphans,

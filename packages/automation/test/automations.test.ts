@@ -14,43 +14,9 @@ import {
 import { createDraftChats, SessionStore } from '@polyforge/session/host';
 import { createEventStore } from '../src/events.ts';
 import { createAutomations, type AutomationNotice } from '../src/service.ts';
+import { makeFakePf, waitFor } from './helpers.ts';
 
 const owner = { kind: 'user' } as const;
-
-async function waitFor(check: () => boolean, timeoutMs = 10_000, stepMs = 30): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (check()) return;
-    await sleep(stepMs);
-  }
-  throw new Error('Timed out waiting for condition');
-}
-
-function makeFakePf(dir: string) {
-  const script = join(dir, 'pf');
-  writeFileSync(script, `#!/usr/bin/env node
-import { createConnection } from 'node:net';
-const args = process.argv.slice(2);
-if (args[0] !== 'event' || args[1] !== 'send') process.exit(2);
-let topic, id, title, data;
-for (let i = 2; i < args.length; i++) {
-  if (args[i] === '--topic') topic = args[++i];
-  else if (args[i] === '--id') id = args[++i];
-  else if (args[i] === '--title') title = args[++i];
-  else if (args[i] === '--data') data = JSON.parse(args[++i]);
-}
-const payload = JSON.stringify({
-  topic, id, title, ...(data !== undefined && { data }),
-  runId: process.env[${JSON.stringify(AUTOMATION_RUN_ENV)}] || '',
-}) + '\\n';
-const conn = createConnection(process.env.PF_DAEMON_SOCKET);
-let reply = '';
-conn.on('data', chunk => { reply += chunk.toString('utf8'); });
-conn.on('end', () => process.exit(reply.trim() === '200' ? 0 : 1));
-conn.on('error', () => process.exit(1));
-conn.end(payload);
-`, { mode: 0o755 });
-}
 
 async function setupWorld(t: TestContext, opts: {
   initialNow?: number;
@@ -135,14 +101,16 @@ async function setupWorld(t: TestContext, opts: {
       }),
       notify: notice => notices.push(notice),
       now,
-      baseEnv: opts.baseEnv ?? { PATH: process.env.PATH, HOME: root, PF_STATION_PASSWORD: 'secret-password', UNLISTED_VAR: 'nope' },
+      env: opts.baseEnv ?? { PATH: process.env.PATH, HOME: root, PF_STATION_PASSWORD: 'secret-password', UNLISTED_VAR: 'nope' },
       secrets: opts.secrets ?? ['secret-password'],
-      tickIntervalMs: 60_000,
-      continuousBackoffBaseMs: opts.continuousBackoffBaseMs ?? 120,
-      continuousStableMs: opts.continuousStableMs ?? 5_000,
-      continuousLogLimitBytes: opts.continuousLogLimitBytes,
-      trialTimeoutMs: opts.trialTimeoutMs,
-      continuousTrialTimeoutMs: opts.continuousTrialTimeoutMs,
+      timing: {
+        tickMs: 60_000,
+        backoffBaseMs: opts.continuousBackoffBaseMs ?? 120,
+        stableMs: opts.continuousStableMs ?? 5_000,
+        ...(opts.continuousLogLimitBytes !== undefined && { logLimitBytes: opts.continuousLogLimitBytes }),
+        ...(opts.trialTimeoutMs !== undefined && { trialTimeoutMs: opts.trialTimeoutMs }),
+        ...(opts.continuousTrialTimeoutMs !== undefined && { continuousTrialTimeoutMs: opts.continuousTrialTimeoutMs }),
+      },
     });
   }
 
@@ -612,8 +580,8 @@ test('disabling while a launch is in flight leaves no orphan process running', a
     state,
     events,
     now: () => clock,
-    baseEnv: { PATH: [...dirs, binDir, process.env.PATH ?? ''].join(':'), HOME: root },
-    tickIntervalMs: 60_000,
+    env: { PATH: [...dirs, binDir, process.env.PATH ?? ''].join(':'), HOME: root },
+    timing: { tickMs: 60_000 },
   });
   t.after(() => svc.stop());
   await svc.start({ socket: join(root, 'unused.sock'), configDir: root });
@@ -708,7 +676,7 @@ test('failed archiveChat during saveExisting does not send or mark pending trial
       erase: async () => undefined,
       ...spec,
     }),
-    tickIntervalMs: 60_000,
+    timing: { tickMs: 60_000 },
   });
   t.after(() => svc.stop());
 

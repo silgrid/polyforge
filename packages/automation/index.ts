@@ -12,46 +12,9 @@ export {
   type TrialEventNotice,
 } from './src/events.ts';
 export {
-  CONTINUOUS_BACKOFF_BASE_MS,
-  CONTINUOUS_BACKOFF_MAX_MS,
-  FIRE_WINDOW_MS,
-  continuousBackoffMs,
-  evaluateSchedule,
-  formatScheduleText,
-  nextAutomationAt,
-  parseOnceTime,
-  parseSchedule,
-  sameSchedule,
-  type ScheduleEvaluation,
-} from './src/schedule.ts';
-export {
-  AUTOMATION_DRAFT_RULES,
-  automationAuthoring,
-  automationDraftRoot,
-  checkedAutomationContent,
-  createAutomationDrafts,
-  parseTimeoutMinutes,
-  parseTopics,
-  type AutomationInUse,
-} from './src/drafts.ts';
-export {
-  CONTINUOUS_LOG_LIMIT_BYTES,
-  CONTINUOUS_TRIAL_TIMEOUT_MS,
-  DEFAULT_TIMEOUT_MINUTES,
-  TRIAL_TIMEOUT_MS,
-  createAutomationRunner,
-  readLogFile,
-  readOutputTail,
-  type AutomationRuntime,
-  type LiveRunSpec,
-  type OrphanedRun,
-  type PersistedRun,
-  type RunnerOptions,
-  type TrialRunSpec,
-} from './src/runner.ts';
-export {
   createAutomations,
   type AutomationNotice,
   type Automations,
   type AutomationsOptions,
 } from './src/service.ts';
+export type { AutomationRuntime } from './src/runner.ts';
