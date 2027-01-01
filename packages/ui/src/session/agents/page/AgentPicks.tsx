@@ -48,12 +48,16 @@ export function AgentPicks({ agent, busy, harnessCatalogs, sessionDefaults, onCh
   const defaults = defaultsFor(models, sessionDefaults);
   const presets = defaults?.permission?.presets ?? [];
   const refused = harness ? presets.filter(preset => !preset.available) : [];
-  const accessOptions = [follow, ...presets.map(preset => refused.includes(preset)
-    ? { value: preset.id, label: `${preset.label}（本机不可用）`, disabled: true } : { value: preset.id, label: preset.label })];
+  const accessOptions = [
+    follow,
+    ...presets.map(preset => refused.includes(preset)
+      ? { value: preset.id, label: `${preset.label}（此主机不可用）`, disabled: true }
+      : { value: preset.id, label: preset.label }),
+  ];
   if (access && !sessionDefaults) accessOptions.push({ value: access, label: '正在读取…' });
 
-  return <><Setting title="用哪个模型" busy={busy}>
-    <AgentModels models={models} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} unset="跟随主机：用第一个装好的 Harness 和它的默认模型。"
+  return <><Setting title="模型" busy={busy}>
+    <AgentModels models={models} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} unset="跟随主机：使用第一个已安装的 Harness 及其默认模型。"
       onChange={next => change(picks => ({ ...picks, models: next(picks.models) }))} />
   </Setting><Setting title="能做什么" busy={busy}>
     <Pick label="权限" value={access} options={accessOptions}
@@ -75,7 +79,7 @@ export function AgentModels({ models, unset, harnessCatalogs, sessionDefaults, o
     const taken = models.filter((row, other) => other !== at && row.harness === harness).map(used);
     const offered: AgentModel[] = [{ harness }, ...(harnessCatalogs?.[harness] ?? []).map(row => ({ harness, model: JSON.parse(valueOf(row)) as ModelRef }))];
     const free = offered.find(row => !taken.includes(used(row)));
-    if (!free) throw new Error(`${harnessLabel(harness)} 没有别的模型可加了。`);
+    if (!free) throw new Error(`${harnessLabel(harness)} 没有其他模型可添加。`);
     await list(models => models.toSpliced(at, 1, free));
     setAdding(undefined);
   }
@@ -99,7 +103,7 @@ export function AgentModels({ models, unset, harnessCatalogs, sessionDefaults, o
     {!rows.length && <p className="agents-note">{unset}</p>}
     {rows.length === models.length && <Button kind="plain" size="small" className="agents-add" disabled={rows.length > 0 && !sessionDefaults} onClick={() => setAdding(models.length)}>{rows.length ? '＋ 加一个备用' : '＋ 选一个模型'}</Button>}
     {listing.error && <ErrorDetail className="desktop-form-error">{listing.error}</ErrorDetail>}
-    {rows.length > 0 && <small>起不来、没登录、额度用完或出错停下，就换下一个。不会换账号。</small>}
+    {rows.length > 0 && <small>启动失败、未登录、额度用完或出错停止时，自动切换下一个。不会切换账号。</small>}
   </>;
 }
 
@@ -124,9 +128,18 @@ function ModelPicks({ row: { harness, model, effort }, harnessCatalogs, sessionD
     <Pick label="模型" value={chosen} options={modelOptions} disabled={!harness}
       onChange={value => onChange(row => ({ ...row, model: value ? JSON.parse(value) as ModelRef : undefined,
         effort: row.effort && effortsOf(value).includes(row.effort) ? row.effort : undefined }))} />
-    <Pick label="Effort" value={effort} options={[follow, ...levels.map(value => ({ value, label: effortLabel(value) }))]} disabled={!levels.length}
-      hint={harness && !harnessFacts[harness].efforts.length ? `${harnessLabel(harness)} 没有单独的 Effort，强弱在模型名里选。` : model ? !effort && '选了模型时，由 Harness 自己定。' : harness && !levels.length && '先选定模型，才能选 Effort。'}
-      onChange={value => onChange(row => ({ ...row, effort: value || undefined }))} />
+    <Pick
+      label="Effort"
+      value={effort}
+      options={[follow, ...levels.map(value => ({ value, label: effortLabel(value) }))]}
+      disabled={!levels.length}
+      hint={harness && !harnessFacts[harness].efforts.length
+        ? `${harnessLabel(harness)} 没有单独的 Effort，强弱在模型名里选。`
+        : model
+          ? !effort && '选择模型后，由 Harness 自动决定。'
+          : harness && !levels.length && '先选定模型，才能选 Effort。'}
+      onChange={value => onChange(row => ({ ...row, effort: value || undefined }))}
+    />
   </div>;
 }
 
@@ -148,13 +161,13 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 }
 
 export function DutySwitch(props: { checked: boolean; onChange: (onDuty: boolean) => Promise<void> }) {
-  return <InlineSwitch {...props} className="agents-share" label="长期值守" description="每个工作空间固定一个会话，一直放在左侧；太长了自动换新会话接着做。" />;
+  return <InlineSwitch {...props} className="agents-share" label="长期值守" description="每个工作空间固定一个会话，常驻左侧；过长时自动切换新会话继续。" />;
 }
 
 export function CallSwitch(props: { checked: boolean; onChange: (callable: boolean) => Promise<void> }) {
-  return <InlineSwitch {...props} className="agents-share" label="会话可以自己派它" description="别的会话看它的一句说明，遇到合适的活不问你就能派给它，做完交回结论。" />;
+  return <InlineSwitch {...props} className="agents-share" label="允许会话调用" description="其他会话根据它的说明，遇到合适的任务时无需确认即可派发给它，完成后交回结论。" />;
 }
 
 export function ShareSwitch(props: { checked: boolean; onChange: (shared: boolean) => Promise<void> }) {
-  return <InlineSwitch {...props} className="agents-share" label="公开给队友" description="用它开的会话，队友能找到、能写信，也看得到它在不在忙。给它写信的人还能看到处理那封信时的最新一句话，别的对话看不到。" />;
+  return <InlineSwitch {...props} className="agents-share" label="公开给队友" description="使用它创建的会话，队友可以找到、发信并查看状态。发信人可看到处理该信时的最新一句话，其他对话不可见。" />;
 }

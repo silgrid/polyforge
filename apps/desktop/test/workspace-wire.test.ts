@@ -100,7 +100,7 @@ test('a failure between the page and the host service is told from the host\'s o
   const connected = await workstation.call('connect', { address: 'https://station.test', auth: 'none', password: '' });
   assert.ok(connected.ok);
   const { key } = connected.value as Connection;
-  const gateway = (status: number) => `主机服务暂时连不上（HTTP ${status}，网络波动或主机正在重启），请稍后重试。`;
+  const gateway = (status: number) => `主机服务暂时无法连接（HTTP ${status}，网络波动或主机正在重启），请稍后重试。`;
   replies.push([502, '', 'text/plain'], [503, '', ''], [504, 'Gateway Timeout', 'text/html']);
   for (const status of [502, 503, 504]) {
     assert.deepEqual(await workstation.call('workspaces', { key }), { ok: false, error: gateway(status), unavailable: true });

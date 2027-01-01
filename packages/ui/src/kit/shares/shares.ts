@@ -23,7 +23,7 @@ export const shareKindLabels: Record<ShareKind, string> = {
 
 export const shareUsesSlug = (kind: ShareKind): boolean => kind === 'skill' || kind === 'automation';
 
-export const shareHistoryNote = '自己的版本能公开到 AIHub；公开过的不能覆盖保存。';
+export const shareHistoryNote = '自定义版本可公开到 AIHub；曾公开的版本不能覆盖保存。';
 
 export const shareRowKey = (row: Pick<ShareRow, 'hub' | 'user_id' | 'item'>) =>
   `${row.hub}\0${row.user_id}\0${row.item}`;
@@ -51,17 +51,17 @@ export function suggestShareAlias(kind: ShareKind, row: Pick<ShareRow, 'item' | 
 
 export function shareAliasProblem(kind: ShareKind, raw: string, taken: ReadonlySet<string>): string {
   const value = raw.trim();
-  if (!value) return shareUsesSlug(kind) ? '写个调用名再安装。' : '写个名字再安装。';
+  if (!value) return shareUsesSlug(kind) ? '请填写调用名后再安装。' : '请填写名称后再安装。';
   if (shareUsesSlug(kind)) {
     if (value.length > 64 || !skillSlugPattern.test(value)) {
       return '调用名只能用小写字母、数字和连字符，不能以连字符开头或结尾。';
     }
-    return taken.has(value) ? `本机已经有调用名「${value}」的${shareKindLabels[kind]}，换一个。` : '';
+    return taken.has(value) ? `此主机已有调用名「${value}」的${shareKindLabels[kind]}，请更换。` : '';
   }
   if (kind === 'workflow' && (/[\\/]/.test(value) || value.startsWith('.') || value.startsWith('_'))) {
-    return '名字不能包含斜杠，也不能以点或下划线开头。';
+    return '名称不能包含斜杠，也不能以点或下划线开头。';
   }
-  return taken.has(value) ? `本机已经有叫「${value}」的${shareKindLabels[kind]}，换一个。` : '';
+  return taken.has(value) ? `此主机已有同名「${value}」的${shareKindLabels[kind]}，请更换。` : '';
 }
 
 export async function adoptAutomationWithHash(
@@ -126,8 +126,8 @@ export function shareOverwriteNote(options: {
   currentShared: boolean;
 }): string | undefined {
   if (options.builtin && !options.hasCurrent) return '保留官方原版，不能覆盖';
-  if (options.origin && !options.hasCurrent) return '装来的版本不能覆盖，改动会存成你的新版本。';
-  if (options.hasCurrent && options.currentShared) return '公开过的版本不能覆盖，改动会存成新版本。';
+  if (options.origin && !options.hasCurrent) return '已安装的版本不能覆盖，改动会保存为新版本。';
+  if (options.hasCurrent && options.currentShared) return '公开过的版本不能覆盖，改动会保存为新版本。';
   return undefined;
 }
 

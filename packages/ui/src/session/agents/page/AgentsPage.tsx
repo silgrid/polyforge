@@ -17,6 +17,23 @@ import { AgentFace } from './AgentFace.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 import './agents-page.css';
 
+function AgentSharePreview({ content }: { content: { opening?: string; prompt: string } }) {
+  return <div className="share-preview-stack">
+    <p className="share-info-note">安装后，模型、权限和各项目的开场消息都在此主机单独设置。</p>
+    {content.opening && <section className="agents-card agents-said" aria-label="开场消息">
+      <header><h2>开场消息</h2></header>
+      <details open>
+        <summary className="pf-disclosure"><b>默认</b><span>{content.opening.split('\n', 1)}</span></summary>
+        <SafeSessionMarkdown text={content.opening} asWritten />
+      </details>
+    </section>}
+    <section className="agents-card" aria-label="提示词">
+      <header><h2>提示词</h2></header>
+      <FoldedMarkdown text={content.prompt} asWritten />
+    </section>
+  </div>;
+}
+
 function agentDeletePoints(
   subject: Agent | undefined,
   drafts: readonly AgentDraft[],
@@ -35,8 +52,8 @@ function agentDeletePoints(
   ].join('、');
   return [
     '已经打开的会话不受影响。',
-    `${deletedParts}和编辑它的聊天一起删掉。`,
-    ...(deletingShared ? ['AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。'] : []),
+    `${deletedParts}和编辑它的对话会一并删除。`,
+    ...(deletingShared ? ['AIHub 上公开的版本仍在，如需取消公开请到「AIHub 公开」。'] : []),
   ];
 }
 
@@ -133,7 +150,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
     ? unsaved.map(row => <div key={row.id} className="agents-draft" role="group" aria-label={draftName(row)}>
       <span className="agents-row-name"><strong>{draftName(row)}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>
       <Button size="small" onClick={() => setEditing(row.id)}>继续编辑</Button>
-      <Button size="small" kind="danger-outline" onClick={() => dropping.ask(row)}>丢弃</Button>
+      <Button size="small" kind="danger-outline" onClick={() => dropping.ask(row)}>{dropLabel(row)}</Button>
     </div>)
     : undefined;
 
@@ -178,20 +195,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
           setInstalledFolded(false);
           setSelected(id);
         }}
-        renderContent={content => <div className="share-preview-stack">
-          <p className="share-info-note">装好后，模型、权限和按项目写的话都在本机单独设。</p>
-          {content.opening && <section className="agents-card agents-said" aria-label="开场消息">
-            <header><h2>开场消息</h2></header>
-            <details open>
-              <summary className="pf-disclosure"><b>默认</b><span>{content.opening.split('\n', 1)}</span></summary>
-              <SafeSessionMarkdown text={content.opening} asWritten />
-            </details>
-          </section>}
-          <section className="agents-card" aria-label="提示词">
-            <header><h2>提示词</h2></header>
-            <FoldedMarkdown text={content.prompt} asWritten />
-          </section>
-        </div>} /> : <>
+        renderContent={content => <AgentSharePreview content={content} />} /> : <>
       {opening.error && <ErrorDetail className="desktop-form-error">{opening.error}</ErrorDetail>}
       {error ? <div className="agents-error"><ErrorDetail className="desktop-form-error">{error}</ErrorDetail><Button onClick={reload}>重试</Button></div>
         : !agents.length && <p className="agents-empty" role="status">正在读取智能体…</p>}
@@ -211,11 +215,19 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
     </div>}
     <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name}」？`} points={deletePoints} confirmLabel="删除"
       onConfirm={({ id }) => change({ action: 'delete', id })} done={back} />
-    <ConfirmActionDialog action={dropping} title={dropping.subject ? `${dropLabel(dropping.subject)}「${draftName(dropping.subject)}」？` : ''}
-      points={[dropping.subject?.fresh ? '这份草稿和这里的聊天都会删掉。' : '没保存的修改会删掉，已保存的不受影响。聊天留着，下次编辑接着用。']} confirmLabel={dropping.subject ? dropLabel(dropping.subject) : ''}
-      onConfirm={({ id }) => change({ action: 'draft-drop', id })} />
+    <ConfirmActionDialog
+      action={dropping}
+      title={dropping.subject ? `${dropLabel(dropping.subject)}「${draftName(dropping.subject)}」？` : ''}
+      points={[
+        dropping.subject?.fresh
+          ? '此草稿和编辑对话都会删除。'
+          : '未保存的修改会删除，已保存的不受影响。对话保留，下次编辑可继续使用。',
+      ]}
+      confirmLabel={dropping.subject ? dropLabel(dropping.subject) : ''}
+      onConfirm={({ id }) => change({ action: 'draft-drop', id })}
+    />
     <ConfirmActionDialog action={restarting} title={`重新编辑「${restarting.subject && draftName(restarting.subject)}」？`} confirmLabel="重新编辑"
-      points={['没保存的修改会删掉，从现在在用的内容开始。聊天留着。']}
+      points={['未保存的修改会删除，将从当前使用的版本重新开始。对话保留。']}
       onConfirm={async ({ id, writesDone }) => {
         await writesDone();
         await change({ action: 'draft-drop', id });

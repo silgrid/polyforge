@@ -148,11 +148,6 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
     } catch (failure) {
       const seenOrStopped = !outbox.list(id).some(item => item.requestId === requestId && item.state === 'sending');
       if (seenOrStopped) {}
-      else if ((failure as { status?: number })?.status === 404 || /Session not found/.test(errorText(failure))) {
-        outbox.remove(id, requestId);
-        mark(requestId, undefined);
-        next = false;
-      }
       else if (failure instanceof AnswerLost) requeue({ went: mode });
       else if (failure instanceof HostUnavailable) requeue({});
       else if (failure instanceof TurnRefused) {

@@ -35,6 +35,7 @@ function TimelineCard({ page, timeline, onPickAgent }: {
     { label: '待答复', kind: 'hold' },
     ...(timeline.hasFailed ? [{ label: '失败', color: 'bad' as const }] : []),
     ...(timeline.hasStopped ? [{ label: '已停止', color: 'c0' as const }] : []),
+    ...(timeline.hasBroken ? [{ label: '已中断', color: 'low' as const }] : []),
   ];
   return <Tile title="今天" note={`运行 ${timeline.todayStarted} 次`} side={<ChartLegend items={legend} />}>
     <SliceBody slice={page.reads.turns} what="今天的时间轴" empty={timeline.groups.length === 0} emptyText="今天还没有智能体会话。">

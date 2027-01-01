@@ -176,7 +176,8 @@ test('buildTimelineData filters by project, deduplicates session counts, reads a
 
   const data = buildTimelineData({ runs, turns }, runs, 'team/商城前端', NOW, waitingSessions);
   assert.equal(data.todayStarted, 4);
-  assert.equal(data.hasStopped, true);
+  assert.equal(data.hasStopped, false);
+  assert.equal(data.hasBroken, true);
   assert.equal(data.groups.length, 2);
   assert.equal(data.groups.some(group => group.id === 'plan'), false);
   assert.deepEqual(data.groups.map(group => [group.id, group.count]), [['review', 3], ['code', 2]]);
@@ -198,6 +199,24 @@ test('buildTimelineData filters by project, deduplicates session counts, reads a
   const allData = buildTimelineData({ runs, turns }, runs, '', NOW, waitingSessions);
   const bgItem = allData.groups.find(group => group.id === 'dig')!.items[0]!;
   assert.equal(bgItem.state, 'running');
+
+  const bothRuns: AgentRun[] = [
+    ...runs,
+    makeRun('today-stopped', {
+      at: NOW - 20 * MIN,
+      last: NOW - 15 * MIN,
+      state: 'stopped',
+      project: 'team/商城前端',
+      agent: { id: 'review', name: '代码审查' },
+    }),
+  ];
+  const bothTurns: TurnRow[] = [
+    ...turns,
+    { session: 'today-stopped', at: NOW - 20 * MIN, end: NOW - 15 * MIN, state: 'stopped' },
+  ];
+  const both = buildTimelineData({ runs: bothRuns, turns: bothTurns }, bothRuns, 'team/商城前端', NOW, waitingSessions);
+  assert.equal(both.hasStopped, true);
+  assert.equal(both.hasBroken, true);
 });
 
 test('filterAgentRuns handles normal mode merging live runs and single-agent mode ordering newest first', () => {
@@ -343,4 +362,28 @@ test('focus="live" filters the sessions card to running, awaiting, and backgroun
   }));
   assert.doesNotMatch(loadingAgentHtml, /只看：agt_missing/);
   assert.match(loadingAgentHtml, /aria-label="清除智能体筛选"/);
+
+  const stoppedAndBrokenHtml = renderToStaticMarkup(createElement(Agents, {
+    ...props,
+    focus: undefined,
+    reads: {
+      ...props.reads,
+      turns: {
+        value: {
+          runs: [
+            makeRun('r-stop', { state: 'stopped' }),
+            makeRun('r-break', { state: 'broken' }),
+          ],
+          turns: [
+            { session: 'r-stop', at: NOW - 40 * MIN, end: NOW - 30 * MIN, state: 'stopped' },
+            { session: 'r-break', at: NOW - 20 * MIN, end: NOW - 10 * MIN, state: 'broken' },
+          ],
+        },
+        reading: false,
+        refresh: () => {},
+      },
+    },
+  }));
+  assert.match(stoppedAndBrokenHtml, /已停止/);
+  assert.match(stoppedAndBrokenHtml, /已中断/);
 });

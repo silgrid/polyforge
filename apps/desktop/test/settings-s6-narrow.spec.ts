@@ -95,7 +95,7 @@ test.describe('Harness and AIHub settings pages at 390 wide', () => {
     await settings(page).getByRole('tab', { name: 'AGENTS.md', exact: true }).click();
     await fits(page, 'AGENTS.md');
     await settings(page).getByRole('tab', { name: '子代理', exact: true }).click();
-    await settings(page).getByRole('button', { name: /^说明：自己建的类型两个 Harness 共用/ }).click();
+    await settings(page).getByRole('button', { name: /^说明：自定义类型两个 Harness 共用/ }).click();
     await expect(page.locator('[role="tooltip"]:visible')).toBeVisible();
     await fits(page, '子代理说明');
     await page.keyboard.press('Escape');

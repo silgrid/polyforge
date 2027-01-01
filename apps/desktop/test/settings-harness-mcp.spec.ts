@@ -151,7 +151,7 @@ test('a server goes after a confirmation, which keeps a refusal; with none left 
   fixture.gate.refuse = undefined;
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await expect(confirm).toHaveCount(0);
-  await expect(section(page)).toContainText('还没有 MCP。');
+  await expect(section(page)).toContainText('暂无 MCP。');
   expect(fixture.calls.at(-1)).toEqual(['pi', { action: 'remove', name: 'files' }]);
   await expect(section(page).getByRole('button', { name: '重新检查' })).toHaveCount(0);
 });

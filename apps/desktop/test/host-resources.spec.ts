@@ -53,7 +53,7 @@ test('container host with limits: whole-machine axis, ring and totals stay whole
   const disks = tile(page, '磁盘');
   await expect(disks).toContainText('/data');
   await expect(disks).toContainText('还有 /root/.pi');
-  await expect(disks.getByRole('listitem').filter({ hasText: '/mnt/backup' })).toContainText('读不到');
+  await expect(disks.getByRole('listitem').filter({ hasText: '/mnt/backup' })).toContainText('读取失败');
   await expect(tile(page, '读写')).toContainText('整台机器合计');
   const tiles = await Promise.all(['CPU', '内存', '网络（只算主机自己）', '磁盘', '读写'].map(name => tile(page, name).boundingBox()));
   for (let i = 1; i < tiles.length; i++) expect(tiles[i]!.y, 'one column').toBeGreaterThan(tiles[i - 1]!.y + tiles[i - 1]!.height - 1);
@@ -105,9 +105,9 @@ test('host directly on the machine without limits: no host-cap note, plain 网�
 test('nothing readable: CPU, memory and disk all say 读不到, no network or I/O, no curve; the rest of the panel stays', async ({ page }) => {
   await signedIn(page, 'none');
   await page.getByRole('button', { name: '调试', exact: true }).click();
-  await expect(tile(page, 'CPU')).toContainText('读不到');
-  await expect(tile(page, '内存')).toContainText('读不到');
-  await expect(tile(page, '磁盘')).toContainText('读不到');
+  await expect(tile(page, 'CPU')).toContainText('读取失败');
+  await expect(tile(page, '内存')).toContainText('读取失败');
+  await expect(tile(page, '磁盘')).toContainText('读取失败');
   await expect(tile(page, '网络')).toHaveCount(0);
   await expect(tile(page, '网络（只算主机自己）')).toHaveCount(0);
   await expect(tile(page, '读写')).toHaveCount(0);

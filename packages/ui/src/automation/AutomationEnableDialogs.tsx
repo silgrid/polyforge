@@ -40,7 +40,7 @@ export function ExistingEventsDialog({
   >
     <div className="automation-dialog-stack">
       <p className="automation-dialog-lead">
-        现在就有 {events.length} 条未送出的事件，要处理吗？
+        当前已有 {events.length} 条未送出的事件，是否处理？
       </p>
       <ul className="automation-pending-list" aria-label="待处理事件">
         {shown.map(item => <li key={`${item.topic}:${item.id}`}>
@@ -62,7 +62,7 @@ export function ExistingEventsDialog({
           />
           <span>
             <strong>只处理之后的</strong>
-            <small>把这 {events.length} 条编号记为见过，以后只处理新出现的事件。</small>
+            <small>将这 {events.length} 条编号标记为已处理，后续只处理新出现的事件。</small>
           </span>
         </label>
         <label className="automation-choice-option">
@@ -75,7 +75,7 @@ export function ExistingEventsDialog({
           />
           <span>
             <strong>也处理这些</strong>
-            <small>{actionWord}后立即把这 {events.length} 条事件送出。</small>
+            <small>{actionWord}后立即送出这 {events.length} 条事件。</small>
           </span>
         </label>
       </fieldset>
@@ -121,7 +121,7 @@ export function UntriedEnableDialog({
     <div className="automation-dialog-stack">
       {untried && <>
         <p className="automation-dialog-lead">
-          这个自动化任务还没试跑过，建议先试跑确认输出和会发出的事件，再启用。
+          此自动化任务尚未试跑，建议先试跑确认输出和会发出的事件后再启用。
         </p>
         <p className="automation-dialog-note">
           如果脚本每次都会列出当前全部记录，直接启用可能会一次发出大量存量事件。

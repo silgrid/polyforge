@@ -10,7 +10,7 @@ import type { createWorkspaces } from './accounts.ts';
 import { sessionImageRoute } from './history-images.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
-export const removedSession = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
+export const removedSession = '工作空间已移除，此会话只读：可以查看、复制，或另起新会话继续。';
 
 export function sessionPages({ sessions, automations, events, workspaces, workspacePlaces, filePlace, readRoot, writeRoot, readHost }: {
   sessions: Sessions;

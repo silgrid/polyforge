@@ -140,7 +140,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 ### Which agents a session may start
 
 You may start an agent the user or your own instructions name, and without asking one that
-rule 7 of the host's session rules lists: those with 「会话可以自己派它」 on, on the 「智能体」 page;
+rule 7 of the host's session rules lists: those with 「允许会话调用」 on, on the 「智能体」 page;
 no list means none. An agent that writes project code works only on a ticket this session has claimed, also when it
 is named. Whether a piece of work goes to one of them, to a sub-agent of your own or stays with
 you is not for this skill to say: follow the user's own instructions, else judge. How to start

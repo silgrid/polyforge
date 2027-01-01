@@ -11,7 +11,7 @@ import type { ChangeSkill } from '../skills.ts';
 import { SkillFace } from './SkillFace.tsx';
 import { SkillPlaces } from './SkillPlaces.tsx';
 
-const partTitles: Record<string, string> = { name: '名字', when: '什么时候用', text: '正文' };
+const partTitles: Record<string, string> = { name: '名称', when: '使用场景', text: '正文' };
 const parts: VersionParts<SkillText> = {
   list: ({ name, when, text }) => [
     ...(name ? [{ part: 'name', text: name }] : []),
@@ -31,7 +31,7 @@ function OwnVersions({ skill, shares, change, onReload, opening, onEdit, onDelet
   const send = async (input: VersionAnswer) => {
     try { await change(input); }
     catch (error) {
-      if (closed.current) toast(`「${skill.name}」没存上：${errorText(error)}`, { tone: 'error' });
+      if (closed.current) toast(`「${skill.name}」保存失败：${errorText(error)}`, { tone: 'error' });
       throw error;
     }
   };
@@ -49,7 +49,7 @@ function OwnVersions({ skill, shares, change, onReload, opening, onEdit, onDelet
     <SkillSheet skill={skill} shares={shares} published={published} onBack={onBack} notice={notice}
       onEdit={onEdit} editBusy={opening} onDelete={!skill.builtin ? onDelete : undefined}
       history={<VersionHistory subject={skill} versions={versions} shares={shares} onShareChanged={onReload}
-        note="以后新开的会话用当前版本。开着的会话，已经读进去的不变。" />} />
+        note="此后新建的会话使用当前版本。已打开的会话中已加载的不受影响。" />} />
     <VersionDialog subject={skill} versions={versions} parts={parts} shareNews={shareNews} shares={shares}
       readShareCompare={(news, signal) => readShareContent({
         kind: 'skill', hub: news.hub, user: news.user_id, item: news.item, as: skill.id,
@@ -101,7 +101,7 @@ function SkillSheet({ skill, shares, published, notice, onEdit, editBusy, onDele
     {notice}
     <SkillPlaces skill={skill} />
     <div className="skills-cols">
-      <section className="agents-card skills-when" aria-label="什么时候用"><header><h2>什么时候用</h2></header><p>{when}</p></section>
+      <section className="agents-card skills-when" aria-label="使用场景"><header><h2>使用场景</h2></header><p>{when}</p></section>
       <section className="agents-card skills-body" aria-label="正文"><header><h2>正文</h2></header><FoldedMarkdown text={text} asWritten /></section>
       {history}
     </div>

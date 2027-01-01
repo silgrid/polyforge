@@ -29,7 +29,7 @@ async function editAndPutBack(page: Page) {
   await row(page, '用 Polyforge').tap();
   await expect(list(page)).toBeHidden();
   await expect(detail(page)).toContainText('要和主机的版本对得上');
-  await expect(detail(page)).toContainText('Claude Code 用的是你自己放的那份');
+  await expect(detail(page)).toContainText('Claude Code 正在使用你手动放置的版本');
   await expect(button(page, '编辑')).toHaveCount(0);
   await fits(page);
   await button(page, '返回列表').tap();
@@ -38,7 +38,7 @@ async function editAndPutBack(page: Page) {
   await expect(update(page)).toBeVisible();
   await fits(page);
   await shot(page, '手机-官方有更新');
-  await button(page, '看改了什么').tap();
+  await button(page, '查看改动').tap();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('写好再给用户看。');
   await fits(page);
@@ -53,7 +53,7 @@ async function editAndPutBack(page: Page) {
   await fits(page);
   await message(page).fill('加一条');
   await editor(page).getByRole('button', { name: '发送', exact: true }).tap();
-  await expect(state(page)).toHaveText('AI 正在回复 · 回复完才能改');
+  await expect(state(page)).toHaveText('AI 正在回复 · 回复后可编辑');
   await aiWrites(page, 'agent-authoring', '# 写智能体\n\n- 只说结论。');
   expect((await page.request.post('/__fixture/release', { data: { id: sessionId } })).ok()).toBe(true);
   await expect(state(page)).toHaveText('未保存');
@@ -66,11 +66,11 @@ async function editAndPutBack(page: Page) {
   await expect(saveMenu(page)).toBeVisible();
   await fits(page);
   await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).tap();
-  await told(page, '已保存，现在用的是本地 20261231.1。');
+  await told(page, '已保存，当前使用的是自定义 20261231.1。');
   await expect(body(page)).toContainText('只说结论，再给下一步。');
   await fits(page);
 
-  await version(page, '本地 20261231.1').getByRole('button', { name: '和官方对照' }).tap();
+  await version(page, '自定义 20261231.1').getByRole('button', { name: '和官方对照' }).tap();
   await expect(dialog).toContainText('＋- 只说结论，再给下一步。');
   await fits(page);
   await dialog.getByRole('button', { name: '关闭' }).last().tap();

@@ -300,7 +300,7 @@ function BackTicketsCard({ page, entries, missed }: {
       steps: work?.steps,
       stepText: `来回 ${work!.rounds} 轮 · ${ticket.at === 'done' ? '已合入' : '进行中'}`,
       agents: uniqueAgents(work),
-      emptyAgents: ticket.started === undefined ? '还没有' : '无记录',
+      emptyAgents: ticket.started === undefined ? '暂无' : '无记录',
       spanText: ticketSpanText(ticket, page.now),
       onOpen: () => page.onOpenDrawer({ kind: 'ticket', hub, id: ticket.id, fallback: entry, story: 'order' }),
     };

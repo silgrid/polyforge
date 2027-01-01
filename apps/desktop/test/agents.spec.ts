@@ -62,14 +62,14 @@ test('an agent: its settings, its handover lines and the sharing change on its p
 
 test('sessions may start it by themselves: a switch on both pages, and a tag in the list', async ({ page }) => {
   await open(page);
-  const sent = changes(page), toggle = (within = detail) => within(page).getByRole('switch', { name: /^会话可以自己派它/ }), tag = (name: string) => row(page, name).getByText('AI 可派', { exact: true });
+  const sent = changes(page), toggle = (within = detail) => within(page).getByRole('switch', { name: /^允许会话调用/ }), tag = (name: string) => row(page, name).getByText('AI 可派', { exact: true });
   const last = (action: string, id: string, callable: boolean) => expect.poll(() => sent.at(-1)).toEqual({ action, id, change: { callable } });
   for (const [name, on] of [['写代码', true], ['代码审查', true], ['审方案', true], ['排查问题', true], ['写文档', false], ['整理发布说明', false]] as const) {
     await row(page, name).click();
     await expect(toggle()).toBeChecked({ checked: on });
     await expect(tag(name)).toHaveCount(on ? 1 : 0);
   }
-  const [call, share] = await Promise.all([/^会话可以自己派它/, /^公开给队友/].map(async name => (await detail(page).getByRole('region', { name: '怎么用', exact: true }).getByRole('switch', { name }).boundingBox())!));
+  const [call, share] = await Promise.all([/^允许会话调用/, /^公开给队友/].map(async name => (await detail(page).getByRole('region', { name: '怎么用', exact: true }).getByRole('switch', { name }).boundingBox())!));
   expect(call!.y + call!.height).toBeLessThanOrEqual(share!.y);
   await row(page, '代码审查').click();
   await shot(page, '电脑-详情');
@@ -106,7 +106,7 @@ test('sessions may start it by themselves: a switch on both pages, and a tag in 
   await expect(toggle(content)).toBeChecked();
 });
 
-const hosts = '跟随主机：用第一个装好的 Harness 和它的默认模型。';
+const hosts = '跟随主机：使用第一个已安装的 Harness 及其默认模型。';
 
 test('an agent has a first model and others behind it', async ({ page }) => {
   await open(page);
@@ -127,7 +127,7 @@ test('an agent has a first model and others behind it', async ({ page }) => {
   await pick('首选', 'Harness', 'Claude Code');
   await saved(claude);
   await shown(page, [['首选', 'Claude Code', follow, follow]]);
-  await expect(models(page).getByText('起不来、没登录、额度用完或出错停下，就换下一个。不会换账号。')).toBeVisible();
+  await expect(models(page).getByText('启动失败、未登录、额度用完或出错停止时，自动切换下一个。不会切换账号。')).toBeVisible();
 
   await add(page, '加一个备用').click();
   await pick('备用 1', 'Harness', 'Claude Code');
@@ -193,7 +193,7 @@ test('while a change of the models is on its way they cannot be changed again', 
     await change();
     await expect.poll(() => held.length).toBe(count);
     await page.mouse.click(x + width / 2, y + height / 2);
-    await expect(detail(page).locator('section[aria-label="用哪个模型"]')).toHaveAttribute('inert');
+    await expect(detail(page).locator('section[aria-label="模型"]')).toHaveAttribute('inert');
     expect(held).toHaveLength(count);
     await held.at(-1)!.fallback();
   }
@@ -221,7 +221,7 @@ test('a backup of the same Harness is another model than the default of the host
   const full = async (rank: string, name: string) => {
     const count = sent.length;
     await backup(rank, name);
-    await expect(model(page, rank).getByRole('alert')).toHaveText(`${name} 没有别的模型可加了。`);
+    await expect(model(page, rank).getByRole('alert')).toHaveText(`${name} 没有其他模型可添加。`);
     await expect(model(page, rank).getByRole('combobox', { name: 'Harness' })).toHaveValue('');
     expect(sent).toHaveLength(count);
   };
@@ -250,12 +250,12 @@ test('changing the Harness or the model puts back what no longer fits', async ({
   await expect(select(page, 'Harness').locator('option')).toHaveText(['Claude Code', 'Pi', 'Codex', 'Antigravity']);
   await expect(picked(page, '模型')).toHaveText('Opus 5.5');
   await expect(picked(page, 'Effort')).toHaveText('极高');
-  await expect(detail(page).getByText('选了模型时，由 Harness 自己定。')).toHaveCount(0);
+  await expect(detail(page).getByText('选择模型后，由 Harness 自动决定。')).toHaveCount(0);
 
   await select(page, '模型').selectOption('Sonnet 4.5');
   await expect(picked(page, 'Effort')).toHaveText(follow);
   expect(last()).toEqual(picks({ harness: 'claude', model: { id: 'claude-sonnet-4-5' } }));
-  await expect(detail(page).getByText('选了模型时，由 Harness 自己定。')).toBeVisible();
+  await expect(detail(page).getByText('选择模型后，由 Harness 自动决定。')).toBeVisible();
   await select(page, 'Effort').selectOption('高');
   await select(page, '模型').selectOption('Opus 5.5');
   await expect.poll(last).toEqual(picks({ harness: 'claude', model: { id: 'claude-opus-5-5' }, effort: 'high' }));
@@ -271,7 +271,7 @@ test('changing the Harness or the model puts back what no longer fits', async ({
   await expect(select(page, '模型').locator('option')).toHaveText([follow, 'glm-5.3 · 网关']);
   await expect(select(page, 'Effort')).toBeDisabled();
   await expect(detail(page).getByText('先选定模型，才能选 Effort。')).toBeVisible();
-  await expect(select(page, '权限').locator('option:disabled')).toHaveText('防误操作（本机不可用）');
+  await expect(select(page, '权限').locator('option:disabled')).toHaveText('防误操作（此主机不可用）');
   await expect(detail(page).getByText('防误操作：这台主机上的 Pi 太旧。')).toBeVisible();
   await select(page, '模型').selectOption('glm-5.3 · 网关');
   await expect.poll(last).toEqual(picks({ harness: 'pi', model: { id: 'glm-5.3', provider: 'gw' } }));
@@ -286,7 +286,7 @@ test('the models and the permission wait for each other to be saved, and one tha
   await row(page, '代码审查').click();
   const sent = changes(page), held: Route[] = [];
   const locked = async () => {
-    for (const title of ['用哪个模型', '能做什么']) await expect(detail(page).locator(`section[aria-label="${title}"]`)).toHaveAttribute('inert');
+    for (const title of ['模型', '能做什么']) await expect(detail(page).locator(`section[aria-label="${title}"]`)).toHaveAttribute('inert');
     expect(sent).toHaveLength(held.length);
   };
   await page.route('**/api/settings/agents', route => route.request().method() !== 'POST' || held.length === 2 ? route.fallback() : void held.push(route));
@@ -318,10 +318,10 @@ test('an agent has its own handover lines, and what is left empty follows the ho
   };
   await row(page, '整理发布说明').click();
   await expect(picked(page, '自动交接')).toHaveText(follow);
-  await expect(auto.locator('option')).toHaveText([follow, '自动换到新会话', '只提醒']);
+  await expect(auto.locator('option')).toHaveText([follow, '自动切换到新会话', '只提醒']);
   await expect(messages).toHaveValue('');
   await expect(messages).toHaveAttribute('placeholder', '跟随主机（1800）');
-  await expect(size).toHaveAttribute('placeholder', '跟随主机（不看）');
+  await expect(size).toHaveAttribute('placeholder', '跟随主机（不限）');
 
   for (const value of ['99', '100001', '12.5', '很多']) {
     await messages.fill(value);
@@ -348,7 +348,7 @@ test('an agent has its own handover lines, and what is left empty follows the ho
   await expect(draftAuto.locator('option:checked')).toHaveText('只提醒');
   await line(page, '消息条数', content).fill('');
   await line(page, '消息条数', content).press('Enter');
-  await draftAuto.selectOption('自动换到新会话');
+  await draftAuto.selectOption('自动切换到新会话');
   await expect.poll(() => sent.at(-1)).toEqual(set({ auto: true, megabytes: 0 }, 'draft-change'));
   await editor(page).getByRole('button', { name: '返回列表' }).click();
   await expect(messages).toHaveValue('3000');
@@ -401,7 +401,7 @@ test('settings on their way stay locked when another agent is shown and this one
     await row(page, '整理发布说明').click();
     await expect(select(page, 'Harness')).toBeEnabled();
     await row(page, '查线上日志').click();
-    for (const title of ['用哪个模型', '能做什么', '会话太长时']) await expect(detail(page).locator(`section[aria-label="${title}"]`)).toHaveAttribute('inert');
+    for (const title of ['模型', '能做什么', '会话太长时']) await expect(detail(page).locator(`section[aria-label="${title}"]`)).toHaveAttribute('inert');
     await held[at]!.fallback();
     await expect(select(page, '自动交接')).toBeEnabled();
   }
@@ -472,7 +472,7 @@ test('a session starts from the page, in a workspace or without one', async ({ p
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/agent/new') bodies.push(request.postDataJSON()); });
   await button(page, '开始会话').click();
   const menu = page.getByRole('menu', { name: '在哪个项目干活？' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['polyforge等你先说', '就在这个工作空间没绑项目 · 等你先说', '不用工作空间在主机根目录打开 · 等你先说']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['polyforge等你先说', '就在这个工作空间未绑定项目 · 等你先说', '不用工作空间在主机根目录打开 · 等你先说']);
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
@@ -497,7 +497,7 @@ test('an agent on duty has one session in each workspace', async ({ page }) => {
   await open(page, { empty: true, workspaces: spaces, agents: [both], harnesses: { pi: 'ready', claude: 'ready' }, sessions: [
     { id: 'older', name: '更早的', cwd: '/fixture/work', agent }, { id: 'latest', name: '最近的', cwd: '/fixture/work', agent }],
   lastMessageAt: { older: now - 60 * minute, latest: now - 5 * minute } });
-  const sent = changes(page), said = prompts(page), auto = select(page, '自动交接'), fixed = '自动换到新会话';
+  const sent = changes(page), said = prompts(page), auto = select(page, '自动交接'), fixed = '自动切换到新会话';
   const duty = (within = detail) => within(page).getByRole('switch', { name: '长期值守' });
   const rail = page.getByRole('complementary', { name: '会话导航' }), pane = page.locator('.conversation-pane[data-selected="true"]');
   const agentBtn = rail.locator('[data-rail-agent="opens"]');
@@ -531,8 +531,8 @@ test('an agent on duty has one session in each workspace', async ({ page }) => {
   await expect(duty()).toBeChecked();
 
   await button(page, '开始会话').click();
-  const menu = page.getByRole('menu', { name: '在哪个工作空间值守？' }).getByRole('menuitem'), there = '已经在值守，点了就过去';
-  await expect(menu).toHaveText([`gmi-ws${there}`, 'osp-ws和 main 比，重点看 Go。', 'notes用默认的开场消息', '不用工作空间在主机根目录打开 · 用默认的开场消息']);
+  const menu = page.getByRole('menu', { name: '在哪个工作空间值守？' }).getByRole('menuitem'), there = '正在值守，点击打开';
+  await expect(menu).toHaveText([`gmi-ws${there}`, 'osp-ws和 main 比，重点看 Go。', 'notes使用默认开场消息', '不用工作空间在主机根目录打开 · 使用默认开场消息']);
   await menu.filter({ hasText: 'osp-ws' }).click();
   await expect(pane).toHaveAttribute('data-session', 'fixture-2');
   await expect.poll(() => said).toEqual(['和 main 比，重点看 Go。']);
@@ -571,7 +571,7 @@ test('an agent on duty has one session in each workspace', async ({ page }) => {
   await expect(agentPop.getByRole('button', { name: /^最近的/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await button(page, '开始会话').click();
-  await expect(menu.first()).toHaveText('gmi-ws用默认的开场消息');
+  await expect(menu.first()).toHaveText('gmi-ws使用默认开场消息');
   await page.keyboard.press('Escape');
   const made = page.waitForRequest('**/api/agent/new');
   await rail.getByRole('button', { name: '在 gmi-ws 新建会话', exact: true }).click();
@@ -763,7 +763,7 @@ test('changing a switch in the detail before clicking a list row keeps that agen
   await open(page, { agents: [{ ...notes, callable: true }, logs] });
   await list(page).getByRole('region', { name: '已安装', exact: true }).getByRole('button', { name: /^已安装/ }).click();
   await expect(detail(page).getByRole('heading', { level: 1, name: '整理发布说明' })).toBeVisible();
-  await detail(page).getByRole('switch', { name: /^会话可以自己派它/ }).uncheck();
+  await detail(page).getByRole('switch', { name: /^允许会话调用/ }).uncheck();
   await expect(list(page).getByRole('region', { name: '自定义' }).locator('.pf-list-row')).toHaveText([/^查线上日志/, /^整理发布说明/]);
   await expect(detail(page).getByRole('heading', { level: 1, name: '整理发布说明' })).toBeVisible();
   await expect(row(page, '整理发布说明')).toHaveAttribute('aria-pressed', 'true');

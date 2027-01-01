@@ -84,8 +84,8 @@ export function AgentListeners({
   const askWarn = effectiveAccess === 'ask';
   const isReadOnly = effectiveAccess === 'look';
   const switchDesc = onDuty
-    ? '收到监听的 topic 事件时，逐条发给正在值守的会话。'
-    : '收到监听的 topic 事件时，自动开会话处理（最多同时 3 个）。';
+    ? '收到监听的 topic 事件时，逐条发给值守会话。'
+    : '收到监听的 topic 事件时，自动创建会话处理（最多同时 3 个）。';
 
   function enqueue(transform: (current: ListenerDraft) => ListenerDraft, key?: string): Promise<void> {
     const base = pendingRef.current ?? { on: serverOn, listeners: toSaved(serverRows) };
@@ -149,8 +149,8 @@ export function AgentListeners({
 
   const removeSubject = removing.subject;
   const removePoints = removeSubject ? [
-    `「${removeSubject.topic} · ${agentPlaceText(removeSubject, workspaces, onDuty)}」会从监听列表里删除。`,
-    '已经开过的会话不受影响。',
+    `「${removeSubject.topic} · ${agentPlaceText(removeSubject, workspaces, onDuty)}」会从监听列表中删除。`,
+    '已创建的会话不受影响。',
   ] : [];
 
   return <>
@@ -163,13 +163,13 @@ export function AgentListeners({
     />
     {on && <div className="agents-timer-block">
       {askWarn && <p className="agents-timer-note" data-tone="amber" role="status">
-        权限是「按需确认」：收到事件后没人点确认，它会停在那里等。
+        权限为「按需确认」：收到事件后若无人确认，将会停在原地等待。
       </p>}
       {onDuty && <p className="agents-timer-note">
-        长期值守已开：事件会逐条发给正在值守的会话，不另开新的。
+        长期值守已开启：事件会逐条发给值守会话，不另开新会话。
       </p>}
       {!isReadOnly && <p className="agents-timer-note" data-tone="amber">
-        它收到事件后可以自己改文件、跑命令；每条监听里的「允许直接派发」只管它能不能派发给别的智能体和工作流。
+        收到事件后它可以修改文件、执行命令；每条监听中的「允许直接派发」仅控制能否派发给其他智能体和工作流。
       </p>}
       {saveError && <ErrorDetail className="desktop-form-error">{saveError}</ErrorDetail>}
       {retrying.error && <ErrorDetail className="desktop-form-error">{retrying.error}</ErrorDetail>}
@@ -201,13 +201,13 @@ export function AgentListeners({
               <Button kind="plain" size="small" busy={busyKey === listener.id} onClick={() => togglePause(listener)}>
                 {listener.paused ? '恢复' : '暂停'}
               </Button>
-              <Button kind="plain" size="small" onClick={() => setDialog({ mode: 'edit', listener })}>修改</Button>
+              <Button kind="plain" size="small" onClick={() => setDialog({ mode: 'edit', listener })}>编辑</Button>
               <Button kind="plain" size="small" onClick={() => removing.ask(listener)}>删除</Button>
             </div>
           </li>;
         })}
-      </ol> : <p className="agents-timer-empty">还没设监听。</p>}
-      <Button kind="plain" size="small" className="agents-add" onClick={() => setDialog({ mode: 'add' })}>＋ 加一条监听</Button>
+      </ol> : <p className="agents-timer-empty">暂无监听。</p>}
+      <Button kind="plain" size="small" className="agents-add" onClick={() => setDialog({ mode: 'add' })}>＋ 添加监听</Button>
     </div>}
     {dialog && <AgentListenerDialog agent={agent} initial={dialog.mode === 'edit' ? dialog.listener : undefined}
       existingTopics={rows.map(row => row.topic)} isReadOnly={isReadOnly} workspaces={workspaces}

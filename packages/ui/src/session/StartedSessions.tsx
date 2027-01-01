@@ -43,7 +43,7 @@ export function StartedAgentCard({ card, onOpen }: { card: StartedCard; onOpen?:
     <div className="session-tool-body">
       {onOpen && <p><button type="button" className="session-tool-detail" onClick={onOpen}><HarnessMark harness={row.harness} />查看详情</button></p>}
       <p>{kindOf(row)} · {harnessLabel(row.harness)}</p>
-      {conclusion ? <><p>结论</p><SafeSessionMarkdown text={conclusion} /></> : atWork(card) && <p>{state === 'awaiting' ? '它在等你答复，在输入框上面。' : '还没有结论。'}</p>}
+      {conclusion ? <><p>结论</p><SafeSessionMarkdown text={conclusion} /></> : atWork(card) && <p>{state === 'awaiting' ? '它在等你答复，在输入框上面。' : '暂无结论。'}</p>}
     </div>
   </details>;
 }

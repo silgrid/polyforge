@@ -193,7 +193,7 @@ to any other.
   shared AIHub. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
   what the host has at the moment a session opens. The page also lists the
   sessions opened with it, how long each worked and how large it is: open, archive
-  or stop one from there. 「我开的」 are your own, 「派来的」 those another session
+  or stop one from there. 「我创建的」 are your own, 「会话派发的」 those another session
   started; the line below each of these leads to the session that started it. When they
   are on several projects, pick one beside the heading to see only its sessions.
   - *Edit 联络员* with 「编辑」, like one of your own. It is the host's only built-in agent and cannot be renamed or deleted;
@@ -201,15 +201,15 @@ to any other.
     It is marked 「已修改」 in the list, and an update of the host leaves your text alone.
   - *「历史版本」* lists the texts an agent had: its note, opening messages and prompt, not its settings. Pressing 「保存」
     opens a menu to choose 「覆盖」 (replaces the version you started editing in place, keeping its name and date) or
-    「新版本」 (adds a version named by the day of the host and its number that day, such as 「本地 20261231.1」). When
+    「新版本」 (adds a version named by the day of the host and its number that day, such as 「自定义 20261231.1」). When
     using the official text, only 「新版本」 is offered; creating a new agent or changing settings alone saves directly.
     「查看内容」 shows one, 「和官方对照」 what you changed (「与当前对比」 on an agent of your own), and 「用这个版本」 goes back to it.
     No version is lost by that. 「编辑」 goes on with changes you have not saved; without any, it begins with the one in use.
-  - *「官方有更新」* tells that an update of the host brought a new text for a built-in agent you changed. 「看改了什么」 shows it
+  - *「官方有更新」* tells that an update of the host brought a new text for a built-in agent you changed. 「查看改动」 shows it
     beside the old one and beside yours; then choose 「改用官方」 or 「继续用我的」. An agent you never changed takes the new text by itself.
   - When another version came into use while you were editing, for example from your phone, 「保存」 waits for your choice:
     「重新编辑」, once confirmed, drops your changes and begins with the one in use, 「保存为新版本」 adds yours as a new version.
-  - *Share to AIHub and install from AIHub.* The page has two tabs: 「本机」 and 「AIHub 公开」 (the same rules apply to skills
+  - *Share to AIHub and install from AIHub.* The page has two tabs: 「此主机」 and 「AIHub 公开」 (the same rules apply to skills
     and workflows). Only shared team AIHubs appear — the built-in AIHub is left out (when only it is connected, 「AIHub 公开」
     asks you to connect a shared AIHub and 「公开」 does not appear in version history). An outdated AIHub says it has not upgraded
     yet and cannot be published to; an unreachable one shows its error without affecting other AIHubs or the local list.
@@ -217,7 +217,7 @@ to any other.
     opening message and prompt are uploaded — never models, permissions, timers or project-specific openings (content over 1 MiB
     or matching secret patterns is refused, and project-scoped keys can browse and install but cannot publish or withdraw). Each
     person keeps one latest version per item on an AIHub; publishing again replaces it, and the publisher or an AIHub admin can
-    「撤下」 it without affecting hosts that already installed it. The same item publishes independently to each AIHub, and
+    「取消公开」 it without affecting hosts that already installed it. The same item publishes independently to each AIHub, and
     installing from one AIHub does not count as installed on another. On a second host signed in with the same account, items
     you published show 「我公开的」 and can be installed or withdrawn there as well. Any version that was ever published can no
     longer be overwritten by 「保存」 — even after withdrawal or replacement — and must be saved as a new version; deleting a
@@ -225,8 +225,8 @@ to any other.
     more are connected), preview the content and press 「安装」 (if a local item has the same name, rename the installed copy
     first). Installed items sit under 「已安装」 with 「AIHub · 作者」, can be deleted like your own, treat the installed version
     as official (`AIHub <version>`, which cannot be published again until you save a version of your own), start with host
-    defaults and 「会话可以自己派它」 off, and check for updates only when you open the page, switch tabs, or publish/install
-    (never polled in the background). When the author publishes a newer hash, 「有更新」 lets you 「看改了什么」, 「改用新的」
+    defaults and 「允许会话调用」 off, and check for updates only when you open the page, switch tabs, or publish/install
+    (never polled in the background). When the author publishes a newer hash, 「有更新」 lets you 「查看改动」, 「改用新的」
     or 「继续用我的」 (which silences only that hash until a newer version is published). Publishing, installing, renaming and
     withdrawing all work on phones too.
 - **Make or change one by talking.** 「新建智能体」 and 「编辑」 open a page with a
@@ -235,9 +235,9 @@ to any other.
   the settings, and the right side follows as it writes. You can write there
   yourself too, except while the AI replies. Nothing counts until you press 「保存」,
   and sessions already open keep the old prompt. What you leave unsaved is under
-  「未保存」 at the top of the page, with its conversation: 「继续编辑」 or 「丢弃」.
+  「未保存」 at the top of the page, with its conversation: 「继续编辑」 or 「放弃修改」/「删除草稿」.
   「编辑」 goes on with the conversation of the last time, also after a save, so you can ask why something was
-  written as it is. 「放弃修改」 keeps it; 「丢弃」 on an agent never saved deletes it, and so does deleting the agent, with its versions.
+  written as it is. 「放弃修改」 keeps it; 「删除草稿」 on an agent never saved deletes it, and so does deleting the agent, with its versions.
   Do not type in one draft on two devices at once: the later text replaces the earlier.
   The conversation can go on with another Harness, as [any session can](#changing-the-harness-of-a-session); that changes nothing in the agent.
   Before saving, press 「试用」 (every agent except the liaison) and pick a workspace and project to test the unsaved draft in a real session right inside the editor — using the draft's prompt, opening message, models and permissions without carrying over 「长期值守」 or 「公开」. Tryout sessions act in the chosen workspace and use quota, stay off all session lists, the dashboard and sharing, cannot start other agents, prompt 「内容已修改，重新试用」 after further edits, and are deleted when closed, saved, dropped, deleted or on host restart.
@@ -370,7 +370,7 @@ session if it is idle. You can ask it to follow up.
 - **Antigravity** cannot be kept off the network, so a session that may not use the network cannot start one on it.
 - A started session cannot start others. Code that is to be merged goes through a ticket; when you have one
   worked in the session itself (「不走工作流」), the session may hand its parts to a coding agent.
-- **Without your naming one.** An agent with 「会话可以自己派它」 on may be started by a session without asking you; its
+- **Without your naming one.** An agent with 「允许会话调用」 on may be started by a session without asking you; its
   card shows in that session. New custom agents start with it off; each start costs some of your quota.
   Turn it off on the agent's page: it is then started only when you name it. Whether a session prefers such an agent, its
   own sub-agents or its own hands is your habit to set: write it into your global `AGENTS.md` (「设置 › Harness › AGENTS.md」).
@@ -415,30 +415,30 @@ Claude Code, Pi, Codex and Antigravity share the six that come with the host as 
 「技能」, under 「能力」 in the sidebar, shows them all.
 
 - **Change or create one.** 聊票, 写工作流, 写智能体, 写技能 and 写自动化 have 「编辑」, and 「新建技能」 creates a skill of
-  your own with a display name, a fixed call name (lowercase letters, digits and hyphens), 「什么时候用」 and the body. As with
+  your own with a display name, a fixed call name (lowercase letters, digits and hyphens), 「使用场景」 and the body. As with
   an agent, you talk to the AI on the left and see the text on the right, or write there yourself; on a phone they are two tabs.
   Nothing counts until you press 「保存」. Before saving, press 「试用」 to test the unsaved skill body in a real session inside the editor (choosing a workspace, project and Harness; the body is injected into the session prompt with precedence over any saved copy, so tryout tests the skill's effect rather than automatic triggering, and deletes itself when closed, saved, dropped, deleted or on restart). What you leave is under 「未保存」 at the top of the page. The conversation can go on
   with another Harness here too. A skill of your own can be deleted once confirmed (removing its history and links that point to
   it while leaving any link you replaced alone).
-- **What stays.** On a built-in skill, the name and 「什么时候用」 always follow the official ones: the AI finds the skill by them.
-  On a skill of your own, only the call name stays fixed after the first save; name and 「什么时候用」 follow its versions.
+- **What stays.** On a built-in skill, the name and 「使用场景」 always follow the official ones: the AI finds the skill by them.
+  On a skill of your own, only the call name stays fixed after the first save; name and 「使用场景」 follow its versions.
   用 Polyforge is marked 「只读」, and says why.
 - **Versions.** Pressing 「保存」 chooses 「覆盖」 (replaces the local version you began editing) or 「新版本」 (adds a version
-  such as 「本地 20261231.1」; only 「新版本」 is offered while using the official text, and creating a new skill saves directly).
+  such as 「自定义 20261231.1」; only 「新版本」 is offered while using the official text, and creating a new skill saves directly).
   「查看内容」 shows a version, 「和官方对照」 (or 「与当前对比」 on your own) what changed, and 「用这个版本」 goes back to it
   or to 「官方」. No version is lost by that. They stay on this host and cannot be deleted one by one.
 - **An update of the host.** A skill you never changed takes the new text by itself. One you changed keeps yours and shows
-  「已修改」 alongside 「有更新」 in the list: 「看改了什么」 shows the difference, then choose 「改用官方」 or 「继续用我的」.
+  「已修改」 alongside 「有更新」 in the list: 「查看改动」 shows the difference, then choose 「改用官方」 or 「继续用我的」.
 - **When it takes effect.** A new session uses the version in use. An open one keeps what it has already read; in Claude Code
   and Pi, `/reload` makes it read again.
 - **A skill of your own by the same name** in `~/.claude/skills`, `~/.pi/agent/skills` or `~/.agents/skills` is left alone. The
   page names which Harness uses it. Move it away and restart the host to use the one from this page. Creating a new skill
   refuses a call name already taken by a built-in skill, another custom skill or any entry in those three directories.
-- **Share and install on AIHub.** Follows the same 「本机」 / 「AIHub 公开」 rules as [agents](#agents-sessions-with-a-fixed-brief).
-  Publishing a skill uploads its name, 「什么时候用」 and body (the read-only skill, 用 Polyforge, cannot be
+- **Share and install on AIHub.** Follows the same 「此主机」 / 「AIHub 公开」 rules as [agents](#agents-sessions-with-a-fixed-brief).
+  Publishing a skill uploads its name, 「使用场景」 and body (the read-only skill, 用 Polyforge, cannot be
   published). When installing a skill whose call name is already taken on this host, the rename dialog asks for a new call name
   (lowercase letters, digits and hyphens) while keeping its display name, and notes that when two skills share the same
-  「什么时候用」, the AI may pick either one.
+  「使用场景」, the AI may pick either one.
 
 ## Core concepts
 
@@ -573,7 +573,7 @@ ticket use these settings too. 「不再单独设置」 puts the project back on
 phone changes these as well; it only reads the start agent. A project whose settings
 have a mistake is mended on its own page: 「到概况里修」.
 
-- **Share and install on AIHub.** Follows the same 「本机」 / 「AIHub 公开」 rules, 「已安装」 / 「自定义」 grouping (foldable 「已安装」, same tags and detail-header action order as agents and skills, and the same grouping in project default workflow and ticket creation selects without querying AIHub) as [agents](#agents-sessions-with-a-fixed-brief).
+- **Share and install on AIHub.** Follows the same 「此主机」 / 「AIHub 公开」 rules, 「已安装」 / 「自定义」 grouping (foldable 「已安装」, same tags and detail-header action order as agents and skills, and the same grouping in project default workflow and ticket creation selects without querying AIHub) as [agents](#agents-sessions-with-a-fixed-brief).
   Publishing a workflow version uploads all files of that version (`LANE.md`, step briefs, `AGENT.md` and `scripts/`, but not
   `trial.yaml` and not per-project host settings). You can preview steps, body, briefs, scripts and start agent before
   installing; an installed workflow cannot be renamed in place (use 「复制一份」 instead). Publishing, installing, renaming and
@@ -984,7 +984,7 @@ gives it orders. Of its settings you choose the models, the spares too, also in 
 under 「设置 › 此主机 › 默认模型」. The rest is fixed: there is one per host, teammates
 always see it, it only looks, and it cannot be deleted. It is in no list of sessions.
 
-A change waits for a restart. Its page and its talk then say 「联络员改过了，重启后生效」, also
+A change waits for a restart. Its page and its talk then say 「联络员已修改，重启后生效」, also
 after a host upgrade that brings a new prompt. 「重启联络员」 lets it finish what it is at,
 write a note and go on in a new session with the new prompt; letters keep coming in, and
 those under 「未处理」 stay. 「暂不切换」 calls it off until the last step. If it comes to

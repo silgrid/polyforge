@@ -200,7 +200,7 @@ export function TryoutPane({
   const locked = state.busy || state.closing === true;
   return <aside className="draft-tryout" aria-label="试用会话">
     <div className="draft-tryout-bar">
-      <p className="draft-tryout-warn" role="status">试用 · 用的是未保存的内容，会真的动手，也会用额度</p>
+      <p className="draft-tryout-warn" role="status">试用 · 使用未保存的草稿，会实际执行操作并消耗额度</p>
       <div className="draft-tryout-controls">
         <span className="draft-tryout-place">{place}</span>
         {chooseHarness && harnesses && harnesses.length > 0 && (

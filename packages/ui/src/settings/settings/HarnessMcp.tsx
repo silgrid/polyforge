@@ -94,7 +94,7 @@ export function HarnessMcp({ harness, active, disabled }: { harness: 'pi' | 'cla
             note={<>{address}{signIn && <SignIn name={name} command={signIn} />}</>}
             control={<>{badge(name)}<RemoveButton label={`删除 ${name}`} disabled={disabled} onClick={() => setRemoving({ name })} /></>} />;
         })}
-      </ScrollList> : <SettingBlock><Empty>还没有 MCP。</Empty></SettingBlock>)}
+      </ScrollList> : <SettingBlock><Empty>暂无 MCP。</Empty></SettingBlock>)}
       {checked.error && <SettingBlock><p className="pf-settings-error" role="alert">没能检查连接状态：{checked.error}</p></SettingBlock>}
       {failed && <SettingBlock><p className="pf-settings-muted" role="note">没连上的，原因在终端里看：<code>{harness} mcp list</code></p></SettingBlock>}
       {servers && <div className="pf-add-bar">

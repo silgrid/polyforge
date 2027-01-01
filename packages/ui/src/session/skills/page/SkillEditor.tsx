@@ -8,7 +8,7 @@ export type SkillSaved = { id?: string; overwrite?: true; version?: string; newV
 
 export const skillDraftName = (draft: SkillDraft, skills: readonly Skill[]) =>
   skills.find(row => row.id === draft.id)?.name || draft.name?.trim() || '未命名';
-export const skillDropLabel = ({ fresh }: SkillDraft) => fresh ? '丢弃' : '放弃修改';
+export const skillDropLabel = ({ fresh }: SkillDraft) => fresh ? '删除草稿' : '放弃修改';
 
 export function SkillEditor({ skill, draft, change, reload, latestDraft, onSaved, onDrop, onRestart, onBack, ...session }: DraftEditorHost & {
   skill?: Skill; draft: SkillDraft; change: ChangeSkill; reload: () => void;
@@ -46,39 +46,39 @@ export function SkillEditor({ skill, draft, change, reload, latestDraft, onSaved
 
   return <DraftEditor {...session} draft={draft} builtin={builtin} origin={skill?.origin} currentVersion={skill?.version} readVersionShared={readVersionShared} kind="技能"
     title={fresh ? '新建技能' : `编辑「${titleName}」`}
-    untouchedLabel={fresh ? '还是空的' : '还没改动'}
+    untouchedLabel={fresh ? '还是空的' : '未修改'}
     dropLabel={skillDropLabel(draft)}
     tryout={tryout}
     editing={editing} ready={ready} reload={reload} latestDraft={latestDraft}
     onSave={save} onDrop={onDrop} onRestart={onRestart} onBack={onBack}>
-    {problem ? <ErrorDetail className="desktop-form-error">{`设置读不出来：${problem}。让 AI 改好，或者放弃这份草稿。`}</ErrorDetail>
+    {problem ? <ErrorDetail className="desktop-form-error">{`无法读取设置：${problem}。请让 AI 修复，或放弃此草稿。`}</ErrorDetail>
       : builtin && skill ? <section className="agents-fixed-name">
-        <h2>名称和什么时候用</h2>
+        <h2>名称和使用场景</h2>
         <p>{skill.name}（<code>{skill.id}</code>）</p>
         <p>{skill.when}</p>
-        <small>这两项不能改，一直跟官方：AI 靠它们找到这个技能。</small>
+        <small>这两项不可修改，始终跟随官方：AI 依靠它们识别此技能。</small>
       </section>
       : <>
         <section><h2>名称</h2>{input('name', '名称', { placeholder: '比如：接口变更核对', maxLength: 60 })}</section>
         {fresh ? <section>
           <h2>调用名</h2>
           {input('slug', '调用名', { placeholder: '小写字母、数字、连字符，比如 api-check', maxLength: 64 })}
-          <small className="agents-note">存了以后不能改；AI 和技能目录都按它识别。</small>
+          <small className="agents-note">保存后不可修改；AI 和技能目录都按它识别。</small>
         </section> : <section className="agents-fixed-name">
           <h2>调用名</h2>
           <p><code>{id}</code></p>
-          <small>保存以后不能改。</small>
+          <small>保存后不可修改。</small>
         </section>}
         <section>
-          <h2>什么时候用</h2>
-          {longText('when', '什么时候用', '遇到什么情况时，AI 要照这个技能做', {
+          <h2>使用场景</h2>
+          {longText('when', '使用场景', '遇到什么情况时，AI 应按此技能执行', {
             className: 'pf-inline-input skills-when-input', rows: 2, maxLength: 1024,
           })}
         </section>
       </>}
     <section className="skills-text">
       <h2>正文</h2>
-      {longText('text', '正文', fresh ? '按先后写清怎么做、交出什么' : undefined)}
+      {longText('text', '正文', fresh ? '按步骤写清如何执行、交付什么' : undefined)}
     </section>
   </DraftEditor>;
 }

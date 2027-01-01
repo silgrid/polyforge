@@ -353,7 +353,7 @@ test('a proxy\'s 502 on the sidebar\'s workspace read (the host restarting, the 
   await page.reload();
   await expect.poll(() => failed, { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
   await expect(note).toHaveCount(0);
-  await expect(rail(page)).not.toContainText('主机服务暂时连不上');
+  await expect(rail(page)).not.toContainText('主机服务暂时无法连接');
   failures = 0;
   await expect(group(page, '/fixture/work')).toBeVisible({ timeout: 30_000 });
   await expect(note).toHaveCount(0);

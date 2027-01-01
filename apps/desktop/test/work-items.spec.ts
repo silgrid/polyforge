@@ -3088,7 +3088,8 @@ test('票在跑时说明它看不到评论，点「在跑的工作流」打开�
   await expect(page.getByRole('status', { name: '打开的运行工单' })).toHaveText('wi_286');
   await list(page).getByRole('button', { name: /#285/ }).click();
   await expect(sendComment(page)).toBeVisible();
-  await expect(comments(page)).not.toContainText('它看不到评论');
+  await expect(comments(page)).not.toContainText('看不到评论');
+  await expect(comments(page).getByRole('button', { name: '运行中的工作流', exact: true })).toHaveCount(0);
 });
 
 test('工单详情列出运行记录：类型、状态、步骤与时间、正文与证据、收尾；没有就不显示，读不到写原因', async ({ page }, testInfo) => {

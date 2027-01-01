@@ -82,7 +82,7 @@ function candidateLabels(segment) {
 }
 
 function matchShortLabel(raw, rules) {
-  const trimmed = raw.trim();
+  const trimmed = raw.trim().replace(/。$/, '').trim();
   if (!trimmed || !hasCjk.test(trimmed) || sentencePunct.test(trimmed)) return [];
   const hits = [];
   const seen = new Set();
@@ -131,9 +131,48 @@ function scanFile(file, rules) {
     }
   }
 
+  function visitJsxChildren(children) {
+    let textNode = null;
+    let runText = '';
+    const flush = () => {
+      if (textNode) report(textNode, runText);
+      textNode = null;
+      runText = '';
+    };
+    for (const child of children) {
+      if (ts.isJsxText(child)) {
+        const normalized = child.text.replace(/\s*\n\s*/g, ' ');
+        if (!normalized.trim()) {
+          if (runText && !/\s$/.test(runText)) runText += ' ';
+          continue;
+        }
+        if (!textNode) textNode = child;
+        runText += normalized;
+      } else if (ts.isJsxExpression(child)) {
+        if (child.expression) {
+          runText += placeholder;
+          visit(child.expression);
+        }
+      } else {
+        flush();
+        visit(child);
+      }
+    }
+    flush();
+  }
+
   function visit(node) {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
       report(node, node.text);
+      return;
+    }
+    if (ts.isJsxElement(node)) {
+      visit(node.openingElement);
+      visitJsxChildren(node.children);
+      return;
+    }
+    if (ts.isJsxFragment(node)) {
+      visitJsxChildren(node.children);
       return;
     }
     if (ts.isJsxText(node)) {

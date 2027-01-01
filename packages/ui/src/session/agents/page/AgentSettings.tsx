@@ -11,11 +11,11 @@ export type AgentSettingsHost = {
   saving: boolean; hold: (save: () => Promise<unknown>) => Promise<void>;
 };
 
-const fixedSettings = [['公开给队友', '一直公开'], ['权限', '只看'], ['长期值守', '一直开着，太长了自动换新会话']] as const;
+const fixedSettings = [['公开给队友', '一直公开'], ['权限', '只读'], ['长期值守', '持续开启，过长时自动切换新会话']] as const;
 
 export const FixedText = ({ text }: { text: string }) =>
   <section className="agents-card" aria-label="主机固定的一段">
-    <header><h2>主机固定的一段</h2><small className="agents-note">附在后面，改不了</small></header>
+    <header><h2>主机固定的一段</h2><small className="agents-note">附加在末尾，不可修改</small></header>
     <FoldedMarkdown text={text} asWritten />
   </section>;
 
@@ -23,12 +23,18 @@ export function FixedSettings({ agent: { models = [] }, harnessCatalogs, session
   Pick<AgentSettingsHost, 'harnessCatalogs' | 'sessionDefaults' | 'saving' | 'hold'> & { agent: Picks; onPicks: (picks: Picks) => Promise<unknown> }) {
   const change = useWhole(models, models => hold(() => onPicks({ models: models.length ? models : undefined })));
   return <section className="agents-card agents-settings" aria-label="设置"><header><h2>设置</h2></header>
-    <Setting title="用哪个模型" busy={saving}>
-      <AgentModels models={models} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} unset="跟随主机：用第一个装好的 Harness 和它的默认模型。" onChange={change} />
+    <Setting title="模型" busy={saving}>
+      <AgentModels
+        models={models}
+        harnessCatalogs={harnessCatalogs}
+        sessionDefaults={sessionDefaults}
+        unset="跟随主机：使用第一个已安装的 Harness 及其默认模型。"
+        onChange={change}
+      />
     </Setting>
-    <Setting title="不能改的">
+    <Setting title="固定设置">
       {fixedSettings.map(([label, value]) => <Field key={label} label={label}><span className="pf-inline-control">{value}</span></Field>)}
-      <small>全主机只有这一个联络员，它只转信、不动手，所以这几项是固定的。</small>
+      <small>全主机仅有此一个联络员，只负责转信、不执行操作，因此这些设置固定不变。</small>
     </Setting>
   </section>;
 }

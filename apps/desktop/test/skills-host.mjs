@@ -122,12 +122,12 @@ export function createSkills(options = {}, putAway) {
   function saveFresh(id, overwrite) {
     if (overwrite === true) return [{ error: '新建的还没有版本，不能覆盖。' }, 409];
     const draft = drafts.get(id);
-    if (!lineFits(draft.name, 60)) return [{ error: '名字须为一行文字，1 到 60 个字。' }, 400];
+    if (!lineFits(draft.name, 60)) return [{ error: '名称须为一行文字，1 到 60 个字。' }, 400];
     const slug = draft.slug.trim();
     if (!slug || slug.length > 64 || !slugPattern.test(slug)) {
       return [{ error: '调用名只能用小写字母、数字和连字符，1 到 64 个字符，不能以连字符开头或结尾。' }, 400];
     }
-    if (!lineFits(draft.when, 1024)) return [{ error: '「什么时候用」须为一行文字，1 到 1024 个字。' }, 400];
+    if (!lineFits(draft.when, 1024)) return [{ error: '「使用场景」须为一行文字，1 到 1024 个字。' }, 400];
     if (!lengthFits(draft.text)) return wrongLength;
     if (officialIds.has(slug)) return [{ error: `调用名「${slug}」和自带技能重名，请换一个。` }, 409];
     if (kept.has(slug)) return [{ error: `调用名「${slug}」和已有自建技能重名，请换一个。` }, 409];
@@ -144,7 +144,7 @@ export function createSkills(options = {}, putAway) {
     const view = draftView([id, draft]);
     if (overwrite === true) {
       if (isSharedVersion(skill, skill.using)) {
-        return [{ error: '公开过的版本不能覆盖，请存成新版本。' }, 409];
+        return [{ error: '公开过的版本不能覆盖，请保存为新版本。' }, 409];
       }
       if (!skill.using || view.moved) {
         return [{ error: skill.using ? '开始编辑以后，在用的内容换过了，不能覆盖。' : '现在用的是官方版本，不能覆盖。' }, 409];
@@ -154,8 +154,8 @@ export function createSkills(options = {}, putAway) {
     }
     if (view.untouched) return drop(id, id);
     if (!skill.builtin) {
-      if (!lineFits(draft.name, 60)) return [{ error: '名字须为一行文字，1 到 60 个字。' }, 400];
-      if (!lineFits(draft.when, 1024)) return [{ error: '「什么时候用」须为一行文字，1 到 1024 个字。' }, 400];
+      if (!lineFits(draft.name, 60)) return [{ error: '名称须为一行文字，1 到 60 个字。' }, 400];
+      if (!lineFits(draft.when, 1024)) return [{ error: '「使用场景」须为一行文字，1 到 1024 个字。' }, 400];
     }
     if (!lengthFits(draft.text)) return wrongLength;
     const nextContent = skill.builtin ? { text: draft.text } : { name: draft.name.trim(), when: draft.when.trim(), text: draft.text };

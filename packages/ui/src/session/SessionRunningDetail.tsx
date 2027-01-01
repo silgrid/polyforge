@@ -161,7 +161,7 @@ function AgentBody({ read, running, resumable, prompt, result, waiting, onProfil
             </article>)}
           {steps.length > shown.length && <button type="button" className="session-link" onClick={() => setAll(true)}>
             再显示 {steps.length - shown.length} 条</button>}
-        </div> : <p className="session-running-detail-muted">{running ? '还没有过程。' : '没有记录的过程。'}</p>}
+        </div> : <p className="session-running-detail-muted">{running ? '暂无过程。' : '没有记录的过程。'}</p>}
       </section>}
     {!running && (!resumable || transcript) && <section className="session-running-detail-part" aria-label="结果">
       <h3>结果</h3>

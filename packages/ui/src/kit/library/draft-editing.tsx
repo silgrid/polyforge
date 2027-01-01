@@ -5,7 +5,7 @@ import { ErrorDetail, toast, useClosed } from '../ui/index.ts';
 import type { HeldTexts } from './held-texts.ts';
 
 const typingRest = 500;
-const unwritten = (error: unknown) => `没存上：${errorText(error)}`;
+const unwritten = (error: unknown) => `保存失败：${errorText(error)}`;
 
 export type DraftWrites = ReturnType<typeof useDraftWrites>;
 export type DraftEditing = Pick<ReturnType<typeof useDraftEditing>, 'unsaved' | 'flush' | 'writesDone'>;

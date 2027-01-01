@@ -131,7 +131,7 @@ function MissingAutomationView({
       <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />}
         onClick={onBack} />
     </div>}
-    <EmptyState className="automation-empty-page" title="这个任务已经删掉">
+    <EmptyState className="automation-empty-page" title="此任务已删除">
       这条提醒对应的自动化任务（<code>{id}</code>）已不存在。
     </EmptyState>
   </section>;
@@ -162,16 +162,16 @@ function AutomationConfirmDialogs({
     deleting.subject && hasOnlineShare('automation', deleting.subject.id, deleting.subject.shared, shares.rows, shares.error),
   );
   const deletePoints = [
-    '正在运行的脚本会立即停下。',
+    '正在运行的脚本会立即停止。',
     `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、未保存的修改' : ''}、运行记录和此任务的本地数据目录会一并删除。`,
-    ...(deletingShared ? ['AIHub 上公开的那份还在，要取消公开请到「AIHub 公开」。'] : []),
+    ...(deletingShared ? ['AIHub 上公开的版本仍在，如需取消公开请到「AIHub 公开」。'] : []),
   ];
   const dropTitle = dropping.subject
     ? `${automationDropLabel(dropping.subject)}「${automationDraftName(dropping.subject, automations)}」？`
     : '';
   const dropPoints = [dropping.subject?.fresh
-    ? '这份草稿和这里的聊天都会删除。'
-    : '未保存的修改会删除，已保存的不受影响。聊天留着，下次编辑接着用。'];
+    ? '此草稿和编辑对话都会删除。'
+    : '未保存的修改会删除，已保存的不受影响。对话保留，下次编辑可继续使用。'];
 
   return <>
     <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name}」？`} points={deletePoints}
@@ -184,7 +184,7 @@ function AutomationConfirmDialogs({
       }} />
     <ConfirmActionDialog action={restarting}
       title={`重新编辑「${restarting.subject ? automationDraftName(restarting.subject, automations) : ''}」？`}
-      confirmLabel="重新编辑" points={['未保存的修改会删除，从现在在用的内容开始。聊天留着。']}
+      confirmLabel="重新编辑" points={['未保存的修改会删除，将从当前使用的版本重新开始。对话保留。']}
       onConfirm={async ({ id, writesDone }) => {
         await writesDone();
         await change({ action: 'draft-drop', id });
@@ -279,7 +279,7 @@ export function AutomationsPage({
   function saved(target: Automation | undefined, result: AutomationSaved) {
     setEditing(undefined);
     if (result.id) selectRow(result.id);
-    toast(savedToast({ builtin: false, origin: target?.origin }, result, '没有改动，不多一个版本。'));
+    toast(savedToast({ builtin: false, origin: target?.origin }, result, '未作改动，不生成新版本。'));
   }
 
   function leaveEditor() {
@@ -337,9 +337,9 @@ export function AutomationsPage({
         </div>}
         {!loaded && !error && <p className="agents-empty" role="status">正在读取自动化…</p>}
         {loaded && !error && automations.length === 0 && !unsaved.length && (missingView || <EmptyState
-          className="automation-empty-page" title="还没有自动化任务">
+          className="automation-empty-page" title="暂无自动化任务">
           自动化任务按计划在主机上运行 TypeScript 脚本，可单独执行，也可通过 <code>pf event send</code> 发出事件由智能体监听处理。
-          点右上角「新建自动化」和 AI 聊清楚触发条件与脚本逻辑即可创建，也可以从「AIHub 公开」安装。
+          点击右上角「新建自动化」和 AI 聊清楚触发条件与脚本逻辑即可创建，也可以从「AIHub 公开」安装。
         </EmptyState>)}
         {(automations.length > 0 || unsaved.length > 0) && <div className="agents-layout" data-detail={inDetail ? '' : undefined}>
           <LibraryList ariaLabel="自动化列表"
@@ -348,7 +348,7 @@ export function AutomationsPage({
             drafts={draftRows} installed={installed} custom={custom} folded={installedFolded}
             onToggleFold={() => setInstalledFolded(!installedFolded)}
             renderRow={row => <AutomationRow key={row.id} row={row} selected={row === automation} shares={shares} onSelect={selectRow} />}
-            emptyCustom="暂无自定义自动化任务。点右上角「新建自动化」创建。" emptySearch="没有匹配的自动化任务。" />
+            emptyCustom="暂无自定义自动化任务，点击右上角「新建自动化」创建。" emptySearch="没有匹配的自动化任务。" />
           {missingView || (automation && <AutomationDetail key={automation.id} automation={automation}
             draft={drafts.find(row => row.id === automation.id)} writing={writingIds.has(automation.id)}
             writeRev={writeRevs[automation.id] ?? 0} shares={shares} agentNames={agentNames}

@@ -142,9 +142,9 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
     if (going.sent === false) return { at: going.at, text: '等值守会话忙完再发', ...(state.exists && { session: state.id }) };
     if (!state.exists) return { at: going.at };
     if (going.sent === true) return { at: going.at, text: '已发给值守会话', session: state.id };
-    if (state.awaiting) return { at: going.at, text: '等你答复', session: state.id };
-    if (state.busy) return { at: going.at, text: '在做', session: state.id };
-    if (state.unfinished) return { at: going.at, text: '停下了没做完', session: state.id };
+    if (state.awaiting) return { at: going.at, text: '待答复', session: state.id };
+    if (state.busy) return { at: going.at, text: '进行中', session: state.id };
+    if (state.unfinished) return { at: going.at, text: '已停止', session: state.id };
     return { at: going.at, text: '已完成', session: state.id };
   }
 

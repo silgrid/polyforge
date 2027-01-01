@@ -673,7 +673,7 @@ test('a session-list read lost to a proxy\'s 502 leaves the sidebar quiet (the c
   await proxied;
   const sidebar = page.getByRole('complementary', { name: '会话导航' });
   await expect(sidebar.getByRole('alert')).toHaveCount(0);
-  await expect(sidebar).not.toContainText('主机服务暂时连不上');
+  await expect(sidebar).not.toContainText('主机服务暂时无法连接');
   failing = false;
   const answered = page.waitForResponse(item => item.url().endsWith('/api/sessions') && item.status() === 200);
   await page.clock.fastForward(5_500);

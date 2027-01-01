@@ -7,11 +7,11 @@ export { ProjectRows };
 export type AgentStart = { agent: string; cwd?: string; project?: string; opening?: string };
 
 export const placeOf = (workspaces: Workspace[], key: string) =>
-  workspaces.find(item => projectsIn(item).some(row => row.key === key))?.name ?? '没绑工作空间';
+  workspaces.find(item => projectsIn(item).some(row => row.key === key))?.name ?? '未绑定工作空间';
 export const startOf = ({ id, opening, openings }: Agent, cwd?: string, project?: string): AgentStart =>
   ({ agent: id, cwd, project, opening: (project && openings?.[project]) ?? opening });
 
-export const onDutyNow = '已经在值守，点了就过去';
+export const onDutyNow = '正在值守，点击打开';
 export const onDutyAt = ({ id }: Agent, sessions: readonly Session[], cwd?: string) =>
   sessions.some(row => row.onDuty && row.agent?.id === id && (cwd ? row.workspace === cwd : row.general));
 /** The project of a session that is not asked for one: the only one bound. */
@@ -24,9 +24,14 @@ export function AgentPlaces({ icon, agent, sessions, workspaces, bare, onPick }:
   icon: AgentsIcon; agent: Agent; sessions: readonly Session[]; workspaces: Workspace[]; bare?: boolean; onPick: (start: AgentStart) => void;
 }) {
   const row = (cwd?: string, project?: string) => {
-    const where = cwd ? project || agent.onDuty ? '' : '没绑项目 · ' : '在主机根目录打开 · ';
-    return { note: onDutyAt(agent, sessions, cwd) ? onDutyNow : (project && agent.openings?.[project]) ?? `${where}${agent.opening ? '用默认的开场消息' : '等你先说'}`,
-      run: () => onPick(startOf(agent, cwd, project)) };
+    const where = cwd ? project || agent.onDuty ? '' : '未绑定项目 · ' : '在主机根目录打开 · ';
+    const note = onDutyAt(agent, sessions, cwd)
+      ? onDutyNow
+      : (project && agent.openings?.[project]) ?? `${where}${agent.opening ? '使用默认开场消息' : '等你先说'}`;
+    return {
+      note,
+      run: () => onPick(startOf(agent, cwd, project)),
+    };
   };
   return <>{agent.onDuty ? workspaces.map(item => <MenuRow key={item.path} icon={icon} name="folder" title={item.name} {...row(item.path, onlyProject(item))} />)
     : <ProjectRows icon={icon} workspaces={workspaces} bare={bare} row={row} />}

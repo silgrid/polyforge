@@ -27,39 +27,39 @@ test('a built-in agent is edited: each save is a version, and any of them or the
   await expect(content(page).getByText('全主机只有这一个联络员，不能改名。')).toBeVisible();
   await box(page, '提示词').fill('你是联络员。\n先说结论。');
   await save(page);
-  await expect(saveMenu(page).getByRole('menuitem')).toHaveText(['新版本本地 20261231.1']);
+  await expect(saveMenu(page).getByRole('menuitem')).toHaveText(['新版本自定义 20261231.1']);
   await expect(saveMenu(page)).toContainText('保留官方原版，不能覆盖');
   await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).click();
-  await told(page, '已保存，现在用的是本地 20261231.1。');
-  await expect(headTags).toHaveText(['内置', '值守', '已修改', '本地 20261231.1']);
+  await told(page, '已保存，当前使用的是自定义 20261231.1。');
+  await expect(headTags).toHaveText(['内置', '值守', '已修改', '自定义 20261231.1']);
   await expect(tags).toHaveText(['内置', '值守', '已修改']);
-  await inUse(page, '本地 20261231.1');
-  await expect(version(page, '本地 20261231.1')).toContainText('14:06 保存');
+  await inUse(page, '自定义 20261231.1');
+  await expect(version(page, '自定义 20261231.1')).toContainText('14:06 保存');
 
   await button(page, '编辑').click();
   await box(page, '说明').fill('收信并转给合适的会话');
   await save(page);
-  await expect(saveMenu(page).getByRole('menuitem')).toHaveText(['覆盖本地 20261231.1', '新版本本地 20261231.2']);
+  await expect(saveMenu(page).getByRole('menuitem')).toHaveText(['覆盖自定义 20261231.1', '新版本自定义 20261231.2']);
   await expect(saveMenu(page)).not.toContainText('保留官方原版');
   await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).click();
-  await told(page, '已保存，现在用的是本地 20261231.2。');
-  await expect(history(page).getByRole('listitem').locator('strong')).toHaveText(['官方', '本地 20261231.2', '本地 20261231.1']);
-  await expect(history(page)).toContainText('值守的会话下次换新时才用当前版本。');
+  await told(page, '已保存，当前使用的是自定义 20261231.2。');
+  await expect(history(page).getByRole('listitem').locator('strong')).toHaveText(['官方', '自定义 20261231.2', '自定义 20261231.1']);
+  await expect(history(page)).toContainText('值守会话在下次切换新会话时使用当前版本。');
 
-  await version(page, '本地 20261231.2').getByRole('button', { name: '和官方对照' }).click();
-  await expect(dialog(page).getByRole('heading', { level: 3 })).toHaveText(['一句说明', '提示词']);
+  await version(page, '自定义 20261231.2').getByRole('button', { name: '和官方对照' }).click();
+  await expect(dialog(page).getByRole('heading', { level: 3 })).toHaveText(['说明', '提示词']);
   await expect(changed(page, 'add')).toHaveText(['＋收信并转给合适的会话', '＋你是联络员。', '＋先说结论。']);
   await press(page, '关闭');
-  await version(page, '本地 20261231.1').getByRole('button', { name: '查看内容' }).click();
+  await version(page, '自定义 20261231.1').getByRole('button', { name: '查看内容' }).click();
   await expect(dialog(page)).toContainText('你是联络员。');
   await expect(dialog(page)).not.toContainText('收信并转给合适的会话');
   await dialog(page).getByRole('button', { name: '用这个版本' }).click();
   await expect(dialog(page)).toHaveCount(0);
-  await told(page, '现在用的是本地 20261231.1。');
-  await inUse(page, '本地 20261231.1');
+  await told(page, '当前使用的是自定义 20261231.1。');
+  await inUse(page, '自定义 20261231.1');
 
   await version(page, '官方').getByRole('button', { name: '用这个版本' }).click();
-  await told(page, '现在用的是官方。你改的都在「历史版本」里。');
+  await told(page, '当前使用的是官方。你的修改都在「历史版本」里。');
   await expect(tags).toHaveText(['内置', '值守']);
   await expect(headTags).toHaveText(['内置', '值守']);
   await expect(history(page).getByRole('listitem')).toHaveCount(3);
@@ -81,25 +81,25 @@ test('an official update is told until it is answered, and shows what changed an
   const tags = row(page, '联络员').locator('.pf-tag');
   await expect(tags).toHaveText(['内置', '值守', '已修改', '有更新']);
   await row(page, '联络员').click();
-  await expect(update(page)).toContainText('官方有更新，你改的没有动。');
+  await expect(update(page)).toContainText('官方有更新，你的修改不受影响。');
   await shot(page, '电脑-官方有更新');
-  await button(page, '看改了什么').click();
-  await expect(dialog(page)).toContainText('以前的官方');
+  await button(page, '查看改动').click();
+  await expect(dialog(page)).toContainText('旧版官方');
   await expect(changed(page, 'add')).toHaveText(['＋- 没有合适的，留给用户。']);
   await expect(changed(page, 'remove')).toHaveCount(0);
   await expect(dialog(page)).toContainText('- 只有一个明显合适的，就转给它。');
   await expect(dialog(page)).not.toContainText('收到信，先看是不是只是告知：');
-  await expect(dialog(page)).toContainText('其余 5 行一样。');
+  await expect(dialog(page)).toContainText('其余 5 行相同。');
   await press(page, '和我的对照');
-  await expect(dialog(page)).toContainText('现在的官方');
+  await expect(dialog(page)).toContainText('新版官方');
   await expect(changed(page, 'add')).toHaveText([/^＋- 只有一个明显合适的，就转给它。先说转给了谁。$/]);
   await expect(changed(page, 'remove')).toHaveText([/^−- 只有一个明显合适的，就转给它。$/]);
   await press(page, '继续用我的');
-  await told(page, '继续用你的。官方下次再更新，还会提示。');
+  await told(page, '继续使用当前版本。官方下次更新时仍会提示。');
   await expect(dialog(page)).toHaveCount(0);
   await expect(update(page)).toHaveCount(0);
   await expect(tags).toHaveText(['内置', '值守', '已修改']);
-  await inUse(page, '本地 20261226.1');
+  await inUse(page, '自定义 20261226.1');
 });
 
 test('an official update is taken', async ({ page }) => {
@@ -109,7 +109,7 @@ test('an official update is taken', async ({ page }) => {
   await expect(update(page)).toHaveCount(0);
   await expect(row(page, '联络员').locator('.pf-tag')).toHaveText(['内置', '值守']);
   await inUse(page, '官方');
-  await expect(version(page, '本地 20261226.1')).toBeVisible();
+  await expect(version(page, '自定义 20261226.1')).toBeVisible();
 });
 
 test('an agent of one\'s own has versions too: compared with the one in use, ten on a page', async ({ page }) => {
@@ -119,21 +119,21 @@ test('an agent of one\'s own has versions too: compared with the one in use, ten
   await expect(version(page, '官方')).toHaveCount(0);
   await inUse(page, '20261224.11');
   await expect(version(page, '20261224.11').getByRole('button')).toHaveText(['查看内容']);
-  await expect(history(page)).toContainText('值守的会话下次换新时才用当前版本。');
+  await expect(history(page)).toContainText('值守会话在下次切换新会话时使用当前版本。');
   await history(page).getByRole('button', { name: '下一页' }).click();
   await version(page, '20261224.1').getByRole('button', { name: '与当前对比' }).click();
   await expect(dialog(page).getByRole('heading', { name: '20261224.1 与当前对比' })).toBeVisible();
   await expect(changed(page, 'remove')).toHaveText(['−写成 1 组。']);
   await expect(changed(page, 'add')).toHaveText(['＋写成 11 组。']);
   await press(page, '用这个版本');
-  await told(page, '现在用的是 20261224.1。');
+  await told(page, '当前使用的是 20261224.1。');
   await expect(row(page, '整理发布说明').locator('.pf-tag')).toHaveText(['值守']);
   await button(page, '编辑').click();
   await box(page, '名称').fill('写说明');
   await save(page);
   await told(page, '已保存。');
   await button(page, '删除').click();
-  await expect(dialog(page)).toContainText('历史版本和编辑它的聊天一起删掉。');
+  await expect(dialog(page)).toContainText('历史版本和编辑它的对话会一并删除。');
 });
 
 for (const [choice, after] of [['保存为新版本', '分三组写。'], ['重新编辑', '写成 1 组。']] as const) {
@@ -156,13 +156,13 @@ for (const [choice, after] of [['保存为新版本', '分三组写。'], ['重�
     await shot(page, '电脑-换过了');
     await notice(page).getByRole('button', { name: choice }).click();
     if (choice === '重新编辑') {
-      await expect(dialog(page)).toContainText('没保存的修改会删掉');
+      await expect(dialog(page)).toContainText('未保存的修改会删除');
       await press(page, '重新编辑');
       await expect(notice(page)).toHaveCount(0);
       await expect(box(page, '提示词')).toHaveValue(after);
       expect(sent.map(({ action }) => action).slice(-2)).toEqual(['draft-drop', 'draft']);
     } else {
-      await told(page, '已保存，现在用的是 20261231.1。');
+      await told(page, '已保存，当前使用的是 20261231.1。');
       await expect(detail(page).getByRole('region', { name: '提示词' })).toContainText(after);
       await expect(history(page).getByRole('listitem')).toHaveCount(3);
       expect(sent.at(-1)).toEqual({ action: 'draft-save', id: 'notes', anyway: true });
@@ -177,13 +177,13 @@ test('text the host never took is listed, and 编辑 goes on with it after anoth
   const allow = await refuseWrites(page);
   await box(page, '提示词').fill('没写进去的。');
   await editor(page).getByRole('button', { name: '返回列表' }).click();
-  await expect(page.locator('.desktop-toast')).toHaveText('「整理发布说明」没存上：主机没有回应。');
+  await expect(page.locator('.desktop-toast')).toHaveText('「整理发布说明」保存失败：主机没有回应。');
   const unsaved = list(page).getByRole('region', { name: '未保存' }).getByRole('group');
-  await expect(unsaved).toHaveText(['整理发布说明修改继续编辑丢弃']);
+  await expect(unsaved).toHaveText(['整理发布说明修改继续编辑放弃修改']);
   await allow();
   await version(page, '20261224.1').getByRole('button', { name: '用这个版本' }).click();
   await inUse(page, '20261224.1');
-  await expect(unsaved).toHaveText(['整理发布说明修改继续编辑丢弃']);
+  await expect(unsaved).toHaveText(['整理发布说明修改继续编辑放弃修改']);
 
   await button(page, '编辑').click();
   await expect(box(page, '提示词')).toHaveValue('没写进去的。');

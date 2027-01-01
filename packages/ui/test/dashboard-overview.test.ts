@@ -227,7 +227,7 @@ test('buildOverviewModel computes counts, deltas, unkept task slots, active orde
     before: {},
   };
   const waitingAsks: DashboardWaitingAsk[] = [
-    { id: 'a1', profile: 'team', project: '商城前端', wi: '商城前端#1', title: '先算哪个', at: NOW - 45 * MIN, render: () => null },
+    { id: 'a1', profile: 'team', project: '商城前端', wi: 'w1', title: '先算哪个', at: NOW - 45 * MIN, render: () => null },
   ];
   const waitingSessions: DashboardWaitingSession[] = [
     { id: 's-wait', title: '外包会话', harness: 'codex', at: NOW - 15 * MIN, project: 'out/会员小程序' },
@@ -287,6 +287,7 @@ test('buildOverviewModel computes counts, deltas, unkept task slots, active orde
   assert.equal(all.runs.length, 2);
   assert.equal(all.runsBefore, 5);
   assert.equal(all.waitingTotal, 2);
+  assert.deepEqual(all.waitingAsks.map(({ wi }) => wi), ['商城前端#1']);
   assert.equal(all.oldestWaitMs, 45 * MIN);
   assert.equal(all.doneSeries[1]!.values[0], null);
   assert.equal(all.doneSeries[1]!.values.at(-1), 2);

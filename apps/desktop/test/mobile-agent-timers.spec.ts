@@ -44,8 +44,8 @@ async function exerciseTimersOnPhone(page: Page) {
   await expect(detail(page).locator('.agents-timers > li').first()).toContainText('手机加的定时器');
   await fits(page);
 
-  await detail(page).locator('.agents-timers > li').first().getByRole('button', { name: '改', exact: true }).tap();
-  const editDialog = page.getByRole('dialog', { name: '修改定时器 · 代审' });
+  await detail(page).locator('.agents-timers > li').first().getByRole('button', { name: '编辑', exact: true }).tap();
+  const editDialog = page.getByRole('dialog', { name: '编辑定时器 · 代审' });
   await expect(editDialog).toBeVisible();
   await fits(page);
   await editDialog.getByRole('textbox', { name: '那时说的一句话' }).fill('手机改后的定时器');
@@ -54,16 +54,16 @@ async function exerciseTimersOnPhone(page: Page) {
   await expect(detail(page).locator('.agents-timers > li').first()).toContainText('手机改后的定时器');
   await fits(page);
 
-  await detail(page).locator('.agents-timers > li').first().getByRole('button', { name: '删', exact: true }).tap();
-  const delDialog = page.getByRole('dialog', { name: '删掉这条定时器？' });
+  await detail(page).locator('.agents-timers > li').first().getByRole('button', { name: '删除', exact: true }).tap();
+  const delDialog = page.getByRole('dialog', { name: '删除这条定时器？' });
   await expect(delDialog).toBeVisible();
   await fits(page);
   await sendBack(page, 'back-del');
   await expect(delDialog).toHaveCount(0);
   await expect(detail(page).locator('.agents-timers > li')).toHaveCount(1);
 
-  await detail(page).locator('.agents-timers > li').first().getByRole('button', { name: '删', exact: true }).tap();
-  await delDialog.getByRole('button', { name: '删掉', exact: true }).tap();
+  await detail(page).locator('.agents-timers > li').first().getByRole('button', { name: '删除', exact: true }).tap();
+  await delDialog.getByRole('button', { name: '删除', exact: true }).tap();
   await expect(detail(page).locator('.agents-timers > li')).toHaveCount(0);
   await fits(page);
 }

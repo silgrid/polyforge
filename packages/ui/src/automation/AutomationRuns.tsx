@@ -34,7 +34,7 @@ function RunRow({
   const text = value ? value.output : run.outputTail ?? '';
   const duration = run.durationMs !== undefined
     ? formatDuration(run.durationMs)
-    : run.status === 'running' ? '进行中' : '';
+    : run.status === 'running' ? '运行中' : '';
 
   return <details
     className="automation-disclosure-row"
@@ -57,7 +57,7 @@ function RunRow({
       </div>}
       {value?.truncated && <p className="automation-inline-note">输出较长，仅保留末尾部分。</p>}
       {text ? <pre className="automation-output-box">{text}</pre>
-        : !reading && !error && <p className="automation-inline-note">这次运行没有输出。</p>}
+        : !reading && !error && <p className="automation-inline-note">本次运行无输出。</p>}
     </div>
   </details>;
 }

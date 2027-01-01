@@ -133,7 +133,7 @@ test('a broken agent.json says why, is not saved, and leaves the saved agent and
   await act({ action: 'draft', id: own });
   for (const [text, problem] of [
     ['{"name": "开发",', /^agent\.json 不是有效的 JSON（.+）$/], ['[]', /^agent\.json 不是有效的 JSON（要写成一个对象）$/],
-    [`{"name": "${'字'.repeat(61)}"}`, /^名字须为一行文字，1 到 60 个字$/], ['{"name": "开发", "access": "root"}', /^没有这个权限档：root$/],
+    [`{"name": "${'字'.repeat(61)}"}`, /^名称须为一行文字，1 到 60 个字$/], ['{"name": "开发", "access": "root"}', /^没有这个权限档：root$/],
     ['{"name": "开发", "models": [{"harness": "antigravity", "effort": "high"}]}', /^models 写得不对$/], ['{"name": "开发", "public": "yes"}', /^公开状态无效$/],
     ['{"name": "开发", "handover": {"messages": 50}}', /^消息条数（handover\.messages）不对。请输入 100 到 100000 之间的整数，填 0 就不看这一条$/],
   ] as const) {
@@ -172,7 +172,7 @@ test('a broken base.json is the problem of its draft and of no other', async t =
 
 test('a draft without a name or a prompt stays a draft', async t => {
   const { act, read } = world(t), id = (await act({ action: 'draft' })).saved!;
-  await assert.rejects(act({ action: 'draft-save', id }), { httpStatus: 400, detail: '名字须为一行文字，1 到 60 个字。' });
+  await assert.rejects(act({ action: 'draft-save', id }), { httpStatus: 400, detail: '名称须为一行文字，1 到 60 个字。' });
   await act({ action: 'draft-change', id, change: { name: '代审' } });
   await assert.rejects(act({ action: 'draft-save', id }), { httpStatus: 400, detail: '提示词须有 1 到 20000 个字。' });
   await act({ action: 'draft-change', id, change: { name: '' } });
@@ -448,7 +448,7 @@ test('files handed over become a new draft; what is wrong is refused and nothing
   assert.deepEqual(service.agents.read().drafts, [{ id, name, note: '审 PR', prompt, access: 'look', fresh: true }]);
   assert.notEqual(service.agents.place({ prompt, agent }).id, id);
   for (const [input, message] of [
-    [{ prompt: ' ', agent }, /提示词须有 1 到 20000 个字/], [{ prompt, agent: '{}' }, /名字须为一行文字/],
+    [{ prompt: ' ', agent }, /提示词须有 1 到 20000 个字/], [{ prompt, agent: '{}' }, /名称须为一行文字/],
     [{ prompt, agent: '{"name": "代审", "access": "root"}' }, /没有这个权限档：root/], [{ prompt, agent: '代审' }, /不是有效的 JSON/],
   ] as const) assert.throws(() => service.agents.place(input), { httpStatus: 400, message });
   assert.equal(readdirSync(drafts).length, 2);

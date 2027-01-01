@@ -1380,8 +1380,8 @@ async function run() {
     await settingsPage(page).getByRole('tab', { name: '执行池', exact: true }).click();
     const machines = settingsPage(page).getByRole('table', { name: '机器', exact: true });
     const machineRow = id => machines.getByRole('row').filter({ has: page.getByRole('rowheader', { name: id, exact: true }) });
-    await check(machineRow(staleMachine).locator('td[data-label="心跳"]')).toHaveText(/^失联 /);
-    await check(machineRow(remoteMachine).locator('td[data-label="正在执行"]')).toHaveText('26 张');
+    await check(machineRow(staleMachine).locator('td[data-label="心跳"]')).toHaveText(/^离线 /);
+    await check(machineRow(remoteMachine).locator('td[data-label="运行中"]')).toHaveText('26 张');
     await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
     page.off('request', noteDashRead);

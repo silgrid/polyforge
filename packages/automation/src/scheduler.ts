@@ -236,7 +236,7 @@ export function createAutomationScheduler(options: {
       }
       if (runner.isLiveRunning(id)) {
         store.upsertRun(entry, {
-          id: `askip_${randomUUID()}`, startedAt: now, endedAt: now, durationMs: 0, status: 'skipped', reason: '上一次还没跑完',
+          id: `askip_${randomUUID()}`, startedAt: now, endedAt: now, durationMs: 0, status: 'skipped', reason: '上一次运行尚未结束',
         });
         continue;
       }
