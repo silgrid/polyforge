@@ -27,7 +27,7 @@ test('on a phone the conversation and the content are two tabs, and going back l
   await fits(page);
   await side(page, '智能体内容').click();
   await expect(message(page)).toHaveCount(0);
-  for (const title of ['名字', '一句说明', '提示词']) await expect(content(page).getByRole('heading', { name: title, exact: true })).toBeVisible();
+  for (const title of ['名称', '说明', '提示词']) await expect(content(page).getByRole('heading', { name: title, exact: true })).toBeVisible();
   await fits(page);
   await content(page).getByRole('switch', { name: /^公开给队友/ }).scrollIntoViewIfNeeded();
   await expect(content(page).getByRole('switch', { name: /^公开给队友/ })).toBeInViewport();
@@ -51,11 +51,11 @@ test('text that cannot be written keeps the phone on its tab @phone-390-only', a
   await list(page).getByRole('button', { name: '继续编辑' }).click();
   await side(page, '智能体内容').click();
   const allow = await refuseWrites(page);
-  await box(page, '名字').fill('审 PR');
+  await box(page, '名称').fill('审 PR');
   await side(page, '和 AI 聊').click();
   await expect(content(page).getByRole('alert')).toHaveText('没存上：主机没有回应。');
   await expect(side(page, '智能体内容')).toHaveAttribute('aria-selected', 'true');
-  await expect(box(page, '名字')).toHaveValue('审 PR');
+  await expect(box(page, '名称')).toHaveValue('审 PR');
   await allow();
   await side(page, '和 AI 聊').click();
   await expect(message(page)).toBeVisible();
@@ -109,8 +109,8 @@ test('the opening message fits @phone-390-only', async ({ page }) => {
   await open(page, { ...drafted, workspaces: spaces, agentDrafts: [{ ...drafted.agentDrafts[0], opening, openings }], agents: [opens] });
   await list(page).getByRole('button', { name: '继续编辑' }).click();
   await side(page, '智能体内容').click();
-  const place = async (name: string) => (await box(page, name).boundingBox())!, title = content(page).getByRole('heading', { name: '名字', exact: true });
-  const { width } = await place('名字');
+  const place = async (name: string) => (await box(page, name).boundingBox())!, title = content(page).getByRole('heading', { name: '名称', exact: true });
+  const { width } = await place('名称');
   for (const [at, name] of ['默认开场消息', 'polyforge 的开场消息', '网关 的开场消息'].entries()) {
     const label = (await content(page).locator('.agents-openings > div > span').nth(at).boundingBox())!, field = await place(name);
     expect(label.y + label.height).toBeLessThanOrEqual(field.y);

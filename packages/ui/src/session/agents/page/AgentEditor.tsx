@@ -71,11 +71,11 @@ export function AgentEditor({ draft, builtin, origin, currentVersion, fixed, wor
     onSave={save} onDrop={onDrop} onRestart={onRestart} onBack={onBack}>
     {problem ? <ErrorDetail className="desktop-form-error">{`设置读不出来：${problem}。让 AI 改好，或者放弃这份草稿。`}</ErrorDetail> : <>
       {builtin ? <section className="agents-fixed-name">
-        <h2>名字</h2>
+        <h2>名称</h2>
         <p>{draft.name}</p>
         <small>{fixed ? '全主机只有这一个联络员，不能改名。' : '内置的不能改名：别的智能体和技能按这个名字派它。'}</small>
-      </section> : line('name', '名字', 60)}
-      {line('note', '一句说明', 120)}
+      </section> : line('name', '名称', 60)}
+      {line('note', '说明', 120)}
       {!fixed && <section className="agents-openings"><h2>开场消息</h2>
         <p className="pf-inline-description">点「开始会话」就替你发出去，它马上开工。</p>
         <div><span>默认</span>

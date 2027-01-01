@@ -307,7 +307,7 @@ test('a custom skill is created, edited with overwrite or new version, and delet
   await main(page).getByRole('button', { name: '新建技能', exact: true }).click();
   await expect(editor(page).getByRole('heading', { name: '新建技能' })).toBeVisible();
   await expect(head(page, '保存')).toBeDisabled();
-  await content(page).getByRole('textbox', { name: '名字', exact: true }).fill('接口变更核对');
+  await content(page).getByRole('textbox', { name: '名称', exact: true }).fill('接口变更核对');
   await content(page).getByRole('textbox', { name: '调用名', exact: true }).fill('taken');
   await content(page).getByRole('textbox', { name: '什么时候用', exact: true }).fill('改动接口字段时用。');
   await text(page).fill('# 接口变更核对\n\n1. 核对增删字段。');

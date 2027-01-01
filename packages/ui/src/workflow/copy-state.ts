@@ -52,7 +52,8 @@ async function buildSaveChoice(
       throw caught;
     })
     : undefined;
-  const onlyTrial = Boolean(read && current.canOverwrite && sameNonTrial(read.files, local));
+  const hasLocalVersion = Boolean(current.began || (!current.builtin && !origin));
+  const onlyTrial = Boolean(read && hasLocalVersion && sameNonTrial(read.files, local));
   if (!formal || !read || onlyTrial) return 'direct';
   const hasBase = Boolean(current.builtin || origin);
   const next = laneVersionName(hasBase, current.nextVersion);
@@ -264,10 +265,29 @@ export function useWorkflowCopy({
     edit('LANE.md', formatLane(bag.headerDraft, laneBodyText(laneMd)));
   }
 
-  function reloadLatest() {
-    resetLoad();
+  function applyCopy(view: LaneCopyView) {
+    bag.copy = view;
+    bag.files = view.files;
+    bag.headerDraft = view.header;
+    setCopy(view);
+    setFiles(view.files);
+  }
+
+  async function reloadLatest() {
+    if (!client) return;
+    if (!bag.copy) {
+      setReloadTick(value => value + 1);
+      return;
+    }
     setError('');
-    setReloadTick(value => value + 1);
+    try {
+      const view = await client.readCopy(copyId);
+      if (!bag.alive) return;
+      resetLoad();
+      applyCopy(view);
+    } catch (caught) {
+      if (bag.alive) setError(errorText(caught));
+    }
   }
 
   function reload() {
@@ -282,9 +302,11 @@ export function useWorkflowCopy({
   async function overwriteConflict() {
     if (busy) return;
     clearTimer();
-    setConflict('');
+    setError('');
     await doFlush(true);
-    if (!bag.conflict) setError('');
+    if (!bag.alive || bag.pending.size) return;
+    setConflict('');
+    setError('');
   }
 
   async function written(before: string): Promise<boolean> {
@@ -303,25 +325,22 @@ export function useWorkflowCopy({
     if (hash) trial.start(hash, () => client.trialCopy(copyId));
   }
 
-  async function refreshCopy(): Promise<LaneCopyView | undefined> {
-    if (!client) return undefined;
-    const fresh = await client.readCopy(copyId);
-    bag.copy = fresh;
-    if (bag.alive) {
-      setCopy(fresh);
-      if (!bag.pending.size) {
-        bag.files = fresh.files;
-        setFiles(fresh.files);
-      }
-    }
-    return fresh;
-  }
-
   async function saveChoice(): Promise<DraftSaveDecision> {
     if (!client) return 'stop';
     setError('');
-    const current = await refreshCopy();
-    if (!current || current.moved) return 'stop';
+    const shownHash = bag.copy?.hash;
+    const current = await client.readCopy(copyId);
+    if (!bag.alive) return 'stop';
+    if (current.moved) {
+      applyCopy(current);
+      return 'stop';
+    }
+    if (shownHash && current.hash !== shownHash) {
+      setConflict(`workflow copy ${copyId} changed since it was read`);
+      return 'stop';
+    }
+    bag.copy = current;
+    setCopy(current);
     const untouched = Boolean(
       current.lastSavedName && current.hash === current.baseHash && !bag.pending.size && current.header !== null,
     );
@@ -336,14 +355,26 @@ export function useWorkflowCopy({
     if (!client || !bag.copy) return;
     setError('');
     parseLaneHeader(bag.files['LANE.md'] ?? '');
+    const beforeHash = bag.copy.hash;
+    const saveOptions = {
+      ...(options?.overwrite ? { overwrite: true } : {}),
+      ...(beforeHash ? { ifHash: beforeHash } : {}),
+    };
     try {
-      const read = await client.saveCopy(bag.copy.id, options?.overwrite ? { overwrite: true } : undefined);
+      const read = await client.saveCopy(bag.copy.id, saveOptions);
       if (bag.alive) onSaved?.(read);
     } catch (caught) {
       if (laneConflict(caught)) {
-        const fresh = await refreshCopy().catch(() => undefined);
+        const fresh = await client.readCopy(copyId).catch(() => undefined);
         if (!bag.alive) return;
-        if (fresh?.moved && !options?.anyway) return;
+        if (fresh?.moved && !options?.anyway) {
+          applyCopy(fresh);
+          return;
+        }
+        if (fresh && beforeHash && fresh.hash !== beforeHash) {
+          setConflict(errorText(caught));
+          return;
+        }
       }
       const message = failedText('保存失败', caught);
       if (pendingSave(caught)) throw new Error(`${message}。存在待完成保存，请先重存或处理冲突。`);
@@ -363,7 +394,7 @@ export function useWorkflowCopy({
       const reopened = await client.openCopy({ kind: 'edit', name: current.lastSavedName, source: current.lastSavedName });
       if (!bag.alive) return;
       if (reopened.id !== current.id && onRestart) onRestart(reopened.id);
-      else reloadLatest();
+      else await reloadLatest();
     } catch (caught) {
       if (bag.alive) onDiscarded?.(failedText('重新编辑失败', caught));
     }
@@ -386,7 +417,11 @@ export function useWorkflowCopy({
 
   const editing: DraftEditing = {
     unsaved: bag.pending.size > 0,
-    flush: () => (bag.busy ? Promise.resolve(false) : written('保存')),
+    flush: () => {
+      if (bag.conflict) return Promise.resolve(false);
+      if (!bag.pending.size) return Promise.resolve(true);
+      return bag.busy ? Promise.resolve(false) : written('保存');
+    },
     writesDone: async () => {
       clearTimer();
       bag.pending.clear();

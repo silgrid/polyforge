@@ -10,8 +10,8 @@ import { LANE_TRIAL_FILE, workedBySession } from '@polyforge/contract';
 import { at, errorText, failure, writeAsync } from '@polyforge/kernel';
 import { authoringErrors, formatLane, laneName, parseHeader, relativeFile, splitLane } from '../model/header.ts';
 import {
-  checkCopyId, copyDir, copyMetaExists, draftsRoot, isCopyId, listCopyMetas, newCopyId, parseCopyFiles, readCopyFilesRaw, readCopyMeta,
-  removeCopyDir, removeCopyMeta, requireCopyMeta, writeCopyMeta, writeCopyTree, type LaneCopyMeta,
+  assertCopyHash, checkCopyId, copyDir, copyMetaExists, draftsRoot, isCopyId, listCopyMetas, newCopyId, parseCopyFiles,
+  readCopyFilesRaw, readCopyMeta, removeCopyDir, removeCopyMeta, requireCopyMeta, writeCopyMeta, writeCopyTree, type LaneCopyMeta,
 } from './copies.ts';
 import { LaneError } from './errors.ts';
 import {
@@ -641,10 +641,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       assertIdle(id);
       const meta = await requireCopyMeta(custom, id);
       const files = await readCopyFilesRaw(custom, id);
-      const currentHash = contentHash(files);
-      if (input.ifHash !== undefined && input.ifHash !== currentHash) {
-        throw new LaneError('lane-conflict', `workflow copy ${id} changed since it was read`);
-      }
+      assertCopyHash(id, files, input.ifHash);
       files[input.path] = input.content;
       await writeAsync(join(copyDir(custom, id), input.path), Buffer.from(input.content), 0o644);
       return copyView(id, meta, files);
@@ -860,6 +857,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       assertIdle(id);
       const meta = await requireCopyMeta(custom, id);
       const raw = await readCopyFilesRaw(custom, id), md = raw['LANE.md'];
+      assertCopyHash(id, raw, options?.ifHash);
       if (typeof md !== 'string') throw new LaneError('lane-invalid', 'LANE.md is missing');
       let header: LaneHeader;
       try { header = parseHeader(md); }

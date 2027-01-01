@@ -46,7 +46,7 @@ test('the liaison is changed, saved and restarted, and says how far it is', asyn
   await talk(page).getByRole('button', { name: '编辑', exact: true }).click();
   await expect(content(page).getByRole('region', { name: '主机固定的一段' })).toBeVisible();
   await expect(content(page).getByRole('heading', { name: '开场消息' })).toHaveCount(0);
-  await expect(box(page, '名字')).toHaveCount(0);
+  await expect(box(page, '名称')).toHaveCount(0);
   await shot(page, '电脑-联络员-编辑');
   await box(page, '提示词').fill('提到价格表的信，一律先告诉我。');
   await saveAs(page, '新版本');

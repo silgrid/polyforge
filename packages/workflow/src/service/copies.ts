@@ -7,7 +7,7 @@ import { errorText, writeAsync } from '@polyforge/kernel';
 import { LaneError } from './errors.ts';
 import { parse } from 'yaml';
 import { authoringErrors, laneName, parseCopyHeader, relativeFile, splitLane } from '../model/header.ts';
-import { isRecord, readTreeFiles, validateLaneFiles } from './installed.ts';
+import { contentHash, isRecord, readTreeFiles, validateLaneFiles } from './installed.ts';
 
 export type LaneCopyMeta = { kind: LaneCopyKind; baseHash: string; lastSavedName?: string; began?: string; createdAt: string };
 export type LaneCopyMetaRow = { id: string; meta: LaneCopyMeta };
@@ -181,4 +181,10 @@ export async function writeCopyTree(root: string, id: string, files: LaneFiles, 
   if (paths.includes('LANE.md')) await writeAsync(join(dir, 'LANE.md'), Buffer.from(files['LANE.md']!), 0o644);
   await pruneCopyDir(dir, new Set(paths));
   await writeCopyMeta(root, id, meta);
+}
+
+export function assertCopyHash(id: string, files: LaneFiles, ifHash?: string) {
+  if (ifHash !== undefined && ifHash !== contentHash(files)) {
+    throw new LaneError('lane-conflict', `workflow copy ${id} changed since it was read`);
+  }
 }

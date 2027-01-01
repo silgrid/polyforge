@@ -723,3 +723,25 @@ test('version labels use the host timezone date instead of UTC', () => {
     else process.env.TZ = prev;
   }
 });
+
+test('saveCopy refuses a stale ifHash without writing the other window edit to the formal lane', async t => {
+  const { lanes } = await setup(t);
+  const copy = await lanes.openCopy({ kind: 'new', name: 'team-flow' });
+  for (const [path, content] of Object.entries(laneFiles('team-flow'))) {
+    await lanes.writeCopy(copy.id, { path, content });
+  }
+  await lanes.saveCopy(copy.id);
+
+  const edit = await lanes.openCopy({ kind: 'edit', name: 'team-flow' });
+  const winA = await lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'from window A\n' });
+  const winB = await lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'from window B\n', ifHash: winA.hash });
+
+  await assert.rejects(
+    lanes.saveCopy(edit.id, { overwrite: true, ifHash: winA.hash }),
+    isCode('lane-conflict'),
+  );
+  assert.equal((await lanes.read('team-flow')).files['steps/work.md'], laneFiles('team-flow')['steps/work.md']);
+
+  const saved = await lanes.saveCopy(edit.id, { overwrite: true, ifHash: winB.hash });
+  assert.equal(saved.files['steps/work.md'], 'from window B\n');
+});

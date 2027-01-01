@@ -44,8 +44,8 @@ test('a new agent opens beside a conversation the user starts, can be written by
   await expect(head(page, '保存')).toBeDisabled();
   await expect(box(page, '提示词')).toHaveAttribute('placeholder', /^在左边告诉 AI 你想让它做什么/);
   expect(said).toEqual([]);
-  await box(page, '名字').fill('检查接口');
-  await box(page, '一句说明').fill('看接口和文档对不对得上');
+  await box(page, '名称').fill('检查接口');
+  await box(page, '说明').fill('看接口和文档对不对得上');
   await expect(head(page, '保存')).toBeDisabled();
   await box(page, '提示词').fill('对照接口文档检查代码。');
   await expect(tag(page)).toHaveText('未保存');
@@ -76,7 +76,7 @@ test('the content follows as soon as one tool ends, is locked while the AI repli
   for (const name of ['保存', '丢弃']) await expect(head(page, name)).toBeDisabled();
   await fixture(page, 'agent-draft', { id: 'reviewer', draft: { name: '代审 PR', prompt: '审完回信。\n没有问题就直接说。', models: [{ harness: 'codex' }] } });
   await expect(box(page, '提示词')).toHaveValue('审完回信。\n没有问题就直接说。');
-  await expect(box(page, '名字')).toHaveValue('代审 PR');
+  await expect(box(page, '名称')).toHaveValue('代审 PR');
   await expect(content(page).getByRole('combobox', { name: 'Harness' }).locator('option:checked')).toHaveText('Codex');
   await locked(page);
   await finish(page);
@@ -157,7 +157,7 @@ test('what the AI wrote takes the place of text that was not written, and is not
   await finish(page);
   await allow();
   const sent = changes(page);
-  await box(page, '名字').click();
+  await box(page, '名称').click();
   await say(page, '好');
   expect(sent).toEqual([]);
   expect((await drafts(page))[0].prompt).toBe('AI 写的。');
@@ -167,21 +167,21 @@ test('the name and the line below it keep their titles, are written by Enter or 
   await open(page, drafted);
   await resume(page);
   const sent = changes(page);
-  for (const title of ['名字', '一句说明', '提示词']) await expect(content(page).getByRole('heading', { name: title, exact: true })).toBeVisible();
-  await box(page, '名字').fill('审 PR ');
-  await box(page, '名字').press('Enter');
+  for (const title of ['名称', '说明', '提示词']) await expect(content(page).getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await box(page, '名称').fill('审 PR ');
+  await box(page, '名称').press('Enter');
   await expect.poll(() => sent).toEqual([change({ name: '审 PR ' })]);
-  await box(page, '一句说明').fill('审完就回信');
+  await box(page, '说明').fill('审完就回信');
   const written = page.waitForResponse(response => response.request().postDataJSON()?.change?.note === '审完就回信');
   await box(page, '提示词').click();
   await (await written).finished();
   await expect.poll(() => sent).toEqual([change({ name: '审 PR ' }), change({ note: '审完就回信' })]);
-  await box(page, '名字').fill('不要了');
-  await box(page, '名字').press('Escape');
-  await expect(box(page, '名字')).toHaveValue('审 PR ');
-  await box(page, '名字').fill('');
+  await box(page, '名称').fill('不要了');
+  await box(page, '名称').press('Escape');
+  await expect(box(page, '名称')).toHaveValue('审 PR ');
+  await box(page, '名称').fill('');
   await expect(head(page, '保存')).toBeDisabled();
-  await box(page, '名字').press('Escape');
+  await box(page, '名称').press('Escape');
   await expect(head(page, '保存')).toBeEnabled();
   expect(sent).toHaveLength(2);
 });
@@ -245,12 +245,12 @@ test('text that was not written says so after leaving, is there on the way back,
   await open(page, drafted);
   await resume(page);
   const allow = await refuseWrites(page);
-  await box(page, '名字').fill('审 PR');
+  await box(page, '名称').fill('审 PR');
   await box(page, '提示词').fill('分三组写。');
   await head(page, '返回列表').click();
   await expect(page.locator('.desktop-toast')).toHaveText('「代审」没存上：主机没有回应。');
   await resume(page);
-  await expect(box(page, '名字')).toHaveValue('审 PR');
+  await expect(box(page, '名称')).toHaveValue('审 PR');
   await expect(box(page, '提示词')).toHaveValue('分三组写。');
   const asked: string[] = [];
   page.on('dialog', dialog => { asked.push(dialog.type()); void dialog.dismiss(); });
@@ -364,7 +364,7 @@ test('settings that cannot be read say why and cannot be saved, with the prompt 
   await expect(head(page, '保存')).toBeDisabled();
   await say(page, '改好它');
   await fixture(page, 'agent-draft', { id: 'reviewer', draft: { name: '代审', problem: null } });
-  await expect(box(page, '名字')).toHaveValue('代审');
+  await expect(box(page, '名称')).toHaveValue('代审');
   await finish(page);
   await expect(head(page, '保存')).toBeEnabled();
 });
@@ -373,7 +373,7 @@ test('without a Harness the conversation says why, and the content is still writ
   await open(page, { harnesses: {} });
   await main(page).getByRole('button', { name: '新建智能体' }).click();
   await expect(editor(page).getByRole('complementary').getByRole('alert')).toHaveText('没有可用的 Harness，请先在设置中安装');
-  await box(page, '名字').fill('检查接口');
+  await box(page, '名称').fill('检查接口');
   await box(page, '提示词').fill('对照接口文档检查代码。');
   await head(page, '保存').click();
   await expect(row(page, '检查接口')).toHaveAttribute('aria-pressed', 'true');
@@ -413,7 +413,7 @@ test('保存 waits for all that was typed, and nothing can be typed until the ho
   const writing = await hold(page, 'draft-change'), saving = await hold(page, 'draft-save');
   await box(page, '提示词').fill('先说结论。');
   await expect.poll(() => Boolean(writing.route)).toBe(true);
-  await box(page, '名字').fill('审 PR');
+  await box(page, '名称').fill('审 PR');
   await head(page, '保存').click();
   await expect(content(page)).toHaveAttribute('inert');
   expect(saving.route).toBeUndefined();
@@ -428,7 +428,7 @@ test('保存 waits for all that was typed, and nothing can be typed until the ho
 test('a space at the end of a name or a line stays while it is typed, however slow the host, and is not saved', async ({ page }) => {
   await open(page, drafted);
   await resume(page);
-  for (const [name, key] of [['名字', 'name'], ['一句说明', 'note']] as const) {
+  for (const [name, key] of [['名称', 'name'], ['说明', 'note']] as const) {
     const writing = await hold(page, 'draft-change');
     await box(page, '提示词').fill(`先写${name}。`);
     await expect.poll(() => Boolean(writing.route)).toBe(true);
@@ -474,7 +474,7 @@ test('保存 does not save when the text cannot be written, and the text stays, 
   await retry.route!.fallback();
   await (await failed).finished();
   await read.fallback();
-  await expect(box(page, '一句说明')).toHaveValue('AI 改的说明');
+  await expect(box(page, '说明')).toHaveValue('AI 改的说明');
   await expect(box(page, '提示词')).toHaveValue('写不进去的。');
 });
 
@@ -485,7 +485,7 @@ test('a name typed while the prompt is being written is written before the messa
   await box(page, '提示词').fill('先说结论。');
   await expect.poll(() => Boolean(writing.route)).toBe(true);
   const naming = await hold(page, 'draft-change');
-  await box(page, '名字').fill('审 PR');
+  await box(page, '名称').fill('审 PR');
   await message(page).fill('看看名字');
   await message(page).press('Enter');
   await writing.route!.fallback();
@@ -499,8 +499,8 @@ test('what could not be written says so after leaving, by the name the agent has
   await open(page);
   await main(page).getByRole('button', { name: '新建智能体' }).click();
   await expect(message(page)).toBeVisible();
-  await box(page, '名字').fill('检查接口');
-  await box(page, '名字').press('Enter');
+  await box(page, '名称').fill('检查接口');
+  await box(page, '名称').press('Enter');
   await expect.poll(async () => (await drafts(page))[0].name).toBe('检查接口');
   const setting = await hold(page, 'draft-change');
   await add(page, '选一个模型', content).click();
@@ -515,9 +515,9 @@ test('what could not be written says so after leaving, by the name the agent has
 test('Esc that ends the choice of a Chinese character leaves the name as typed', async ({ page }) => {
   await open(page, drafted);
   await resume(page);
-  await box(page, '名字').fill('审 PR');
-  await box(page, '名字').evaluate(input => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 229, bubbles: true })));
-  await expect(box(page, '名字')).toHaveValue('审 PR');
+  await box(page, '名称').fill('审 PR');
+  await box(page, '名称').evaluate(input => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 229, bubbles: true })));
+  await expect(box(page, '名称')).toHaveValue('审 PR');
 });
 
 const pick = async (page: Page, title: string, item: string) => (await openMenu(page, title)).filter({ hasText: item }).click();

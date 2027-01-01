@@ -12,8 +12,10 @@ export function WorkflowCopyBanner({ state, busy }: { state: WorkflowCopyState; 
     {state.conflict && <div className="wf-copy-conflict" role="alert">
       <p className="wf-error">冲突：{state.conflict}</p>
       <div className="agents-actions">
-        <Button size="small" onClick={state.reloadLatest}>载入最新</Button>
-        <Button size="small" kind="primary" disabled={busy} onClick={() => void state.overwriteConflict()}>覆盖</Button>
+        <Button size="small" onClick={() => void state.reloadLatest()}>载入最新</Button>
+        {state.editing.unsaved && (
+          <Button size="small" kind="primary" disabled={busy} onClick={() => void state.overwriteConflict()}>覆盖</Button>
+        )}
       </div>
     </div>}
     {state.error && <p className="wf-error" role="alert">{state.error}</p>}
@@ -37,7 +39,7 @@ export function WorkflowCopyContent({ state, origin, locked, onAskTrial, renderO
   if (loadError && !copy) {
     return <div role="alert" className="wf-detail-error">
       <ErrorDetail>{loadError}</ErrorDetail>
-      <Button size="small" onClick={reloadLatest}>重试读取</Button>
+      <Button size="small" onClick={() => void reloadLatest()}>重试读取</Button>
     </div>;
   }
   if (!copy) return null;

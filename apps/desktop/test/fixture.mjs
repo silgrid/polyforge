@@ -928,7 +928,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     }
     return out;
   }
-  function parseFixtureLaneHeader(md, fallbackName) {
+  function parseFixtureLaneHeader(md, fallbackName, fallbackHeader) {
     const match = /^---\n([\s\S]*?)\n---/.exec(md);
     const block = match ? match[1] : '';
     const line = key => {
@@ -937,11 +937,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       try { return JSON.parse(m[1]); } catch { return m[1].trim(); }
     };
     const steps = line('steps');
+    const summary = line('summary');
     return {
       format: 1,
       lane: line('lane') || fallbackName,
-      summary: line('summary') || '',
-      steps: Array.isArray(steps) ? steps : fixtureLaneSteps,
+      summary: summary !== undefined ? summary : (fallbackHeader?.summary ?? ''),
+      steps: Array.isArray(steps) ? steps : (fallbackHeader?.steps ?? fixtureLaneSteps),
     };
   }
   function syncAgentShared(id) {
@@ -1918,12 +1919,15 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (method === 'DELETE') { fixtureLaneCopy = null; return json(response, { ok: true }); }
         }
         if (/^\/api\/lanes\/copies\/wf_[0-9a-f]+\/save$/.test(pathname) && method === 'POST') {
+          if (input?.ifHash && fixtureLaneCopy && input.ifHash !== fixtureLaneCopy.hash) {
+            return json(response, { error: `workflow copy ${fixtureLaneCopy.id} changed since it was read`, code: 'lane-conflict' }, 409);
+          }
           const lane = fixtureLane(fixtureLaneCopy?.lastSavedName);
           const { files, hash } = fixtureLaneCopy ?? { files: fixtureLaneFilesOf(lane), hash: lane.hash };
           const nextNum = fixtureLaneVersions.filter(v => v.name === lane.name).length + 1;
           const nextLabel = /^\d+$/.test(lane.versionLabel) ? String(Number(lane.versionLabel) + 1) : `20261231.${nextNum}`;
           const label = input?.overwrite ? lane.versionLabel : nextLabel;
-          const header = parseFixtureLaneHeader(files['LANE.md'] ?? '', lane.name);
+          const header = parseFixtureLaneHeader(files['LANE.md'] ?? '', lane.name, lane.header);
           Object.assign(lane, { files, header, hash, versionLabel: label });
           if (!input?.overwrite) fixtureLaneVersions.push({ name: lane.name, label, hash, savedAt: new Date().toISOString(), files, header });
           fixtureLaneCopy = null;

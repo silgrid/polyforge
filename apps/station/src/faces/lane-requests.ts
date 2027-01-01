@@ -122,7 +122,13 @@ export async function laneAnswer(row: Operation, input: {
     case laneOps.discardCopy:
       await lanes.discardCopy(copyId);
       return { ok: true };
-    case laneOps.saveCopy: return await lanes.saveCopy(copyId, payload() as LaneSaveOptions);
+    case laneOps.saveCopy: {
+      const p = payload();
+      return await lanes.saveCopy(copyId, {
+        ...(p.overwrite ? { overwrite: true } : {}),
+        ...(p.ifHash !== undefined ? { ifHash: String(p.ifHash) } : {}),
+      });
+    }
     case laneOps.versions: return { versions: await lanes.versions(name(query.get('name'))) };
     case laneOps.versionContent: {
       const version = query.get('version');

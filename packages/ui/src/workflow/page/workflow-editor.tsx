@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LANE_AGENT_FILE, type LaneClient, type LaneRead, type LaneTrial, type Session, type ShareOrigin } from '@polyforge/contract';
-import { Button, ConfirmActionDialog, DraftEditor, useConfirmAction } from '@polyforge/ui/kit/components';
+import { Button, ConfirmActionDialog, DraftEditor, useConfirmAction, type DraftSessionWiring } from '@polyforge/ui/kit/components';
 import { useWorkflowCopy, WorkflowCopyBanner, WorkflowCopyContent } from '../index.ts';
 import { WorkflowAgent } from './workflow-agent.tsx';
 import type { OwnSettings } from './workflow-projects.tsx';
@@ -10,10 +10,7 @@ export type WorkflowEditorPlace = { copyId: string; title?: string; lastSavedNam
 export type WorkflowSessionRequest = { id: string };
 export type EnsureWorkflowSession = (request: WorkflowSessionRequest) => Promise<Session>;
 export type RegisterUnsaved = (part: { id: string; dirty: () => boolean }) => () => void;
-export type RenderWorkflowSession = (session: Session, copyId: string, wiring: {
-  onBusy: (busy: boolean) => void; onChanged?: () => void; onBeforeSend?: () => Promise<string | undefined>;
-  statusTick: number; reopen: () => Promise<void>;
-}) => ReactNode;
+export type RenderWorkflowSession = (session: Session, copyId: string, wiring: DraftSessionWiring) => ReactNode;
 
 export function WorkflowEditor({
   copyId, title, origin, registerUnsaved, ensureSession, renderSession, sessionShare, onSessionShare,
@@ -53,7 +50,12 @@ export function WorkflowEditor({
   const fresh = Boolean(state.copy && !state.copy.lastSavedName);
   const dropLabel = fresh ? '丢弃' : '放弃修改';
   const locked = discarding.busy || restarting.busy || Boolean(state.conflict) || !client;
-  const draft = { id: copyId, ...(fresh && { fresh: true as const }), ...(!state.dirty && { untouched: true as const }), ...(state.copy?.moved && { moved: true as const }) };
+  const draft = {
+    id: copyId,
+    ...(fresh && { fresh: true as const }),
+    ...(!state.dirty && { untouched: true as const }),
+    ...(state.copy?.moved && { moved: true as const }),
+  };
 
   return <>
     <DraftEditor draft={draft} builtin={Boolean(state.copy?.builtin)} origin={origin} kind="工作流"
@@ -64,13 +66,7 @@ export function WorkflowEditor({
       statusTick={statusTick} mobileTabs={false} onBusyChange={setSessionBusy} onSession={setSession}
       reload={state.reload} onSave={state.save} onDrop={() => discarding.ask(true)} onRestart={() => restarting.ask(true)} onBack={onBack}
       ensureSession={ensureSession ? id => ensureSession({ id }) : undefined}
-      renderSession={renderSession ? (row, wiring) => renderSession(row, copyId, {
-        onBusy: wiring.onBusy,
-        onChanged: wiring.onChanged,
-        onBeforeSend: wiring.onBeforeSend,
-        statusTick: wiring.statusTick ?? 0,
-        reopen: wiring.reopen,
-      }) : undefined}
+      renderSession={renderSession ? (row, wiring) => renderSession(row, copyId, wiring) : undefined}
       sessionShare={sessionShare} onSessionShare={onSessionShare}
       actions={<>{state.noSteps && <span id={saveNote} className="wf-muted">至少要有一个步骤</span>}
         <Button disabled={sessionBusy || locked || state.noSteps || state.invalidHeader || !state.copy}

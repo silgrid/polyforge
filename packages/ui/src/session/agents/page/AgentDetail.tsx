@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorText, hasNews, onlineMark } from '@polyforge/contract';
 import type { Agent, AgentChange, AgentTimers as AgentTimersState, Workspace } from '@polyforge/contract';
-import { libraryTags, shareAuthor } from '@polyforge/ui/kit/browser';
+import { libraryTags, readShareContent, shareAuthor } from '@polyforge/ui/kit/browser';
 import type { SharesState } from '@polyforge/ui/kit/browser';
 import { Button, ChoiceError, LibraryHead, OfficialUpdate, SafeSessionMarkdown, ShareUpdate, toast, useClosed, useVersions, VersionDialog, VersionHistory, versionName } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
@@ -126,6 +126,10 @@ export function AgentDetail({ agent, timers, icon, workspaces, sessions, picked,
       <AgentPlaces icon={icon} agent={agent} sessions={sessions.rows} workspaces={workspaces.filter(item => !item.disabled)}
         onPick={start => { setAnchor(undefined); onStart(start); }} />
     </MenuPopup>}
-    <VersionDialog subject={agent} versions={versions} parts={agentParts(workspaces)} shareNews={shareNews} shares={shares} onShareChanged={onReload} />
+    <VersionDialog subject={agent} versions={versions} parts={agentParts(workspaces)} shareNews={shareNews} shares={shares}
+      readShareCompare={(news, signal) => readShareContent({
+        kind: 'agent', hub: news.hub, user: news.user_id, item: news.item, as: id,
+      }, signal).then(reply => reply.compare)}
+      onShareChanged={onReload} />
   </section>;
 }

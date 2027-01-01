@@ -297,6 +297,9 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
         return send({ error: `工作流副本 ${copy.id} 待完成保存，请先重跑保存或删除`, code: 'lane-conflict' }, 409);
       }
       if (options.saveCopyError) return send({ error: options.saveCopyError, code: 'lane-conflict' }, 409);
+      if (body.ifHash !== undefined && body.ifHash !== copy.hash) {
+        return send({ error: `workflow copy ${copy.id} changed since it was read`, code: 'lane-conflict' }, 409);
+      }
       if (body.overwrite && (!copy.canOverwrite || isCopyMoved(copy))) {
         return send({ error: '当前不能覆盖，请存成新版本或重新编辑', code: 'lane-conflict' }, 409);
       }
@@ -437,7 +440,16 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     });
     for (const row of versionsMap.get(name) ?? []) row.current = row.label === versionKey;
   };
-  return { bodies, requests, lanes, copies, control, useElsewhere };
+  const editElsewhere = (copyId: string, path: string, content: string) => {
+    const copy = copies.get(copyId);
+    if (!copy) throw new Error(`missing copy ${copyId}`);
+    copy.files[path] = content;
+    const parsed = parseCopy(copy);
+    if (parsed.header) copy.headerHint = parsed.header;
+    copy.hash = hashFiles(copy.files);
+    copy.errors = parsed.errors;
+  };
+  return { bodies, requests, lanes, copies, control, useElsewhere, editElsewhere };
 }
 let vite: Awaited<ReturnType<typeof viteHarness>>;
 let url: string;
@@ -1643,7 +1655,7 @@ test('built-in workflow edit uses the save dropdown without diff dialog, support
   await menu.getByRole('menuitem', { name: /^覆盖/ }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(editor(page)).toHaveCount(0);
-  expect(bodies.filter(item => item.path.endsWith('/save')).at(-1)?.body).toEqual({ overwrite: true });
+  expect(bodies.filter(item => item.path.endsWith('/save')).at(-1)?.body).toEqual({ overwrite: true, ifHash: expect.any(String) });
   await expect(detailPane(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '已修改', '本地 20261231.1']);
 
   const history = detailPane(page).getByRole('region', { name: '历史版本' });
@@ -1719,16 +1731,84 @@ test('a version switched elsewhere supports 保存为新版本 and lane-conflict
 
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
   const menu = page.getByRole('menu', { name: '保存方式', exact: true });
+  const overwriteItem = menu.getByRole('menuitem', { name: /^覆盖/ });
+  await expect(overwriteItem).toBeVisible();
   host.useElsewhere('team-review', '20261219.1');
-  await menu.getByRole('menuitem', { name: /^覆盖/ }).click();
+  await overwriteItem.click();
   const movedNotice = editor(page).getByRole('region', { name: '当前使用的版本已更新' });
   await expect(movedNotice).toContainText('开始编辑后，当前使用的版本已更新。');
+  expect(host.bodies.filter(item => item.path.endsWith('/save')).map(item => item.body)).toEqual([
+    { overwrite: true, ifHash: expect.any(String) },
+  ]);
 
   await movedNotice.getByRole('button', { name: '保存为新版本' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(editor(page)).toHaveCount(0);
   await expect(detailPane(page)).toContainText('改过的检查');
-  expect(host.bodies.filter(item => item.path.endsWith('/save')).at(-1)?.body).toEqual({});
+  expect(host.bodies.filter(item => item.path.endsWith('/save')).at(-1)?.body).toEqual({ ifHash: expect.any(String) });
+});
+
+test('concurrent save rejects when another window edited the same copy after the save menu opened', async ({ page }) => {
+  const host = await fakeHost(page);
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const summary = editor(page).getByRole('textbox', { name: '工作流说明' });
+  const written = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().includes('/api/lanes/copies/'));
+  await summary.fill('甲窗口的修改');
+  await written;
+
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  const menu = page.getByRole('menu', { name: '保存方式', exact: true });
+  const overwriteItem = menu.getByRole('menuitem', { name: /^覆盖/ });
+  await expect(overwriteItem).toBeVisible();
+
+  const copyId = [...host.copies.keys()][0]!;
+  host.editElsewhere(copyId, 'LANE.md', '---\nformat: 1\nlane: "team-review"\nsummary: "乙窗口的修改"\n---\n正文内容');
+  await overwriteItem.click();
+
+  await expect(editor(page).getByText(/冲突：/)).toBeVisible();
+  await expect(editor(page).getByRole('button', { name: '载入最新' })).toBeVisible();
+  await expect(editor(page).getByRole('button', { name: '覆盖', exact: true })).toHaveCount(0);
+  expect(host.lanes.get('team-review')?.header.summary).toBe('检查');
+  expect(host.bodies.filter(item => item.path.endsWith('/save')).at(-1)?.body).toEqual({ overwrite: true, ifHash: expect.any(String) });
+
+  await editor(page).getByRole('button', { name: '载入最新' }).click();
+  await expect(editor(page).getByText(/冲突：/)).toHaveCount(0);
+  await expect(summary).toHaveValue('乙窗口的修改');
+});
+
+test('conflict reload and overwrite keep local state and errors visible when offline, then succeed on retry', async ({ page }) => {
+  await fakeHost(page, { writeConflictTimes: 2 });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const summary = editor(page).getByRole('textbox', { name: '工作流说明' });
+  await expect(summary).toHaveValue('检查');
+
+  await summary.fill('断网载入最新');
+  await expect(editor(page).getByText(/冲突：/)).toBeVisible();
+  const failRead = await outage(page, ({ pathname }) => /^\/api\/lanes\/copies\/wf_/.test(pathname));
+  await failRead.during(() => editor(page).getByRole('button', { name: '载入最新' }).click());
+  await expect(editor(page).locator('.wf-copy-conflict')).toBeVisible();
+  await expect(editor(page).locator('p.wf-error[role="alert"]')).toBeVisible();
+  await expect(summary).toHaveValue('断网载入最新');
+  failRead.restore();
+  await editor(page).getByRole('button', { name: '载入最新' }).click();
+  await expect(editor(page).locator('.wf-copy-conflict')).toHaveCount(0);
+  await expect(summary).toHaveValue('检查');
+
+  await summary.fill('断网覆盖');
+  await expect(editor(page).getByText(/冲突：/)).toBeVisible();
+  const failWrite = await outage(page, ({ pathname }) => /^\/api\/lanes\/copies\/wf_/.test(pathname));
+  await failWrite.during(() => editor(page).getByRole('button', { name: '覆盖', exact: true }).click());
+  await expect(editor(page).locator('.wf-copy-conflict')).toBeVisible();
+  await expect(editor(page).locator('p.wf-error[role="alert"]')).toBeVisible();
+  await expect(summary).toHaveValue('断网覆盖');
+  failWrite.restore();
+  await editor(page).getByRole('button', { name: '覆盖', exact: true }).click();
+  await expect(editor(page).locator('.wf-copy-conflict')).toHaveCount(0);
+  await expect(summary).toHaveValue('断网覆盖');
 });
 
 test('saving with no changes leaves the editor directly without menu or diff dialog', async ({ page }) => {
@@ -1745,6 +1825,19 @@ test('saving with no changes leaves the editor directly without menu or diff dia
 
 test('editing only trial.yaml on a local workflow skips the save dropdown', async ({ page }) => {
   await fakeHost(page, { teamTrial: 'normal: [build]\n' });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await editor(page).getByRole('button', { name: 'trial.yaml', exact: true }).click();
+  await editor(page).getByRole('textbox', { name: 'trial.yaml 内容' }).fill('normal: [build, review]\n');
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('menu', { name: '保存方式', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(editor(page)).toHaveCount(0);
+});
+
+test('editing only trial.yaml on a published local workflow skips the save dropdown', async ({ page }) => {
+  await fakeHost(page, { teamPublished: true, teamTrial: 'normal: [build]\n' });
   await page.goto(url);
   await list(page).getByRole('button', { name: /^team-review/ }).click();
   await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();

@@ -108,7 +108,7 @@ export type LaneCopySummary = {
   hash?: string;
   errors?: string[];
 };
-export type LaneSaveOptions = { overwrite?: boolean };
+export type LaneSaveOptions = { overwrite?: boolean; ifHash?: string };
 export type LaneOpenCopyInput = { kind: LaneCopyKind; name: string; source?: string; summary?: string };
 export type LaneVersionRecord = { label: string; hash: string; savedAt: string; shared?: ShareMark[] };
 export type LaneVersionView = LaneVersionRecord & { current?: boolean };

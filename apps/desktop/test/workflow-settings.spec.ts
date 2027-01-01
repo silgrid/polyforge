@@ -1,4 +1,4 @@
-// carries: packages/ui/src/workflow/**, packages/ui/src/kit/project-settings.ts, packages/ui/src/kit/settings/rows.css, packages/ui/src/models/model-chain.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/test/project-settings.ts, apps/desktop/test/fixture.mjs
+// carries: packages/ui/src/kit/library/*, packages/ui/src/workflow/**, packages/ui/src/kit/project-settings.ts, packages/ui/src/kit/settings/rows.css, packages/ui/src/models/model-chain.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/test/project-settings.ts, apps/desktop/test/fixture.mjs
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -98,10 +98,7 @@ test('the start agent is changed in the edit page: the preview tells it alone, s
 
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await page.getByRole('menu', { name: '保存方式', exact: true }).getByRole('menuitem', { name: /^新版本/ }).click();
-  const ask = page.getByRole('dialog', { name: '保存 team？' });
-  await expect(ask.getByRole('listitem')).toHaveText(['启动智能体的模型：pi:fixture/swift → pi:fixture/swift，再 pi:gateway-fixture/swift',
-    '启动智能体的权限：只看 → 全部放行（默认）', '启动智能体的提示词 第 1 行：先跑测试。 → 先跑测试，再开工 。']);
-  await ask.getByRole('button', { name: '确认保存', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await expect(detail(page).locator('.agents-detail-head')).toContainText('v2');
   await expect(startAgent(page)).toContainText('先跑测试，再开工');
@@ -112,7 +109,11 @@ test('the start agent is changed in the edit page: the preview tells it alone, s
   await expect(old.getByRole('region', { name: '启动智能体', exact: true })).toContainText('先跑测试。');
   await expect(old).not.toContainText('AGENT.md');
   await first.getByRole('button', { name: '与当前对比' }).click();
-  await expect(page.getByRole('region', { name: '与当前对比' })).toContainText('启动智能体的提示词 第 1 行');
+  await expect(page.getByRole('region', { name: '与当前对比' }).getByRole('listitem')).toHaveText([
+    '启动智能体的模型：pi:fixture/swift → pi:fixture/swift，再 pi:gateway-fixture/swift',
+    '启动智能体的权限：只看 → 全部放行（默认）',
+    '启动智能体的提示词 第 1 行：先跑测试。 → 先跑测试，再开工 。',
+  ]);
 });
 
 const editTeam = async (page: Page, agent: string) => {
@@ -169,7 +170,10 @@ test('a start agent told to use no model of its own keeps saying so when its pro
   await startAgent(page).getByRole('button', { name: '改回跟随主机', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await page.getByRole('menu', { name: '保存方式', exact: true }).getByRole('menuitem', { name: /^新版本/ }).click();
-  await expect(page.getByRole('dialog', { name: '保存 team？' }).getByRole('listitem').first()).toHaveText('启动智能体的模型：Pi 默认模型 → 跟随主机');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(detail(page).locator('.agents-detail-head')).toContainText('v2');
+  await page.getByRole('region', { name: '历史版本' }).locator('[data-version="1"]').getByRole('button', { name: '与当前对比' }).click();
+  await expect(page.getByRole('region', { name: '与当前对比' }).getByRole('listitem').first()).toHaveText('启动智能体的模型：Pi 默认模型 → 跟随主机');
 });
 
 test('a start agent that says nothing follows the host and is allowed all; a built-in workflow only shows it', async ({ page }) => {
@@ -938,4 +942,46 @@ test('a pending project save is still authoritative after switching workflows tw
   await expect(note(page)).toBeEditable();
   await expect(note(page)).toHaveValue('保存途中切换');
   await expect(saveNote(page)).toBeDisabled();
+});
+
+test('workflow editor session can steer and queue messages while replying when no copy write is pending', async ({ page, request }) => {
+  await openFlow(page, { lanes: teamLanes() }, 'team');
+  const sent: { id: string; text: string; as: string }[] = [];
+  page.on('request', req => {
+    const match = /\/api\/agent\/(workflow-[^/?]+)$/.exec(new URL(req.url()).pathname);
+    if (req.method() !== 'POST' || !match) return;
+    const body = req.postDataJSON() as { type?: string; message?: string; streamingBehavior?: string } | null;
+    if (body?.type === 'prompt' && body.message) {
+      sent.push({ id: match[1]!, text: body.message, as: body.streamingBehavior ?? 'prompt' });
+    }
+  });
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: '消息', exact: true });
+  const state = page.locator('.session-state');
+  await expect(composer).toBeVisible();
+
+  await composer.fill('先加一个检查步骤');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(state).toHaveText('运行中');
+
+  await composer.fill('顺便把说明写短');
+  await page.getByRole('button', { name: '引导', exact: true }).click();
+  await expect(composer).toHaveValue('');
+  await expect.poll(() => sent.filter(item => item.as === 'steer').map(item => item.text)).toEqual(['顺便把说明写短']);
+
+  await composer.fill('完了再补充试跑数据');
+  await page.getByRole('button', { name: '排队', exact: true }).click();
+  await expect(composer).toHaveValue('');
+  const queue = page.getByRole('region', { name: '待发送', exact: true });
+  await expect(queue.getByRole('listitem').filter({ hasText: '完了再补充试跑数据' })).toHaveAttribute('data-state', 'held');
+
+  const sessionId = sent[0]!.id;
+  expect((await request.post('/__fixture/release', { data: { id: sessionId } })).ok()).toBe(true);
+  await expect.poll(() => sent.map(item => [item.text, item.as])).toEqual([
+    ['先加一个检查步骤', 'prompt'],
+    ['顺便把说明写短', 'steer'],
+    ['完了再补充试跑数据', 'prompt'],
+  ]);
+  expect((await request.post('/__fixture/release', { data: { id: sessionId } })).ok()).toBe(true);
+  await expect(state).toHaveText('空闲');
 });

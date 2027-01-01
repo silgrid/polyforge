@@ -130,7 +130,7 @@ test('an agent of one\'s own has versions too: compared with the one in use, ten
   await told(page, '现在用的是 20261224.1。');
   await expect(row(page, '整理发布说明').locator('.pf-tag')).toHaveText(['值守']);
   await button(page, '编辑').click();
-  await box(page, '名字').fill('写说明');
+  await box(page, '名称').fill('写说明');
   await save(page);
   await told(page, '已保存。');
   await button(page, '删除').click();
@@ -211,7 +211,7 @@ test('a change still being written when 重新编辑 is confirmed does not reach
     if (route.request().postDataJSON()?.action !== 'draft-change') return route.fallback();
     held.push(route);
   });
-  await box(page, '一句说明').fill('不要的说明');
+  await box(page, '说明').fill('不要的说明');
   await notice(page).getByRole('button', { name: '重新编辑' }).click();
   await press(page, '重新编辑');
   await expect.poll(() => held.length).toBe(1);
@@ -219,7 +219,7 @@ test('a change still being written when 重新编辑 is confirmed does not reach
   await held[0]!.fallback();
   await expect(notice(page)).toHaveCount(0);
   await expect(box(page, '提示词')).toHaveValue('写成 1 组。');
-  await expect(box(page, '一句说明')).toHaveValue(notes.note);
+  await expect(box(page, '说明')).toHaveValue(notes.note);
   expect(sent.map(({ action }) => action)).toEqual(['draft-change', 'draft-drop', 'draft']);
 });
 

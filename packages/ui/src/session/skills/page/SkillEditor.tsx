@@ -44,13 +44,13 @@ export function SkillEditor({ skill, draft, change, reload, latestDraft, onSaved
     onSave={save} onDrop={onDrop} onRestart={onRestart} onBack={onBack}>
     {problem ? <ErrorDetail className="desktop-form-error">{`设置读不出来：${problem}。让 AI 改好，或者放弃这份草稿。`}</ErrorDetail>
       : builtin && skill ? <section className="agents-fixed-name">
-        <h2>名字和什么时候用</h2>
+        <h2>名称和什么时候用</h2>
         <p>{skill.name}（<code>{skill.id}</code>）</p>
         <p>{skill.when}</p>
         <small>这两项不能改，一直跟官方：AI 靠它们找到这个技能。</small>
       </section>
       : <>
-        <section><h2>名字</h2>{input('name', '名字', { placeholder: '比如：接口变更核对', maxLength: 60 })}</section>
+        <section><h2>名称</h2>{input('name', '名称', { placeholder: '比如：接口变更核对', maxLength: 60 })}</section>
         {fresh ? <section>
           <h2>调用名</h2>
           {input('slug', '调用名', { placeholder: '小写字母、数字、连字符，比如 api-check', maxLength: 64 })}

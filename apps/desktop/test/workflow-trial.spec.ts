@@ -1,4 +1,4 @@
-// carries: packages/ui/src/workflow/**, packages/contract/src/lane.ts
+// carries: packages/ui/src/kit/library/*, packages/ui/src/workflow/**, packages/contract/src/lane.ts
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';

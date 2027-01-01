@@ -7,7 +7,7 @@ import { dateMinute } from '../format.ts';
 import { Pager } from '../Pager.tsx';
 import { SafeSessionMarkdown } from '../SafeSessionMarkdown.tsx';
 import { NewsCompareDialog, ShareNewsNotice, useShareNewsActions, useShareVersionDialogs } from '../shares/ShareDialogs.tsx';
-import { publishableHubs, readShareContent, shareAuthor, shareHistoryNote } from '../shares/shares.ts';
+import { publishableHubs, shareAuthor, shareHistoryNote } from '../shares/shares.ts';
 import type { SharesState } from '../shares/shares.ts';
 import { Button, Dialog, ErrorDetail, toast, useAction } from '../ui/index.ts';
 import './library.css';
@@ -16,6 +16,7 @@ type Kind = { builtin: boolean; origin?: ShareOrigin };
 export type Versioned = Kind & { id: string; name: string; version?: string; fixed?: string; shared?: ShareMark[] };
 export type VersionAnswer = { action: 'use'; id: string; version?: string } | { action: 'keep'; id: string };
 export type VersionParts<Text> = { list: (text: Text) => { part: string; text: string }[]; title: (part: string) => ReactNode };
+export type ReadShareCompare = (news: ShareRow, signal: AbortSignal) => Promise<ShareTextCompare | undefined>;
 type Viewed = { as: 'text' | 'changes'; version?: string } | { as: 'news' } | { as: 'share-news' };
 type VersionsView<Text = unknown> = ReturnType<typeof useVersions<Text>>;
 
@@ -184,15 +185,17 @@ type DialogProps<Text> = {
   parts: VersionParts<Text>;
   shareNews?: ShareRow;
   shares?: SharesState;
+  readShareCompare?: ReadShareCompare;
   onShareChanged?: () => void;
 };
 
-export function VersionDialog<Text>({ subject, versions, parts, shareNews, shares, onShareChanged }: DialogProps<Text>) {
+export function VersionDialog<Text>({ subject, versions, parts, shareNews, shares, readShareCompare, onShareChanged }: DialogProps<Text>) {
   const { history, viewed } = versions;
   if (!viewed) return null;
   if (viewed.as === 'share-news') {
-    return shareNews && shares && subject.origin
-      ? <ShareNewsDialog subject={subject} news={shareNews} shares={shares} versions={versions} parts={parts} onChanged={onShareChanged} />
+    return shareNews && shares && subject.origin && readShareCompare
+      ? <ShareNewsDialog subject={subject} news={shareNews} shares={shares} versions={versions} parts={parts}
+          readShareCompare={readShareCompare} onChanged={onShareChanged} />
       : null;
   }
   if (!history) return null;
@@ -203,26 +206,21 @@ export function VersionDialog<Text>({ subject, versions, parts, shareNews, share
 
 type OpenDialogProps<Text> = { subject: Versioned; versions: VersionsView<Text>; parts: VersionParts<Text>; history: Versions<Text> };
 
-function ShareNewsDialog<Text>({ subject, news, shares, versions, parts, onChanged }: {
+function ShareNewsDialog<Text>({ subject, news, shares, versions, parts, readShareCompare, onChanged }: {
   subject: Versioned;
   news: ShareRow;
   shares: SharesState;
   versions: VersionsView<Text>;
   parts: VersionParts<Text>;
+  readShareCompare: ReadShareCompare;
   onChanged?: () => void;
 }) {
   const read = useCallback(
-    (signal: AbortSignal) => readShareContent({
-      kind: shares.kind as 'agent' | 'skill',
-      hub: news.hub,
-      user: news.user_id,
-      item: news.item,
-      as: subject.id,
-    }, signal),
-    [shares.kind, news.hub, news.user_id, news.item, news.hash, subject.id],
+    (signal: AbortSignal) => readShareCompare(news, signal),
+    [readShareCompare, news.hub, news.user_id, news.item, news.hash],
   );
   const { current, refresh } = useScopedRead(`${news.hash}:${subject.id}:${subject.version ?? ''}`, true, read, errorText);
-  const compare = current?.data?.compare as ShareTextCompare | undefined;
+  const compare = current?.data;
   const close = () => versions.view(undefined);
   const shareActions = useShareNewsActions(shares, subject.id, news, () => {
     onChanged?.();
