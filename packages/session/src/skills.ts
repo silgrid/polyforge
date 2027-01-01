@@ -27,6 +27,7 @@ const catalog: readonly CatalogEntry[] = [
   { id: 'lane-authoring', name: '写工作流', note: '新建、修改和试跑工作流' },
   { id: 'agent-authoring', name: '写智能体', note: '聊清楚要它做什么，写好提示词' },
   { id: 'skill-authoring', name: '写技能', note: '聊清楚什么时候用，写好技能正文' },
+  { id: 'automation-authoring', name: '写自动化', note: '聊清楚什么时候跑、怎么去重，写好脚本' },
   { id: 'project-onboarding', name: '接入项目', note: '给仓库配好每张工单要跑的检查' },
   { id: 'polyforge', name: '用 Polyforge', note: '教 AI 用 pf 命令',
     fixed: '不能改：它教 AI 用 pf 命令，要和主机的版本对得上，改了 AI 会跑错命令。' },

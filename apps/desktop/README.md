@@ -609,7 +609,7 @@ Mac 应用可以同时保存本机和多台远程主机。整个应用只有一�
 
 ## 技能
 
-左侧栏「能力」里的「技能」（`../../packages/ui/src/session/skills/page/SkillsPage.tsx`，polyforge#938、polyforge#940）列出主机自带的 8 个技能、从 AIHub 安装的技能和用户自建技能，与智能体页共用 `../../packages/ui/src/kit/library/`，分「已安装」（内置与 AIHub，可折叠，保存在 `skillsInstalledFolded`；「只读」排在内置末尾）和「自定义」两组，草稿区叫「未保存」，能按名字、调用名和说明搜索；页头「新建技能」可新建自建技能。读写都走 `/api/settings/skills`，历史版本读 `GET /api/settings/skills/{id}/versions`。
+左侧栏「能力」里的「技能」（`../../packages/ui/src/session/skills/page/SkillsPage.tsx`，polyforge#938、polyforge#940）列出主机自带的 9 个技能、从 AIHub 安装的技能和用户自建技能，与智能体页共用 `../../packages/ui/src/kit/library/`，分「已安装」（内置与 AIHub，可折叠，保存在 `skillsInstalledFolded`；「只读」排在内置末尾）和「自定义」两组，草稿区叫「未保存」，能按名字、调用名和说明搜索；页头「新建技能」可新建自建技能。读写都走 `/api/settings/skills`，历史版本读 `GET /api/settings/skills/{id}/versions`。
 
 - 详情（`SkillDetail.tsx`）有什么时候用、正文、历史版本；自建技能有「删除」按钮（确认后连同历史、聊天和指向本技能的链接一起删，用户自己换过的链接不动）。标「只读」的没有「编辑」和历史版本，写着主机给的原因（`fixed`）。
 - 主机给了 `places` 的，写明哪家用的是用户自己放的那份；给了 `unlinked` 的，写明哪一处还没用上当前版本、为什么（`SkillPlaces.tsx`）。

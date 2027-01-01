@@ -23,7 +23,7 @@ async function refuseWrites(page: Page) {
 test('the page lists installed and custom skills, supports folding and search, and marks read-only ones', async ({ page }) => {
   await open(page);
   await expect(main(page).getByRole('heading', { level: 1, name: '技能', exact: true })).toBeVisible();
-  await expect(names(page, '已安装')).toHaveText(['聊票', '回复格式', '写工作流', '写智能体', '写技能', '接入项目', '用 Polyforge', '反馈问题']);
+  await expect(names(page, '已安装')).toHaveText(['聊票', '回复格式', '写工作流', '写智能体', '写技能', '写自动化', '接入项目', '用 Polyforge', '反馈问题']);
   await expect(row(page, '聊票').locator('.pf-tag')).toHaveText(['内置']);
   await expect(row(page, '用 Polyforge').locator('.pf-tag')).toHaveText(['内置', '只读']);
   await expect(row(page, '反馈问题').locator('.pf-tag')).toHaveText(['内置', '只读']);
@@ -38,7 +38,7 @@ test('the page lists installed and custom skills, supports folding and search, a
   const fold = group(page, '已安装').getByRole('button', { name: /^已安装/ });
   await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
-  await expect(fold).toContainText('8');
+  await expect(fold).toContainText('9');
   await expect(names(page, '已安装')).toHaveCount(0);
   await expect(detail(page).locator('.agents-who h1')).toHaveText('聊票');
 

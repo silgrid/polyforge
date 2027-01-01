@@ -10,6 +10,7 @@ const webAsset = /\.(?:avif|css|gif|ico|jpe?g|js|json|mjs|otf|png|svg|ttf|wasm|w
 const artifactSkills = Object.freeze([
   'polyforge', 'output-format', 'lane-authoring', 'ticket-talk',
   'polyforge-feedback', 'project-onboarding', 'agent-authoring', 'skill-authoring',
+  'automation-authoring',
 ]);
 export const PF_WRAPPER = '#!/bin/sh\n'
   + 'case $0 in /*/bin/pf) ;; *) echo "pf: run by an absolute path ending in /bin/pf, not $0" >&2; exit 70 ;; esac\n'

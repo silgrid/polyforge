@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import {
   AUTOMATION_RUN_ENV,
   automationAuthoringId,
@@ -12,6 +13,7 @@ import {
   type AutomationSchedule,
 } from '@polyforge/contract';
 import { createDraftChats, SessionStore } from '@polyforge/session/host';
+import { AUTOMATION_DRAFT_RULES } from '../src/drafts.ts';
 import { createEventStore } from '../src/events.ts';
 import { createAutomations, type AutomationNotice } from '../src/service.ts';
 import { makeFakePf, waitFor } from './helpers.ts';
@@ -740,4 +742,72 @@ test('failed archiveChat during saveExisting does not send or mark pending trial
   await assert.rejects(svc.change(owner, { action: 'draft-save', id: 'order-check', existing: 'send' }), /archive failed/);
   assert.equal(events.list().length, 0);
   assert.equal(events.isSeen('ops.test', 'ord-1'), false);
+});
+
+test('the automation editing session prompt delegates to automation-authoring and keeps only host draft facts', async t => {
+  for (const expected of [
+    /main\.ts/,
+    /automation\.json/,
+    /按 automation-authoring 技能做/,
+    /每次动手前先重新读/,
+    /不要自己运行脚本，请用户在页面上点「试跑」/,
+    /保存只由用户在页面上点「保存」/,
+  ]) {
+    assert.match(AUTOMATION_DRAFT_RULES, expected);
+  }
+  const w = await setupWorld(t);
+  const opened = (await w.act({ action: 'draft' })).saved!;
+  const chat = await w.service.ensure(owner, opened);
+  const session = w.store.sessions.get(chat.sessionId);
+  assert.equal(session?.agent?.id, automationAuthoringId);
+  assert.equal(session?.agent?.prompt, AUTOMATION_DRAFT_RULES);
+});
+
+test('the automation authoring skill examples save as valid drafts and execute cleanly in trial mode', async t => {
+  const skillPath = fileURLToPath(new URL('../../../skills/automation-authoring/SKILL.md', import.meta.url));
+  const skill = readFileSync(skillPath, 'utf8');
+  const jsonBlocks = [...skill.matchAll(/```json\n([\s\S]*?)```/g)].map(match => JSON.parse(match[1]!));
+  const tsBlocks = [...skill.matchAll(/```ts\n([\s\S]*?)```/g)].map(match => match[1]!);
+  assert.equal(jsonBlocks.length, 2);
+  assert.equal(tsBlocks.length, 2);
+
+  const w = await setupWorld(t);
+  writeFileSync(join(w.binDir, 'gh'), `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args[0] === 'search' && args[1] === 'prs') {
+  console.log(JSON.stringify([
+    {
+      number: 42,
+      title: 'Fix login redirect',
+      url: 'https://github.com/acme/web/pull/42',
+      repository: { nameWithOwner: 'acme/web' },
+      author: { login: 'alice' },
+    },
+  ]));
+  process.exit(0);
+}
+process.exit(1);
+`, { mode: 0o755 });
+  await w.boot();
+
+  for (let i = 0; i < 2; i++) {
+    const meta = jsonBlocks[i] as Record<string, unknown>;
+    const script = tsBlocks[i]!;
+    const draftId = (await w.act({ action: 'draft' })).saved!;
+    await w.act({ action: 'draft-change', id: draftId, ...meta, script } as AutomationChange);
+    const saved = (await w.act({ action: 'draft-save', id: draftId })).saved!;
+    assert.equal(saved, meta.slug);
+    await w.act({ action: 'trial', id: saved });
+    await waitFor(() => w.service.detail(saved).automation?.trial?.status !== 'running');
+    const trial = w.service.detail(saved).automation!.trial!;
+    assert.equal(trial.status, 'ok', `example ${saved} failed: ${trial.reason ?? ''} ${trial.outputTail ?? ''}`);
+    if (i === 0) {
+      assert.equal(trial.events.length, 0);
+    } else {
+      assert.equal(trial.events.length, 1);
+      assert.equal(trial.events[0]!.topic, (meta.topics as string[])[0]);
+      assert.equal(trial.events[0]!.id, 'https://github.com/acme/web/pull/42');
+      assert.equal(trial.events[0]!.title, 'acme/web#42 Fix login redirect');
+    }
+  }
 });

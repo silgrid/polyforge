@@ -6,6 +6,7 @@ import { isWithin } from './pi-extensions/common.ts';
 export const bundledSkills = [
   'skills/polyforge', 'skills/output-format', 'skills/lane-authoring', 'skills/ticket-talk',
   'skills/polyforge-feedback', 'skills/project-onboarding', 'skills/agent-authoring', 'skills/skill-authoring',
+  'skills/automation-authoring',
 ];
 
 export type SkillLink = {

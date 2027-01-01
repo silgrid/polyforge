@@ -400,10 +400,10 @@ session opened with it.
 ## Skills: the 「技能」 page
 
 A skill tells the AI how to do one kind of work, such as talking a ticket through or writing a reply.
-Claude Code, Pi, Codex and Antigravity share the eight that come with the host as well as any you create yourself.
+Claude Code, Pi, Codex and Antigravity share the nine that come with the host as well as any you create yourself.
 「技能」, under 「能力」 in the sidebar, shows them all.
 
-- **Change or create one.** 聊票, 回复格式, 写工作流, 写智能体, 写技能 and 接入项目 have 「编辑」, and 「新建技能」 creates a skill of
+- **Change or create one.** 聊票, 回复格式, 写工作流, 写智能体, 写技能, 写自动化 and 接入项目 have 「编辑」, and 「新建技能」 creates a skill of
   your own with a display name, a fixed call name (lowercase letters, digits and hyphens), 「什么时候用」 and the body. As with
   an agent, you talk to the AI on the left and see the text on the right, or write there yourself; on a phone they are two tabs.
   Nothing counts until you press 「保存」. What you leave is under 「未保存」 at the top of the page. The conversation can go on

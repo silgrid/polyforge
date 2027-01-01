@@ -41,7 +41,7 @@ When filing a second ticket in the same area, 同一区域（同一组文件或�
 ## Install surface
 
 This skill ships in the host Bundle (`station/skills/polyforge`, beside the
-output-format, lane-authoring, ticket-talk, polyforge-feedback, project-onboarding, agent-authoring and skill-authoring skills), and the station links it into the host's harnesses —
+output-format, lane-authoring, ticket-talk, polyforge-feedback, project-onboarding, agent-authoring, skill-authoring and automation-authoring skills), and the station links it into the host's harnesses —
 Claude Code's `~/.claude/skills/polyforge`, pi's
 `~/.pi/agent/skills/polyforge` and `~/.agents/skills/polyforge` of Antigravity and Codex —
 zero copying. Antigravity supports interactive sessions, Steps and the butler;
@@ -121,6 +121,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | onboard this project / set up its checks / why does every ticket run all the checks / 接入这个项目 / 给这个仓库配检查 / 为什么每张票都跑全部检查 | `skills/project-onboarding/SKILL.md` | session |
 | create an agent / turn this into an agent / edit my agent / 帮我建个智能体 / 把刚才这套做法存成智能体 / 改一下我的智能体 | `skills/agent-authoring/SKILL.md` | session |
 | create a skill / write a skill / turn this into a skill / edit my skill / 帮我建个技能 / 写一个技能 / 把刚才这套做法存成技能 / 改一下这个技能 | `skills/skill-authoring/SKILL.md` | session |
+| create an automation / write an automation / edit my automation / 帮我写个自动化 / 建一个自动化任务 / 有新 PR 时自动叫智能体 / 改一下这个自动化脚本 | `skills/automation-authoring/SKILL.md` | session |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/workflow.md` (`pf workflow validate`) | CLI |
 | try a workflow out / dry-run a workflow / 试跑工作流 / 这条工作流走得通吗 | `verbs/workflow.md` (`pf workflow trial`) | CLI |
