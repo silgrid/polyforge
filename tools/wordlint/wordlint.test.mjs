@@ -88,6 +88,18 @@ test('honors file and directory exemptions and requires a reason for every exemp
   const badRes = badExempt.run();
   assert.notEqual(badRes.status, 0);
   assert.match(badRes.stderr, /reason/i);
+
+  const scoped = repo(t, {
+    'packages/ui/src/workitem/notes.tsx': 'export const ok = "待确认";\nexport const bad = "在跑";\n',
+    'packages/ui/src/session/status.tsx': 'export const bad = "待确认";\n',
+  }, {
+    exempt: 'packages/ui/src/workitem/notes.tsx\t待确认\t运行记录类别\n',
+  });
+  const scopedRes = scoped.run();
+  assert.equal(scopedRes.status, 1);
+  assert.doesNotMatch(scopedRes.stderr, /notes\.tsx:1/);
+  assert.match(scopedRes.stderr, /notes\.tsx:2\t在跑\t运行中/);
+  assert.match(scopedRes.stderr, /status\.tsx:1\t待确认\t待答复/);
 });
 
 test('real config files are well-formed and every exempt path exists in the repository', () => {
@@ -106,8 +118,9 @@ test('real config files are well-formed and every exempt path exists in the repo
     .split('\n').filter(line => line && !line.startsWith('#'));
   for (const line of exempt) {
     const parts = line.split('\t');
-    assert.equal(parts.length, 2, `bad exempt row: ${line}`);
-    assert.ok(parts[0].trim() && parts[1].trim(), `empty exempt row: ${line}`);
+    assert.ok(parts.length === 2 || parts.length === 3, `bad exempt row: ${line}`);
+    assert.ok(parts.every(part => part.trim().length > 0), `empty exempt row: ${line}`);
+    if (parts.length === 3) assert.ok(seen.has(parts[1]), `exempt word missing from ui-words.tsv: ${parts[1]}`);
     const target = parts[0].endsWith('/') ? parts[0].slice(0, -1) : parts[0];
     assert.ok(existsSync(target), `exempt path missing: ${parts[0]}`);
   }

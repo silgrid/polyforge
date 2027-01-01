@@ -1,5 +1,5 @@
 # Exemptions for tools/wordlint/wordlint.mjs.
-# Format: <path-or-dir-prefix><TAB><reason>
+# Format: <path-or-dir-prefix><TAB>[<word><TAB>]<reason>
 packages/ui/src/kit/aihub-label.ts	aihubName 与 cellName 供整句使用，保留「内置 AIHub」
 packages/ui/src/session/Composer.tsx	「排队」是 Pi 发送方式按钮（与「引导」并列），非状态词
 packages/ui/src/session/pending-send.ts	「排队」是 Pi 发送方式按钮（与「引导」并列），非状态词
@@ -9,3 +9,4 @@ packages/ui/src/session/ticket-input.ts	匹配已写入会话历史的轮次与�
 packages/ui/src/session/notice-card.ts	匹配已写入会话历史的上下文压缩原文
 packages/contract/src/task-result.ts	匹配已写入会话历史的任务结果前缀原文
 packages/ui/src/execution/PrepReady.tsx	匹配已写入工单评论的等待确认原文
+packages/ui/src/workitem/WorkDetails.tsx	待确认	运行记录类别（NoteKind.question），非会话状态词

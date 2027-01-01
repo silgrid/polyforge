@@ -453,7 +453,7 @@ test('a ready ticket says what keeps it from starting, on its card, in the list 
   assert.deepEqual(await shown(), { ...same, wi_l1: ['ready', '等 polyforge#9 完成'], wi_l3: ['ready', undefined], wi_l4: ['ready', undefined],
     wi_l5: ['ready', '等 polyforge#8 做完：都改 core'], wi_l7: ['ready', '前置工单 polyforge#9 已失败'] });
   for (const [queues, reason] of [[undefined, '正在读就绪队列'], [[{ project }], '正在读就绪队列'], [[{ project, closed: '项目设置不合法' }], '项目设置不合法'],
-    [[], '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑']] as const) {
+    [[], '此主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能执行']] as const) {
     facts = { ...emptyLocalCardFacts(), ...(queues && { queues: [...queues] }) };
     assert.deepEqual((await shown()).wi_l3, ['ready', reason]);
   }
@@ -1644,7 +1644,7 @@ test('a refused submit says whether the ticket was ready by then; an answer that
   const door = { json: { ...waiting, status: 'ready' } };
   const cases: [name: string, replies: Record<string, unknown>, stage: string | undefined, error: RegExp][] = [
     ['no acceptance', { 'file show': { json: { ...waiting, content: '## 分析\n\nx\n' } } }, 'before_ready', /^工单里没有验收，先在会话里补上$/],
-    ['not reviewed', { 'file show': { json: { ...waiting, status: 'draft' } } }, 'before_ready', /^这张工单的方案还没审过，先在会话里审查一次再开跑$/],
+    ['not reviewed', { 'file show': { json: { ...waiting, status: 'draft' } } }, 'before_ready', /^这张工单的方案还没审过，先在会话里审查一次再执行$/],
     ['no permission', { 'file show': { json: waiting }, door: onExit('AUTH-403', 'requires its reporter') }, 'before_ready', /^只有工单的报告人、项目维护者或管理员能确认这张工单，请他们来点$/],
     ['edited meanwhile', { 'file show': { json: waiting }, door: onExit('CORE-409', 'changed since it was read', 'CONTENT_STALE') }, 'before_ready', /^这张工单刚被别人改过，刷新后看一眼再试$/],
     ['a canceled predecessor', { 'file show': { json: waiting }, door: { json: waiting }, dependencies: { json: { blocked_by: [{ slug: 'polyforge#9', status: 'canceled', kind: 'blocks' }] } } },
@@ -1656,7 +1656,7 @@ test('a refused submit says whether the ticket was ready by then; an answer that
     ['another workspace\'s project', { 'file show': { json: { ...waiting, project: 'other', slug: 'other#286' } } }, 'before_ready', /不属于此工作空间/],
     ['the AIHub is unreachable', { 'file show': onExit('CORE-503', 'unavailable') }, 'before_ready', /无法读取工单/],
     ['a move whose outcome is unknown', { 'file show': { json: waiting }, door: onExit('CORE-503', 'unavailable') }, undefined, /unavailable/],
-    ['an unfinished predecessor', { 'file show': { json: { ...waiting, waiting_for: [{ slug: 'polyforge#7', status: 'running' }] } }, door, claim: onExit('CORE-409', 'work item has unfinished blockers', 'DEPENDENCY_BLOCKED') }, 'after_ready', /^前置工单 polyforge#7 还没完成，等它做完再开跑$/],
+    ['an unfinished predecessor', { 'file show': { json: { ...waiting, waiting_for: [{ slug: 'polyforge#7', status: 'running' }] } }, door, claim: onExit('CORE-409', 'work item has unfinished blockers', 'DEPENDENCY_BLOCKED') }, 'after_ready', /^前置工单 polyforge#7 还没完成，等它做完再执行$/],
     ['the engine is down', { 'file show': { json: waiting }, door, claim: onExit('DAEMON-503', 'engine is starting') }, 'after_ready', /engine is starting/],
   ];
   for (const [name, replies, stage, error] of cases) {

@@ -141,7 +141,23 @@ test('an abnormally ended step splits manual stop from unexpected interruption u
     ['10:00:00', start('s1', 'build')],
     ['10:01:00', { kind: 'step.overtime', session: 's1' }],
   ], '10:02:00');
-  assert.equal(overtime.steps[0]!.state, 'interrupted');
+  assert.equal(overtime.steps[0]!.state, 'failed');
+  const scriptSteps: LaneStep[] = [{ id: 'verify', run: 'tool:script' }];
+  const scriptErr = viewOf([
+    ['10:00:00', { kind: 'tool.started', tool: 'script', step: 'verify' }],
+    ['10:01:00', { kind: 'tool.done', tool: 'script', cause: 'script_error' }],
+  ], '10:02:00', { steps: scriptSteps });
+  assert.equal(scriptErr.steps[0]!.state, 'failed');
+  const noResult = viewOf([
+    ['10:00:00', { kind: 'tool.started', tool: 'script', step: 'verify' }],
+    ['10:01:00', { kind: 'tool.done', tool: 'script', cause: 'no_result' }],
+  ], '10:02:00', { steps: scriptSteps });
+  assert.equal(noResult.steps[0]!.state, 'failed');
+  const aborted = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', { kind: 'step.ended', session: 's1', cause: 'aborted' }],
+  ], '10:02:00');
+  assert.equal(aborted.steps[0]!.state, 'interrupted');
   const resumed = viewOf([
     ['10:00:00', start('s1', 'build')],
     ['10:01:00', { kind: 'step.ended', session: 's1', cause: 'station_restart' }],

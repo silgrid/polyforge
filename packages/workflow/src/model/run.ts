@@ -92,7 +92,7 @@ export const scriptEnd = (change: LedgerEntry['change'] | undefined) =>
 
 export type StepEndOutcome = 'done' | 'failed' | 'stopped' | 'interrupted' | 'timeout';
 
-const interruptedCauses = new Set(['aborted', 'host_closing', 'station_restart', 'script_error', 'no_result']);
+const interruptedCauses = new Set(['aborted', 'host_closing', 'station_restart']);
 
 export function stepEndOutcome(change: StepEnded | ToolDone): StepEndOutcome {
   if (change.kind === 'step.overtime') return 'timeout';

@@ -19,7 +19,7 @@ test('the running task cards and flyout use the titles projected by the host', a
   const toggle = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true });
   await expect(toggle).toBeEnabled();
   if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-  const pane = page.getByRole('complementary', { name: '在跑的工作流', exact: true });
+  const pane = page.getByRole('complementary', { name: '运行中的工作流', exact: true });
   for (const { id, goal } of tasks) {
     await expect(pane.getByRole('button', { name: new RegExp(`^任务 ${id}`) })).toContainText(goal);
   }

@@ -1415,7 +1415,7 @@ test('前置票失败的票转就绪后又被退回：说明又回到等你确�
   await waiting(page).getByRole('button', { name: '确认并执行' }).click();
   await expect(waiting(page)).toContainText('启动失败，工单已退回等你确认。原因见下。');
   await expect(waiting(page).locator('.work-prep-ready-original')).toHaveText('polyforge#291 was not submitted');
-  await expect(waiting(page)).not.toContainText('已经就绪');
+  await expect(waiting(page)).not.toContainText('已就绪');
   await expect(waiting(page).getByRole('button', { name: '确认并执行' })).toBeEnabled();
 });
 

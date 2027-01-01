@@ -4,6 +4,7 @@ import { LANE_AGENT_FILE, type LaneClient, type LaneRead, type LaneTrial, type S
 import { Button, ConfirmActionDialog, DraftEditor, useConfirmAction, type DraftSessionWiring } from '@polyforge/ui/kit/components';
 import { useWorkflowCopy, WorkflowCopyBanner, WorkflowCopyContent } from '../index.ts';
 import { WorkflowAgent } from './workflow-agent.tsx';
+import { copyDiscardInfo } from './workflow-list.tsx';
 import type { OwnSettings } from './workflow-projects.tsx';
 
 export type WorkflowEditorPlace = { copyId: string; title?: string; lastSavedName?: string };
@@ -48,7 +49,8 @@ export function WorkflowEditor({
   });
 
   const fresh = Boolean(state.copy && !state.copy.lastSavedName);
-  const dropLabel = fresh ? '删除草稿' : '放弃修改';
+  const discard = state.copy ? copyDiscardInfo(state.copy) : { label: '放弃修改', point: '放弃后将恢复为已保存的内容，编辑会话保留。' };
+  const dropLabel = discard.label;
   const locked = discarding.busy || restarting.busy || Boolean(state.conflict) || !client;
   const draft = {
     id: copyId,
@@ -85,8 +87,8 @@ export function WorkflowEditor({
         )} />
         : <p className="wf-muted" role="status">副本编辑器不可用。</p>}
     </DraftEditor>
-    <ConfirmActionDialog action={discarding} title={fresh ? '删除草稿？' : '放弃修改？'} confirmLabel={dropLabel}
-      points={[fresh ? '草稿副本和会话都会删除。' : '未保存的修改会删除，已保存的不受影响。']} onConfirm={state.discard} />
+    <ConfirmActionDialog action={discarding} title={`${dropLabel}？`} confirmLabel={dropLabel}
+      points={[discard.point]} onConfirm={state.discard} />
     <ConfirmActionDialog action={restarting} title={`重新编辑「${state.copy?.lastSavedName ?? ''}」？`} confirmLabel="重新编辑"
       points={['未保存的修改会删除，从当前使用的版本开始。']} onConfirm={state.restart} />
   </>;

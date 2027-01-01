@@ -119,7 +119,7 @@ for (const { device, phone, use } of [
 
     await finish();
     await tool(page).click();
-    await detail.getByRole('tab', { name: '构建 完成', exact: true }).click();
+    await detail.getByRole('tab', { name: '构建 已完成', exact: true }).click();
     await expect(now).toContainText('8 小时 31 分');
     await expect(detail).not.toContainText('已超时');
   });

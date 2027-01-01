@@ -602,7 +602,7 @@ before acknowledging the source.
    after changes to the project's tickets; it opens each submitted ticket this
    host may claim. A ticket held
    elsewhere or behind an unfinished one, a paused host or an unreachable AIHub keeps its
-   place with the reason on its card; a refused claim or a failed start shows 「没跑起来」 and
+   place with the reason on its card; a refused claim or a failed start shows 「启动失败」 and
    waits for a retry. The program also reminds
    the owner of a ticket asked for that waits 30 minutes; it holds no session and no model.
 3. **Claim.** `/run/start` binds a work item to a capsule, its repos, frozen

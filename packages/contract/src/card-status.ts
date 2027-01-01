@@ -119,7 +119,7 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
     if (run.status === 'active' && (run.butler?.state === 'starting' || run.butler?.state === 'restarting')) {
       return { status: 'butler_starting', group: 'running' };
     }
-    if (run.status === 'active') return { status: 'running', group: 'running', ...(run.gated ? { reason: '等全套门禁跑完' } : {}), ...(run.quota ? { quota: run.quota } : {}) };
+    if (run.status === 'active') return { status: 'running', group: 'running', ...(run.gated ? { reason: '等待全套门禁完成' } : {}), ...(run.quota ? { quota: run.quota } : {}) };
   }
   const unstarted = facts.ready !== undefined || facts.aiStatus === 'draft'
     || facts.aiStatus === 'needs_owner' || facts.aiStatus === 'ready';

@@ -17,6 +17,19 @@ export type EntryDialog = { kind: 'new' | 'clone'; source?: string; name: string
 
 export const copyName = (copy: LaneCopySummary) => copy.name || copy.lastSavedName || '未命名工作流';
 
+export function copyDiscardInfo(copy: Pick<LaneCopySummary, 'lastSavedName' | 'builtin' | 'dropsOnDiscard'>) {
+  if (!copy.lastSavedName) {
+    return { label: '删除草稿', point: '草稿副本会删除，编辑会话会归档。' };
+  }
+  if (copy.dropsOnDiscard) {
+    return {
+      label: '放弃修改',
+      point: copy.builtin ? '编辑副本会删除，编辑会话会归档，官方版本不受影响。' : '编辑副本会删除，编辑会话会归档。',
+    };
+  }
+  return { label: '放弃修改', point: '放弃后将恢复为已保存的内容，编辑会话保留。' };
+}
+
 export function freshCopyName(base: string, entries: readonly LaneEntry[], copies: readonly LaneCopySummary[]) {
   const taken = new Set([
     ...entries.map(entry => entry.name),
@@ -108,7 +121,7 @@ export function WorkflowDraftRows({ copiesError, unsaved, pendingIds, resaveBusy
             onClick={() => onResave(copy.id)}>重新保存</Button>}
           <Button size="small" onClick={() => onEdit(copy)}>继续编辑</Button>
           <Button size="small" kind="danger-outline" disabled={discardBusy} onClick={() => onDiscard(copy)}>
-            {copy.lastSavedName ? '放弃修改' : '删除草稿'}
+            {copyDiscardInfo(copy).label}
           </Button>
         </div>
       </div>;

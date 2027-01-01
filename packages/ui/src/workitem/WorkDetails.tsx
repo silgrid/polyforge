@@ -25,7 +25,7 @@ export function WorkAutoRecords({ comments }: { comments: readonly WorkComment[]
 }
 
 const kindLabels: Record<NoteKind, string> = {
-  decision: '自行决定', question: '待答复', notice: '注意点', out_of_scope: '范围外', risk: '风险',
+  decision: '自行决定', question: '待确认', notice: '注意点', out_of_scope: '范围外', risk: '风险',
 };
 const noteStates: Record<string, string> = { open: '未整理', handled: '已处理', follow_up: '尾巴', dropped: '不处理' };
 

@@ -620,7 +620,7 @@ test('「核对通过，关票」没收到结果而票已经关掉：当作关�
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { failures: [], cards: queueCards().filter(item => item.wi !== 'wi_check') } }));
   await queueCard(page, 'polyforge#654').getByRole('button', { name: /^核对通过，关工单/ }).press('Enter');
   await expect(page.getByText('polyforge#654 已关工单')).toBeVisible();
-  await expect(page.getByText('没有收到结果')).toHaveCount(0);
+  await expect(page.getByText('未收到结果')).toHaveCount(0);
   await expect(queueCard(page, 'polyforge#633').getByRole('button', { name: /^polyforge#633/ })).toBeFocused();
 });
 

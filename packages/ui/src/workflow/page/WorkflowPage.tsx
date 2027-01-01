@@ -9,7 +9,7 @@ import { readAgent } from './workflow-agent.tsx';
 import { useWorkflowProjects, WorkflowProjects, type OwnSettings } from './workflow-projects.tsx';
 import { WorkflowDetail, WorkflowSharePreview, type DetailState } from './workflow-detail.tsx';
 import { WorkflowEditor, type EnsureWorkflowSession, type RegisterUnsaved, type RenderWorkflowSession, type WorkflowEditorPlace } from './workflow-editor.tsx';
-import { copyName, freshCopyName, WorkflowDraftRows, WorkflowEntryDialog, WorkflowEntryRow, type EntryDialog } from './workflow-list.tsx';
+import { copyDiscardInfo, copyName, freshCopyName, WorkflowDraftRows, WorkflowEntryDialog, WorkflowEntryRow, type EntryDialog } from './workflow-list.tsx';
 import type { RunsPort } from './workflow-runs.tsx';
 import './workflow-view.css';
 
@@ -381,9 +381,9 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
       {entryDialog && <WorkflowEntryDialog dialog={entryDialog} onChange={setEntryDialog}
         onClose={() => { if (!entryDialog.busy) setEntryDialog(undefined); }} onSubmit={() => void submitEntryDialog()} />}
       <ConfirmActionDialog action={discarding}
-        title={discarding.subject ? `${!discarding.subject.lastSavedName ? '删除草稿' : '放弃修改'}「${copyName(discarding.subject)}」？` : ''}
-        points={discarding.subject ? [!discarding.subject.lastSavedName ? '草稿副本和会话会一并删除。' : '放弃后将恢复为已保存的内容。'] : []}
-        confirmLabel={discarding.subject && !discarding.subject.lastSavedName ? '删除草稿' : '放弃修改'} onConfirm={confirmDiscard}
+        title={discarding.subject ? `${copyDiscardInfo(discarding.subject).label}「${copyName(discarding.subject)}」？` : ''}
+        points={discarding.subject ? [copyDiscardInfo(discarding.subject).point] : []}
+        confirmLabel={discarding.subject ? copyDiscardInfo(discarding.subject).label : '放弃修改'} onConfirm={confirmDiscard}
         more={discarding.subject && discardConflict
           ? <Button size="small" busy={discarding.active === 'resave'} disabled={discarding.busy || !!resaveBusy}
             onClick={() => void discarding.run('resave', resaveFromDiscard, {

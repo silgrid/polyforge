@@ -12,7 +12,7 @@ type Json = Record<string, unknown>;
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 
 type FakeLane = { id?: string; name: string; builtin: boolean; customized?: boolean; news?: boolean; ticketOnly?: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>; trial?: string; pending?: boolean; error?: string };
-type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; began?: string; builtin?: boolean; canOverwrite?: boolean; nextVersion?: string; moved?: boolean; createdAt: string;
+type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; began?: string; builtin?: boolean; dropsOnDiscard?: boolean; canOverwrite?: boolean; nextVersion?: string; moved?: boolean; createdAt: string;
   files: Record<string, string>; hash: string; headerHint?: any; name?: string; summary?: string; errors?: string[] };
 type FakeOptions = { noLanes?: boolean; noCustom?: boolean; workspaces?: Json[] | 'unreadable'; defaultModels?: string[]; buildModels?: string[]; bareLane?: boolean; noneAcceptanceLane?: boolean; weeklyLane?: boolean; weeklyPromotedLane?: boolean; brokenLanes?: boolean;
   customizedDevelop?: { news?: boolean; pending?: boolean }; teamPublished?: boolean; teamTrial?: string;
@@ -201,6 +201,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       ...(copy.lastSavedName !== undefined ? { lastSavedName: copy.lastSavedName } : {}),
       ...(copy.began !== undefined ? { began: copy.began } : {}),
       ...(copy.builtin ? { builtin: true } : {}),
+      ...(copy.dropsOnDiscard ? { dropsOnDiscard: true } : {}),
       ...(copy.canOverwrite !== undefined ? { canOverwrite: moved ? false : copy.canOverwrite } : {}),
       ...(copy.nextVersion !== undefined ? { nextVersion: copy.nextVersion } : {}),
       ...(moved ? { moved: true } : {}),
@@ -262,7 +263,8 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
         const nextVersion = lane.builtin ? '20261231.1' : /^\d+$/.test(lane.versionLabel) ? String(Number(lane.versionLabel) + 1) : '20261231.2';
         const copy: FakeCopy = { id, kind: 'edit', baseHash: hash,
           lastSavedName: sourceName, ...(began ? { began } : {}),
-          ...(isBuilt ? { builtin: true } : {}), canOverwrite, nextVersion,
+          ...(isBuilt ? { builtin: true } : {}), ...(lane.builtin && !lane.customized ? { dropsOnDiscard: true } : {}),
+          canOverwrite, nextVersion,
           createdAt: new Date().toISOString(), files, hash, headerHint: lane.header };
         copies.set(copy.id, copy); return send(copyView(copy));
       }
@@ -1488,7 +1490,7 @@ test('未保存 list: continue editing, pending resave, discard conflict and dis
   await expect(drafts.locator(`[data-copy="${copy.id}"]`)).toHaveCount(0);
   await drafts.locator(`[data-copy="${fresh.id}"]`).getByRole('button', { name: '删除草稿' }).click();
   let dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('草稿副本和会话会一并删除');
+  await expect(dialog).toContainText('草稿副本会删除，编辑会话会归档。');
   await dialog.getByRole('button', { name: '删除草稿' }).click();
   await expect(dialog.getByRole('alert')).toContainText('待完成保存');
   await dialog.getByRole('button', { name: '重新保存' }).click();
@@ -1535,6 +1537,25 @@ test('discard dialog shares busy state and error between discard and resave', as
   await expect(dialog.getByRole('alert')).toContainText('重新保存失败');
   await expect(dialog.getByRole('alert')).toContainText('磁盘空间不足');
   await expect(dialog.getByRole('button', { name: '删除草稿', exact: true })).toBeEnabled();
+});
+
+test('discarding a first-time official builtin edit warns about copy removal and session archival', async ({ page }) => {
+  const firstBuiltin = { id: 'wf_4444444444444444', kind: 'edit', baseHash: versionHash('7'), lastSavedName: 'develop', builtin: true,
+    dropsOnDiscard: true, createdAt: '2026-12-20T04:00:00Z', name: 'develop', summary: '开发修改中', hash: versionHash('8'),
+    files: { 'LANE.md': '---\nformat: 1\nlane: develop\nsummary: 开发修改中\nsteps:\n  - id: build\n    run: session\n---\n正文\n' } };
+  await fakeHost(page, { copies: [firstBuiltin] });
+  await page.goto(url);
+  const drafts = list(page).getByRole('region', { name: '未保存', exact: true });
+  await drafts.locator(`[data-copy="${firstBuiltin.id}"]`).getByRole('button', { name: '放弃修改' }).click();
+  let dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('编辑副本会删除，编辑会话会归档，官方版本不受影响。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await drafts.locator(`[data-copy="${firstBuiltin.id}"]`).getByRole('button', { name: '继续编辑' }).click();
+  await editor(page).getByRole('button', { name: '放弃修改' }).click();
+  dialog = page.getByRole('dialog', { name: '放弃修改？' });
+  await expect(dialog).toContainText('编辑副本会删除，编辑会话会归档，官方版本不受影响。');
+  await dialog.getByRole('button', { name: '放弃修改' }).click();
+  await expect(editor(page)).toHaveCount(0);
 });
 
 test('a saved lane waiting to finish saving shows 待完成保存 and resaves from its list row', async ({ page }) => {

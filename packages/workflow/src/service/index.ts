@@ -308,7 +308,8 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
       else if (entry?.origin && active) moved = true;
     }
     const nextVersion = nextVersionLabel(entry?.versions ?? []);
-    return { formalName, entry, builtin, hasCustom, active, canOverwrite, moved, nextVersion };
+    const dropsOnDiscard = !hasCustom && (staleKeys.length === 0 || (staleKeys.length === 1 && builtin && !entry?.using));
+    return { formalName, entry, builtin, hasCustom, active, canOverwrite, moved, nextVersion, dropsOnDiscard };
   }
   async function copyView(id: string, meta?: LaneCopyMeta, files?: LaneFiles, manifest?: LaneManifest | null): Promise<LaneCopyView> {
     const info = meta ?? await requireCopyMeta(custom, id);
@@ -324,6 +325,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
       ...(info.lastSavedName !== undefined ? { lastSavedName: info.lastSavedName } : {}),
       ...(info.began !== undefined ? { began: info.began } : {}),
       ...(state.builtin ? { builtin: true } : {}),
+      ...(state.dropsOnDiscard ? { dropsOnDiscard: true } : {}),
       canOverwrite: state.canOverwrite,
       nextVersion: state.nextVersion,
       ...(state.moved ? { moved: true } : {}),
@@ -605,6 +607,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
         ...(view.lastSavedName !== undefined ? { lastSavedName: view.lastSavedName } : {}),
         ...(view.began !== undefined ? { began: view.began } : {}),
         ...(view.builtin ? { builtin: true } : {}),
+        ...(view.dropsOnDiscard ? { dropsOnDiscard: true } : {}),
         createdAt: view.createdAt,
         ...(view.name !== undefined ? { name: view.name } : {}),
         ...(view.summary !== undefined ? { summary: view.summary } : {}),

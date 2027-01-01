@@ -28,7 +28,7 @@ test('a question wins over leave-waiting but a finished run wins over the questi
 test('a step whose test command waits for the whole gate says so on its running card', () => {
   const h = history(started());
   const facts = localRunFacts(h.run, h.ledger, { claimed: true, projectMapped: true, gated: true });
-  assert.deepEqual(deriveCardStatus({ run: facts }), { status: 'running', group: 'running', reason: '等全套门禁跑完' });
+  assert.deepEqual(deriveCardStatus({ run: facts }), { status: 'running', group: 'running', reason: '等待全套门禁完成' });
 });
 test('a step or butler that waits for its allowance keeps its card running, with when it goes on; the owner\'s pause drops it', () => {
   const quota = { step: 'butler', until: '2026-12-27T16:05:00.000Z' };

@@ -157,7 +157,7 @@ test('closing the terminal, another page and another session leave its program r
 test('Esc and a press outside leave the terminal open, a reload brings it back open', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  await expect(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: '运行中的工作流', exact: true })).toBeVisible();
   await terminalButton(page).click();
   await expect(shell(page).getByRole('status')).toHaveText('已连接');
 
@@ -166,7 +166,7 @@ test('Esc and a press outside leave the terminal open, a reload brings it back o
   await shell(page).getByRole('tab', { name: /^终端 1/ }).focus();
   await page.keyboard.press('Escape');
   await expect(shell(page)).toBeVisible();
-  await expect(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: '运行中的工作流', exact: true })).toBeVisible();
 
   await composer(page).click();
   await expect(shell(page)).toBeVisible();
@@ -197,7 +197,7 @@ test('a saved right panel that was the terminal opens the page as if nothing was
     clientState: { conversationPanel: 'shell', workItemsPanel: 'shell' },
   } })).ok()).toBe(true);
   await signIn(page);
-  await expect(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: '运行中的工作流', exact: true })).toBeVisible();
   await expect(shell(page)).toBeHidden();
 
   await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();

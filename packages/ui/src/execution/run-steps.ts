@@ -59,7 +59,7 @@ export function budgetToMs(budget: string | undefined): number | undefined {
 function endedOutcome(change: StepEnded | ToolDone): 'failed' | 'stopped' | 'interrupted' | undefined {
   const outcome = stepEndOutcome(change);
   if (outcome === 'done') return undefined;
-  return outcome === 'timeout' ? 'interrupted' : outcome;
+  return outcome === 'timeout' ? 'failed' : outcome;
 }
 
 export const stateText: Record<RunStepState, string> = {

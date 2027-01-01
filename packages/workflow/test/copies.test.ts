@@ -463,6 +463,7 @@ test('a hand-placed lane that does not load opens as it stands, is repaired and 
   assert.deepEqual(copy.files, broken);
   assert.equal(copy.header, null);
   assert.equal(copy.errors.length, 1);
+  assert.equal(copy.dropsOnDiscard, undefined);
   await lanes.writeCopy(copy.id, { path: 'steps/work.md', content: 'dirty' });
   await lanes.discardCopy(copy.id);
   assert.deepEqual((await lanes.readCopy(copy.id)).files, broken);
@@ -474,6 +475,8 @@ test('a hand-placed lane that does not load opens as it stands, is repaired and 
 
   const builtinEdit = await lanes.openCopy({ kind: 'edit', name: 'alpha' });
   assert.equal(builtinEdit.builtin, true);
+  assert.equal(builtinEdit.dropsOnDiscard, true);
+  assert.equal((await lanes.listCopies()).find(row => row.id === builtinEdit.id)?.dropsOnDiscard, true);
   await lanes.discardCopy(builtinEdit.id);
   await assert.rejects(lanes.readCopy(builtinEdit.id), isCode('lane-not-found'));
   await assert.rejects(lanes.openCopy({ kind: 'edit', name: 'nowhere' }), isCode('lane-not-found'));

@@ -39,19 +39,35 @@ function loadExempt(includeDeferred) {
   const entries = [];
   for (const line of configLines(exemptPath)) {
     const parts = line.split('\t');
-    if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
+    if (parts.length !== 2 && parts.length !== 3) {
       throw new Error(`exempt row in ${exemptPath} must include path and reason: ${line}`);
     }
     const target = parts[0].trim();
-    const reason = parts[1].trim();
+    const word = parts.length === 3 ? parts[1].trim() : null;
+    const reason = parts[parts.length - 1].trim();
+    if (!target || !reason || (parts.length === 3 && !word)) {
+      throw new Error(`exempt row in ${exemptPath} must include path and reason: ${line}`);
+    }
     if (includeDeferred && reason === deferredReason) continue;
-    entries.push({ target, reason });
+    entries.push({ target, word, reason });
   }
   return entries;
 }
 
+function matchesTarget(file, target) {
+  return target.endsWith('/') ? file.startsWith(target) : file === target;
+}
+
 function isExempt(file, exempt) {
-  return exempt.some(({ target }) => target.endsWith('/') ? file.startsWith(target) : file === target);
+  return exempt.some(({ target, word }) => word === null && matchesTarget(file, target));
+}
+
+function exemptWordsFor(file, exempt) {
+  const words = new Set();
+  for (const { target, word } of exempt) {
+    if (word !== null && matchesTarget(file, target)) words.add(word);
+  }
+  return words;
 }
 
 function inScope(file) {
@@ -116,13 +132,13 @@ function templateText(node) {
   return combined;
 }
 
-function scanFile(file, rules) {
+function scanFile(file, rules, exemptWords) {
   const text = readFileSync(file, 'utf8');
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const issues = [];
 
   function report(node, label) {
-    const hits = matchShortLabel(label, rules);
+    const hits = matchShortLabel(label, rules).filter(({ bad }) => !exemptWords.has(bad));
     if (!hits.length) return;
     const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
     const display = label.trim().replaceAll(placeholder, '${...}');
@@ -205,7 +221,7 @@ function main() {
   const files = trackedFiles().filter(file => inScope(file) && existsSync(file) && !isExempt(file, exempt));
   const issues = [];
   for (const file of files) {
-    issues.push(...scanFile(file, rules));
+    issues.push(...scanFile(file, rules, exemptWordsFor(file, exempt)));
   }
   issues.sort();
   if (listOnly) {

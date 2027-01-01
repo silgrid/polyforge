@@ -72,7 +72,7 @@ test('on a 普通屏 small interface text takes the regular weight, its titles 5
   await expect(page.getByText('Pi 历史回答')).toBeVisible();
   await check('session');
   const tools = page.getByRole('group', { name: '工作区工具' });
-  for (const [button, panelName] of [['运行中的工作流', '在跑的工作流'], ['团队消息', '团队消息'], ['文件', '文件']] as const) {
+  for (const [button, panelName] of [['运行中的工作流', '运行中的工作流'], ['团队消息', '团队消息'], ['文件', '文件']] as const) {
     const panel = page.getByRole('complementary', { name: panelName, exact: true });
     if (!(await panel.isVisible())) await tools.getByRole('button', { name: button, exact: true }).click();
     await expect(panel).toBeVisible();
