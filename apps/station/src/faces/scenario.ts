@@ -1,10 +1,14 @@
-import { laneOps, op, ownerInbox, pageAutomations, pageEvents, pageLocal, socket, TICKET_LANE_FIELDS, type Operation, type Principal } from '@polyforge/contract';
+import {
+  laneOps, op, ownerInbox, pageAutomations, pageEvents, pageLocal, pageRuns, socket, TICKET_LANE_FIELDS,
+  type Operation, type Principal,
+} from '@polyforge/contract';
 import type { Automations, EventStore } from '@polyforge/automation/host';
-import { LaneError, workflow, type LaneRoots } from '@polyforge/workflow/host';
+import { LaneError, workflow, type Guard, type LaneRoots } from '@polyforge/workflow/host';
 import { json, readJson, requestAborted } from '../http.ts';
 import { pageKey } from './http.ts';
 import type { PageBindings } from './page.ts';
 import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody } from './lane-requests.ts';
+import { scriptProgressAnswer } from './script-progress.ts';
 import { authorize } from '@polyforge/identity';
 import { PfError, failure } from '@polyforge/kernel';
 import type { Bus } from '@polyforge/events';
@@ -25,6 +29,7 @@ export interface ScenarioPorts<Input extends object = Data> {
   events?: EventStore;
   automations?: Automations;
   workflow?: LaneRoots;
+  guard?: Pick<Guard, 'get' | 'ledger' | 'dir'>;
   mailbox?: { service: ReturnType<typeof createMailbox>; scope: Project };
   tools?: {
     paths: readonly string[];
@@ -35,8 +40,10 @@ export interface ScenarioPorts<Input extends object = Data> {
 
 function bindHostSockets(
   bind: (operation: Operation, handler: Handler) => void,
-  { bus, events, automations }: Pick<ScenarioPorts, 'bus' | 'events' | 'automations'>,
+  { bus, events, automations, guard }: Pick<ScenarioPorts, 'bus' | 'events' | 'automations' | 'guard'>,
+  scope?: Project,
 ): void {
+  bindScriptProgress(bind, guard, scope);
   if (bus) bind(op('socket', 'GET /events', ['user']), (_, __, query, signal) => pollEvents(bus, query, signal));
   if (events) {
     bind(socket.eventSend, async (_, body) => events.send({
@@ -81,6 +88,21 @@ function bindHostSockets(
   }));
 }
 
+function bindScriptProgress(
+  bind: (operation: Operation, handler: Handler) => void,
+  guard?: Pick<Guard, 'get' | 'ledger' | 'dir'>,
+  scope?: Project,
+): void {
+  if (!guard) return;
+  bind(pageRuns.script, async (_p, _body, query, _signal, params = {}) => scriptProgressAnswer({
+    resolve(hub, project) {
+      if (!scope || hub !== scope.hub || project !== scope.project) return undefined;
+      return { guard, project: scope.project };
+    },
+    fail: (status, message) => failure(status, message),
+  }, params.wi ?? '', query));
+}
+
 export function scenario<Input extends object = Data>({ mailbox, tools, toolOps = [], workflow: selected, ...host }: ScenarioPorts<Input>) {
   const mounted = new Map<string, { operation: Operation; handler: Handler }>();
   function bind(operation: Operation, handler: Handler) {
@@ -88,7 +110,7 @@ export function scenario<Input extends object = Data>({ mailbox, tools, toolOps 
     if (mounted.has(key)) throw new Error(`Duplicate operation: ${key}`);
     mounted.set(key, { operation, handler });
   }
-  bindHostSockets(bind, host);
+  bindHostSockets(bind, host, mailbox?.scope);
   if (mailbox) {
     const { service, scope } = mailbox;
     const local = { directory: createDirectory({}), mailbox: service };

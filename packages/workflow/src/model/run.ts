@@ -8,7 +8,7 @@ export interface LaneSnapshot {
     lane: string;
     max_rework?: number;
     exclusive?: boolean;
-    steps: readonly { id: string; run: string; budget?: string; brief?: string; interrupt?: string }[];
+    steps: readonly { id: string; run: string; script?: string; budget?: string; brief?: string; interrupt?: string }[];
   };
   [key: string]: unknown;
 }
