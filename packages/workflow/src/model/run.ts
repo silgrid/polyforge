@@ -40,7 +40,6 @@ export const movesRun = ({ kind }: LedgerEntry['change']) => kind !== 'run.setti
 export type FrozenSettings = Record<string, unknown>;
 type Opened = { kind: 'run.opened'; lane: LaneSnapshot; settings: FrozenSettings };
 export type LedgerEntry = { seq: number; at: string; change: Opened | Change };
-export type DecisionComment = Expect & { wi: string; ledgerSeq: number; decision: Decision };
 
 export interface Run extends Expect {
   wi: string;

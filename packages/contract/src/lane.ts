@@ -48,10 +48,11 @@ export type TicketLaneStepFields = {
 
 export type LaneStep = CoreLaneStep & TicketLaneStepFields;
 
-export const actionOf = ({ run }: { run: string }) => run.startsWith('tool:') ? run.slice('tool:'.length) : undefined;
+export const actionOf = ({ run }: { run?: string }) =>
+  typeof run === 'string' && run.startsWith('tool:') ? run.slice('tool:'.length) : undefined;
 
 export const stepUsesSession = (
-  { run, brief }: { run: string; brief?: string },
+  { run, brief }: { run?: string; brief?: string },
   actions: Readonly<Record<string, LaneActionMeta>> = TICKET_ACTIONS,
 ) => {
   if (run === 'session') return true;

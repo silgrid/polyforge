@@ -131,13 +131,10 @@ const actions = {
 };
 const guard = new Guard({
   root, hub: 'here', bus: { publish() {} }, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
-  stepTimeoutMs: 60_000, stop: async () => {}, pendingwrites: { async enqueue() {} },
+  stepTimeoutMs: 60_000, stop: async () => {},
 }, {
   dir: runId => root + '/' + runId,
   apart: () => undefined,
-  copy: () => undefined,
-  unreachable: () => false,
-  landing: () => ({ queues: () => false, async leave() {}, async recover() {} }),
   actions,
 });
 await guard.open(${JSON.stringify(id)}, {

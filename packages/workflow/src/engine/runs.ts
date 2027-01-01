@@ -110,8 +110,8 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   const onError = (error: unknown) => log(`workflow: ${errorText(error)}`);
 
   const guard: Guard = new Guard({ ...options, hub, get stepTimeoutMs() { return options.stepTimeoutMs(); },
-    stop: (_, session, cause) => life.close(session, cause), pendingwrites: { async enqueue() {} },
-  }, { dir, copy: () => undefined, unreachable: () => false, landing: () => ({ queues: () => false, async leave() {}, async recover() {} }),
+    stop: (_, session, cause) => life.close(session, cause),
+  }, { dir,
     apart(run, other) {
       const { workspace, header } = laneOf(run), its = laneOf(other);
       return header.exclusive && its.workspace === workspace && its.header.lane === header.lane

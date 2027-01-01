@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { execFileSync } from 'node:child_process';
 import { renameSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { setImmediate as tick } from 'node:timers/promises';
@@ -416,4 +417,115 @@ test('the end of a step keeps what it waited for its allowance', async t => {
   for (const ms of [2000, 500]) { t.mock.timers.tick(ms); for (let i = 0; i < 5; i++) await tick(); }
   assert.deepEqual(last(), { kind: 'step.overtime', session: 's4', heldMs: 500 });
   await g.close();
+});
+
+test('follow-up reports before pushing while active, pushes before reporting on stop, and close pushes only live runs', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'guard-order-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = join(base, 'runs');
+  const remoteBase = join(base, 'remote');
+  await mkdir(root, { recursive: true });
+  await mkdir(remoteBase, { recursive: true });
+  const trace: string[] = [];
+  let remoteReady = true;
+  const g = new Guard({
+    hub: 'local',
+    root,
+    slots: new Slots({ job: 2, task: 1, heavy: 1 }),
+    stepTimeoutMs: 60000,
+    bus: { publish() {} },
+    pendingwrites: { enqueue: async () => {} },
+    stop: async () => {},
+    capsule: {
+      remoteBase,
+      sessionID: wi => remoteReady ? `${wi}-secret` : undefined,
+      history: () => [],
+      log() {},
+      onPushSucceeded: wi => { trace.push(`push:${wi}:${g.get(wi).status}`); },
+      onPushFailed: wi => { trace.push(`push_failed:${wi}`); },
+    },
+  });
+  const initBare = async (wi: string) => {
+    const bare = join(remoteBase, `${wi}.git`);
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+    execFileSync('git', ['config', 'receive.shallowUpdate', 'true'], { cwd: bare });
+    await mkdir(join(root, wi), { recursive: true });
+    const checked = await g.checkout(wi);
+    try { await checked!.install(); } finally { await checked!.cleanup(); }
+  };
+  await initBare('w');
+  await initBare('idle');
+  g.onProgress(run => { trace.push(`progress:${run.wi}:${run.status}`); });
+
+  await g.open('w', lane, {});
+  assert.deepEqual(trace, ['progress:w:active', 'push:w:active']);
+
+  trace.length = 0;
+  await g.apply('w', { kind: 'decision', action: 'park', why: 'wait' }, g.get('w'));
+  assert.deepEqual(trace, ['push:w:needs_owner', 'progress:w:needs_owner']);
+
+  trace.length = 0;
+  await g.apply('w', { kind: 'run.resumed' });
+  assert.deepEqual(trace, ['progress:w:active', 'push:w:active']);
+
+  await g.apply('w', { kind: 'step.started', step: 'build', session: 's1' });
+  await g.open('idle', lane, {});
+  trace.length = 0;
+  await g.close();
+  assert.deepEqual(trace, ['push:w:active']);
+  remoteReady = false;
+});
+
+test('follow-up skips progress when stop push fails and does not clear landing lock on takeover', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'guard-takeover-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = join(base, 'runs');
+  const remoteBase = join(base, 'remote');
+  await mkdir(root, { recursive: true });
+  await mkdir(remoteBase, { recursive: true });
+
+  const trace: string[] = [];
+  const g1 = new Guard({
+    hub: 'local',
+    root,
+    slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stepTimeoutMs: 60000,
+    bus: { publish() {} },
+    stop: async () => {},
+    capsule: {
+      remoteBase,
+      sessionID: () => 'secret',
+      history: () => [],
+      log() {},
+      onPushSucceeded: wi => { trace.push(`push:${wi}`); },
+      onPushFailed: wi => { trace.push(`push_failed:${wi}`); },
+    },
+  });
+  g1.onProgress(run => { trace.push(`progress:${run.wi}:${run.status}`); });
+
+  await g1.open('w', lane, {});
+  assert.deepEqual(trace, ['progress:w:active', 'push_failed:w']);
+
+  trace.length = 0;
+  await g1.apply('w', { kind: 'decision', action: 'park', why: 'wait' }, g1.get('w'));
+  assert.deepEqual(trace, ['push_failed:w']);
+  await g1.close();
+
+  const released: string[] = [];
+  const g2 = new Guard({
+    hub: 'local',
+    root,
+    slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stepTimeoutMs: 60000,
+    bus: { publish() {} },
+    stop: async () => {},
+  });
+  const leave = g2.landing.leave.bind(g2.landing);
+  t.mock.method(g2.landing, 'leave', async (wi: string) => {
+    released.push(wi);
+    return leave(wi);
+  });
+  await g2.open('w', lane, {});
+  assert.deepEqual(released, []);
+  await g2.close();
 });

@@ -15,6 +15,7 @@ const banned = [
   /\b(?:acceptance|fits)\b|conf_paths|requiresAcceptance|返工|butlerHandbook/,
   /LANE_VERDICTS|\b(?:metric|verdict|Heads|Planned)\b|planEvidence|parts\.heads|评审结论是|最后一次跑在|全套门禁|正在跑的测试/,
   /\b(?:onScript|LaneTool)\b/,
+  /\b(?:Turnstile|landing|pendingwrites|DecisionComment|clearLocks|onProgress)\b|合并|落地锁|推胶囊/,
 ];
 
 test('the engine speaks of no ticket and names none of the tools tickets bring', () => {
@@ -32,5 +33,13 @@ test('model and service layers know no ticket header or step fields', () => {
     const pattern = file === 'model/header.ts' ? /\b(?:acceptance|branch|fits|metric|hub)\b/ : /\b(?:acceptance|branch|fits|metric)\b/;
     return pattern.test(line) ? [`${file}:${i + 1}: ${line.trim()}`] : [];
   }));
+  assert.deepEqual(found, []);
+});
+
+test('the engine knows no AIHub, capsule copy, unreachable check, or landing leaves', () => {
+  const files = [...globSync('engine/**/*.ts', { cwd: root }), 'model/run.ts'];
+  const pattern = /\b(?:AIHub|Copy|unreachable|leaves)\b/;
+  const found = files.flatMap(file => readFileSync(join(root, file), 'utf8').split('\n').flatMap((line, i) =>
+    pattern.test(line) ? [`${file}:${i + 1}: ${line.trim()}`] : []));
   assert.deepEqual(found, []);
 });
