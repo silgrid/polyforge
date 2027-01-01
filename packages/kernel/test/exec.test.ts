@@ -1,9 +1,11 @@
+import { spawn, spawnSync } from 'node:child_process';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { envObject, environ, lookPath, lookPathSync, startErrorText } from '../src/exec/index.ts';
+import { stopGroup } from '../src/exec/group.ts';
 
 const T = { timeout: 30_000 };
 
@@ -71,4 +73,28 @@ test('startErrorText: which program did not start, and why', T, () => {
   assert.equal(startErrorText('/bin/x', err('EACCES')), 'cannot start /bin/x: permission denied');
   assert.equal(startErrorText('/bin/x', err('EIO')), 'cannot start /bin/x: spawn x EIO');
   assert.equal(startErrorText('/bin/x', 'odd'), 'cannot start /bin/x: odd');
+});
+
+test('stopGroup terminates a detached leader and its child even when SIGTERM is ignored', T, async (t) => {
+  const dir = tempDir(t);
+  const childFile = path.join(dir, 'child.pid');
+  const leader = spawn(process.execPath, ['-e', `
+    const { spawn } = require('node:child_process');
+    const { writeFileSync } = require('node:fs');
+    process.on('SIGTERM', () => {});
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    writeFileSync(${JSON.stringify(childFile)}, String(child.pid));
+    setInterval(() => {}, 1000);
+  `], { detached: true, stdio: 'ignore' });
+  t.after(() => { try { process.kill(-leader.pid!, 'SIGKILL'); } catch {} });
+  const deadline = Date.now() + 5000;
+  while (!fs.existsSync(childFile) && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
+  const childPid = Number(fs.readFileSync(childFile, 'utf8'));
+  const alive = (pid: number) => spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim().replace(/^Z.*/, '');
+  assert.ok(alive(leader.pid!) && alive(childPid));
+  const closed = new Promise<void>(resolve => leader.once('close', () => resolve()));
+  await stopGroup(leader.pid!, 200);
+  await closed;
+  assert.equal(alive(leader.pid!), '');
+  assert.equal(alive(childPid), '');
 });

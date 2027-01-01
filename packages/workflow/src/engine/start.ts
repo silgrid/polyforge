@@ -4,6 +4,7 @@ import { mailWait, reasonCode, scriptOf, stepUsesSession, type CandidateHarness 
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError } from '@polyforge/kernel';
 import { busy, clearsSteps, movesRun, type Run } from '../model/run.ts';
+import type { Commands } from './commands.ts';
 import { memberSteps } from './members.ts';
 import { scripts } from './script.ts';
 import { laneHeader } from './snapshot.ts';
@@ -25,8 +26,9 @@ function candidateSpec(harness?: string, model?: string, effort?: string): strin
 
 const keepsStarted = new Set<string | undefined>(['handed_off', 'station_restart', 'host_closing']);
 
-export function steps(options: RunOptions, parts: RunParts, cleanup: (session: string) => void) {
+export function steps(options: RunOptions, parts: RunParts, cmds: Pick<Commands, 'begin' | 'end' | 'cleanup'>) {
   const { hub, guard, sessions } = options;
+  const { cleanup } = cmds;
   type Entry = {
     runId: string; step: string; dispatch: Issued; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string };
     notes: Set<string>;
@@ -34,7 +36,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   const issued = new Map<string, Entry>(), stopping = new Map<string, Promise<void>>();
   const stepTails = new Map<string, Promise<unknown>>();
   const stopEpoch = new Map<string, number>();
-  const script = scripts(options, parts);
+  const script = scripts(options, parts, cmds);
   guard.onExpire(id => options.mailbox?.expireDispatch?.(id));
   function stepQueue<T>(runId: string, step: string, fn: () => Promise<T>): Promise<T> {
     const key = `${runId}\0${step}`;

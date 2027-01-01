@@ -1,5 +1,27 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess, StdioOptions } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+function groupAlive(pgid: number): boolean {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+export async function stopGroup(pgid: number, killMs = 2000): Promise<void> {
+  if (!Number.isInteger(pgid) || pgid <= 1 || pgid === process.pid) return;
+  if (!groupAlive(pgid)) return;
+  try { process.kill(-pgid, 'SIGTERM'); } catch {}
+  const softDeadline = Date.now() + killMs;
+  while (groupAlive(pgid) && Date.now() < softDeadline) await sleep(50);
+  if (!groupAlive(pgid)) return;
+  try { process.kill(-pgid, 'SIGKILL'); } catch {}
+  const hardDeadline = Date.now() + 2000;
+  while (groupAlive(pgid) && Date.now() < hardDeadline) await sleep(50);
+}
 
 export function signalGroup(child: ChildProcess, signal: NodeJS.Signals, open = child.exitCode === null && child.signalCode === null): void {
   if (!child.pid || !open) return;

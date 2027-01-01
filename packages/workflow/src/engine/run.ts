@@ -14,8 +14,9 @@ export type DecideInput = Id & Omit<Decision, 'kind' | 'released'> & { expect: E
 
 export function runs(options: RunOptions, parts: RunParts) {
   const { guard } = options, { dir } = parts;
-  const { command, cleanup } = commands(options, parts);
-  const life = steps(options, parts, cleanup);
+  const cmds = commands(options, parts);
+  const { command } = cmds;
+  const life = steps(options, parts, cmds);
   async function decide(input: DecideInput) {
     const { wi: runId, expect, question, options: choices, ...rest } = input;
     const decision = { ...rest } as Omit<Decision, 'kind'>;

@@ -249,8 +249,8 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   #expire?: (session: string) => Promise<unknown> | void;
   onExpire(expire: (session: string) => Promise<unknown> | void) { this.#expire = expire; }
 
-  #script?: { settle(run: Run): Promise<ToolDone | undefined>; leave(runId: string): Promise<void> };
-  onScript(script: { settle(run: Run): Promise<ToolDone | undefined>; leave(runId: string): Promise<void> }) { this.#script = script; }
+  #script?: { settle(run: Run): Promise<ToolDone | undefined>; recover(run: Run): Promise<ToolDone | undefined>; leave(runId: string): Promise<void> };
+  onScript(script: { settle(run: Run): Promise<ToolDone | undefined>; recover(run: Run): Promise<ToolDone | undefined>; leave(runId: string): Promise<void> }) { this.#script = script; }
 
   restartDispatch(runId: string, session: string, round: number) {
     const chain = this.#dispatches.get(runId);
@@ -584,7 +584,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
       this.#options.crashpoint?.('afterStop', runId, 'step.ended');
       run = await this.#commit(runId, { kind: 'step.ended', session: run.session, cause: 'station_restart' });
     } else if (run.tool) {
-      run = await this.#commit(runId, (run.tool === 'script' && await this.#script?.settle(run)) || { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
+      run = await this.#commit(runId, (run.tool === 'script' && await this.#script?.recover(run)) || { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
     } else if (takeover && run.status === 'needs_owner') {
       const settings = pending?.seq === run.seq ? pending.settings : undefined;
       run = await this.#commit(runId, { kind: 'run.resumed', ...(settings && { settings }) });
