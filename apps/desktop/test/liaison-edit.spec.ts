@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/agents/LiaisonRestart.tsx, packages/ui/src/session/agents/AgentMenu.tsx, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/session/Handover.tsx, packages/ui/src/messaging/Liaison.tsx, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/kit/requests/page-client.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx
+// carries: packages/ui/src/session/agents/LiaisonRestart.tsx, packages/ui/src/session/agents/AgentMenu.tsx, packages/ui/src/session/agents/page/*, packages/ui/src/kit/library/*, packages/ui/src/session/Handover.tsx, packages/ui/src/messaging/Liaison.tsx, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/kit/requests/page-client.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx
 import { expect as quick, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { box, button, changes, content, detail, history, inUse, list, model, models, prepare, row, saveAs, told, version } from './agents-fixture.ts';
@@ -46,7 +46,7 @@ test('the liaison is changed, saved and restarted, and says how far it is', asyn
   await talk(page).getByRole('button', { name: '编辑', exact: true }).click();
   await expect(content(page).getByRole('region', { name: '主机固定的一段' })).toBeVisible();
   await expect(content(page).getByRole('heading', { name: '开场消息' })).toHaveCount(0);
-  await expect(box(page, '名字')).toHaveCount(0);
+  await expect(box(page, '名称')).toHaveCount(0);
   await shot(page, '电脑-联络员-编辑');
   await box(page, '提示词').fill('提到价格表的信，一律先告诉我。');
   await saveAs(page, '新版本');

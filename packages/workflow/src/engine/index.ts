@@ -5,6 +5,7 @@ export * from './check.ts';
 export * from './commands.ts';
 export * from './done.ts';
 export * from './guard.ts';
+export * from './inputs.ts';
 export * from './members.ts';
 export * from './records.ts';
 export * from './run.ts';

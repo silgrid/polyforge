@@ -27,6 +27,7 @@ export const TICKET_ACTIONS = {
 
 export type LaneTool = keyof typeof TICKET_ACTIONS;
 export const LANE_TOOLS = Object.keys(TICKET_ACTIONS) as readonly LaneTool[];
+export const TICKET_EVIDENCE = ['plan-fast', 'plan-light', 'plan-full'] as const;
 export const LANE_VERDICTS = ['merge', 'fixup', 'redo'] as const;
 
 export type CoreLaneStep = {
@@ -36,6 +37,7 @@ export type CoreLaneStep = {
   back?: string[];
   budget?: string;
   interrupt?: 'never';
+  inputs?: Record<string, string>;
   owes?: LaneOwe[];
   fields?: Record<string, LaneFieldRule>;
   access?: { files?: string; network?: string; deny?: string[] };
@@ -187,7 +189,7 @@ export type LaneCopySummary = {
   hash?: string;
   errors?: string[];
 };
-export type LaneSaveOptions = { overwrite?: boolean };
+export type LaneSaveOptions = { overwrite?: boolean; ifHash?: string };
 export type LaneOpenCopyInput = { kind: LaneCopyKind; name: string; source?: string; summary?: string };
 export type LaneVersionRecord = { label: string; hash: string; savedAt: string; shared?: ShareMark[] };
 export type LaneVersionView = LaneVersionRecord & { current?: boolean };

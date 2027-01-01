@@ -1,8 +1,7 @@
 import type { ComponentType } from 'react';
 import type { Agent, AgentChange, AgentDraft, AgentsReply, AgentTimers, AgentVersions } from '@polyforge/contract';
-import { hostJson } from '@polyforge/ui/kit/browser';
+import { createDraftStore, hostJson, useDraftStore } from '@polyforge/ui/kit/browser';
 import type { LibraryTag } from '@polyforge/ui/kit/browser';
-import { createDraftStore, useDraftStore } from '../versions/draft-store.ts';
 import { agentTexts } from './drafts.ts';
 
 export type AgentsClient = { agents(): Promise<AgentsReply>; changeAgent(input: AgentChange): Promise<AgentsReply> };

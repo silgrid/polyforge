@@ -63,7 +63,7 @@ const controlPages: Record<string, (page: Page) => Promise<unknown>> = {
   '工作流': async page => { await openPage(page, '工作流'); await page.locator('.wf-item').nth(2).click(); await expect(page.getByText('说明文件')).toBeVisible(); },
   '智能体': async page => {
     await openPage(page, '智能体');
-    await page.getByRole('navigation', { name: '智能体列表' }).getByRole('button', { name: /^写代码/ }).click();
+    await page.getByRole('navigation', { name: '智能体列表' }).getByRole('button', { name: /^整理发布说明/ }).click();
     await expect(page.getByRole('region', { name: '智能体详情' })).toBeVisible();
   },
   '大盘 › 总览': async page => { await openDashboard(page, '总览'); await expect(page.getByRole('main', { name: '大盘', exact: true })).toBeVisible(); },
@@ -219,7 +219,7 @@ const lists: Record<string, [open: (page: Page) => Promise<unknown>, rows: strin
   '任务': [page => openWorkItems(page, '任务'), '.work-list li > button'],
   '记忆': [page => openPage(page, '记忆'), '.memory-list li > button'],
   '工作流': [page => openPage(page, '工作流'), '.wf-item'],
-  '智能体': [page => openPage(page, '智能体'), '.agents-list section > button'],
+  '智能体': [page => openPage(page, '智能体'), '.agents-list section[aria-label="自定义"] > button'],
   '团队': [page => openTeam(page), '.team-messages-list[aria-label="单聊"] > .team-messages-row'],
 };
 const rowLook = (row: Locator) => row.evaluate(node => {

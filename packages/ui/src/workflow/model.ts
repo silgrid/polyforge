@@ -1,8 +1,8 @@
 import {
-  LANE_AGENT_FILE, TICKET_ACTIONS, errorText, scriptOf,
+  LANE_AGENT_FILE, TICKET_ACTIONS, TICKET_EVIDENCE, errorText, scriptOf,
   type LaneActionMeta, type LaneAgent, type LaneFiles, type LaneHeader, type LaneOwe, type LaneRead, type LaneStep,
 } from '@polyforge/contract';
-import { parseAgent, splitHead } from '@polyforge/workflow/model';
+import { oweKey, parseAgent, splitHead } from '@polyforge/workflow/model';
 import { HttpError } from '../kit/requests/index.ts';
 export function versionText(value: string | undefined) {
   if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
@@ -71,15 +71,7 @@ export function stepHumanLabel(step?: LaneStep, actions: Readonly<Record<string,
   const name = step ? actionNameOf(step.run) : undefined;
   return name ? actions[name]?.humanOption : undefined;
 }
-const ticketEvidence = new Set(['evidence:plan-fast', 'evidence:plan-light', 'evidence:plan-full']);
-function oweKey(item: LaneOwe): string {
-  if (typeof item === 'string') {
-    const colon = item.indexOf(':');
-    return `${item.slice(0, colon)}:${item.slice(colon + 1).trim()}`;
-  }
-  const [kind, name] = Object.entries(item)[0]!;
-  return `${kind}:${name.trim()}`;
-}
+const ticketEvidence = new Set(TICKET_EVIDENCE.map(name => `evidence:${name}`));
 function hasTicketEvidence(items?: readonly LaneOwe[]): boolean {
   return Boolean(items?.some(item => ticketEvidence.has(oweKey(item))));
 }

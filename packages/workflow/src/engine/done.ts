@@ -20,7 +20,7 @@ export type Facts = {
 };
 
 export function commandText(argv: string[]) {
-  return (argv[0] === 'sh' && argv[1] === '-c' ? argv[2]! : argv.join(' ')).replace(/\s+/g, ' ').trim();
+  return (argv[0] === 'sh' && argv[1] === '-c' && argv[2] !== undefined ? argv[2] : argv.join(' ')).replace(/\s+/g, ' ').trim();
 }
 export function failedEvidence({ run }: Facts, e: Evidence, where?: RunParts['where']): string {
   const at = where?.(run, e);

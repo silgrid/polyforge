@@ -68,7 +68,10 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
     setStarting(version.label); setActionError('');
     try {
       const opened = await client.startFromVersion(entry.name, version.label);
-      if (alive.current) onEditCopy({ copyId: opened.id, title: opened.name ?? opened.lastSavedName ?? entry.name, lastSavedName: opened.lastSavedName ?? entry.name });
+      if (alive.current) {
+        const label = opened.name ?? opened.lastSavedName ?? entry.name;
+        onEditCopy({ copyId: opened.id, title: `编辑「${label}」`, lastSavedName: opened.lastSavedName ?? entry.name });
+      }
     } catch (error) {
       if (alive.current) setActionError(failedText('无法以此版本开始编辑', error));
     } finally { if (alive.current) setStarting(''); }
@@ -88,15 +91,11 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
   const officialState = selected?.mode === 'official-diff' ? loaded[OFFICIAL] : undefined;
   const versionContent = state?.content;
   const currentDiff = current ? contentDiff(current) : undefined;
-  const versionTicket = versionContent ? isTicketLane(versionContent.header, entry.ticketOnly) : Boolean(entry.ticketOnly);
+  const versionTicket = versionContent ? isTicketLane(versionContent.header) : Boolean(entry.ticketOnly);
   const lines = selected?.mode === 'diff' && versionContent && currentDiff
     ? diffContent(contentDiff(versionContent), currentDiff, versionTicket || isTicketLane(currentDiff.header, entry.ticketOnly))
     : selected?.mode === 'official-diff' && versionContent && officialState?.content
-      ? diffContent(
-        contentDiff(officialState.content),
-        contentDiff(versionContent),
-        versionTicket || isTicketLane(officialState.content.header, entry.ticketOnly),
-      )
+      ? diffContent(contentDiff(officialState.content), contentDiff(versionContent))
       : undefined;
   const totalCount = rows.length + (hasOfficial ? 1 : 0);
   const historyNote = totalCount > 1

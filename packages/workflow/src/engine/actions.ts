@@ -101,7 +101,7 @@ export function scriptAction(script: ReturnType<typeof scripts>): Action {
       };
     },
     start({ run, step, args, still, signal }) {
-      return script.start(run, step, args.script!, { params: args.params, context: args.context }, still, signal);
+      return script.start(run, step, args.script!, { context: args.context }, still, signal);
     },
     stop: script.stop,
     leave: script.leave,

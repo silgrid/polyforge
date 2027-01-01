@@ -17,10 +17,22 @@ import { wiredServices } from './wired.ts';
 export type Live = { id: string; harness: Harness; requested?: { model?: { id: string }; effort?: string }; access?: Access; agentPrompt?: string; carried?: string; echo(): void; agents?: Parameters<Adapter['start']>[0]['agents']; prompts: string[]; busy?: boolean; say(text: string): void; settle(extra?: object): void;
   background(status: 'running' | 'completed'): void; turn(): void; crash(): void; killed(): void; exit(): void; raw(event: Record<string, unknown> & { type: string }): void };
 
+const presetAgents = [
+  { id: 'coder', name: '写代码', note: '按要求改代码，在单独的工作副本里做', callable: true, picks: {}, prompt: '你负责按交代改代码：在单独的工作副本里改完、提交，把提交交回去。' },
+  { id: 'review', name: '代码审查', note: '只看不改，把问题列出来', callable: true, picks: { access: 'look' }, prompt: '你负责审查代码，只看不改。' },
+  { id: 'plan-review', name: '审方案', note: '动工前对照最新代码挑漏洞', callable: true, picks: { access: 'look' }, prompt: '你负责在动工前审方案，对照最新代码挑漏洞，只看不改。' },
+  { id: 'debug', name: '排查问题', note: '查清原因，不改代码', callable: true, picks: { access: 'look' }, prompt: '你负责查清问题的原因，不改代码。' },
+  { id: 'docs', name: '写文档', note: '按现有代码写说明', picks: {}, prompt: '你负责按现有代码写说明。' },
+];
+
 /** The host's own socket and `pf`, over harnesses the test speaks for. */
-export async function agentWorld(t: TestContext, { antigravity, claude, codexBinary, projects = [], idleExit, catalog, given }: { antigravity?: Adapter; claude?: Adapter; codexBinary?: string; projects?: string[]; idleExit?: { after: number; every: number }; catalog?: Catalog; given?: Pick<SessionOptions, 'skill' | 'workflowCopyDir'> } = {}) {
+export async function agentWorld(t: TestContext, { antigravity, claude, codexBinary, projects = [], idleExit, catalog, given, seedAgents = true }: { antigravity?: Adapter; claude?: Adapter; codexBinary?: string; projects?: string[]; idleExit?: { after: number; every: number }; catalog?: Catalog; given?: Pick<SessionOptions, 'skill' | 'workflowCopyDir'>; seedAgents?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-agents-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  if (seedAgents) {
+    mkdirSync(join(root, 'state'), { recursive: true });
+    writeFileSync(join(root, 'state', 'agents.json'), JSON.stringify({ builtin: { migrated: { retiredBuiltins: true } }, own: presetAgents }));
+  }
   const live: Live[] = [], broken = new Set<string>(), absent = new Set<Harness>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>(), checking = new Map<Harness, Promise<void>>(), late = new Set<Harness>(), handled = new Set<Harness>(), defaults: Partial<Record<Harness, { requested?: { model: { id: string } }; access?: Access }>> = {};
   const gone: { at?: string; disabled?: boolean } = {}, places: string[] = [], bound = new Map<string, string[]>();
   const adapter = (harness: Harness): Adapter => ({ available: async () => { await checking.get(harness); return !absent.has(harness); }, accessCapability: async () => ({ refusal: () => undefined }), ...(catalog && { catalog: async () => catalog }),

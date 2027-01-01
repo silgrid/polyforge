@@ -10,7 +10,8 @@ const session = (id: string, lastMessageAt?: number, seenAt?: number): Session =
   id, title: id, cwd: '/workspace', harness: 'pi', archived: false, workspace: null, general: true,
   ...(lastMessageAt !== undefined && { lastMessageAt }), ...(seenAt !== undefined && { seenAt }),
 });
-const pane = (id: number, tabs: string[], active?: string): Pane => ({ kind: 'pane', id, tabs: tabs.map(tab => session(tab)), active });
+const pane = (id: number, tabs: string[], active?: string, collapsed?: boolean): Pane =>
+  ({ kind: 'pane', id, tabs: tabs.map(tab => session(tab)), active, ...(collapsed ? { collapsed: true } : {}) });
 
 test('waiting comes before running, running before unread; a seen session or one without times has none', { timeout: 5_000 }, () => {
   const rows = [session('both', 20, 10), session('runs', 20, 10), session('new', 20, 10), session('seen', 20, 20), session('bare')];
@@ -34,10 +35,11 @@ test('the sidebar row and the tab read one answer by id: the list\'s row decides
   assert.deepEqual(tabCopies.map(row => activity(row.id)), [undefined, 'unread']);
 });
 
-test('in view: on the conversation page the active tab of every pane shown — a phone shows only the selected pane', { timeout: 5_000 }, () => {
-  const panes = [pane(0, ['a', 'b'], 'a'), pane(2, ['c', 'd'], 'd'), pane(3, [])];
+test('in view: on the conversation page the active tab of every open pane — collapsed panes and non-selected narrow panes stay out', { timeout: 5_000 }, () => {
+  const panes = [pane(0, ['a', 'b'], 'a'), pane(1, ['e'], 'e', true), pane(2, ['c', 'd'], 'd'), pane(3, [])];
   assert.deepEqual([...sessionsInView(panes, { page: true, narrow: false, selected: 2 })], ['a', 'd']);
   assert.deepEqual([...sessionsInView(panes, { page: true, narrow: true, selected: 2 })], ['d']);
+  assert.deepEqual([...sessionsInView(panes, { page: true, narrow: true, selected: 1 })], ['e']);
   assert.deepEqual([...sessionsInView(panes, { page: true, narrow: true, selected: 3 })], []);
   assert.deepEqual([...sessionsInView(panes, { page: false, narrow: false, selected: 0 })], []);
 });

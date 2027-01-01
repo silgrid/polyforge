@@ -47,6 +47,7 @@ confirms. The review checks the lane's `fits`.
 | `interrupt` | no | Only on a script step, and only `never`: a host update waits for the script to finish, at most its `budget`. Without it the update stops the script. |
 | `metric` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). Summary column the step's rounds fill: `review`, `fixup` or `verification`. A `review` step's handoff `verdict` must be `merge`, `fixup` or `redo`; other steps' `verdict` is unrestricted. |
 | `back` | no | List of existing step IDs. Draw return arrows and advise the butler; **not** a guard constraint. |
+| `inputs` | no | Declared step inputs (`param:<name>`, `handoff:<step>.<field>` or `file:<path>`, with optional trailing `?`), resolved when preparing the dispatch and recorded on the round; parameter changes after preparation take effect on the next round. |
 | `owes` | no | List of required files, evidence labels or handoff fields; see [Checking a result](#checking-a-result). |
 | `fields` | no | Rules per handoff header field, e.g. `{verdict: {in: [merge, redo], pass: [merge]}}`: `in` lists accepted values at handoff, `pass` lists values that satisfy `--done` and pre-merge checks (`pf run check` checks presence only). A step with `metric: review` keeps `verdict` restricted to `merge`, `fixup` and `redo`. |
 | `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. For Claude Code and Codex `network: off` turns their web tools off; a command still reaches the network. |
@@ -616,7 +617,7 @@ keep it when edited. A custom lane already there with a built-in's name acts as
 that built-in's local version.
 An edit copy's `LANE.md` header lane name is authoritative (not its id), copies are never
 claimed by a work item, and only an explicit save writes the lane.
-Saving either creates a new version (`YYYYMMDD.N`, UTC) or overwrites the
+Saving either creates a new version (`YYYYMMDD.N`, host timezone) or overwrites the
 version that was active when editing began (keeping its label and timestamp);
 switching versions, returning to official and keeping local versions update
 `_versions/lanes.json` before changing the formal directory. Version history,

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/library/*, packages/ui/src/kit/shares/*, packages/ui/src/session/versions/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/agents/AgentMenu.tsx, packages/ui/src/session/skills/page/*
+// carries: packages/ui/src/kit/library/*, packages/ui/src/kit/shares/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/agents/AgentMenu.tsx, packages/ui/src/session/skills/page/*
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { box as agentBox, button as agentBtn, detail as agentDetail, editor as agentEditor, history as agentHistory, list as agentList, main as agentMain, notes, open as openAgents, row as agentRow, save as agentSave, saveMenu as agentSaveMenu, told as agentTold, version as agentVersion } from './agents-fixture.ts';

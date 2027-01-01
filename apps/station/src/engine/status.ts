@@ -8,6 +8,8 @@ import { faceStatus, reloadStatusSnapshot, type HubRegistry, type HubEngine } fr
 import type { HarnessCell } from './host.ts';
 import type { Connection } from '@polyforge/execution';
 import type { Slots } from '@polyforge/execution';
+import type { StationServices } from '../services.ts';
+import { hostHereRoute } from './here.ts';
 
 function supervisionStatus(c: HubEngine): cli.SupervisionStatus {
   return {
@@ -66,6 +68,7 @@ export interface HostView {
   runsGuard?(): Pick<Guard, 'holdsHost'> | undefined;
   taskSlots: { max(): number; running(): number };
   harnesses: HarnessProvider;
+  services: StationServices;
 }
 
 export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<cli.StatusResponse> {
@@ -154,6 +157,7 @@ function exclusiveRoute(h: HostView): RouteHandler {
 
 export const ENGINE_ROUTES: readonly Route<HostView>[] = Object.freeze([
   bindSocket<HostView>(socket.getStatus, 'host', statusRoute),
+  bindSocket<HostView>(socket.getHostHere, 'host', hostHereRoute),
   bindSocket<HostView>(socket.postOpsPause, 'host', hostPauseRoute(true)),
   bindSocket<HostView>(socket.postOpsResume, 'host', hostPauseRoute(false)),
   bindSocket<HostView>(socket.postOpsExclusive, 'host', exclusiveRoute),

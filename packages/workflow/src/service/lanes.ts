@@ -8,6 +8,7 @@ export type InspectedLane = {
   source: string;
   dir: string;
   header: LaneHeader | null;
+  md?: string;
   errors: string[];
   hash?: string;
   builtin?: boolean;
@@ -22,11 +23,11 @@ export async function inspectLanes(roots: LaneRoots, fields?: LaneFields): Promi
   if (!statSync(roots.factory).isDirectory()) {
     throw Object.assign(new Error(`${roots.factory}: not a directory`), { code: 'ENOTDIR', path: roots.factory });
   }
-  return (await workflow({ ...roots, fields }).lanes.list()).map(({ name, source, hash, builtin, header, error }) => {
+  return (await workflow({ ...roots, fields }).lanes.inspect()).map(({ entry: { name, source, hash, builtin, header, error }, md }) => {
     const dir = join(builtin ? roots.factory : roots.custom, name);
     return {
       name, source, dir, header: error ? null : header ?? null, errors: error ? [`${join(dir, 'LANE.md')}: ${error}`] : [],
-      ...(hash ? { hash } : {}), ...(builtin ? { builtin } : {}),
+      ...(md !== undefined ? { md } : {}), ...(hash ? { hash } : {}), ...(builtin ? { builtin } : {}),
     };
   });
 }

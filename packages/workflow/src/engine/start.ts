@@ -1,10 +1,11 @@
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mailWait, reasonCode, stepUsesSession, type CandidateHarness as Harness } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError } from '@polyforge/kernel';
 import { busy, movesRun, type Run } from '../model/run.ts';
 import { dispatchStepAction, registerRunActions, runInlineAction } from './actions.ts';
+import type { Commands } from './commands.ts';
+import { formatInputs, formatStepBrief, resolveInputs, stepStartedChange } from './inputs.ts';
 import { memberSteps } from './members.ts';
 import { scripts } from './script.ts';
 import { laneHeader } from './snapshot.ts';
@@ -26,8 +27,9 @@ function candidateSpec(harness?: string, model?: string, effort?: string): strin
 
 const keepsStarted = new Set<string | undefined>(['handed_off', 'station_restart', 'host_closing']);
 
-export function steps(options: RunOptions, parts: RunParts, cleanup: (session: string) => void) {
+export function steps(options: RunOptions, parts: RunParts, cmds: Pick<Commands, 'begin' | 'end' | 'cleanup'>) {
   const { hub, guard, sessions } = options;
+  const { cleanup } = cmds;
   type Entry = {
     runId: string; step: string; dispatch: Issued; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string };
     notes: Set<string>;
@@ -36,7 +38,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   const stepTails = new Map<string, Promise<unknown>>();
   const stopEpoch = new Map<string, number>();
   const actionHost = { guard, withSteps, notSkipped, log: options.log };
-  registerRunActions(actionHost, scripts(options, parts), parts.actions);
+  registerRunActions(actionHost, scripts(options, parts, cmds), parts.actions);
   const runAction = <Input, Output>(name: string, wi: string, input: Input, signal?: AbortSignal) =>
     runInlineAction<Input, Output>(actionHost, name, wi, input, signal);
   guard.onExpire(id => options.mailbox?.expireDispatch?.(id));
@@ -208,15 +210,16 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     if (onStartupExit) profile.onStartupExit = onStartupExit;
     return profile;
   }
-  async function stepText(run: Run, ctx: ReturnType<typeof stepContext>, step: string, round: number,
-    ruleText: string | undefined, context?: string, wakeFrom?: string, language?: string) {
-    const read = (name: string) => readFileSync(join(ctx.lane, name), 'utf8');
-    const brief = read(ctx.spec.brief!), named = ctx.params.filter(([name]) => brief.includes(name!));
-    const body = [`${run.wi} · ${step}@${round}`, parts.opening(), parts.words.beforeTurn,
-      read('LANE.md'), brief, named.length && `这一步的参数，以它为准：\n${named.map(([name, value]) => `- $${name}：${value}`).join('\n')}`, ...await parts.background(run, step), ruleText, `Handoffs: ${join(ctx.cwd, 'handoff.md')}`, context].filter(Boolean).join('\n\n');
-    const head = [wakeFrom && `还没正式轮到你，是 ${wakeFrom} 的消息叫醒了你。`,
-      language && (language === 'zh' ? 'Language: Simplified Chinese (zh-CN).' : 'Language: English.')].filter(Boolean).join('\n\n');
-    return head ? `${head}\n\n${body}` : body;
+  async function stepText(
+    run: Run,
+    ctx: ReturnType<typeof stepContext>,
+    extra: { round: number; ruleText?: string; context?: string; wakeFrom?: string; language?: string; inputs?: Record<string, string> },
+  ) {
+    return formatStepBrief({
+      runId: run.wi, step: ctx.spec.id, cwd: ctx.cwd, lane: ctx.lane, spec: ctx.spec,
+      params: ctx.params as [string, string][], opening: parts.opening(), beforeTurn: parts.words.beforeTurn,
+      background: await parts.background(run, ctx.spec.id), ...extra,
+    });
   }
   const deferred = (result: unknown) => result !== null && typeof result === 'object' &&
     (result as { accepted?: unknown }).accepted === false && (result as { deferred?: unknown }).deferred === true;
@@ -287,7 +290,10 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     const view = guard.view(session);
     if (!view || view.wi !== runId || view.step !== step || view.round !== 0) throw new Error('Not the current session');
     const selected = model ?? modelOf(run, step);
-    const active = await guard.apply(runId, { kind: 'step.started', step, session, ...(selected && { model: selected }) }, run, now => {
+    const spec = laneHeader(run.lane).steps.find(s => s.id === step);
+    const resolvedInputs = resolveInputs(run, guard.ledger(runId), parts.dir(runId), spec, paramsOf(run, step));
+    const change = stepStartedChange(step, session, selected, resolvedInputs);
+    const active = await guard.apply(runId, change, run, () => {
       still();
       const woken = guard.members(runId).woken[step];
       if (woken?.session !== session || !woken.live) throw new Error('Not the current session');
@@ -301,7 +307,8 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     if (context) entry.notes.add(context);
     sessions?.promote?.(session);
     const notice = `正式轮次 ${active.round}，当前步骤 ${step}${context ? `；${parts.words.note}：${context}` : ''}。`;
-    const text = pending ? `${notice}\n\n${pending}` : notice;
+    const inputText = formatInputs(spec, resolvedInputs);
+    const text = [notice, inputText, pending].filter(Boolean).join('\n\n');
     try {
       await deliverOrWait(entry, p, { id: session, text }, signal, async () => {
         if (pending !== undefined) await options.mailbox?.resume(session, 'ordinary');
@@ -337,6 +344,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       run = guard.get(runId);
     }
     const ctx = stepContext(run, step);
+    const resolvedInputs = resolveInputs(run, guard.ledger(runId), ctx.cwd, ctx.spec, paramsOf(run, step));
     const previous = resume ? guard.previousSession(runId, step) : undefined;
     const resumed = Boolean(resume && previous);
     const candidate = resumed ? undefined : parts.candidate(run, step, explicit);
@@ -350,7 +358,8 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       const round = run.round + 1;
       dispatch = dispatchOf(runId, step);
       const profile = profileFor(run, ctx, step, dispatch, prep, round, resumed ? cause => { startupExit = cause; } : undefined);
-      const text = await stepText(run, ctx, step, round, prep.ruleText, context, undefined, resumed ? undefined : dispatch.language);
+      const language = resumed ? undefined : dispatch.language;
+      const text = await stepText(run, ctx, { round, ruleText: prep.ruleText, context, language, inputs: resolvedInputs });
       let failure: unknown;
       if (candidate) id = (await sessions.start(p, { ...candidate, profile, cwd: ctx.cwd }, signal)).id;
       else {
@@ -365,12 +374,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       const entry: Entry = { runId, step, dispatch, notes: new Set(context ? [context] : []) };
       issued.set(id, entry);
       await options.mailbox?.hold?.(id);
-      const active = await guard.apply(
-        runId,
-        { kind: 'step.started', step, session: id, ...(selected && { model: selected }) },
-        run,
-        still,
-      );
+      const active = await guard.apply(runId, stepStartedChange(step, id, selected, resolvedInputs), run, still);
       if (startupExit) throw failure;
       const sessionId = id;
       const payload = { id: sessionId, text, dispatch: `${hub}/${runId}/${step}/${active.round}/${sessionId}` };
@@ -455,7 +459,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
           const prep = parts.prepare(ctx.spec.access, candidate.harness, run);
           const d = dispatchOf(runId, step);
           const profile = profileFor(run, ctx, step, d, prep, 0);
-          text = await stepText(run, ctx, step, 0, prep.ruleText, undefined, from, d.language);
+          text = await stepText(run, ctx, { round: 0, ruleText: prep.ruleText, wakeFrom: from, language: d.language });
           try {
             id = (await sessions.start(p, { ...candidate, profile, cwd: ctx.cwd }, signal)).id;
             d.bind?.(id);

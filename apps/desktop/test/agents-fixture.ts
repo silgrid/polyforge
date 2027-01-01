@@ -23,10 +23,18 @@ const harnessCatalogs = {
     { id: 'claude-sonnet-4-5', name: 'Sonnet 4.5', efforts: ['low', 'medium', 'high'] }],
   pi: [{ id: 'glm-5.3', provider: 'gw', providerName: '网关', name: 'glm-5.3', efforts: ['high'] }],
 };
+export const presetAgents = [
+  { id: 'coder', name: '写代码', note: '按要求改代码，在单独的工作副本里做', callable: true, prompt: '你负责按交代改代码：在单独的工作副本里改完、提交，把提交交回去。' },
+  { id: 'review', name: '代码审查', note: '只看不改，把问题列出来', callable: true, access: 'look',
+    prompt: '你负责审查代码，只看不改。\n\n1. 先看改了哪些文件，再看改动前后的代码和测试。\n2. 只报真的会出错的问题：结果不对、漏掉的情况、破坏了原来的功能。\n3. 每个问题写清楚在哪个文件哪一行、什么情况下会出错、建议怎么改。\n4. 没有问题就直接说没有，不要凑数。\n\n不要修改、新建或删除文件，命令只用来查看。' },
+  { id: 'plan-review', name: '审方案', note: '动工前对照最新代码挑漏洞', callable: true, access: 'look', prompt: '你负责在动工前审方案，对照最新代码挑漏洞，只看不改。' },
+  { id: 'debug', name: '排查问题', note: '查清原因，不改代码', callable: true, access: 'look', prompt: '你负责查清问题的原因，不改代码。' },
+  { id: 'docs', name: '写文档', note: '按现有代码写说明', prompt: '你负责写文档。先读代码，再写说明。' },
+];
 export const notes = { id: 'notes', name: '整理发布说明', note: '把这一版的改动写成大白话', prompt: '分两组写。',
   models: [{ harness: 'claude', model: { id: 'claude-opus-5-5' }, effort: 'xhigh' }], access: 'guard' };
 export const logs = { id: 'logs', name: '查线上日志', note: '找报错，说清影响了谁', prompt: '看线上日志。', access: 'look' };
-export const world = { agents: [notes, logs], settings: { cells: [], publicSessions: true, harnessCatalogs },
+export const world = { agents: [...presetAgents, notes, logs], settings: { cells: [], publicSessions: true, harnessCatalogs },
   workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
     { path: '/fixture/site', name: 'site', bindings: [] }] } };
 
@@ -97,7 +105,7 @@ export async function open(page: Page, reset: Record<string, unknown> = {}) {
   await prepare(page);
   await signIn(page);
   await page.reload();
-  await expect(row(page, '代码审查')).toBeVisible({ timeout: 30_000 });
+  await expect(row(page, '联络员')).toBeVisible({ timeout: 30_000 });
 }
 
 export const history = (page: Page) => detail(page).getByRole('region', { name: '历史版本', exact: true });
@@ -112,12 +120,14 @@ export async function saveAs(page: Page, choice: '覆盖' | '新版本') {
 export const told = (page: Page, text: string) =>
   expect(page.getByRole('status').filter({ hasText: text })).toHaveText(text, { timeout: 20_000 });
 
-const reviewPrompt = ['你负责审查代码，只看不改。', '', '1. 先看改了哪些文件，再看改动前后的代码和测试。',
-  '2. 只报真的会出错的问题：结果不对、漏掉的情况、破坏了原来的功能。', '3. 每个问题写清楚在哪个文件哪一行、什么情况下会出错、建议怎么改。',
-  '4. 没有问题就直接说没有，不要凑数。', '', '不要修改、新建或删除文件，命令只用来查看。'];
-export const updated = { agentVersions: { review: {
-  versions: [{ at: '2026-12-26 10:12', prompt: reviewPrompt.toSpliced(4, 1, `${reviewPrompt[4]}最要紧的放最前面。`).join('\n') }],
-  seen: { prompt: reviewPrompt.toSpliced(5, 1).join('\n') },
+const liaisonPrompt = [
+  '你是这台主机的联络员。', '',
+  '收到信，先看是不是只是告知：', '- 不用做、也不用回的，直接标办完了。', '',
+  '不是告知的，挑会话：', '- 看清信要什么、说的是哪个项目。', '- 只有一个明显合适的，就转给它。', '- 没有合适的，留给用户。',
+];
+export const updated = { agentVersions: { liaison: {
+  versions: [{ at: '2026-12-26 10:12', prompt: liaisonPrompt.toSpliced(7, 1, `${liaisonPrompt[7]}先说转给了谁。`).join('\n') }],
+  seen: { prompt: liaisonPrompt.toSpliced(8, 1).join('\n') },
 } } };
 export const saved = (count: number) => Array.from({ length: count }, (_, at) => ({ at: `2026-12-24 ${String(at + 8).padStart(2, '0')}:05`, prompt: `写成 ${at + 1} 组。` }));
 

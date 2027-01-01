@@ -118,7 +118,7 @@ const helpActions: readonly { what: string; helps: readonly string[] }[] = [
   { what: 'Set up verification checks for a repository', helps: ['onboard'] },
   { what: 'Report a Polyforge problem or suggestion to the maintainers', helps: ['feedback --full'] },
   { what: 'Check the host when it misbehaves', helps: ['doctor --full'] },
-  { what: 'See what this host has now', helps: ['here'] },
+  { what: 'See what this host has now (including user-defined ones)', helps: ['here'] },
 ];
 
 const helpGroups: readonly { id: Group; title: string }[] = [

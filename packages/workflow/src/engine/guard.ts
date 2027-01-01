@@ -10,9 +10,7 @@ import {
   MemberStore, locateSession, memberIndex, memberSteps, previousSession as pickPreviousSession, recoverWoken,
   type FixedPlace, type InterruptedMember, type LocatedView, type MemberIndex, type Members, type SessionPlace, type Woken,
 } from './members.ts';
-export function notTurnMessage(step: string, current: string): string {
-  return `还没轮到 ${step}，当前是 ${current}；先用 pf msg send 说`;
-}
+export const notTurnMessage = (step: string, current: string): string => `还没轮到 ${step}，当前是 ${current}；先用 pf msg send 说`;
 
 export type Crashpoint = 'beforeAppend' | 'afterAppend' | 'afterSnapshot' | 'afterEvent' | 'afterStop'
   | 'beforeMemberWrite' | 'afterMemberWrite';

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Agent, AgentChange, AgentDraft, Workspace } from '@polyforge/contract';
 import { agentTypeRank, hasOnlineShare, libraryTags, partitionLibrary, pickLibraryItem, shareAuthor, useShares } from '@polyforge/ui/kit/browser';
-import { Button, ConfirmActionDialog, ErrorDetail, LibraryList, LibraryTags, SafeSessionMarkdown, ShareScopeTabs, SharedPage, toast, useAction, useConfirmAction, useInstalledFold, useShareTab } from '@polyforge/ui/kit/components';
+import { Button, ConfirmActionDialog, ErrorDetail, LibraryList, LibraryTags, SafeSessionMarkdown, savedToast, ShareScopeTabs, SharedPage, toast, useAction, useConfirmAction, useInstalledFold, useShareTab } from '@polyforge/ui/kit/components';
+import type { DraftEditorHost } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
 import { agentHasTimers, agentTypeTags, useAgents } from '../agents.ts';
@@ -10,8 +11,6 @@ import { agentTexts } from '../drafts.ts';
 import { onDutyRow } from '../LiaisonRestart.tsx';
 import { workSummary } from '../../StartedSessions.tsx';
 import type { AgentStart } from '../ProjectRows.tsx';
-import type { DraftEditorHost } from '../../versions/DraftEditor.tsx';
-import { savedToast } from '../../versions/VersionHistory.tsx';
 import { AgentDetail } from './AgentDetail.tsx';
 import { AgentEditor, draftName, dropLabel } from './AgentEditor.tsx';
 import { AgentFace } from './AgentFace.tsx';

@@ -220,7 +220,7 @@ export function latestVersion(entry: LaneManifestEntry | undefined): LaneVersion
 }
 
 export function nextVersionLabel(versions: readonly LaneVersionRecord[], now = new Date()): string {
-  const day = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
+  const day = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
   const prefix = `${day}.`;
   let highest = 0;
   for (const version of versions) {
