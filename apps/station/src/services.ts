@@ -118,6 +118,12 @@ function createStationAutomation({ options, stationEvents, service, mailbox, bus
   return { ...stationEvents, automations };
 }
 
+function gateMailboxRecovery(mailbox: ReturnType<typeof createMailbox>, cleanup: () => Promise<void>) {
+  const recover = mailbox.recover;
+  mailbox.recover = () => cleanup().then(() => recover());
+  return mailbox;
+}
+
 export const owner = { kind: 'user' } as const;
 const goOnText = '主机刚重启过，后台任务已停。先看做到哪一步，再接着做；做完的不要重做。';
 
@@ -227,7 +233,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   function waitsFor(id: string): string[] { return service.waited(id, handBack.open); }
   const stopStarted = (id: string, whenItCan?: true) => service.stopStarted(id, stopAgent, whenItCan && handBack.open);
-  const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules, ...formal.ports,
+  const mailbox: ReturnType<typeof createMailbox> = gateMailboxRecovery(createMailbox({ ...rules, ...formal.ports,
     taskFailed: ({ address, message, reason }) => handBack.undelivered(address.slice('session:'.length), message, reason), state: options.state, bus, projectOf,
     inProject: (id, { hub, project }) => projectsOf(id).some(own => own.hub === hub && own.project === project),
     agent: sessionNamed, turnWord: id => service.store.sessions.get(id)?.turnWord, heir: id => service.store.heir(id),
@@ -250,7 +256,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const connection = message.hub ? cells().get(message.hub) : undefined;
       const wi = message.workItem ?? message.ref?.wi;
       if (connection && wi) recheckTicket(message.hub!, connection, wi);
-    } });
+    } }), () => service.cleanupTryouts());
   const projectsAt = (profile: string, cwd: string) => hubs.get(profile)?.projectsAt?.(cwd) ?? [];
   const roots = () => options.workspaces?.roots?.() ?? [];
   function workspaceProjects(): (dir: string) => readonly string[] {

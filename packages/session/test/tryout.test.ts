@@ -462,7 +462,18 @@ test('opening edit page reclaims leftover tryout; per-draft queue serializes con
   assert.equal([...service.store.sessions.values()].some(s => s.tryout?.id === agentId), false, 'queued drop must remove tryout created ahead of it');
 
   await service.agents.change(owner, { action: 'draft', id: agentId });
-  await service.agents.change(owner, { action: 'draft-change', id: agentId, change: { prompt: '停用测试。' } });
+  await service.agents.change(owner, { action: 'draft-change', id: agentId, change: { prompt: '快照提示词。' } });
+  await service.agents.change(owner, { action: 'draft-change', id: agentId, change: { opening: '快照开场。' } });
+  gate = Promise.withResolvers<void>();
+  const snapOpen = service.ensure(owner, { type: 'ensure_session', tryout: { kind: 'agent', id: agentId }, cwd: ws });
+  await sleep(20);
+  await service.agents.change(owner, { action: 'draft-change', id: agentId, change: { opening: '新开场。' } });
+  gate.resolve();
+  gate = undefined;
+  const snapRes = await snapOpen as { sessionId: string; opening?: string };
+  assert.deepEqual([service.store.sessions.get(snapRes.sessionId)?.agent?.prompt, snapRes.opening], ['快照提示词。', '快照开场。']);
+  await service.erase(owner, { id: snapRes.sessionId, removeWorktrees: false });
+
   gate = Promise.withResolvers<void>();
   const blockedOpen = service.ensure(owner, { type: 'ensure_session', tryout: { kind: 'agent', id: agentId }, cwd: ws });
   await sleep(20);
