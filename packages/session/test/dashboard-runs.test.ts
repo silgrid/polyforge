@@ -531,6 +531,25 @@ test('reading by agent id returns old, archived, and deleted-agent sessions newe
   assert.deepEqual(reply.runs[0]!.agent, { id: 'custom-gone', name: '已删智能体' });
 });
 
+test('a workflow step that started a run is named by its ticket and step, not by its first instruction', t => {
+  const f = openFixture(t);
+  const places = new Map<string, { hub: string; wi: string; run: string; step: string }>();
+  const source = makeSource(f.state, f.store, { stepOf: id => places.get(id) });
+  const step = f.store.create('claude', f.cwd);
+  step.dispatch = 'step';
+  step.firstMessage = 'Language: English.';
+  const run = f.store.create('codex', f.cwd, { startedBy: step.id });
+  f.setCreatedAt(run, NOW - HOUR);
+  const titleOfStarter = () => dashboardRuns(source, { from: NOW - DAY, to: NOW }).runs.map(({ by }) => by.kind === 'session' && by.title);
+
+  places.set(step.id, { hub: 'team', wi: 'wi_7', run: 'shop#7', step: 'investigate' });
+  assert.deepEqual(titleOfStarter(), ['shop#7 · investigate']);
+  assert.equal(sessionSummary(step, source)?.title, 'shop#7 · investigate');
+
+  places.clear();
+  assert.deepEqual(titleOfStarter(), ['工作流步骤']);
+});
+
 test('ad-hoc agent session handed over across harnesses still appears in dashboardRuns', t => {
   const f = openFixture(t);
   const parent = f.store.create('claude', f.cwd);

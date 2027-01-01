@@ -182,8 +182,11 @@ export function buildOverviewModel(input: OverviewInput) {
   const runsBefore = sumBefore(reads.runs.value?.before, filter.project);
   const runsSpark = bucketCounts(buckets, runs, run => run.at).map(n => n ?? 0);
 
+  const slugOf = ({ profile, wi }: DashboardWaitingAsk) =>
+    ticketPart.activeTickets.find(({ hub, ticket }) => hub === profile && ticket.id === wi)?.ticket.slug ?? wi;
   const filteredAsks = waitingAsks
     .filter(ask => matchesProject(projectKey(ask.profile, ask.project), filter.project))
+    .map(ask => ({ ...ask, wi: slugOf(ask) }))
     .sort((a, b) => (a.at ?? now) - (b.at ?? now));
   const filteredSessions = waitingSessions
     .filter(item => matchesProject(item.project, filter.project))
