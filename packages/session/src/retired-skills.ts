@@ -1,9 +1,12 @@
 /** 删掉的内置技能过渡转换：所有主机都过了这个版本后删。 */
-import { existsSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ShareOrigin, SkillText } from '@polyforge/contract';
 import { writeFileAtomic } from '@polyforge/settings';
 import { parseObject, textIn } from './draft-files.ts';
+import { skillAuthoring } from './skill-drafts.ts';
+import type { SessionStore } from './store.ts';
 import type { Versions } from './versions.ts';
 
 type Kept = Versions<SkillText> & { origin?: ShareOrigin };
@@ -25,7 +28,7 @@ const retiredMeta: Readonly<Record<string, { name: string; when: string }>> = {
   },
 };
 
-const retiredIds = Object.keys(retiredMeta);
+export const retiredSkillIds = Object.keys(retiredMeta);
 
 function readBase(file: string): BaseDraft | undefined {
   const raw = textIn(file);
@@ -34,11 +37,20 @@ function readBase(file: string): BaseDraft | undefined {
   catch { return undefined; }
 }
 
-function hasPendingDraft(draftRoot: string): boolean {
-  return retiredIds.some(id => {
+function hasPendingDraft(draftRoot: string, saved: Saved): boolean {
+  return retiredSkillIds.some(id => {
     const dir = join(draftRoot, id);
-    return existsSync(dir) && !existsSync(join(dir, 'skill.json'));
+    if (!existsSync(dir)) return false;
+    return !existsSync(join(dir, 'skill.json')) || !Object.hasOwn(saved, id);
   });
+}
+
+function moveDraftChats(store: SessionStore, fromDir: string, toDir: string): void {
+  for (const session of store.sessions.values()) {
+    if (session.cwd === fromDir && session.agent?.id === skillAuthoring.id) {
+      store.update(session, { cwd: toDir });
+    }
+  }
 }
 
 export function retireSavedSkills(
@@ -48,7 +60,7 @@ export function retireSavedSkills(
   let changed = false;
   const removed: string[] = [];
   const oldInUse = new Map<string, string | undefined>();
-  for (const id of retiredIds) {
+  for (const id of retiredSkillIds) {
     if (!Object.hasOwn(saved, id)) continue;
     const kept = saved[id]!;
     if (kept.origin) continue;
@@ -75,40 +87,59 @@ export function retireSavedSkills(
   return { changed, removed, oldInUse };
 }
 
-function retireSkillDrafts(
-  draftRoot: string,
-  saved: Saved,
-  oldInUse: Map<string, string | undefined>,
-  currentOf: (kept: Kept) => SkillText,
-): void {
-  for (const id of retiredIds) {
+function migrateKeptDraft(dir: string, id: string, current: SkillText): void {
+  const baseFile = join(dir, 'base.json');
+  const metaFile = join(dir, 'skill.json');
+  const fallback = retiredMeta[id]!;
+  const name = current.name || fallback.name;
+  const when = current.when || fallback.when;
+  const base = readBase(baseFile);
+  if (base !== undefined && (!base.name || !base.when)) {
+    const nextBase = { ...base, name: base.name || name, when: base.when || when };
+    writeFileAtomic(baseFile, `${JSON.stringify(nextBase, null, 2)}\n`);
+  }
+  writeFileAtomic(metaFile, `${JSON.stringify({ name, when }, null, 2)}\n`);
+}
+
+function migrateFreshDraft(draftRoot: string, dir: string, id: string, store: SessionStore): void {
+  const baseFile = join(dir, 'base.json');
+  const metaFile = join(dir, 'skill.json');
+  rmSync(baseFile, { force: true });
+  if (!existsSync(metaFile)) {
+    const fallback = retiredMeta[id]!;
+    writeFileAtomic(metaFile, `${JSON.stringify({ name: fallback.name, slug: id, when: fallback.when }, null, 2)}\n`);
+  }
+  const nextDir = join(draftRoot, randomUUID());
+  renameSync(dir, nextDir);
+  moveDraftChats(store, dir, nextDir);
+}
+
+function retireSkillDrafts(input: {
+  draftRoot: string;
+  saved: Saved;
+  oldInUse: Map<string, string | undefined>;
+  store: SessionStore;
+  currentOf: (kept: Kept) => SkillText;
+}): void {
+  const { draftRoot, saved, oldInUse, store, currentOf } = input;
+  for (const id of retiredSkillIds) {
     const dir = join(draftRoot, id);
     if (!existsSync(dir)) continue;
-    const metaFile = join(dir, 'skill.json');
-    if (existsSync(metaFile)) continue;
-    const text = textIn(join(dir, 'skill.md')) ?? '';
-    const baseFile = join(dir, 'base.json');
-    const base = readBase(baseFile);
-    const oldText = oldInUse.get(id);
-    const untouched = (oldText !== undefined && text === oldText) || (base !== undefined && text === base.text);
-    if (untouched) {
-      rmSync(dir, { recursive: true, force: true });
-      continue;
-    }
-    const fallback = retiredMeta[id]!;
-    if (Object.hasOwn(saved, id)) {
-      const current = currentOf(saved[id]!);
-      const name = current.name || fallback.name;
-      const when = current.when || fallback.when;
-      writeFileAtomic(metaFile, `${JSON.stringify({ name, when }, null, 2)}\n`);
-      if (base !== undefined && (!base.name || !base.when)) {
-        const nextBase = { ...base, name: base.name || name, when: base.when || when };
-        writeFileAtomic(baseFile, `${JSON.stringify(nextBase, null, 2)}\n`);
+    const hasMeta = existsSync(join(dir, 'skill.json'));
+    const kept = Object.hasOwn(saved, id);
+    if (hasMeta && kept) continue;
+    if (!hasMeta) {
+      const text = textIn(join(dir, 'skill.md')) ?? '';
+      const base = readBase(join(dir, 'base.json'));
+      const oldText = oldInUse.get(id);
+      const untouched = (oldText !== undefined && text === oldText) || (base !== undefined && text === base.text);
+      if (untouched) {
+        rmSync(dir, { recursive: true, force: true });
+        continue;
       }
-      continue;
     }
-    writeFileAtomic(metaFile, `${JSON.stringify({ name: fallback.name, slug: id, when: fallback.when }, null, 2)}\n`);
-    rmSync(baseFile, { force: true });
+    if (kept) migrateKeptDraft(dir, id, currentOf(saved[id]!));
+    else migrateFreshDraft(draftRoot, dir, id, store);
   }
 }
 
@@ -118,16 +149,18 @@ export function settleRetiredSkills(input: {
   draftRoot: string;
   saved: Saved;
   raw: string | undefined;
+  store: SessionStore;
   versionText: (kept: Kept, version: unknown) => SkillText;
   currentOf: (kept: Kept) => SkillText;
-}): void {
-  const { state, file, draftRoot, saved, raw, versionText, currentOf } = input;
-  const draftPending = hasPendingDraft(draftRoot);
+}): boolean {
+  const { state, file, draftRoot, saved, raw, store, versionText, currentOf } = input;
   const { changed, removed, oldInUse } = retireSavedSkills(saved, versionText);
+  const draftPending = hasPendingDraft(draftRoot, saved);
   if ((changed || draftPending) && raw !== undefined) {
     const backup = `${file}.bak`;
     if (!existsSync(backup)) writeFileAtomic(backup, raw);
   }
-  if (draftPending) retireSkillDrafts(draftRoot, saved, oldInUse, currentOf);
+  if (draftPending) retireSkillDrafts({ draftRoot, saved, oldInUse, store, currentOf });
   for (const id of removed) rmSync(join(state, 'skills', id), { recursive: true, force: true });
+  return changed || draftPending;
 }

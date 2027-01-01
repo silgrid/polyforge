@@ -399,6 +399,31 @@ test('a host started from source, which carries no release, leaves the settings,
     assert.equal(readlinkSync(w.target('ticket-talk', base)), join(w.state, 'skills', 'ticket-talk'));
     assert.equal(readlinkSync(w.target('lane-authoring', base)), official);
   }
+
+  const withRetired = {
+    ...JSON.parse(settings) as Record<string, unknown>,
+    'output-format': {
+      using: '20261228.1',
+      versions: [{ at: '2026-12-28 10:00', text: '源码启动改过的回复格式\n' }],
+      official: { at: '2026-12-20 09:00', text: 'output-format 官方正文\n' },
+    },
+    'polyforge-feedback': {
+      official: { at: '2026-12-20 09:00', text: 'polyforge-feedback 官方正文\n' },
+    },
+  };
+  writeFileSync(join(w.state, 'skills.json'), `${JSON.stringify(withRetired, null, 2)}\n`);
+  await w.startFromSource();
+  const sourceReply = w.read();
+  assert.deepEqual(sourceReply.skills.map(item => item.id), ['output-format']);
+  assert.equal(sourceReply.skills[0]!.name, '回复格式');
+  assert.ok(sourceReply.skills[0]!.when.length > 0);
+  assert.equal(sourceReply.skills[0]!.text, '源码启动改过的回复格式\n');
+  assert.equal(existsSync(join(w.state, 'skills.json.bak')), true);
+  assert.equal(readFileSync(w.localFile('ticket-talk'), 'utf8'), `${headerOf('ticket-talk')}\n我的正文\n`);
+  for (const base of bases) {
+    assert.equal(readlinkSync(w.target('ticket-talk', base)), join(w.state, 'skills', 'ticket-talk'));
+    assert.equal(readlinkSync(w.target('lane-authoring', base)), official);
+  }
 });
 
 function editing(w: ReturnType<typeof world>, archive: (session: string) => Promise<void>) {
@@ -770,6 +795,17 @@ test('upgrading from an old host backs up skills.json once, converts edited reti
   writeFileSync(join(freshDraft, 'skill.md'), '改到一半的接入草稿\n');
   writeFileSync(join(freshDraft, 'base.json'), JSON.stringify({ text: 'project-onboarding 官方正文\n' }));
 
+  const oldDraftSessionDir = join(state, 'sessions', '22222222-2222-4222-8222-222222222222');
+  mkdirSync(join(oldDraftSessionDir, 'runtime'), { recursive: true });
+  writeFileSync(join(oldDraftSessionDir, 'meta.json'), JSON.stringify({
+    id: '22222222-2222-4222-8222-222222222222',
+    harness: 'pi',
+    cwd: freshDraft,
+    createdAt: 1700000000000,
+    inFlight: false,
+    agent: { id: skillAuthoring.id, name: skillAuthoring.name, prompt: skillAuthoring.prompt },
+  }));
+
   const untouchedDraft = join(state, 'skill-drafts', 'polyforge-feedback');
   mkdirSync(untouchedDraft, { recursive: true });
   writeFileSync(join(untouchedDraft, 'skill.md'), 'polyforge-feedback 官方正文\n');
@@ -811,17 +847,30 @@ test('upgrading from an old host backs up skills.json once, converts edited reti
   assert.equal(keptDraft.text, '正在改的回复格式草稿\n');
   assert.equal(keptDraft.save?.overwrite, '20261228.1');
 
-  const becameFresh = reply.drafts.find(item => item.id === 'project-onboarding')!;
+  const becameFresh = reply.drafts.find(item => item.slug === 'project-onboarding')!;
+  assert.ok(becameFresh);
+  assert.notEqual(becameFresh.id, 'project-onboarding');
   assert.equal(becameFresh.fresh, true);
   assert.equal(becameFresh.name, '接入项目');
   assert.equal(becameFresh.slug, 'project-onboarding');
   assert.equal(becameFresh.text, '改到一半的接入草稿\n');
-  assert.equal(existsSync(join(freshDraft, 'base.json')), false);
+  assert.equal(existsSync(freshDraft), false);
+  const movedDraftDir = join(state, 'skill-drafts', becameFresh.id);
+  assert.equal(existsSync(join(movedDraftDir, 'base.json')), false);
+  assert.equal(host.store.sessions.get('22222222-2222-4222-8222-222222222222')?.cwd, movedDraftDir);
+  assert.equal((await host.ensure(owner, { type: 'ensure_session', skill: becameFresh.id }) as { sessionId: string }).sessionId,
+    '22222222-2222-4222-8222-222222222222');
 
   assert.equal(reply.drafts.find(item => item.id === 'polyforge-feedback'), undefined);
   assert.equal(existsSync(untouchedDraft), false);
 
-  await host.skills.change(owner, { action: 'draft-save', id: 'project-onboarding' });
+  const hubOrigin = { hub: 'team', user: 'u1', item: 'project-onboarding', by: '小满', version: '20261230.1', at: '2026-12-30T08:00:00Z', hash: 'h1' };
+  await host.skills.shares.install({ content: { name: '团队接入', when: '团队用', text: '团队正文\n' }, origin: hubOrigin });
+  assert.equal(host.skills.read().drafts.find(item => item.id === becameFresh.id)?.fresh, true);
+  await host.skills.change(owner, { action: 'delete', id: 'project-onboarding' });
+  assert.equal(host.skills.read().drafts.find(item => item.id === becameFresh.id)?.text, '改到一半的接入草稿\n');
+
+  await host.skills.change(owner, { action: 'draft-save', id: becameFresh.id });
   assert.equal(host.skills.read().skills.find(item => item.id === 'project-onboarding')?.builtin, false);
   await host.skills.change(owner, { action: 'delete', id: 'project-onboarding' });
 
@@ -878,4 +927,55 @@ test('a shared AIHub skill with a retired id stays untouched and a fresh host wr
   assert.equal(row.text, '团队正文\n');
   assert.deepEqual(row.origin, origin);
   assert.equal(existsSync(join(w.state, 'skills.json.bak')), false);
+});
+
+test('a retired skill draft interrupted mid-migration finishes cleanly on restart', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'skills-crash-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, 'state');
+  const home = join(root, 'home');
+  mkdirSync(state, { recursive: true });
+  mkdirSync(home, { recursive: true });
+  const newSkill = makeRelease(root, 'r1');
+
+  const partialSaved = {
+    'output-format': {
+      using: '20261228.1',
+      versions: [{ at: '2026-12-28 10:00', name: '回复格式', when: '自定义触发', text: '我改过的回复格式\n' }],
+    },
+  };
+  writeFileSync(join(state, 'skills.json'), `${JSON.stringify(partialSaved, null, 2)}\n`);
+
+  const keptDraft = join(state, 'skill-drafts', 'output-format');
+  mkdirSync(keptDraft, { recursive: true });
+  writeFileSync(join(keptDraft, 'skill.md'), '继续改的正文\n');
+  writeFileSync(join(keptDraft, 'base.json'), JSON.stringify({
+    text: '我改过的回复格式\n', version: '20261228.1', name: '回复格式', when: '自定义触发',
+  }));
+
+  const halfFresh = join(state, 'skill-drafts', 'project-onboarding');
+  mkdirSync(halfFresh, { recursive: true });
+  writeFileSync(join(halfFresh, 'skill.md'), '断在改名前的接入草稿\n');
+  writeFileSync(join(halfFresh, 'skill.json'), JSON.stringify({
+    name: '接入项目', slug: 'project-onboarding', when: '接入时用',
+  }));
+
+  const host = sessions({ state, workspace: root, adapters: { pi: idle, claude: idle }, skill: newSkill, home });
+  await host.skills.ready();
+  const reply = host.skills.read();
+
+  const resumed = reply.drafts.find(item => item.id === 'output-format')!;
+  assert.equal(resumed.fresh, undefined);
+  assert.equal(resumed.moved, undefined);
+  assert.equal(resumed.name, '回复格式');
+  assert.equal(resumed.when, '自定义触发');
+  assert.equal(resumed.save?.overwrite, '20261228.1');
+  assert.equal(existsSync(join(keptDraft, 'skill.json')), true);
+
+  const movedFresh = reply.drafts.find(item => item.slug === 'project-onboarding')!;
+  assert.ok(movedFresh);
+  assert.notEqual(movedFresh.id, 'project-onboarding');
+  assert.equal(movedFresh.fresh, true);
+  assert.equal(movedFresh.text, '断在改名前的接入草稿\n');
+  assert.equal(existsSync(halfFresh), false);
 });

@@ -124,13 +124,17 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     throw failure(500, `技能的设置读不出来，没有改动它：${file}`);
   }
 
-  function load(): Saved {
-    const saved = readSaved();
-    if (shipped.length) retireSavedSkills(saved, versionText);
+  function withShipped(saved: Saved): Saved {
     for (const { id, body } of shipped) {
       saved[id] = withOfficial(builtinOnly(saved[id] ?? {}), { text: body });
     }
     return saved;
+  }
+
+  function load(): Saved {
+    const saved = readSaved();
+    retireSavedSkills(saved, versionText);
+    return withShipped(saved);
   }
 
   const customIdsOf = (saved: Saved) => Object.keys(saved).filter(id => !catalogIds.has(id));
@@ -172,15 +176,11 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
   async function settle(): Promise<void> {
     const raw = textIn(file);
     const saved = readSaved();
-    if (shipped.length) {
-      settleRetiredSkills({
-        state, file, draftRoot: skillDraftRoot(state), saved, raw, versionText, currentOf: inUse,
-      });
-      for (const { id, body } of shipped) {
-        saved[id] = withOfficial(builtinOnly(saved[id] ?? {}), { text: body });
-      }
-    }
-    if (shipped.length || customIdsOf(saved).length) await apply(saved);
+    const retired = settleRetiredSkills({
+      state, file, draftRoot: skillDraftRoot(state), saved, raw, store, versionText, currentOf: inUse,
+    });
+    withShipped(saved);
+    if (shipped.length || customIdsOf(saved).length || retired) await apply(saved);
   }
 
   const settled = serial(settle).catch(() => undefined);

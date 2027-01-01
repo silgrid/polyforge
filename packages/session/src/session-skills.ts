@@ -2,14 +2,12 @@ import { lstat, mkdir, readlink, rename, rm, stat, symlink, unlink } from 'node:
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isWithin } from './pi-extensions/common.ts';
+import { retiredSkillIds } from './retired-skills.ts';
 
 export const bundledSkills = [
   'skills/polyforge', 'skills/lane-authoring', 'skills/ticket-talk',
   'skills/agent-authoring', 'skills/skill-authoring',
 ];
-
-/** 删掉的内置技能链接清理：所有主机都过了这个版本后删。 */
-const retiredBundledSkills = ['skills/output-format', 'skills/polyforge-feedback', 'skills/project-onboarding'];
 
 export type SkillLink = {
   target: string;
@@ -111,8 +109,8 @@ export async function linkSessionSkills({ skill, home, state, changed = [], cust
       }
       for (const target of targets) results.push({ target, ...await linkOne(source, target, ours) });
     }
-    for (const place of retiredBundledSkills) {
-      const name = basename(place);
+    for (const name of retiredSkillIds) {
+      const place = `skills/${name}`;
       const changedAt = state && resolve(state, 'skills', name);
       const keepState = custom.includes(name);
       const ours = (link: string) => bundleLink(station, place, link) || (!keepState && link === changedAt);
