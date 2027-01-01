@@ -317,9 +317,9 @@ session if it is idle. You can ask it to follow up.
   card below the command that started it: the mark of its harness, its name and its state. One that the harness started
   by itself has a four-pointed star instead of the mark, wherever it is shown. Open the card for its result
   and 「查看详情」. A group stays in sight until all of it is done, then goes into the folded steps.
-  Those not done yet also count in 「后台 N」 above the message box, with its other work. The list has two parts:
-  「在跑」 says how long each has been running, or 「待确认」; 「做完的」 how each ended and how long it worked, the
-  latest three first, all of them after 「再看 N 个」. When only done ones are left the button reads 「子 agent N」.
+  Those not done yet also count in 「后台 N」 above the message box, with its other running work (background commands,
+  monitors, timers and workflows), showing how long each has been running or 「待确认」. Finished sub-agents do not appear
+  there; when nothing is running, 「后台」 disappears (and if the popover was open, focus returns to the message box).
 - **In the sidebar**, sessions started with an agent are grouped under that agent's
   row in 「智能体」, while plain sessions started without an agent stay out of the
   sidebar. Every session row places its 12 px harness icon on top and its status
@@ -327,9 +327,17 @@ session if it is idle. You can ask it to follow up.
   waiting for you, a blue ring while running, a slow grey ring for background work
   or a running child, a green dot for unread messages, or a speech bubble when idle.
   The row of the session that started a child still shows the child's waiting or
-  background mark too. Searching lists matched sessions directly with 「由「…」派出」
-  on the second line. One restored by itself, or left when the session that started
-  it is deleted, is listed at its own place.
+  background mark too. Any session that started unarchived sub-agents also carries
+  a 「子 agent N」 tag on the right of its second line (blue 「子 agent N · M 在跑」 while
+  running, amber 「子 agent N · M 待确认」 when waiting for you, collapsing to 「子 agent N」
+  with color when narrow; full text stays in the tooltip and screen-reader label).
+  Clicking the tag opens its sub-agents to the right (or as a bottom sheet on a phone)
+  in 「在跑」 and 「做完」 groups (first 10 done, then 「再看 N 个」) without opening the
+  parent session; clicking a row opens that session and closes the list (and drawer
+  on a phone). Handed-over children count once and carry over when the parent hands
+  over. Searching lists matched sessions directly with 「由「…」派出」 on the second
+  line. One restored by itself, or left when the session that started it is deleted,
+  is listed at its own place.
 - **Look in and talk to one** without leaving: click it in that list. A panel shows its task, its steps so far and, once it is
   done, its result. For both started sessions and the harness's own sub-agents, the panel shows the model
   of the latest reply and, when available, the effort level. A reply that only calls a tool counts. Neither appears before the first reply,
@@ -344,7 +352,7 @@ session if it is idle. You can ask it to follow up.
   host and of other hosts, the agents and the files; on a wide screen in two columns, where → and ← change the column.
   You can pick several. Where no agent can be started, the menu says why.
 - **In the `@` menu** a session another one started is left out of 本机会话, including the ones this session started,
-  until what you type after the `@` finds it. They stay on their cards and in 「后台」.
+  until what you type after the `@` finds it. They stay on their cards, in the sidebar's 「子 agent N」 list, and in 「后台」 while running.
 - **They ask you, not the session.** The card appears in the session that started it, with the name of the one that asks,
   within a few seconds. Answer it there; several at once each have their own. Answered elsewhere, it disappears.
 - **The result** is one line on the left: which one, and 「已完成」, 「失败」 or 「已停止」. Click the state for
