@@ -164,7 +164,7 @@ test('an abnormally ended step splits manual stop from unexpected interruption u
     ['10:01:00', { kind: 'tool.done', tool: 'sync', cause: 'station_restart' }],
   ], '10:02:00', { steps: tools });
   assert.equal(toolInterrupted.steps[0]!.state, 'interrupted');
-  const scriptSteps: LaneStep[] = [{ id: 'verify', run: 'tool:script', script: 'scripts/verify.ts' }];
+  const scriptSteps: LaneStep[] = [{ id: 'verify', run: 'tool:script' }];
   const scriptFailed = viewOf([
     ['10:00:00', { kind: 'tool.started', tool: 'script', step: 'verify' }],
     ['10:01:00', { kind: 'tool.done', tool: 'script', result: { status: 'fail', exit: 1, text: '测试未通过', fields: {}, log: 'a.log', output: '' } }],
