@@ -17,6 +17,7 @@
   min-width: 0;
   background: var(--surface);
 }
+.conversation-pane[hidden] { display: none; }
 .pane-content { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; overflow: hidden; }
 .pane-content .session-view { grid-template-rows: minmax(36px, 1fr) minmax(0, auto); }
 .pane-content .session-dock { min-height: 0; overflow-y: auto; }
@@ -63,7 +64,9 @@
 .shell-button.pane-tab-close { position: relative; align-self: center; width: 20px; min-height: 20px; flex: none; border-radius: var(--r6); color: var(--dim); }
 .pane-tab .pane-tab-close:hover:not(:disabled) { background: var(--nav-hover-layer); }
 :is(.pane-tab-select, .pane-tab-close)::before { position: absolute; inset: calc((100% + 1px - var(--shell-tabs-height)) / 2) 0; content: ''; }
-.pane-tab-add, .pane-close, .pane-menu { align-self: center; flex: none; margin-inline: 2px; }
+.pane-tab-add, .pane-close, .pane-menu, .pane-collapse { align-self: center; flex: none; margin-inline: 2px; }
+.pane-collapse { color: var(--muted); }
+.pane-collapse:focus-visible { outline-offset: -2px; }
 .pane-close { border-inline-start: var(--hair) solid var(--line-soft); }
 .pane-menu summary { list-style: none; }
 .pane-menu summary::-webkit-details-marker { display: none; }
@@ -96,12 +99,69 @@
 
 .pane-divider { position: relative; z-index: 1; width: 100%; height: 100%; background: var(--line-solid); touch-action: none; user-select: none; }
 .pane-divider::before { position: absolute; inset: 0 -6px 0 0; content: ''; }
+.pane-divider[data-hit='left']::before { inset: 0 0 0 -6px; }
+.pane-divider[data-hit='none']::before { inset: 0; }
 .pane-divider[data-axis='rows']::before { inset: -3px 0; }
 .pane-divider[data-axis='columns'] { cursor: col-resize; }
 .pane-divider[data-axis='rows'] { cursor: row-resize; }
 .pane-divider:is(:hover, :focus-visible, :active) { outline: 0; background: var(--blue); }
+.pane-divider[data-static='true'] { cursor: default; }
+.pane-divider[data-static='true']::before { content: none; }
+.pane-divider[data-static='true']:hover { background: var(--line-solid); }
 .pane-workspace[data-resizing='columns'] * { cursor: col-resize; user-select: none; }
 .pane-workspace[data-resizing='rows'] * { cursor: row-resize; user-select: none; }
+
+.pane-collapsed { height: 100%; background: var(--sub); }
+.pane-collapsed[data-drop] { background: var(--blue-bg); box-shadow: inset 0 0 0 2px var(--blue); }
+.pane-collapsed-trigger.desktop-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 400;
+  overflow: hidden;
+}
+.pane-collapsed-trigger.desktop-button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.pane-collapsed-trigger.desktop-button:active { transform: none; }
+.pane-collapsed-trigger.desktop-button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.pane-collapsed-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 100%;
+  height: var(--shell-tabs-height);
+  border-bottom: var(--hair) solid var(--line);
+  box-sizing: border-box;
+}
+.pane-collapsed-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.pane-collapsed-title {
+  writing-mode: vertical-rl;
+  /* Sideways keeps horizontal glyph advances on Linux CJK fonts that lack vertical metrics. */
+  text-orientation: sideways;
+  max-height: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.4;
+}
 
 .session-pick { position: fixed; inset: auto; box-sizing: border-box; width: min(400px, calc(100vw - 16px)); margin: 0; padding: 8px; overflow: auto; overscroll-behavior: contain; outline: 0;
   border: var(--hair) solid var(--line); border-radius: var(--r12); --hover: var(--glass-hover); --muted: var(--glass-muted); background: var(--glass); backdrop-filter: var(--glass-blur); color: var(--text); box-shadow: var(--desktop-menu-shadow); font-size: calc(13px * var(--pf-ui-scale, 1)); }
@@ -148,12 +208,12 @@
 @media (prefers-reduced-motion: reduce) { .pane-tab { transition: none; } }
 @media (pointer: coarse) {
   .shell-button.pane-tab-close { width: 28px; }
-  .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { width: 34px; min-height: 38px; }
+  .pane-tabbar :is(.pane-tab-add, .pane-close, .pane-collapse, summary) { width: 34px; min-height: 38px; }
 }
 @media (max-width: 700px) and (pointer: coarse) {
   .pane-session-picker :is(.shell-button, .pane-session-search input), .session-pick :is(button, input) { min-height: 44px; }
   .session-pick > input { font-size: calc(16px * var(--pf-ui-scale, 1)); }
-  .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { min-height: 32px; }
+  .pane-tabbar :is(.pane-tab-add, .pane-close, .pane-collapse, summary) { min-height: 32px; }
   .pane-tab { max-width: min(calc(140px * var(--pf-ui-scale, 1)), 100%); }
 }
 

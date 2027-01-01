@@ -226,7 +226,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     else moveDraft(from, to);
   }
   const behind = new Set([...panes.flatMap(pane => pane.tabs.map(({ id }) => id)), ...runSessions.keys()]
-    .filter(id => !runSessions.get(id)?.drawn && !panes.some(pane => pane.active === id)));
+    .filter(id => !runSessions.get(id)?.drawn && !panes.some(pane => pane.active === id && (narrow || phone || !pane.collapsed))));
   useEffect(() => {
     if (!connection) return;
     let current = true;

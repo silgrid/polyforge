@@ -6,11 +6,18 @@ import { SessionQuestions } from './SessionQuestions.tsx';
 
 export type OpenDialog = { dialog: Dialog; watch: string; attempted?: true };
 
+// By request: collapsing a pane or reconnecting unmounts the card and brings it back.
+const drafts = new Map<string, string>();
+
 export function DialogCard({ request: { dialog, attempted }, from, onAnswer }: {
   request: OpenDialog; from?: string; onAnswer: (value: Answer) => Promise<void>;
 }) {
   const titleId = useId();
-  const [text, setText] = useState(dialog.method === 'editor' ? dialog.prefill ?? '' : '');
+  const [text, setText] = useState(() => drafts.get(dialog.id) ?? (dialog.method === 'editor' ? dialog.prefill ?? '' : ''));
+  const changeText = (value: string) => {
+    drafts.set(dialog.id, value);
+    setText(value);
+  };
   const [expired, setExpired] = useState(false);
   const [submission, setSubmission] = useState<'submitting' | 'submitted' | 'unknown' | null>(null);
   const [error, setError] = useState('');
@@ -33,6 +40,7 @@ export function DialogCard({ request: { dialog, attempted }, from, onAnswer }: {
     setError('');
     try {
       await onAnswer(value);
+      drafts.delete(dialog.id);
       setSubmission('submitted');
     } catch (failure) {
       setSubmission(failure instanceof CommandOutcomeUnknown ? 'unknown' : null);
@@ -56,8 +64,10 @@ export function DialogCard({ request: { dialog, attempted }, from, onAnswer }: {
           {dialog.method === 'confirm' && dialog.note && <p>{dialog.note}</p>}
           {dialog.method === 'confirm' && dialog.message && <p className="session-dialog-command" tabIndex={0}>{dialog.message}</p>}
           {choices.slice(0, -1)}
-          {dialog.method === 'input' && <input aria-label={dialog.title} placeholder={dialog.placeholder} maxLength={100_000} value={text} onChange={event => setText(event.target.value)} />}
-          {dialog.method === 'editor' && <textarea aria-label={dialog.title} maxLength={100_000} value={text} onChange={event => setText(event.target.value)} />}
+          {dialog.method === 'input' && <input aria-label={dialog.title} placeholder={dialog.placeholder} maxLength={100_000}
+            value={text} onChange={event => changeText(event.target.value)} />}
+          {dialog.method === 'editor' && <textarea aria-label={dialog.title} maxLength={100_000}
+            value={text} onChange={event => changeText(event.target.value)} />}
           <div className="session-dialog-last">
             {choices.at(-1)}
             <div className="session-actions">
