@@ -2484,6 +2484,40 @@ test('部分失败时列表上方带原因，「复制详情」复制原因与�
   expect(await copies()).toEqual([`${partial.reason}\n${partial.detail}`]);
 });
 
+test('打开一张工单后列表重读失败且无行时：详情保持显示，列表栏写明原因；关闭详情后整页提示照旧', async ({ page }) => {
+  await mock(page);
+  let unavailable = false;
+  let reads = 0;
+  await page.route(url => url.pathname === '/api/polyforge/work-items', route => {
+    reads++;
+    return unavailable
+      ? route.fulfill({ json: { items: [], pairs: [], unavailable: '无法读取工单。', ...failure } })
+      : route.fallback();
+  });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#286/ }).click();
+  const heading = detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' });
+  await expect(heading).toBeVisible();
+  await expect(detail(page)).toContainText('工单正文由主机返回。');
+  unavailable = true;
+  const before = reads;
+  await page.getByRole('button', { name: '主机有变化' }).dispatchEvent('click');
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(heading).toBeVisible();
+  await expect(detail(page)).toContainText('工单正文由主机返回。');
+  await expect(list(page).getByRole('alert')).toHaveText('无法读取工单。');
+  await expect(list(page).getByText(failure.reason, { exact: true })).toBeVisible();
+  const copies = await recordCopies(page);
+  await list(page).getByRole('button', { name: '复制详情', exact: true }).click();
+  expect(await copies()).toEqual([`${failure.reason}\n${failure.detail}`]);
+  await detail(page).getByRole('button', { name: '关闭详情', exact: true }).click();
+  await expect(list(page)).toHaveCount(0);
+  await expect(detail(page)).toHaveCount(0);
+  const empty = page.locator('.work-workspace .desktop-empty');
+  await expect(empty.getByRole('alert')).toHaveText('无法读取工单。');
+  await expect(empty.getByText(failure.reason, { exact: true })).toBeVisible();
+});
+
 const workRows = (page: Page) => list(page).locator('.work-row');
 const listEnd = (page: Page, name = '工单') => list(page, name).locator('.list-end');
 const pageReads = (requests: string[]) => requests.filter(request => request.startsWith('GET /api/polyforge/work-items?'));
