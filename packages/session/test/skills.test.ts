@@ -13,7 +13,7 @@ import { createSkills } from '../src/skills.ts';
 
 const owner = { kind: 'user' } as const;
 const idle: Adapter = { available: async () => true, start: async () => { throw new Error('no session starts here'); } };
-const editable = ['ticket-talk', 'output-format', 'lane-authoring', 'agent-authoring', 'project-onboarding'];
+const editable = ['ticket-talk', 'output-format', 'lane-authoring', 'agent-authoring', 'skill-authoring', 'project-onboarding'];
 const fixed = ['polyforge', 'polyforge-feedback'];
 const all = [...editable, ...fixed];
 const bases = ['.claude/skills', '.pi/agent/skills', '.agents/skills'];
@@ -266,6 +266,33 @@ test("a skill's editing session has its own rules, stays off lists, and closes o
   await w.act({ action: 'draft-save', id: 'ticket-talk' });
   assert.equal(w.host.store.sessions.get(sessionId)!.archived, true);
   await assert.rejects(w.ensure('ticket-talk'), { httpStatus: 404, detail: '这份草稿已经不在了。' });
+});
+
+test('editing the skill authoring skill updates what a newly opened skill editing session reads', async t => {
+  const w = world(t);
+  await w.ready();
+  assert.equal(w.row('skill-authoring').name, '写技能');
+  assert.equal(w.row('skill-authoring').fixed, undefined);
+  const edited = '# 写技能\n\n先问清楚不触发的条件。\n';
+  await w.save('skill-authoring', edited);
+
+  const freshId = (await w.act({ action: 'draft' })).saved!;
+  const { sessionId } = await w.ensure(freshId) as { sessionId: string };
+  const session = w.host.store.sessions.get(sessionId)!;
+  assert.match(session.agent!.prompt, /按 skill-authoring 技能做/);
+  for (const base of bases) {
+    const link = w.target('skill-authoring', base);
+    assert.equal(readlinkSync(link), join(w.state, 'skills', 'skill-authoring'));
+    assert.equal(readFileSync(join(link, 'SKILL.md'), 'utf8'), `${headerOf('skill-authoring')}\n${edited}`);
+  }
+
+  await w.act({ action: 'draft-drop', id: freshId });
+  await w.act({ action: 'use', id: 'skill-authoring' });
+  for (const base of bases) {
+    const link = w.target('skill-authoring', base);
+    assert.equal(readlinkSync(link), w.officialDir('skill-authoring'));
+    assert.equal(readFileSync(join(link, 'SKILL.md'), 'utf8'), officialText('skill-authoring'));
+  }
 });
 
 test('a skill draft saved after the version in use changed asks first and saves anyway', async t => {

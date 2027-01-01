@@ -1,4 +1,4 @@
-// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/*.md, skills/output-format/SKILL.md, skills/lane-authoring/SKILL.md, skills/agent-authoring/SKILL.md
+// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/*.md, skills/output-format/SKILL.md, skills/lane-authoring/SKILL.md, skills/agent-authoring/SKILL.md, skills/skill-authoring/SKILL.md
 
 package test
 

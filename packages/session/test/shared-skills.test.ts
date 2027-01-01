@@ -9,7 +9,7 @@ import { sessions, type Adapter } from '../index.ts';
 
 const owner = { kind: 'user' } as const;
 const idle: Adapter = { available: async () => true, start: async () => { throw new Error('no session starts here'); } };
-const all = ['ticket-talk', 'output-format', 'lane-authoring', 'agent-authoring', 'project-onboarding', 'polyforge', 'polyforge-feedback'];
+const all = ['ticket-talk', 'output-format', 'lane-authoring', 'agent-authoring', 'skill-authoring', 'project-onboarding', 'polyforge', 'polyforge-feedback'];
 const bases = ['.claude/skills', '.pi/agent/skills', '.agents/skills'];
 
 function makeRelease(root: string) {

@@ -14,7 +14,8 @@
       "./skills/ticket-talk",
       "./skills/polyforge-feedback",
       "./skills/project-onboarding",
-      "./skills/agent-authoring"
+      "./skills/agent-authoring",
+      "./skills/skill-authoring"
     ]
   },
   "workspaces": [

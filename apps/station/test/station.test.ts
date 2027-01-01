@@ -2633,7 +2633,7 @@ test('the station links the Bundle skill for the harness sessions at start, and 
   assert.equal((await fs.lstat(join(home, '.claude', 'skills', 'polyforge'))).isDirectory(), true);
 });
 
-const skillNames = ['ticket-talk', 'output-format', 'lane-authoring', 'agent-authoring', 'project-onboarding', 'polyforge', 'polyforge-feedback'];
+const skillNames = ['ticket-talk', 'output-format', 'lane-authoring', 'agent-authoring', 'skill-authoring', 'project-onboarding', 'polyforge', 'polyforge-feedback'];
 
 async function skillRelease(root: string) {
   const station = join(root, 'components', 'releases', '11111111-1111-4111-8111-111111111111', 'station', 'skills');
@@ -2665,7 +2665,7 @@ test('skills are readable and editable only after login, with versions and an ed
   const cookie = await stationCookie(raw);
   const initial = await jsonOf(await list(cookie)) as { skills: { id: string; fixed?: string }[]; drafts: unknown[] };
   assert.deepEqual(initial.skills.map(({ id }) => id), skillNames);
-  assert.deepEqual(initial.skills.filter(row => !row.fixed).map(({ id }) => id), skillNames.slice(0, 5));
+  assert.deepEqual(initial.skills.filter(row => !row.fixed).map(({ id }) => id), skillNames.slice(0, 6));
   const fixed = initial.skills.find(row => row.id === 'polyforge')!;
   assert.ok(fixed.fixed);
   const refused = await post('/api/settings/skills', cookie, { action: 'draft', id: 'polyforge' });

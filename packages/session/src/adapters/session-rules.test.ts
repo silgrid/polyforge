@@ -94,18 +94,18 @@ test('the rules of editing an agent name its two files, the skill, reading again
   }
 });
 
-test('the rules of editing a skill name skill.md, skill.json, the fixed built-in header and user save', { timeout: 5_000 }, () => {
+test('the rules of editing a skill name skill.md, skill.json, the fixed built-in header, the skill and user save', { timeout: 5_000 }, () => {
   const expected = [
     /skill\.md 是正文全文/,
     /skill\.json/,
     /调用名（slug/,
     /没有 skill\.json 的是内置技能，名字和「什么时候用」跟官方，不能改/,
+    /按 skill-authoring 技能做/,
     /每次动手前先重新读/,
-    /跑 `pf help …`/,
-    /不要把帮助抄进正文/,
     /保存只由用户在页面上点「保存」/,
   ];
   for (const words of expected) assert.match(SKILL_DRAFT_RULES, words);
+  assert.doesNotMatch(SKILL_DRAFT_RULES, /不要把帮助抄进正文/);
 });
 
 test("an agent's prompt follows the session rules, under a line of its own", { timeout: 5_000 }, () => {

@@ -25,7 +25,7 @@ function fixture(t) {
   for (const part of ['common', 'ticket']) put(`pf-artifact/workflows/_butler/${part}.md`, `book ${part}`);
   put('pf-artifact/workflows/develop/LANE.md', 'name: develop\n');
   put('pf-artifact/workflows/_shared/example', 'shared');
-  for (const skill of ['polyforge', 'output-format', 'lane-authoring', 'ticket-talk', 'polyforge-feedback', 'project-onboarding', 'agent-authoring']) put(`pf-artifact/skills/${skill}/SKILL.md`, 'skill');
+  for (const skill of ['polyforge', 'output-format', 'lane-authoring', 'ticket-talk', 'polyforge-feedback', 'project-onboarding', 'agent-authoring', 'skill-authoring']) put(`pf-artifact/skills/${skill}/SKILL.md`, 'skill');
   put('web/index.html', '<html></html>');
   put('web/assets/test.js', 'void 0');
   put('hostop.mjs', 'export {};');
