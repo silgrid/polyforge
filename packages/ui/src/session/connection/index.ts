@@ -115,6 +115,13 @@ export class Workstation {
     if (unsupported) throw new Error(unsupported);
   }
 
+  private async openTryout(state: Active, { tryout, cwd, project, harness }: Input<'tryoutSession'>) {
+    const session = await state.api.tryoutSession(tryout, cwd.trim(), { project, harness });
+    if (this.active !== state) throw hostSwitched();
+    state.sessions.set(session.id, session);
+    return session;
+  }
+
   private async perform(action: Action, input: Record<string, unknown>) {
     if (action === 'disconnect') return this.close();
     if (action === 'connect') return this.connection.connect(input as Config);
@@ -159,6 +166,9 @@ export class Workstation {
     }
     if (action === 'agentDraftSession' || action === 'skillDraftSession' || action === 'automationDraftSession') {
       return this.draftSession(state, action, input);
+    }
+    if (action === 'tryoutSession') {
+      return this.openTryout(state, input as Input<'tryoutSession'>);
     }
     if (action === 'butlerSession') {
       const session = await state.api.butlerSession(input.cell as string, input.project as string, input.wi as string);

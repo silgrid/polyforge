@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
 import type { AccountQuota, CardRow, Connection, Harness, RunState, Session, WorkRow, Workspace } from '@polyforge/contract';
 import { errorText, harnessLabel, isRunID, runnerName } from '@polyforge/contract';
+import { draftEditorSessionProps } from './draft-tryout.tsx';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';
 import { NewSession } from './NewSession.tsx';
@@ -156,7 +157,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionDefaults, root, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
     teamUnreadLabel, jobLabels, filesVisible, filePlaces, fileRoots, filesKey, openInFiles,
-    referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, moveDraft, open,
+    referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, dropComposer, moveDraft, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, openPanel, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, handOver, showAgents, continueSession, newSession, switchHarness, letterAt, setLetterAt, all, dispatchFromPanes, closing, closeBlank } = state;
@@ -453,10 +454,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
             publicSessions={workstationSettings.publicSessions === true} onOpenHubs={() => openSettings('cells')}
             sessions={{ rows: all, running: connection?.list.running ?? [], activity, renderRow: (row, summary, describedBy) => <ListedSession state={state} row={row} summary={summary} describedBy={describedBy} />,
               onOpen: openSession, onStop: async row => { await call(transport, 'stop', { key: connection!.key, id: row.id }); await readList(connection!.key); }, handOver }}
-            sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
-            ensureSession={draft => call(transport, 'agentDraftSession', { key: connection!.key, draft })}
-            renderSession={(session, { onBusy, onChanged, onBeforeSend, reopen }) => connection && <EditingSessionSlot title="智能体编辑会话" {...editingProps(connection, session, reopen)}
-              onBusy={onBusy} onToolEnd={onChanged} onRefresh={onChanged} onBeforeSend={onBeforeSend} />}
+            {...draftEditorSessionProps({ kind: 'agent', transport, connection, root, dropComposer, editingProps,
+              sessionShare: clientState.workflowSessionShare,
+              onSessionShare: share => clientStore.update({ workflowSessionShare: share }) })}
             onTalk={() => { talkToLiaison(true); setPanel('messages'); }} asked={askedAgent} onAsked={() => setAskedAgent(undefined)}
             onStart={start => newSession(layout.selected, start.cwd ?? root, undefined, start)} />
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
@@ -464,10 +464,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </div>}
         {skillsOpen && <div className="shell-center-page">
           {connection ? <SkillsPage key={connection.key} icon={Icon} onOpenHubs={() => openSettings('cells')}
-            sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
-            ensureSession={skill => call(transport, 'skillDraftSession', { key: connection.key, skill })}
-            renderSession={(session, { onBusy, onChanged, onBeforeSend, reopen }) => <EditingSessionSlot title="技能编辑会话" {...editingProps(connection, session, reopen)}
-              onBusy={onBusy} onToolEnd={onChanged} onRefresh={onChanged} onBeforeSend={onBeforeSend} />} />
+            workspaces={registered}
+            tryoutHarnesses={harnessOptions.map(({ id, label, blocked }) => ({ id, label, ready: !blocked }))}
+            {...draftEditorSessionProps({ kind: 'skill', transport, connection, root, dropComposer, editingProps,
+              sessionShare: clientState.workflowSessionShare,
+              onSessionShare: share => clientStore.update({ workflowSessionShare: share }) })} />
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
               {dataBlocked}</EmptyState>}
         </div>}

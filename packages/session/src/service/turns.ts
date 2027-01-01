@@ -64,7 +64,7 @@ export type SessionOptions = {
   spoken?(session: Session, said: { text: string; images: boolean; queued: boolean; asked?: number }): Promise<'answer' | 'continue' | undefined>;
   onHost?(id: string): void;
   workflowCopyDir?(id: string): string | undefined;
-  listeners?: SessionListenerOptions;
+  listeners?: SessionListenerOptions; log?(line: string): void;
 };
 
 export type Principal = { readonly kind: string };

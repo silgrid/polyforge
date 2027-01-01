@@ -1,8 +1,7 @@
 import { closeSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { automationAuthoringId, type FailReason, type RunState } from '@polyforge/contract';
-import { authoring, editsDraft } from '../agent-drafts.ts';
-import { skillAuthoring } from '../skill-drafts.ts';
+import type { FailReason, RunState } from '@polyforge/contract';
+import { internalAgentIds, isInternalSession } from '../internal-session.ts';
 import type { Session, SessionStore } from '../store.ts';
 import type { TurnEndRow, TurnLinkRow, TurnStartRow, TurnUsage } from '../turn-record.ts';
 
@@ -44,7 +43,7 @@ type RecordsState = {
   records: TurnRecords;
 };
 
-export const draftAgents = new Set<string>([authoring.id, skillAuthoring.id, automationAuthoringId]);
+export { internalAgentIds };
 const recordsCache = new Map<string, RecordsState>();
 
 function readSlice(path: string, start: number, end: number): string {
@@ -193,7 +192,7 @@ export function readTurnRecords(state: string): TurnRecords {
 }
 
 function isExcludedSession(session: Session): boolean {
-  return session.dispatch === 'step' || Boolean(session.kind || session.butler || session.taking) || editsDraft(session);
+  return session.dispatch === 'step' || Boolean(session.kind || session.butler || session.taking) || isInternalSession(session);
 }
 
 function isAgentRunChain(chain: SessionChain): boolean {
@@ -209,7 +208,7 @@ function isAgentRunChain(chain: SessionChain): boolean {
   if (chain.turns.length === 0) return false;
   for (const turn of chain.turns) {
     if (turn.step || turn.butler || turn.workflow) return false;
-    if (turn.agent && draftAgents.has(turn.agent)) return false;
+    if (turn.agent && internalAgentIds.has(turn.agent)) return false;
   }
   return chain.turns.some(turn => Boolean(turn.agent || turn.startedBy || turn.openedBy === 'timer' || turn.openedBy === 'event'));
 }

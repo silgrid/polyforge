@@ -14,7 +14,7 @@ import { authorize } from '@polyforge/identity';
 import { accountProviders, createHarnessAccounts, createHarnessQuota, createAntigravityAdapter, createCodexAdapter } from '@polyforge/session/host';
 import { createClientState, type Config, createHarnessEnv, createModelConnections, piVariables, readPublicSessions } from '@polyforge/settings/host';
 import { createSettingsService } from './settings/settings-service.ts';
-import { agentDraftRoot, createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings } from '@polyforge/session/host';
+import { agentDraftRoot, createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings, isInternalSession } from '@polyforge/session/host';
 import { type WorkspacePlace, hostPorts, isPreviewTarget, isFilesPath } from '@polyforge/files';
 import { stationServices } from './services.ts';
 import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
@@ -108,7 +108,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   const workspaces = createWorkspaces({ pf, root: workspace, state, installRoot: config.native?.installRoot,
     builtin: aihub.defaultHub, activity: {
     busy: path => services.sessions.busyHolds(path),
-    sessions: path => [...store.sessions.values()].filter(session => inside(session.cwd, path) && !store.blank(session)).length,
+    sessions: path => [...store.sessions.values()].filter(s => inside(s.cwd, path) && !store.blank(s) && !isInternalSession(s)).length,
     stop: path => services.sessions.stopInside(path),
   } });
   function draftRoot(cwd: string): string | undefined {
@@ -544,7 +544,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     dailyCleaning.stop();
     events.close();
     clearTimeout(butlerAlign);
-    const closingHosts = Array.from(hosts.values(), host => host.close());
+    const closingHosts = [services.sessions.closeTryouts(), ...Array.from(hosts.values(), host => host.close())];
     preview.close();
     await Promise.all([server, previewServer].map(listener => new Promise<void>(resolve => {
       if (!listener) return resolve();

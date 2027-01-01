@@ -40,7 +40,7 @@ function agentDeletePoints(
   ];
 }
 
-export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked, onOpenHubs, sessions, ensureSession, renderSession, sessionShare, onSessionShare, ...settings }: DraftEditorHost & {
+export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked, onOpenHubs, sessions, ensureSession, renderSession, startTryout, closeTryout, renderTryoutSession, sessionShare, onSessionShare, ...settings }: DraftEditorHost & {
   client: AgentsClient;
   icon: AgentsIcon;
   workspaces: Workspace[];
@@ -157,6 +157,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   return <main ref={page} className="agents-page" aria-label="智能体">
     {draft ? <div className="agents-content agents-content-editor">
       <AgentEditor key={draft.id} draft={draft} builtin={builtin} origin={edited?.origin} currentVersion={edited?.version} fixed={fixed} change={change} reload={reload} latestDraft={() => latestDraft(draft.id)} {...settings} {...lock(draft.id)} hostHandover={handover} ensureSession={ensureSession} renderSession={renderSession}
+        startTryout={startTryout} closeTryout={closeTryout} renderTryoutSession={renderTryoutSession}
         sessionShare={sessionShare} onSessionShare={onSessionShare} onDrop={() => dropping.ask(draft)} onRestart={writesDone => restarting.ask({ ...draft, writesDone })}
         onSaved={saved => {
           setEditing(undefined);

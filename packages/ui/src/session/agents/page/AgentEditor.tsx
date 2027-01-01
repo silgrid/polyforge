@@ -22,8 +22,10 @@ export const dropLabel = ({ fresh }: AgentDraft) => fresh ? '丢弃' : '放弃�
 
 export type AgentSaved = { overwrite?: true; version?: string; newVersion?: string };
 
-export function AgentEditor({ draft, builtin, origin, currentVersion, fixed, workspaces, change, reload, latestDraft, ensureSession, renderSession,
-  sessionShare, onSessionShare, onSaved, onDrop, onRestart, onBack, ...host }: DraftEditorHost & AgentSettingsHost & {
+export function AgentEditor({
+  draft, builtin, origin, currentVersion, fixed, workspaces, change, reload, latestDraft, ensureSession, renderSession,
+  startTryout, closeTryout, renderTryoutSession, sessionShare, onSessionShare, onSaved, onDrop, onRestart, onBack, ...host
+}: DraftEditorHost & AgentSettingsHost & {
   draft: AgentDraft; builtin: boolean; origin?: ShareOrigin; currentVersion?: string; fixed?: string; workspaces: Workspace[]; change: ChangeAgent; reload: () => void;
   latestDraft: () => AgentDraft | undefined;
   onSaved: (saved: AgentSaved) => void; onDrop: () => void; onRestart: (writesDone: () => Promise<void>) => void; onBack: () => void;
@@ -64,9 +66,23 @@ export function AgentEditor({ draft, builtin, origin, currentVersion, fixed, wor
   const readVersionShared = currentVersion
     ? () => readVersions(id).then(reply => Boolean(reply.versions.find(row => row.version === currentVersion)?.shared?.length))
     : undefined;
+  const tryoutSignature = JSON.stringify({
+    name: textOf('name'),
+    note: textOf('note'),
+    prompt: textOf('prompt'),
+    opening: textOf('opening'),
+    openings: Object.fromEntries(written.map(key => [key, textOf(`openings/${key}`)])),
+    models: draft.models ?? [],
+    access: draft.access ?? '',
+  });
+  const tryout = fixed ? undefined : {
+    ready: !problem && Boolean(textOf('prompt').trim()),
+    signature: tryoutSignature,
+  };
 
   return <DraftEditor draft={draft} builtin={builtin} origin={origin} currentVersion={currentVersion} readVersionShared={readVersionShared} kind="智能体" title={fresh ? '新建智能体' : `编辑「${draft.name}」`} untouchedLabel={fresh ? '还是空的' : '还没改动'} dropLabel={dropLabel(draft)}
     editing={editing} ready={!problem && Boolean(textOf('name').trim() && textOf('prompt').trim())} reload={reload} latestDraft={latestDraft}
+    tryout={tryout} workspaces={workspaces} startTryout={startTryout} closeTryout={closeTryout} renderTryoutSession={renderTryoutSession}
     ensureSession={ensureSession} renderSession={renderSession} sessionShare={sessionShare} onSessionShare={onSessionShare}
     onSave={save} onDrop={onDrop} onRestart={onRestart} onBack={onBack}>
     {problem ? <ErrorDetail className="desktop-form-error">{`设置读不出来：${problem}。让 AI 改好，或者放弃这份草稿。`}</ErrorDetail> : <>

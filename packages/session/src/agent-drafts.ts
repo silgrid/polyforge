@@ -3,7 +3,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  automationAuthoringId, automationDraftDir, object as record,
+  automationDraftDir, object as record,
   type Agent, type AgentDraft, type AgentPicks, type AgentsReply, type AgentText,
 } from '@polyforge/contract';
 import { failure, PfError } from '@polyforge/kernel';
@@ -11,21 +11,21 @@ import { writeFileAtomic } from '@polyforge/settings';
 import { readHandoverSettings } from '@polyforge/settings/host';
 import { AGENT_DRAFT_RULES } from './adapters/session-rules.ts';
 import {
-  agentAuthoringId, agentFields, agentSaveChoice, editOf, officialOf, refuseFixed,
+  agentFields, agentSaveChoice, editOf, officialOf, refuseFixed,
   requireAgentOverwrite, sameText, textOf, type AgentContent, type createAgents,
 } from './agents.ts';
 import { liaisonAgent } from './liaison-agent.ts';
 import { createDraftChats } from './draft-chat.ts';
 import { born, draftNamed, namesIn, parseObject, textIn, unreadable } from './draft-files.ts';
-import { skillAuthoring, skillDraftRoot } from './skill-drafts.ts';
+import { agentAuthoringId, editsDraft } from './internal-session.ts';
+import { skillDraftRoot } from './skill-drafts.ts';
 import type { Harness, Session, SessionStore } from './store.ts';
 
 type Settings = Omit<AgentContent, 'id' | 'prompt'>;
 type Base = AgentContent & Pick<Agent, 'version'>;
 
 export const authoring: Agent = { id: agentAuthoringId, builtin: true, name: '编辑智能体', note: '', prompt: AGENT_DRAFT_RULES, public: false };
-export const editsDraft = ({ agent }: Session) =>
-  agent?.id === authoring.id || agent?.id === skillAuthoring.id || agent?.id === automationAuthoringId;
+export { editsDraft };
 const files = { prompt: 'prompt.md', settings: 'agent.json', base: 'base.json' };
 /** An older host lists all of `agent-drafts` and would save the draft of a built-in agent as a second one of its id. */
 const rootsIn = (state: string) => ({ own: join(state, 'agent-drafts'), builtin: join(state, 'builtin-drafts') });
@@ -85,12 +85,13 @@ export function settingsOf({ name = '', note = '', opening = '', openings = {}, 
     ...picksOf({ access }, `没有这个权限档：${access}。`), ...(fields.callable(callable).callable && { callable: true }), ...(shared === undefined ? {} : fields.public(shared)) };
 }
 
-export function createAgentDrafts<Principal>({ state, agents, store, start, archive, restore, erase }: {
+export function createAgentDrafts<Principal>({ state, agents, store, start, archive, restore, erase, eraseTryouts }: {
   state: string; agents: ReturnType<typeof createAgents>; store: SessionStore;
   start(agent: Agent): Promise<{ harness: Harness; start: Parameters<SessionStore['create']>[2] }>;
   archive(principal: Principal, id: string): Promise<unknown>;
   restore(principal: Principal, id: string): Promise<unknown>;
   erase(principal: Principal, id: string): Promise<unknown>;
+  eraseTryouts?: (principal: Principal, id: string, after?: () => void | Promise<void>) => Promise<void>;
 }) {
   const roots = rootsIn(state);
   const home = (id: string) => join(officialOf(id) ? roots.builtin : roots.own, id);
@@ -223,16 +224,22 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   async function save(principal: Principal, id: string, anyway: unknown, overwrite: unknown): Promise<AgentsReply> {
     complete(id, anyway, overwrite);
     await draftChats.putAway(principal, id);
-    const draft = dir(id);
-    agents.put(complete(id, anyway, overwrite), overwrite === true);
-    rmSync(draft, { recursive: true });
+    const finish = () => {
+      const draft = dir(id);
+      agents.put(complete(id, anyway, overwrite), overwrite === true);
+      rmSync(draft, { recursive: true });
+    };
+    if (eraseTryouts) await eraseTryouts(principal, id, finish);
+    else finish();
     return { ...read(), saved: id };
   }
 
   async function discard(principal: Principal, id: string): Promise<void> {
     if (agents.read().some(row => row.id === id)) await draftChats.putAway(principal, id);
     else await draftChats.eraseChats(principal, id);
-    rmSync(dir(id), { recursive: true });
+    const finish = () => rmSync(dir(id), { recursive: true });
+    if (eraseTryouts) await eraseTryouts(principal, id, finish);
+    else finish();
   }
 
   async function change(principal: Principal, input: Record<string, unknown>): Promise<AgentsReply> {
@@ -251,10 +258,14 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     }
     const own = action === 'delete' && agents.read().find(row => row.id === id && !row.builtin);
     if (own) await draftChats.eraseChats(principal, own.id);
-    const draft = ids().find(name => name === id);
-    if (own && draft) rmSync(dir(draft), { recursive: true });
-    agents.change(input);
-    if (action === 'change' && draft && !draftOf(draft).problem) edit(draft, input.change);
+    const finishDelete = () => {
+      const draft = ids().find(name => name === id);
+      if (own && draft) rmSync(dir(draft), { recursive: true });
+      agents.change(input);
+      if (action === 'change' && draft && !draftOf(draft).problem) edit(draft, input.change);
+    };
+    if (own && eraseTryouts) await eraseTryouts(principal, own.id, finishDelete);
+    else finishDelete();
     return read();
   }
 
@@ -265,10 +276,21 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     return { id: create({ id: randomUUID(), ...settings, ...agentFields.prompt(input.prompt) }), name };
   }
 
+  function readForTryout(id: string): AgentDraft {
+    agents.ensureMigrated();
+    dir(id);
+    const draft = draftOf(id);
+    if (draft.problem) throw unreadable(draft.problem);
+    if (!draft.prompt.trim()) throw failure(400, '提示词还是空的，写好以后再试用。');
+    return draft;
+  }
+
   return {
-    read, versions: agents.versions, shares: agents.shares, change, place,
+    read, readForTryout, versions: agents.versions, shares: agents.shares, change, place,
     ensure: async (principal: Principal, id: unknown) => {
       agents.ensureMigrated();
+      dir(id);
+      await eraseTryouts?.(principal, id as string);
       return await draftChats.ensure(principal, id);
     },
   };

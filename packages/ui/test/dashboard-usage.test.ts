@@ -332,6 +332,41 @@ test('aggregateDrawerSessions merges rows per session, sorts by total tokens, an
   assert.match(items[1]!.meta ?? '', /3 轮/);
 });
 
+test('usage totals and models include internal tryout rows while drawer session details exclude them', () => {
+  const hubs = [{ profile: 'team', name: '团队', builtin: false, projects: ['商城前端'] }];
+  const now = Date.UTC(2026, 3, 21, 12, 0, 0);
+  const reply = {
+    buckets: timeBuckets('7d', now),
+    rows: [
+      makeRow({
+        slot: 6, session: 's-real', title: '普通会话', harness: 'claude', model: 'claude-opus-5-5',
+        kind: 'main', turns: 1, input: 10_000, output: 0, cacheRead: 0, cacheWrite: 0,
+      }),
+      makeRow({
+        slot: 6, session: 's-try-live', title: '试用', harness: 'claude', model: 'claude-opus-5-5',
+        kind: 'main', turns: 1, input: 4_000, output: 0, cacheRead: 0, cacheWrite: 0, internal: true,
+      }),
+      makeRow({
+        slot: 6, session: 's-try-gone', title: '试用', harness: 'pi', model: 'pi-fast',
+        kind: 'main', turns: 1, input: 3_000, output: 0, cacheRead: 0, cacheWrite: 0, internal: true, gone: true,
+      }),
+    ],
+    silent: 0,
+  };
+  const model = buildUsageModel({
+    filter: { range: '7d', from: now - 6 * DAY, to: now, before: now - 13 * DAY, beforeTo: now - 7 * DAY, project: '', scope: 'mine' },
+    now,
+    hubs,
+    reply,
+    ticketSlices: [],
+  });
+
+  assert.equal(model.total, 17_000);
+  assert.equal(model.models.find(item => item.name.includes('pi-fast'))?.parts.total, 3_000);
+  const sessions = aggregateDrawerSessions(model.rows, hubs);
+  assert.deepEqual(sessions.map(item => item.session), ['s-real']);
+});
+
 function loadTsx<T>(relativePath: string): T {
   const bundled = buildSync({
     entryPoints: [new URL(relativePath, import.meta.url).pathname],

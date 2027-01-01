@@ -2,11 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { RunsScope, contextUsage, firstWords, handoverPrompt, harnessLabel, isCandidateHarness, isRunID, namedBy, readLetter, readPicks, turnTextLimit, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
-import type { AgentModel, CandidateHarness, ContextUsage, HarnessPicks, ModelRef, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, TurnWord, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
+import { contextUsage, firstWords, handoverPrompt, harnessLabel, isCandidateHarness, namedBy, readLetter, readPicks, turnTextLimit, usageStats } from '@polyforge/contract';
+import type { AgentModel, CandidateHarness, ContextUsage, HarnessPicks, ModelRef, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, TurnWord, UsageStats } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { errorText, failure, utf8Prefix } from '@polyforge/kernel';
-import { isProfile, isProject } from '@polyforge/workspace';
 import type { Data } from './errors.ts';
 import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
@@ -19,6 +18,10 @@ import { storedAccess } from './permissions.ts';
 import { workflowAccess } from './workflow.ts';
 import { boundedText, toolTexts } from './tool-projection.ts';
 import { isTruncationNotice } from './adapters/types.ts';
+import { validTryoutKey, type TryoutKey } from './internal-session.ts';
+import { maxSessionTitle, validButlerKey, validTitle, validWorkflowKey, type ButlerSessionKey, type SessionKind, type WorkflowSessionKey } from './store-keys.ts';
+export type { TryoutKey, ButlerSessionKey, SessionKind, WorkflowSessionKey };
+export { maxSessionTitle, validButlerKey, validTitle, validWorkflowKey };
 
 export type Harness = CandidateHarness;
 export type Carried = { records: string[]; files: string[]; command?: string; stopped?: string[]; said: { own: boolean; text: string }[]; short?: boolean };
@@ -60,37 +63,13 @@ export type Session = {
   kind?: 'butler' | 'workflow';
   butler?: ButlerSessionKey;
   workflow?: WorkflowSessionKey;
+  tryout?: TryoutKey;
 };
-export type ButlerSessionKey = { cell: string; project: string; generation: number; wi: string; book?: string };
-export type { WorkflowSessionKey };
-export type SessionKind =
-  | { kind: 'butler'; butler: ButlerSessionKey }
-  | { kind: 'workflow'; workflow: WorkflowSessionKey };
-const handbookHash = /^[0-9a-f]{64}$/;
-export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
-  const key = record(value);
-  if (key === undefined) return false;
-  const keys = Object.keys(key);
-  if (keys.some(name => !['cell', 'project', 'generation', 'wi', 'book'].includes(name))) return false;
-  if (keys.length !== 4 + (key.book !== undefined ? 1 : 0)) return false;
-  const ticket = isProfile(key.cell) && isProject(key.project) && validWorkItem(key.wi);
-  return (ticket || key.cell === RunsScope.hub && key.project === RunsScope.project && isRunID(key.wi)) && Number.isSafeInteger(key.generation) && (key.generation as number) >= 1 &&
-    (key.book === undefined || (typeof key.book === 'string' && handbookHash.test(key.book)));
-};
-export const validWorkflowKey = (value: unknown): value is WorkflowSessionKey => {
-  const key = record(value);
-  return key !== undefined && Object.keys(key).length === 1 && typeof key.id === 'string' && workflowIdPattern.test(key.id);
-};
-
 const keptAccess = (access: Access | undefined) => access === undefined || sameAccess(access, allowAll) ? undefined : access;
 
-export const maxSessionTitle = 200;
-export const validTitle = (value: unknown): value is string =>
-  typeof value === 'string' && value.length > 0 && value === value.trim() && Array.from(value).length <= maxSessionTitle &&
-  !/[\u0000-\u001f\u007f]/.test(value);
 export type SessionInitialOptions = Pick<Session, 'requested' | 'access'>;
 export type SessionStartOptions = SessionInitialOptions
-  & Pick<Session, 'public' | 'agent' | 'startedBy' | 'timer' | 'event' | 'taking' | 'carried'>;
+  & Pick<Session, 'public' | 'agent' | 'startedBy' | 'timer' | 'event' | 'taking' | 'carried' | 'tryout'>;
 export type ToolProjection = { type: 'tool'; toolKey: string; toolName: string; args?: ToolArgs; agent?: SubagentRun } & (
   | { ended?: undefined }
   | { ended: true; isError?: boolean; output?: string; diff?: ToolDiff; worktree?: SubagentWorktree; images?: (StoredImage | OmittedImage)[] }
@@ -257,7 +236,8 @@ export class SessionStore {
               ? validButlerKey(value.butler) && value.workflow === undefined
               : value.kind === 'workflow'
                 ? validWorkflowKey(value.workflow) && value.butler === undefined
-                : false)) {
+                : false) ||
+          (value.tryout !== undefined && !validTryoutKey(value.tryout))) {
         skipped.push(entry.name);
         continue;
       }
@@ -308,13 +288,14 @@ export class SessionStore {
     else if (kind?.kind === 'workflow') Object.assign(session, { kind: kind.kind, workflow: { ...kind.workflow } });
     const { requested } = options ?? {};
     const access = kind?.kind === 'workflow' ? workflowAccess(options?.access?.autonomy ?? 'full') : keptAccess(options?.access);
-    const shared = options?.public ?? (kind || dispatch ? undefined : 'host');
+    const shared = options?.public ?? (kind || dispatch || options?.tryout ? undefined : 'host');
     if (shared !== undefined) session.public = shared;
     if (requested) session.requested = { ...requested, ...(requested.model ? { model: { ...requested.model } } : {}) };
     if (access) session.access = access;
     for (const key of ['agent', 'startedBy', 'timer', 'event', 'taking', 'carried'] as const) {
       if (options?.[key] !== undefined) Object.assign(session, { [key]: options[key] });
     }
+    if (options?.tryout) session.tryout = { ...options.tryout };
     const staging = mkdtempSync(join(this.root, '.new-'));
     const stateDir = join(staging, 'runtime');
     const discard = () => rmSync(staging, { recursive: true, force: true });
