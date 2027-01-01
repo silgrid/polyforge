@@ -89,6 +89,8 @@ test('a pause by the owner is told apart from a run that stopped to ask', () => 
     ['10:02:00', { kind: 'decision', action: 'park', why: '先停一下', held: true }],
   ], '10:03:00');
   assert.deepEqual(view.whole.map(row => [row.why, row.held]), [['要你定', undefined], ['先停一下', true]]);
+  const old = viewOf([['10:00:00', { kind: 'decision', action: 'park', why: 'owner 暂停' }]], '10:01:00');
+  assert.equal(old.whole[0]!.held, true);
 });
 
 test('whole-ticket decisions stay out of steps, including a targeted park', () => {

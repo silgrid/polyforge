@@ -1,4 +1,4 @@
-import type { RunMembers } from '@polyforge/contract';
+import { ownerPausedWhy, type RunMembers } from '@polyforge/contract';
 import { project, type Decision, type LedgerEntry, type Run } from '@polyforge/execution/model';
 import { queues } from './step-tool.ts';
 
@@ -105,7 +105,7 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
         ...(change.target === undefined ? {} : { target: change.target }),
         ...(change.evidence === undefined ? {} : { evidence: change.evidence }),
         ...(change.perOwner === undefined ? {} : { perOwner: change.perOwner }),
-        ...(change.held ? { held: true } : {}),
+        ...(change.held || change.why === ownerPausedWhy ? { held: true } : {}),
         ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }),
       };
       if (wholeActions.includes(change.action)) whole.push(view);
