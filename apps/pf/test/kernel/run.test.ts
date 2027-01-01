@@ -9,7 +9,7 @@ import { repoRoot, runPf, fakeStation } from '../helpers.ts';
 import { deadSocketPath } from '../isolation.ts';
 
 const DEAD = deadSocketPath();
-const STEP = { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: DEAD };
+const STEP = { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'pfst_test', PF_DAEMON_SOCKET: DEAD };
 const stepRefused = (verb: string) =>
   `pf ${verb} refused inside a workflow step: step agents hold no aihub access — a step's one entry is \`pf step\` (\`pf step recall\`, \`pf step memory show\`, \`pf step remember\`, \`pf step hub\`), which the daemon mediates (step mode: PF_WI_ID=wi_st and PF_DAEMON_ID=m-test are set — unset both if this is not a workflow step)`;
 
@@ -39,6 +39,13 @@ test('run: inside a step every data/management verb, doctor, and --profile are r
   assert.deepEqual(p, { code: 1, stdout: '', stderr: 'pf: DAEMON-403: --profile alpha refused inside a workflow step or task: an agent acts only within its owning Cell, which the daemon resolves from its own records\n' });
   const one = await runPf(['workflow', 'list'], { PF_WI_ID: 'wi_st', PF_DAEMON_ID: '' });
   assert.notEqual(one.stderr.includes('refused inside a workflow step'), true);
+
+  const noToken = { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: DEAD };
+  for (const argv of [['wrap', 'wi_st'], ['pause', '--host'], ['pause', 'wi_st'], ['msg', 'send', '--to', 'butler', '--text', 'hi'], ['agent', 'start', '--text', 'hi'], ['step', 'note', 'list']]) {
+    const r = await runPf(argv, noToken);
+    assert.equal(r.code, 1, argv.join(' '));
+    assert.match(r.stderr, /^pf: DAEMON-403: .*PF_STEP_TOKEN/, argv.join(' '));
+  }
 });
 
 test('run: a task agent runs its reads only', { timeout: 10_000 }, async () => {
@@ -89,7 +96,7 @@ test('--json reads the same before and after the command, and stays with what fo
   t.after(() => station.close());
   const print = 'process.stdout.write(JSON.stringify(process.argv.slice(1)))';
   const ran = await runPf(['step', 'run', '--', process.execPath, '-e', print, 'x', '--json'],
-    { ...env, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: station.socket }, { cwd: dir });
+    { ...env, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'pfst_test', PF_DAEMON_SOCKET: station.socket }, { cwd: dir });
   assert.equal(ran.code, 0, ran.stderr);
   assert.equal(readFileSync(log, 'utf8'), '["x","--json"]');
 });
@@ -121,7 +128,7 @@ test('--profile reads the same before and after the command, and stays with what
   assert.deepEqual(await run(['recall', '--project', 'p', 'q', '--profile', 'hub2'], task), refused);
 
   const print = 'process.stdout.write(JSON.stringify(process.argv.slice(1)))';
-  const ran = await run(['step', 'run', '--', process.execPath, '-e', print, 'x', '--profile', 'hub2'], { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test' });
+  const ran = await run(['step', 'run', '--', process.execPath, '-e', print, 'x', '--profile', 'hub2'], { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'pfst_test' });
   assert.equal(ran.code, 0, ran.stderr);
   assert.equal(readFileSync(log, 'utf8'), '["x","--profile","hub2"]');
 });

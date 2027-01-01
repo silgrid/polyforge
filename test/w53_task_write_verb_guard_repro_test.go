@@ -231,7 +231,7 @@ func TestTaskProcessWriteVerbsRefusedByCLI(t *testing.T) {
 	for _, args := range verbs {
 		control := w113Env{noConn: true, socket: sock}
 		if args[0] == "step" {
-			control.extra = []string{"PF_WI_ID=wi_x", "PF_DAEMON_ID=m-w53-e2e"}
+			control.extra = []string{"PF_WI_ID=wi_x", "PF_DAEMON_ID=m-w53-e2e", "PF_STEP_TOKEN=pfst_w53"}
 		}
 		out, code := w3PF(t, nil, control, "{}", args...)
 		if calls.Swap(0) == 0 || code == 0 || !strings.Contains(out, "control reached station") {

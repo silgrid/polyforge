@@ -169,3 +169,78 @@ test('a session-only lane enforces declared fields rules while caller parts can 
   });
   assert.equal(withParts.ok, true);
 });
+
+test('a script step trial generates multiple owed evidence rows and enforces red and missing on script steps', async () => {
+  const probe: LaneStep = {
+    id: 'probe',
+    run: 'scripts/probe.ts',
+    budget: '5m',
+    owes: [{ file: 'artifacts/probe.json' }, { evidence: 'unit' }, { evidence: 'lint' }, { handoff: 'count' }],
+  };
+  const explain: LaneStep = { id: 'explain', run: 'session', brief: 'steps/explain.md', back: ['probe'] };
+  const patrol: LaneHeader = {
+    format: 1,
+    lane: 'patrol',
+    summary: 'probe and explain',
+    done: [{ file: 'artifacts/probe.json' }, { evidence: 'unit' }, { evidence: 'lint' }, { handoff: 'count' }],
+    steps: [probe, explain],
+  };
+
+  const good = await runTrial({
+    header: patrol,
+    trial: [
+      'normal: [probe]',
+      'rework: 没有会话返工',
+      'failed: [{probe: {red: [lint], status: fail}}, explain, probe]',
+      'empty: [{probe: {handoff: {count: 0}}}, ask]',
+    ].join('\n'),
+  });
+  assert.equal(good.ok, true, JSON.stringify(good));
+
+  const redNormal = await runTrial({
+    header: patrol,
+    trial: [
+      'normal: [{probe: {red: [lint]}}]',
+      'rework: 没有会话返工',
+      'failed: [{probe: {red: [lint], status: fail}}, explain, probe]',
+      'empty: [{probe: {handoff: {count: 0}}}, ask]',
+    ].join('\n'),
+  });
+  const redRow = redNormal.paths.find(p => p.path === 'normal')!;
+  assert.equal(redRow.status, 'fail');
+  assert.match(redRow.engine[0]!, /缺 evidence:lint.*没通过/);
+
+  const missingEvidence = await runTrial({
+    header: patrol,
+    trial: [
+      "normal: [{probe: {missing: ['evidence:lint']}}]",
+      'rework: 没有会话返工',
+      'failed: [{probe: {red: [lint], status: fail}}, explain, probe]',
+      'empty: [{probe: {handoff: {count: 0}}}, ask]',
+    ].join('\n'),
+  });
+  const missRow = missingEvidence.paths.find(p => p.path === 'normal')!;
+  assert.deepEqual([missRow.status, missRow.at, missRow.extra], [
+    'fail', 'probe', ['probe 少交了 evidence:lint，启动智能体按手册会退回去补'],
+  ]);
+
+  const noLaneDone: LaneHeader = {
+    format: 1,
+    lane: 'patrol-no-done',
+    summary: 'probe without lane done',
+    steps: [probe, explain],
+  };
+  const redWithoutDone = await runTrial({
+    header: noLaneDone,
+    trial: [
+      'normal: [{probe: {red: [lint]}}]',
+      'rework: 没有会话返工',
+      'failed: [{probe: {red: [lint], status: fail}}, explain, probe]',
+      'empty: [{probe: {handoff: {count: 0}}}, ask]',
+    ].join('\n'),
+  });
+  const redNoDoneRow = redWithoutDone.paths.find(p => p.path === 'normal')!;
+  assert.equal(redNoDoneRow.status, 'fail');
+  assert.equal(redNoDoneRow.at, 'probe');
+  assert.match(redNoDoneRow.engine[0]!, /缺 evidence:lint.*没通过/);
+});

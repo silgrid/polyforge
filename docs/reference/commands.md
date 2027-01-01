@@ -5,7 +5,7 @@ refusals — is stated once, in the routing skill's fragment for it
 ([`skills/polyforge/verbs/`](../../skills/polyforge/verbs/)); `pf help` lists
 what this host can do, `pf help <topic or command>` gives one command's usage or
 the complete page (`--full`), and `pf help here` lists this host's capability map
-(projects, Harnesses, agents, skills, workflows, automations and topics,
+(projects, Harnesses, agents, skills, workflows, actions, automations and topics,
 including user-defined ones; `pf help here <kind> <name>` shows one item's
 details).
 This page adds only what no fragment covers: `pf run`, `pf step` and `pf aihub`.
@@ -132,8 +132,11 @@ pf run decide demo#7 --expect build@1 --next review --why 'Build verified' --evi
 ```
 
 `--done` is checked before anything is written: nothing of the ticket still
-running, `wrap_report` registered, passing evidence or a `done` handoff on every
-merged commit, and each entry of the frozen lane's `done`. The answer's `checks`
+running, `wrap_report` registered, passing real command evidence (from
+`pf step run` or a script's `record()`) or a session step's `done` handoff on
+every merged commit (never host-synthesized `synthetic: true` script rows or
+script handoffs), and each entry of the frozen lane's `done`. The answer's
+`checks`
 lists the items. A refusal is `DAEMON-409`, changes nothing and prints one line
 per item under `完成检查没过，缺 N 项`, where `idle` stands for something still
 running and `merge:<repo>` for a merged commit without proof. `--done
@@ -144,8 +147,9 @@ other two; the message must be the owner's formal answer on this ticket
 [completing a run](workflow-contract.md#completing-a-run).
 
 `pf run merge` is checked by the same rules before it starts: the entries of the
-lane's `done` that a step before the merge owes, and passing evidence or a `done`
-handoff on the head of each repository still to be merged. The refusal has the
+lane's `done` that a step before the merge owes, and passing real command
+evidence or a session step's `done` handoff (never `synthetic: true` script
+rows or script handoffs) on the head of each repository still to be merged. The refusal has the
 same form and changes nothing, so supply what is missing and run it again.
 `--per-owner MESSAGE_ID`, given with `--heads`, waives these items under the same
 rule for the message, and the result lists them in `waived`. It does not waive a

@@ -51,6 +51,16 @@ export interface HereWorkflowStep {
   id: string;
   kind: 'session' | 'script' | 'tool';
   tool?: string;
+  inputs?: Record<string, string>;
+  owes?: string[];
+  actions?: string[];
+}
+
+export interface HereAction {
+  name: string;
+  label: string;
+  alone?: true;
+  scope: 'ticket' | 'run';
 }
 
 export interface HereWorkflow {
@@ -107,6 +117,7 @@ export interface HostHere {
   agents: HereSection<HereAgent>;
   skills: HereSection<HereSkill>;
   workflows: HereSection<HereWorkflow>;
+  actions?: HereSection<HereAction>;
   automations: HereSection<HereAutomation>;
   topics: HereSection<HereTopic>;
 }

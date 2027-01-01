@@ -9,6 +9,7 @@ export type VersionMark = { version?: string; extra?: Record<string, unknown> };
 export type Stamp = { step: string; round: number; session?: string; version?: string };
 export type Evidence = Stamp & {
   id: string; label?: string; unit?: string; expect?: 'pass' | 'fail'; repo?: string; passed?: boolean;
+  synthetic?: true;
   argv: string[]; cwd: string; exit: number; started: string; ended: string; log: string; sha256: string;
 };
 export type HandoffInput = { status: 'done' | 'ask' | 'fail'; body: string };

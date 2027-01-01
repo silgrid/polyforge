@@ -11,6 +11,7 @@ export * from './records.ts';
 export * from './run.ts';
 export * from './runs.ts';
 export * from './script.ts';
+export * from './script-progress.ts';
 export * from './slots.ts';
 export * from './speak.ts';
 export * from './snapshot.ts';

@@ -1,5 +1,5 @@
 import { PfError } from '@polyforge/kernel';
-import { LANE_VERDICTS, type LaneStep } from '@polyforge/contract';
+import { LANE_VERDICTS, scriptOf, type LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import {
   checkDone as check, checkKey, commandText, factsOf, failedEvidence, handoffs, isFresh, laneItems,
@@ -70,8 +70,20 @@ export async function ticketJudge(facts: Facts, key: string, taken: readonly Lan
   return planEvidence(facts, key, taken.map(s => s.id).join('、'), planned);
 }
 
-function proof({ dir, rows }: Facts, name: string, commits: string[], what: string): Item {
-  const proofs = [...rows.filter(passed), ...handoffs(dir).filter(h => h.status === 'done')];
+export function scriptSteps(run: Run): Set<string> {
+  return new Set(
+    frozenLane(run.lane).header.steps
+      .filter(step => step.run === 'tool:script' || scriptOf(step) !== undefined)
+      .map(step => step.id),
+  );
+}
+
+function proof({ run, dir, rows }: Facts, name: string, commits: string[], what: string): Item {
+  const scripts = scriptSteps(run);
+  const proofs = [
+    ...rows.filter(row => !row.synthetic && passed(row)),
+    ...handoffs(dir).filter(h => h.status === 'done' && !scripts.has(h.step)),
+  ];
   const unproven = commits.filter(head => !proofs.some(p => headOf(p, name) === head));
   return { key: `merge:${name}`, waivable: true, ...(unproven.length && { why: `${what} ${unproven.map(short).join('、')} 没有验证过` }) };
 }

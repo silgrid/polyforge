@@ -355,3 +355,48 @@ test('pf help here exits 1 and says the station is not running when it cannot be
   assert.match(envelope.detail, /station is not running/);
   assert.doesNotMatch(envelope.detail, /http:|\.sock/);
 });
+
+test('pf help here shows workflow actions in overview and step inputs, owes, and actions in workflow detail', { timeout: 30_000 }, async (t) => {
+  const report: HostHere = {
+    ...sampleReport(),
+    actions: {
+      items: [
+        { name: 'notify', label: '发通知', scope: 'run' },
+        { name: 'merge', label: '合入', alone: true, scope: 'ticket' },
+      ],
+    },
+    workflows: {
+      items: [
+        {
+          name: 'digest',
+          summary: 'fetch and send',
+          source: 'custom',
+          params: { sources: 'a,b' },
+          steps: [
+            { id: 'fetch', kind: 'script', inputs: { sources: 'param:sources' }, owes: ['file:artifacts/sources.json', 'handoff:count'] },
+            { id: 'send', kind: 'script', inputs: { count: 'handoff:fetch.count' }, owes: ['handoff:message'], actions: ['notify'] },
+          ],
+          done: ['handoff:message'],
+          ticketOnly: false,
+        },
+      ],
+    },
+  };
+  const st = await fakeStation(({ path }) => {
+    if (path.startsWith('/host/here')) return { body: JSON.stringify(report) };
+    return { status: 404, body: '404 page not found\n' };
+  });
+  t.after(() => st.close());
+  const env = { PF_DAEMON_SOCKET: st.socket };
+
+  const overview = await runPf(['help', 'here'], env);
+  assert.equal(overview.code, 0, overview.stderr);
+  assert.match(overview.stdout, /Workflow actions:/);
+  assert.match(overview.stdout, /notify {2}\[通用\] {2}发通知/);
+  assert.match(overview.stdout, /merge {2}\[工单, 整步独占\] {2}合入/);
+
+  const detail = await runPf(['help', 'here', 'workflow', 'digest'], env);
+  assert.equal(detail.code, 0, detail.stderr);
+  assert.match(detail.stdout, /fetch \(script\) \[in: sources=param:sources; out: file:artifacts\/sources\.json, handoff:count\]/);
+  assert.match(detail.stdout, /send \(script\) \[in: count=handoff:fetch\.count; out: handoff:message; actions: notify\]/);
+});
