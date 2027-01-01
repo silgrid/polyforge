@@ -9,9 +9,9 @@ import { createDirectory, createMailbox, type Project } from '@polyforge/messagi
 import { createAgentIndex, createDrafts, createHandBack, createLiaison, createOverviews, createPostOffice, createProgress, type Liaison, type SessionNow } from '@polyforge/messaging/host';
 import {
   agentStartMeta, askSession, editsDraft, liaisonAgent, sessions, useRefusal,
-  type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits,
+  type Harness, type ListenerFailureNotice, type Session, type SessionOptions, type Sessions, type TurnLimits,
 } from '@polyforge/session/host';
-import type { HarnessUse } from '@polyforge/contract';
+import { OwnerLocalAddress, type HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, failure, PfError } from '@polyforge/kernel';
 import type { workflowRuns } from '@polyforge/workflow/host';
@@ -33,6 +33,53 @@ function createStationEvents(state: string, bus: ReturnType<typeof createBus>, l
     resolveAutomationRun(runId: string) { return resolver?.(runId); },
     setAutomationRunResolver(fn: ((runId: string) => AutomationRunMeta | undefined) | undefined) { resolver = fn; },
   };
+}
+
+function recordDeliveryFailureNotice(
+  mailbox: ReturnType<typeof createMailbox>,
+  log: (line: string) => void,
+  { event, listener, agentId, agentName, error }: ListenerFailureNotice,
+): void {
+  const box = OwnerLocalAddress;
+  const reason = `topic ${event.topic}（${event.title}）：${error}`;
+  void mailbox.ingest({
+    id: `event-delivery:${event.eventId}:${listener.id}`,
+    from: box,
+    to: box,
+    toName: agentName ?? agentId,
+    text: reason,
+    reason,
+    at: new Date().toISOString(),
+    read: false,
+    status: 'delivered',
+    source: 'system',
+    notice: true,
+  }).catch(err => log(errorText(err)));
+}
+
+function stationListenerOptions(
+  options: SessionOptions,
+  events: EventStore,
+  mailbox: () => ReturnType<typeof createMailbox>,
+  log: (line: string) => void,
+) {
+  return {
+    events: options.listeners?.events ?? events,
+    onDeliveryFailed: (notice: ListenerFailureNotice) => recordDeliveryFailureNotice(mailbox(), log, notice),
+    options: options.listeners?.options,
+  };
+}
+
+function autoName({ firstMessage, agent }: Session, limit: number): string {
+  const words = (firstMessage ?? agent?.name ?? '').replace(/\s+/gu, ' ').trim();
+  return Array.from(words).slice(0, limit).join('');
+}
+
+function calledBy(session: Session): { name?: string; auto?: string } {
+  const { title, agent } = session;
+  if (agent?.id === liaisonAgent) return { name: agent.name };
+  const auto = autoName(session, 40);
+  return { ...(title && { name: title }), ...(auto && { auto }) };
 }
 
 export const owner = { kind: 'user' } as const;
@@ -77,16 +124,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return known.get(cwd)!;
     };
   }
-  function autoName({ firstMessage, agent }: Session, limit: number): string {
-    const words = (firstMessage ?? agent?.name ?? '').replace(/\s+/gu, ' ').trim();
-    return Array.from(words).slice(0, limit).join('');
-  }
-  function calledBy(session: Session): { name?: string; auto?: string } {
-    const { title, agent } = session;
-    if (agent?.id === liaisonAgent) return { name: agent.name };
-    const auto = autoName(session, 40);
-    return { ...(title && { name: title }), ...(auto && { auto }) };
-  }
   function sessionNamed(id: string): { name?: string; gone?: true; startedBy?: string; public?: boolean } | undefined {
     const session = service.store.sessions.get(id);
     if (!session) return undefined;
@@ -95,6 +132,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       ...(session.startedBy && { startedBy: session.startedBy }), public: service.publicSessions()(session) };
   }
   const formal = formalAnswers({ cellFor, mailbox: () => mailbox });
+  const stationEvents = createStationEvents(options.state, bus, log);
   const {
     cells, stepOf, viewOf, runForWi, stayRound, recheckTicket, recheckForSession,
     takeNextForDispatch, formalTurn, refusedTurn, rules,
@@ -102,6 +140,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     hubs, runs: () => runs, service: () => service, mailbox: () => mailbox, waitsFor, workspaceState, protocolOf, log,
     moved: (hub, wi) => bus.publish(topics.run(hub, wi), 'member.changed', { wi }) });
   const service: Sessions = sessions({ ...options, limits: sessionLimits,
+    listeners: stationListenerOptions(options, stationEvents.events, () => mailbox, log),
     lettersWait: id => mailbox.awaits(`session:${id}`),
     wordOf: (id, letter) => mailbox.wordOf(id, letter),
     onChange() { options.onChange?.(); office.sessionsChanged(); },
@@ -313,7 +352,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
   }
   return { catchUp, handBackAll, leaveGoOn, stopAgent, stopStarted, waitsFor, formalTurn, refusedTurn, recheckTicket(profile: string, wi: string) { const connection = cells().get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, ...createStationEvents(options.state, bus, log), sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, stepOf, workspaceProjects, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
+    bus, ...stationEvents, sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, stepOf, workspaceProjects, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },

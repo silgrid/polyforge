@@ -26,7 +26,7 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
     const next = await host.fork(async verify => {
       const { harness: on, start, place } = await startAgain(old, harness, chosen);
       verify();
-      const session = store.create(on, old.cwd, { ...start, access, public: shared ?? false, startedBy: old.startedBy, ...(old.timer && { timer: old.timer }) });
+      const session = store.create(on, old.cwd, { ...start, access, public: shared ?? false, startedBy: old.startedBy, ...(old.timer && { timer: old.timer }), ...(old.event && { event: old.event }) });
       try {
         store.update(session, { title: name, pinnedAt, doing: chosen ? old.doing : letter, asked: store.lastAsked(old), turnWord: old.turnWord });
         began(session, place);

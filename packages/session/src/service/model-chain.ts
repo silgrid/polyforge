@@ -1,4 +1,4 @@
-import { harnessLabel, sameModel, taskArchived, taskModelNotSwitched, taskNoModelLeft, type Session as Row } from '@polyforge/contract';
+import { harnessLabel, readLetter, sameModel, taskArchived, taskModelNotSwitched, taskNoModelLeft, type Session as Row } from '@polyforge/contract';
 import { errorText, PfError } from '@polyforge/kernel';
 import { classifyExitFacts } from '../exit-cause.ts';
 import type { Harness, Session, SessionStore } from '../store.ts';
@@ -39,7 +39,8 @@ export function modelChain({ store, hostFor, holdSession, switching, choices, re
   /** For the model that goes on: what its user asked last, and the letter it was at. */
   function atWork(session: Session): string {
     const { doing } = session, asked = store.lastAsked(session);
-    return [asked && `最后的要求：\n\n${asked}`, doing !== asked && doing && `没做完的来信：\n\n${doing}`].filter(Boolean).join('\n\n');
+    const doingLabel = doing && readLetter(doing)?.source === 'event' ? '没做完的事件' : '没做完的来信';
+    return [asked && `最后的要求：\n\n${asked}`, doing !== asked && doing && `${doingLabel}：\n\n${doing}`].filter(Boolean).join('\n\n');
   }
 
   /** The first of these that can be used, those behind it, and why those before it cannot. */

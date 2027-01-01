@@ -18,6 +18,7 @@ export const everyWord = (range: DashboardRange): string => (range === 'today' ?
 export function starterLabel(by: StartedBy): string {
   if (by.kind === 'session') return by.title;
   if (by.kind === 'timer') return '定时器';
+  if (by.kind === 'event') return '事件';
   return '你';
 }
 

@@ -177,6 +177,8 @@ const http = [
     'POST /api/agent-rounds/{id}/pass',
     'GET /api/notices',
     'POST /api/notices/{id}/read',
+    'GET /api/events',
+    'POST /api/events/{id}/deliveries/{listener}/retry',
     'GET|POST /api/team-messages',
     'GET /api/team-messages/{id}',
     'POST /api/team-messages/{id}/read',
@@ -279,7 +281,11 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
       'GET /agent/self', 'GET /agent/list', 'GET /agent/show',
       'POST /msg/local/send', 'POST /msg/local/reply', 'GET /msg/local/inbox', 'GET /msg/local/status',
     ]),
-    ...rows('http', login, ['GET /api/local-agents', 'GET /api/inbox', 'POST /api/inbox/ack', 'GET /api/lanes', 'GET /api/lanes/read', 'GET /api/lanes/trial']),
+    ...rows('http', login, [
+      'GET /api/local-agents', 'GET /api/inbox', 'POST /api/inbox/ack',
+      'GET /api/events', 'POST /api/events/{id}/deliveries/{listener}/retry',
+      'GET /api/lanes', 'GET /api/lanes/read', 'GET /api/lanes/trial',
+    ]),
     ...rows('http', host, [
       'GET /api/local-agents/show',
       'POST /api/lanes/remove',

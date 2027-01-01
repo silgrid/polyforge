@@ -58,6 +58,7 @@ export type RunState = 'running' | 'awaiting' | 'background' | 'done' | 'failed'
 export type StartedBy =
   | { kind: 'user' }
   | { kind: 'timer'; timer?: string }
+  | { kind: 'event'; listener?: string }
   | { kind: 'session'; session: string; title: string };
 
 export type AgentRun = {

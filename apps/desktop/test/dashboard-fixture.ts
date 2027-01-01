@@ -475,6 +475,9 @@ function fromNodeOf(by: StartedBy): LinkNode {
   if (by.kind === 'timer') {
     return { id: `t:${by.timer!}`, kind: 'timer', name: timerNames[by.timer!]! };
   }
+  if (by.kind === 'event') {
+    return { id: `e:${by.listener ?? 'event'}`, kind: 'timer', name: '事件' };
+  }
   const harness = mainHarnesses[by.session];
   return { id: `s:${by.session}`, kind: 'session', name: by.title, ...(harness ? { harness } : {}) };
 }

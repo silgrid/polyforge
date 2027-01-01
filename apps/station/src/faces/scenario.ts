@@ -1,4 +1,4 @@
-import { laneOps, op, ownerInbox, pageLocal, socket, type Operation, type Principal } from '@polyforge/contract';
+import { laneOps, op, ownerInbox, pageEvents, pageLocal, socket, type Operation, type Principal } from '@polyforge/contract';
 import type { EventStore } from '@polyforge/automation/host';
 import { LaneError, workflow, type LaneRoots } from '@polyforge/workflow/host';
 import { json, readJson, requestAborted } from '../http.ts';
@@ -44,6 +44,22 @@ function bindHostSockets(
     title: typeof body.title === 'string' ? body.title : '',
     ...(Object.hasOwn(body, 'data') && { data: body.data }),
   }));
+  bind(pageEvents.list, async (_, __, query) => {
+    const topic = query.get('topic') ?? undefined;
+    const automationId = query.get('automationId') ?? undefined;
+    return {
+      events: events.list({
+        ...(topic !== undefined && { topic }),
+        ...(automationId !== undefined && { automationId }),
+      }),
+    };
+  });
+  bind(pageEvents.retry, async (_, __, ___, ____, params = {}) => {
+    if (!events.retryDelivery(params.id ?? '', params.listener ?? '')) {
+      throw failure(404, '找不到这条未消费的投递。', { ok: false, outcome: 'refused' });
+    }
+    return { ok: true };
+  });
 }
 
 export function scenario<Input extends object = Data>({ mailbox, tools, toolOps = [], workflow: selected, ...host }: ScenarioPorts<Input>) {

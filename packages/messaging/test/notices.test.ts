@@ -88,8 +88,13 @@ test('what no kind is known for is listed with its words, and a ticket without i
   const { notices, put } = fixture(t);
   await put({ id: 'whatever:1', text: '磁盘快满了', at: ago(1) });
   await put({ id: 'ready-wait:x:wi_1:x', ref: { wi: 'wi_1' }, reason: '没有名额', at: ago(2) });
+  await put({ id: 'event-delivery:evt_1:l1', toName: '代审', reason: 'topic github.review（PR 1）：请先登录', at: ago(3) });
   assert.deepEqual(notices.list(true).map(({ title, reason, place, why }) => [title, reason, place, why]),
-    [['系统通知', '磁盘快满了', undefined, undefined], ['wi_1 没跑起来', '没有名额', undefined, '这条旧通知没有记下是哪个 AIHub，打不开这张工单。']]);
+    [
+      ['系统通知', '磁盘快满了', undefined, undefined],
+      ['wi_1 没跑起来', '没有名额', undefined, '这条旧通知没有记下是哪个 AIHub，打不开这张工单。'],
+      ['「代审」事件没送到', 'topic github.review（PR 1）：请先登录', undefined, undefined],
+    ]);
 });
 
 test('a read notice goes seven days after it was written, an unread one stays; only a notice can be marked read here', async t => {
