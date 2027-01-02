@@ -57,12 +57,11 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
     }
   }
   return {
-    'GET /api/local-agents': call => answer(call, ctx => joinLocalAgents(
-      svc,
-      localList(svc, ctx, localFilter(call.url.searchParams)),
-      localSelf(svc, ctx),
-      svc.sessions.rows(call.principal).sessions,
-    )),
+    'GET /api/local-agents': call => answer(call, ctx => {
+      const rows = svc.sessions.rows(call.principal).sessions;
+      const agents = localList(svc, ctx, localFilter(call.url.searchParams));
+      return joinLocalAgents(svc, agents, localSelf(svc, ctx), rows);
+    }),
     'GET /api/aihub-agents': call => answer(call, () => aihubAgents(call)),
     'GET /api/local-agents/show': call => host(call, ctx => localAction(svc, ctx, 'show', { query: call.url.searchParams })),
     'GET /api/agent-rounds': async call => {
