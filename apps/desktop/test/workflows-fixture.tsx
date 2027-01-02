@@ -68,6 +68,7 @@ function Fixture() {
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center"><div className="shell-center-page">
       <WorkflowPage onOpenHubs={() => {}} lanes={pageLanes} registerUnsaved={registerRefreshParticipant} workspaces={workspaces} blocked={query.get('blocked') ?? undefined}
+        runs={query.get('runs') ? { status: () => null, onOpen: () => {}, onQueue: () => {} } : undefined}
         settings={{ catalogs: undefined, readProjects: async () => ({ cells: [] }) }}
         ensureSession={async request => {
           ensureCalls.push(request);

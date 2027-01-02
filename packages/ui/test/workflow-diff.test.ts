@@ -97,6 +97,19 @@ test('workflowChanges returns empty when only list numbering changes or content 
   assert.deepEqual(workflowChanges(before, before), []);
 });
 
+test('workflowChanges reports added and removed empty files instead of treating them as equal', () => {
+  const header = { format: 1 as const, lane: 'a', summary: 's', steps: [{ id: 'work', run: 'session' as const }] };
+  const base = { name: 'a', summary: 's', header, body: '', files: {} };
+  const withEmpty = { name: 'a', summary: 's', header, body: '', files: { 'steps/empty.md': '' } };
+  assert.deepEqual(workflowChanges(base, withEmpty), [
+    { part: '说明文件 steps/empty.md', lines: [{ change: 'add', text: '（空文件）' }] },
+  ]);
+  assert.deepEqual(workflowChanges(withEmpty, base), [
+    { part: '说明文件 steps/empty.md', lines: [{ change: 'remove', text: '（空文件）' }] },
+  ]);
+  assert.deepEqual(workflowChanges(withEmpty, withEmpty), []);
+});
+
 test('workflowChanges uses standalone return wording unless the lane requires a ticket', () => {
   const standaloneBefore = {
     format: 1 as const,
