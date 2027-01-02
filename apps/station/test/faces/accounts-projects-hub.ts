@@ -165,6 +165,35 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
         return ok(shown(project));
       });
     }
+    const lifecycle = /^\/api\/v1\/projects\/([^/]+)\/(deactivate|restore)$/.exec(req.path);
+    if (req.method === 'POST' && lifecycle) {
+      const target = decodeURIComponent(lifecycle[1]);
+      const op = lifecycle[2] as 'deactivate' | 'restore';
+      return faulted(req.profile, `projects-${op}`, () => {
+        const project = find(target);
+        if (!project) return refuse('CORE-404', `project ${target} not found`);
+        if (!scoped(project) || !manages(project)) {
+          return refuse('AUTH-403', `project ${op} requires admin or project maintainer`);
+        }
+        if (op === 'deactivate') {
+          if (project.status === 'deactivated') {
+            return refuse('CORE-409', `project ${project.name} is already deactivated`, { reason: 'ALREADY_DEACTIVATED' });
+          }
+          if (project.openWorkItems?.length) {
+            return refuse('CORE-409',
+              `project ${project.name} cannot be deactivated while it has non-terminal work items: ${project.openWorkItems.join(', ')}`,
+              { reason: 'NON_TERMINAL_WORK_ITEMS', work_items: [...project.openWorkItems] });
+          }
+          project.status = 'deactivated';
+          return ok(shown(project));
+        }
+        if (project.status !== 'deactivated') {
+          return refuse('CORE-409', `project ${project.name} is not deactivated`, { reason: 'NOT_DEACTIVATED' });
+        }
+        project.status = 'active';
+        return ok(shown(project));
+      });
+    }
     if (req.method === 'PATCH' && key) {
       const members = body?.members !== undefined || body?.remove_members !== undefined;
       return faulted(req.profile, members ? (body?.remove_members ? 'members-remove' : 'members-add') : 'projects-patch', () => {

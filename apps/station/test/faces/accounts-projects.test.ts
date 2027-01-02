@@ -1,4 +1,4 @@
-// carries: packages/hub/src/projects.ts apps/station/src/faces/accounts.ts apps/station/test/faces/accounts-projects-hub.ts
+// carries: packages/hub/src/projects.ts packages/hub/src/projects-lifecycle.ts apps/station/src/faces/accounts.ts apps/station/test/faces/accounts-projects-hub.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -611,4 +611,94 @@ test('an edit or a removal of a repo someone re-pointed since the page read it w
   const fresh = await f.post({ action: 'repo-edit', ...target, was: 'git@github.com:silgrid/polyforge.git', url: 'https://git.example.com/mirror/polyforge.git' });
   assert.equal(fresh.status, 200);
   assert.deepEqual(fresh.body.detail.repos, [{ name: 'polyforge', url: 'https://git.example.com/mirror/polyforge.git' }]);
+});
+
+test('deactivates and restores a project: admin and maintainer may, status updates and duplicate transitions are refused', async t => {
+  const f = await fixture(t, {
+    cells: registryRows(['public', 'serving'], ['admin', 'serving']),
+    hubs: { public: hub('usr_zhang'), admin: hub('usr_admin') },
+  });
+  const deactivated = await f.post({ action: 'deactivate', profile: 'public', project: 'polyforge' });
+  assert.equal(deactivated.status, 200);
+  assert.equal(deactivated.body.ok, true);
+  assert.equal(deactivated.body.detail.project.status, 'deactivated');
+  assert.ok((await f.calls()).some(call => call.profile === 'public' && call.request === 'POST /api/v1/projects/polyforge/deactivate'));
+
+  const again = await f.post({ action: 'deactivate', profile: 'public', project: 'polyforge' });
+  assert.deepEqual([again.status, again.body.error, again.body.code, again.body.reason, again.body.outcome],
+    [409, '此项目已停用。', 'CORE-409', 'ALREADY_DEACTIVATED', 'refused']);
+
+  const restored = await f.post({ action: 'restore', profile: 'public', project: 'polyforge' });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.body.ok, true);
+  assert.equal(restored.body.detail.project.status, 'active');
+  assert.ok((await f.calls()).some(call => call.profile === 'public' && call.request === 'POST /api/v1/projects/polyforge/restore'));
+
+  const active = await f.post({ action: 'restore', profile: 'public', project: 'polyforge' });
+  assert.deepEqual([active.status, active.body.error, active.body.code, active.body.reason, active.body.outcome],
+    [409, '此项目当前处于启用状态，无需恢复。', 'CORE-409', 'NOT_DEACTIVATED', 'refused']);
+
+  const adminDeactivate = await f.post({ action: 'deactivate', profile: 'admin', project: 'secret' });
+  assert.equal(adminDeactivate.status, 200);
+  assert.equal(adminDeactivate.body.detail.project.status, 'deactivated');
+  const adminRestore = await f.post({ action: 'restore', profile: 'admin', project: 'secret' });
+  assert.equal(adminRestore.status, 200);
+  assert.equal(adminRestore.body.detail.project.status, 'active');
+
+  const missing = await f.post({ action: 'deactivate', profile: 'public', project: 'no-such' });
+  assert.deepEqual([missing.status, missing.body.error, missing.body.code, missing.body.outcome],
+    [404, '项目不存在，或你已不是该项目的成员，请刷新后重试。', 'CORE-404', 'refused']);
+
+  const before = (await f.calls()).length;
+  for (const body of [
+    { action: 'deactivate', profile: 'public' },
+    { action: 'deactivate', profile: 'public', project: '-bad' },
+    { action: 'deactivate', profile: 'public', project: 'polyforge', extra: true },
+    { action: 'restore', profile: 'public', project: '-bad' },
+    { action: 'restore', profile: 'public', project: 'polyforge', extra: true },
+  ]) {
+    const bad = await f.post(body);
+    assert.deepEqual([bad.status, bad.body.outcome], [400, 'refused'], JSON.stringify(body));
+  }
+  assert.equal((await f.calls()).length, before, 'malformed lifecycle requests never reach pf');
+});
+
+test('deactivating a project with non-terminal work items is refused with every open work item listed', async t => {
+  const f = await fixture(t, {
+    cells: registryRows(['public', 'serving']),
+    hubs: { public: hub('usr_zhang') },
+  });
+  await f.change(world => {
+    world.hubs.public.projects[0].openWorkItems = ['polyforge#12', 'polyforge#15'];
+  });
+  const refused = await f.post({ action: 'deactivate', profile: 'public', project: 'polyforge' });
+  assert.deepEqual([refused.status, refused.body.code, refused.body.reason, refused.body.outcome],
+    [409, 'CORE-409', 'NON_TERMINAL_WORK_ITEMS', 'refused']);
+  assert.equal(refused.body.error, '还有未结束的工单（polyforge#12、polyforge#15），请先处理完再停用。');
+  assert.equal((await f.state()).hubs.public.projects[0].status, 'active');
+});
+
+test('writer and viewer are refused when deactivating or restoring a project', async t => {
+  const f = await fixture(t, {
+    cells: registryRows(['public', 'serving'], ['li', 'serving']),
+    hubs: { public: hub('usr_zhang'), li: hub('usr_li') },
+  });
+  await f.change(world => {
+    world.hubs.li.projects.find((row: any) => row.name === 'archive').members.push({ user_id: 'usr_li', role: 'writer' });
+  });
+  const writerDeactivate = await f.post({ action: 'deactivate', profile: 'public', project: 'workbench' });
+  assert.deepEqual([writerDeactivate.status, writerDeactivate.body.error, writerDeactivate.body.code, writerDeactivate.body.outcome],
+    [403, '只有项目维护者或管理员能停用项目。', 'AUTH-403', 'refused']);
+
+  const viewerDeactivate = await f.post({ action: 'deactivate', profile: 'li', project: 'workbench' });
+  assert.deepEqual([viewerDeactivate.status, viewerDeactivate.body.error, viewerDeactivate.body.code, viewerDeactivate.body.outcome],
+    [403, '只有项目维护者或管理员能停用项目。', 'AUTH-403', 'refused']);
+
+  const writerRestore = await f.post({ action: 'restore', profile: 'li', project: 'archive' });
+  assert.deepEqual([writerRestore.status, writerRestore.body.error, writerRestore.body.code, writerRestore.body.outcome],
+    [403, '只有项目维护者或管理员能恢复项目。', 'AUTH-403', 'refused']);
+
+  const viewerRestore = await f.post({ action: 'restore', profile: 'public', project: 'archive' });
+  assert.deepEqual([viewerRestore.status, viewerRestore.body.error, viewerRestore.body.code, viewerRestore.body.outcome],
+    [403, '只有项目维护者或管理员能恢复项目。', 'AUTH-403', 'refused']);
 });

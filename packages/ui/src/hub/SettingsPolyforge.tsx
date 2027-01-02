@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
 import { errorText, hubNamePattern } from '@polyforge/contract';
-import type { WorkspaceIndex } from '@polyforge/contract';
+import type { ProjectsList, WorkspaceIndex } from '@polyforge/contract';
 import { FailureReason, toast, useClosed } from '@polyforge/ui/kit/components';
 import { GroupField, GroupSecret, HostTimeoutRows, InlineField, InlineSecret, useInlineGroup } from '@polyforge/ui/kit/components';
 import type {
@@ -27,7 +27,7 @@ import type { SettingsProps } from '../models/settings-types.ts';
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
 export type PolyforgeExtras = {
-  workspacesTab?: (input: { props: SettingsProps; target: SettingsTarget; navigate: Navigate }) => ReactNode;
+  workspacesTab?: (input: { props: SettingsProps; target: SettingsTarget; navigate: Navigate; projects?: ProjectsList }) => ReactNode;
   versionSection?: (input: { server: string | undefined; admin: boolean }) => ReactNode;
   butler?: () => ReactNode;
   hubSection?: (input: { profile: string; writable: boolean }) => ReactNode;
@@ -51,7 +51,7 @@ export function SettingsPolyforge({ page, workspacesTab, ...rest }: { page: Sett
     setRevision(value => value + 1);
   };
   if (usePhone()) return <PhoneCells {...rest} />;
-  if (page === 'workspaces') return workspacesTab?.({ props, target, navigate });
+  if (page === 'workspaces') return workspacesTab?.({ props, target, navigate, projects: projects.list.data });
   if (target.section === 'add') return <AddHub props={props} target={target} select={select} projects={projects} />;
   if (page === 'projects') return <ProjectPage key={JSON.stringify([target.cell, target.project])} props={props} projects={projects}
     profile={profileOf(target.cell)} target={target} navigate={navigate} revision={revision} onRefresh={refresh} />;

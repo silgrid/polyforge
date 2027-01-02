@@ -192,6 +192,29 @@ function createProjectsHub(options = {}, created) {
     const project = visible(cell).find(item => item.name === input.project);
     if (!project) return refuse(response, 404, '项目或用户不存在，请刷新后重试。', { code: 'CORE-404' });
     if (input.action?.startsWith('repo-')) return repoWrite(response, cell, project, input);
+    if (input.action === 'deactivate' || input.action === 'restore') {
+      if (!manages(cell, project)) {
+        return refuse(response, 403, input.action === 'deactivate' ? '只有项目维护者或管理员能停用项目。' : '只有项目维护者或管理员能恢复项目。',
+          { code: 'AUTH-403' });
+      }
+      if (input.action === 'deactivate') {
+        if (project.status === 'deactivated') {
+          return refuse(response, 409, '此项目已停用。', { code: 'CORE-409', reason: 'ALREADY_DEACTIVATED' });
+        }
+        if (project.openWorkItems?.length) {
+          return refuse(response, 409, `还有未结束的工单（${project.openWorkItems.join('、')}），请先处理完再停用。`,
+            { code: 'CORE-409', reason: 'NON_TERMINAL_WORK_ITEMS', work_items: [...project.openWorkItems],
+              detail: `CORE-409: project ${project.name} has non-terminal work items: ${project.openWorkItems.join(', ')}` });
+        }
+        project.status = 'deactivated';
+        return send(response, { ok: true, detail: detail(cell, project) });
+      }
+      if (project.status !== 'deactivated') {
+        return refuse(response, 409, '此项目当前处于启用状态，无需恢复。', { code: 'CORE-409', reason: 'NOT_DEACTIVATED' });
+      }
+      project.status = 'active';
+      return send(response, { ok: true, detail: detail(cell, project) });
+    }
     if (!manages(cell, project)) return refuse(response, 403, projectText.manage, { code: 'AUTH-403', detail: 'AUTH-403: managing members needs the project maintainer role or admin' });
     if (input.action === 'jira-set' || input.action === 'jira-unset') {
       project.jira = input.jira;
@@ -378,6 +401,8 @@ function createProjectsHub(options = {}, created) {
     if (project && input.settings !== undefined) project.settings = structuredClone(input.settings);
     if (project && input.settings_rev !== undefined) project.settings_rev = input.settings_rev;
     if (project && input.max_running !== undefined) project.max_running = input.max_running;
+    if (project && input.openWorkItems !== undefined) project.openWorkItems = structuredClone(input.openWorkItems);
+    if (project && input.status !== undefined) project.status = input.status;
   }
   return { route, usersRoute, mutate, settingsRoute };
 }

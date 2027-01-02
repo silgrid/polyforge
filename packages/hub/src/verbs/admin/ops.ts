@@ -25,6 +25,8 @@ export const apiKeysRevoke: Op<{ id: string }, Raw> = (ctx, i) => ctx.hub.revoke
 export const projectsCreate: Op<{ name: string; description?: string }, Raw> = (ctx, i) => ctx.hub.createProject({ name: i.name, description: i.description ?? '' });
 export const projectsList: Op<{ showDeactivated?: boolean }, Raw> = (ctx, i) => ctx.hub.listProjects(i.showDeactivated ?? false);
 export const projectsGet: Op<{ project: string }, Raw> = (ctx, i) => ctx.hub.getProject(i.project);
+export const projectsDeactivate: Op<{ project: string }, Raw> = (ctx, i) => ctx.hub.deactivateProject(i.project);
+export const projectsRestore: Op<{ project: string }, Raw> = (ctx, i) => ctx.hub.restoreProject(i.project);
 
 export const projectsPatch: Op<{ project: string; repos?: readonly api.ProjectRepo[]; maxRunning?: number }, Raw> = async (ctx, i) => {
   const req: api.ProjectPatchRequest = {};
