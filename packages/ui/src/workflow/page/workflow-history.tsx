@@ -32,6 +32,13 @@ import type { WorkflowEditorPlace } from './workflow-editor.tsx';
 type ContentState = { loading?: true; content?: LaneVersionContentView; error?: string };
 const OFFICIAL = 'official';
 
+function officialCacheKey(entry: LaneEntry): string {
+  if (entry.origin) {
+    return `${OFFICIAL}\0${entry.origin.hub}\0${entry.origin.user}\0${entry.origin.item}\0${entry.origin.version}\0${entry.origin.hash}`;
+  }
+  return `${OFFICIAL}\0${entry.builtin ? (entry.hash ?? '') : ''}\0${entry.news ? 'news' : ''}`;
+}
+
 function WorkflowVersionContent({
   label, content, settings, ticket,
 }: {
@@ -139,7 +146,11 @@ function WorkflowCompareDialog({
         <ErrorDetail className="desktop-form-error">{`版本 ${labelText} 读取失败：${rawError}`}</ErrorDetail>
         <Button size="small" onClick={onRetry}>重试</Button>
       </div>
-        : changes ? <TextDiff before={isOfficial ? officialTitle : labelText} after={isOfficial ? labelText : currentLabel} changes={changes} />
+        : changes ? <TextDiff
+          before={isOfficial ? officialTitle : labelText}
+          after={isOfficial ? labelText : currentLabel}
+          changes={changes}
+        />
           : null}
     {actionError && <ErrorDetail className="desktop-form-error">{actionError}</ErrorDetail>}
   </Dialog>;
@@ -187,13 +198,10 @@ export function WorkflowHistory(props: WorkflowHistoryProps) {
   const officialTitle = entry.origin ? `AIHub ${entry.origin.version}` : '官方';
   const officialMeta = entry.origin ? `${dateMinute(entry.origin.at)} ${shareAuthor(entry.origin, shares)}公开` : '随主机更新';
   const displayLabel = (label: string) => (label === OFFICIAL ? officialTitle : laneVersionName(hasOfficial, label));
-  const officialKey = entry.origin
-    ? `${OFFICIAL}\0${entry.origin.hub}\0${entry.origin.user}\0${entry.origin.item}\0${entry.origin.version}\0${entry.origin.hash}`
-    : `${OFFICIAL}\0${entry.builtin ? (entry.hash ?? '') : ''}\0${entry.news ? 'news' : ''}`;
+  const officialKey = officialCacheKey(entry);
+  const selectedRow = selected ? rows.find(item => item.label === selected.label) : undefined;
   const selectedKey = selected
-    ? (selected.label === OFFICIAL
-      ? officialKey
-      : `${selected.label}\0${rows.find(item => item.label === selected.label)?.hash ?? ''}`)
+    ? (selected.label === OFFICIAL ? officialKey : `${selected.label}\0${selectedRow?.hash ?? ''}`)
     : undefined;
   const needsOfficial = selected?.mode === 'official-diff';
 
@@ -274,7 +282,6 @@ export function WorkflowHistory(props: WorkflowHistoryProps) {
   const versionContent = state?.content;
   const versionTicket = versionContent ? isTicketLane(versionContent.header) : Boolean(entry.ticketOnly);
   const comparing = Boolean(selected && selected.mode !== 'view');
-  const selectedRow = selected ? rows.find(row => row.label === selected.label) : undefined;
   const totalCount = rows.length + (hasOfficial ? 1 : 0);
   const historyNote = totalCount > 1
     ? `新任务默认使用当前版本，运行中的不受影响。${shareHistoryNote}`

@@ -83,7 +83,13 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const visible = [...(needle.length > 0 || !installedFolded ? installed : []), ...custom];
   const selectedEntry = readOnly
     ? (selectedName ? list.entries.find(entry => entry.name === selectedName) : undefined)
-    : pickLibraryItem({ selected: selectedName ?? lockedName, keyOf: entry => entry.name, all: list.entries, visible, installed: allInstalled });
+    : pickLibraryItem({
+      selected: selectedName ?? lockedName,
+      keyOf: entry => entry.name,
+      all: list.entries,
+      visible,
+      installed: allInstalled,
+    });
   shownNameRef.current = selectedEntry?.name;
   const activeName = selectedEntry?.name;
   const activeSig = entrySig(selectedEntry);
