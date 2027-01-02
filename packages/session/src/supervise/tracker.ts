@@ -265,7 +265,7 @@ export class Tracker implements Sink {
       return;
     }
     if (!this.#externalActive) return;
-    const extStart = this.#externalSince ?? now;
+    const extStart = this.#externalSince!;
     this.#externalActive = false;
     this.#externalSince = undefined;
     this.#workLocked();

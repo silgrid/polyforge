@@ -314,3 +314,51 @@ test('a stall reminder before initial work does not suppress harness_silent', t 
   assert.deepEqual(events, ['step.stalled:', 'step.ended:harness_silent']);
   watch.close();
 });
+
+test('mixed silence windows notify step.stalled once per quiet interval and rearm on same-tool output', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const acpEvents: string[] = [];
+  const acp = watchTurn('acp', { silenceWindowMs: 1000, toolWindowMs: 3000, stallWindowMs: -1, stepTimeoutMs: 10_000 },
+    (kind, cause) => acpEvents.push(`${kind}:${cause ?? ''}`));
+  const acpUpdate = (update: Record<string, unknown>) => JSON.stringify({
+    jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update },
+  });
+  acp.feed(acpUpdate({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'bash' }));
+  t.mock.timers.tick(100);
+  acp.feed(acpUpdate({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'still running' } }));
+  t.mock.timers.tick(1000);
+  t.mock.timers.tick(1900);
+  assert.deepEqual(acpEvents, ['step.stalled:model_hung']);
+  t.mock.timers.tick(7000);
+  assert.deepEqual(acpEvents, ['step.stalled:model_hung', 'step.overtime:step_timeout_long_task']);
+  acp.close();
+
+  const shortStallEvents: string[] = [];
+  const shortStall = watchTurn('pi', { silenceWindowMs: 1000, toolWindowMs: 3000, stallWindowMs: 500, stepTimeoutMs: 10_000 },
+    (kind, cause) => shortStallEvents.push(`${kind}:${cause ?? ''}`));
+  shortStall.feed(JSON.stringify({ type: 'turn_start' }));
+  t.mock.timers.tick(500);
+  t.mock.timers.tick(500);
+  assert.deepEqual(shortStallEvents, ['step.stalled:']);
+  t.mock.timers.tick(9000);
+  assert.deepEqual(shortStallEvents, ['step.stalled:', 'step.overtime:step_timeout_long_task']);
+  shortStall.close();
+
+  const rearmEvents: string[] = [];
+  const rearm = watchTurn('pi', { silenceWindowMs: 1000, toolWindowMs: 3000, stallWindowMs: 3000, stepTimeoutMs: 10_000 },
+    (kind, cause) => rearmEvents.push(`${kind}:${cause ?? ''}`));
+  rearm.feed(JSON.stringify({ type: 'tool_execution_start', toolCallId: 't1', toolName: 'bash' }));
+  t.mock.timers.tick(3000);
+  assert.deepEqual(rearmEvents, ['step.stalled:tool_hung']);
+  t.mock.timers.tick(1000);
+  rearm.feed(JSON.stringify({
+    type: 'tool_execution_update', toolCallId: 't1', toolName: 'bash',
+    partialResult: { content: [{ type: 'text', text: 'new output' }] },
+  }));
+  assert.deepEqual(rearmEvents, ['step.stalled:tool_hung']);
+  t.mock.timers.tick(3000);
+  assert.deepEqual(rearmEvents, ['step.stalled:tool_hung', 'step.stalled:']);
+  t.mock.timers.tick(3000);
+  assert.deepEqual(rearmEvents, ['step.stalled:tool_hung', 'step.stalled:', 'step.overtime:step_timeout_long_task']);
+  rearm.close();
+});
