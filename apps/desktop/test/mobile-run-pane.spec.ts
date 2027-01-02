@@ -383,7 +383,12 @@ test('same-named projects fit @phone-390-only', async ({ page }) => {
 
 test('手机宽下步骤图切为竖排、无横向溢出、每格高 >= 44px 且可展开流水线单元进度', async ({ page }) => {
   const lane = { project: 'polyforge', header: dagDevelopHeader };
-  const state = world({ wi: 'wi_mob', slug: 'polyforge#720', goal: '手机竖排步骤图', card: { step: 'build', stepIndex: 1, stepCount: 6 } });
+  const state: Record<string, unknown> & { runs: Record<string, unknown> } = world({
+    wi: 'wi_mob',
+    slug: 'polyforge#720',
+    goal: '手机竖排步骤图',
+    card: { step: 'build', stepIndex: 1, stepCount: 6 },
+  });
   state.runs = {
     wi_mob: {
       hub: 'default',

@@ -12,7 +12,7 @@ Electron 安装包提供窗口和启动页：启动页列出本机（Mac 原生�
 
 在「设置 → AIHub」选中一个连接（内置 AIHub 除外），展开「主主机」查看当前主机、将其它主机设为主主机，只列自己名下的主机，普通成员也能换；内置 AIHub 不显示「主主机」和「用户」。在「项目」里选项目管理成员和角色。在「用户」里展开「API 密钥」，按标识、用户和项目核对，点「吊销」再「确认吊销」。此处不显示密钥正文。用户页仍要求管理员身份，操作以所选 AIHub 的权限为准。
 
-`App` 从「工作流」打开 `packages/ui/src/workflow/page/WorkflowPage.tsx`，用 `laneClient` 读写主机的这一份工作流。智能体、技能和工作流三页均带「此主机」「AIHub 公开」两标签，通过 `packages/ui/src/kit/shares/` 访问主机的 `/api/shares` 与 `/api/shares/content` 完成公开、预览、安装、重名改名、更新对照和取消公开（手机上同样可用；对应浏览器测试为 `test/shares.spec.ts`、`test/workflow-shares.spec.ts`、`test/mobile-shares.spec.ts`）。「运行中的工作流」读取运行的台账和会话，通过 `ownerInbox.list` 读取票的提问，`ownerInbox.ack` 只用来标成已读；答复发到会话里。页面只调用已登录的 HTTP 操作，不直接连接主机套接字。
+`App` 从「工作流」打开 `packages/ui/src/workflow/page/WorkflowPage.tsx`，用 `laneClient` 读写主机的这一份工作流。工作流步骤图（`LaneGraph`）按 `steps[].next` 与 `pipelines` 做分层 DAG 排版（容器宽 < 560 px 自动切为从上到下，免左右拖），虚线框标出条件步骤，蓝框与叠卡标出流水线并行，合并同目标的橙色虚线退回线。智能体、技能和工作流三页均带「此主机」「AIHub 公开」两标签，通过 `packages/ui/src/kit/shares/` 访问主机的 `/api/shares` 与 `/api/shares/content` 完成公开、预览、安装、重名改名、更新对照和取消公开（手机上同样可用；对应浏览器测试为 `test/shares.spec.ts`、`test/workflow-shares.spec.ts`、`test/mobile-shares.spec.ts`）。「运行中的工作流」读取运行的台账、会话与冻结 `pipelines` 的 `format: 1` 单元进度文件（右侧栏运行页签打开且流水线步骤活跃时每 12 秒受控刷新，关闭或切走页签即停），复用同一套 DAG 排版渲染右侧栏步骤图（宽 < 420 px 切竖排，未触发条件支路淡显「没过才走」，退回标明轮次与来源，可展开 `PipelineRunGraph` 查看各单元进度与状态区分，卡片步数只数主线），通过 `ownerInbox.list` 读取票的提问，`ownerInbox.ack` 只用来标成已读；答复发到会话里。页面只调用已登录的 HTTP 操作，不直接连接主机套接字。
 
 ### 界面样式
 

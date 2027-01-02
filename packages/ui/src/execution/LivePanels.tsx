@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type DependencyList } from 'react';
+import { useEffect, useState, useSyncExternalStore, type DependencyList } from 'react';
 import { errorText } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import { useTopic } from '../kit/index.ts';
@@ -8,18 +8,71 @@ import { RunView, type RunSnapshot, type RunViewProps } from './RunView.tsx';
 export type RunProps = RunViewProps;
 type ReadRun = (hub: string, wi: string, signal: AbortSignal) => Promise<RunSnapshot | undefined>;
 
-export function useRun(hub: string, wi: string, read: ReadRun, session = ''): { known: boolean; snapshot?: RunSnapshot; error: string } {
+const PIPELINE_POLL_MS = 12_000;
+
+function pipelineStepActive(snapshot: RunSnapshot | undefined): boolean {
+  if (!snapshot || snapshot.run.status !== 'active') return false;
+  const pipelines = snapshot.header.pipelines;
+  if (!pipelines?.length) return false;
+  const stepIds = new Set(pipelines.flatMap(pipeline => pipeline.steps));
+  for (const id of stepIds) {
+    if (snapshot.members?.woken?.[id]?.live) return true;
+    if (snapshot.run.step === id && (snapshot.run.session !== undefined || snapshot.run.awaiting === 'session')) return true;
+  }
+  return false;
+}
+
+export function useRun(
+  hub: string,
+  wi: string,
+  read: ReadRun,
+  session = '',
+  open = false,
+): { known: boolean; snapshot?: RunSnapshot; error: string } {
   const [state, setState] = useState<{ wi: string; snapshot?: RunSnapshot }>();
   const [error, report] = useState('');
-  const outbox = sendQueue(), unsent = useSyncExternalStore(outbox.subscribe, () => outbox.list(session).length);
+  const outbox = sendQueue();
+  const unsent = useSyncExternalStore(outbox.subscribe, () => outbox.list(session).length);
   useTopic(topics.run(hub, wi), async signal => {
     try {
       const snapshot = await read(hub, wi, signal);
-      if (!signal.aborted) { setState({ wi, snapshot }); report(''); }
-    } catch (reason) { if (!signal.aborted) report(errorText(reason)); }
+      if (!signal.aborted) {
+        setState({ wi, snapshot });
+        report('');
+      }
+    } catch (reason) {
+      if (!signal.aborted) report(errorText(reason));
+    }
   }, [unsent]);
   const known = state?.wi === wi;
-  return { known, snapshot: known ? state.snapshot : undefined, error };
+  const snapshot = known ? state.snapshot : undefined;
+  const polling = open && pipelineStepActive(snapshot);
+  useEffect(() => {
+    if (!polling) return;
+    let activeController: AbortController | undefined;
+    const poll = async () => {
+      if (document.hidden || activeController) return;
+      const controller = new AbortController();
+      activeController = controller;
+      try {
+        const next = await read(hub, wi, controller.signal);
+        if (!controller.signal.aborted) {
+          setState({ wi, snapshot: next });
+          report('');
+        }
+      } catch (reason) {
+        if (!controller.signal.aborted) report(errorText(reason));
+      } finally {
+        if (activeController === controller) activeController = undefined;
+      }
+    };
+    const timer = window.setInterval(() => { void poll(); }, PIPELINE_POLL_MS);
+    return () => {
+      window.clearInterval(timer);
+      activeController?.abort();
+    };
+  }, [polling, hub, wi, read]);
+  return { known, snapshot, error };
 }
 
 export function LiveRun({ hub, wi, read, ...view }: Omit<RunViewProps, 'snapshot' | 'hub' | 'wi'> & { hub: string; wi: string; read: ReadRun }) {

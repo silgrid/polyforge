@@ -1630,7 +1630,7 @@ test('右侧栏步骤图展示条件支路、流水线运行图、状态区分�
   await expect(stepCell(page, '构建')).toContainText('第 2 轮');
   await expect(stepCell(page, '构建')).toContainText('审查');
   await expect(stepCell(page, '同步')).toContainText('第 2 轮');
-  await expect(stepCell(page, '同步')).toContainText('合入');
+  await expect(stepCell(page, '同步')).toContainText('合并');
 
   await pane(page).evaluate(el => { (el as HTMLElement).style.width = '380px'; });
   await expect(steps(page)).toHaveAttribute('data-direction', 'TB');
@@ -1639,27 +1639,31 @@ test('右侧栏步骤图展示条件支路、流水线运行图、状态区分�
 
 test('流水线运行中仅更新进度文件时每 12 秒自动刷新，关闭右侧栏或切走页签后停止轮询', async ({ page }) => {
   const lane = { project: 'polyforge', header: dagDevelopHeader };
-  let units = [{ id: 'u1', label: '单元 1', step: 'build', state: 'running' }];
+  let units: Record<string, unknown>[] = [{ id: 'u1', label: '单元 1', step: 'build', state: 'running' }];
   let reads = 0;
-  const state = world({ wi: 'wi_poll', slug: 'polyforge#710', goal: '自动刷新测试', card: { step: 'build', stepIndex: 1, stepCount: 6 } });
-  state.runs = {
-    wi_poll: {
-      hub: 'default',
-      project: 'polyforge',
-      run: { wi: 'wi_poll', step: 'build', round: 1, session: 'step-build', lane, status: 'active', awaiting: 'session' },
-      members: { agents: {}, butler: '', woken: {} },
-      ledger: [
-        { seq: 1, at: at(0), change: { kind: 'run.opened', lane, settings: {} } },
-        { seq: 2, at: at(1), change: { kind: 'step.started', step: 'build', session: 'step-build' } },
-      ],
-    },
+  const state: Record<string, unknown> & { runs: Record<string, unknown> } = world({
+    wi: 'wi_poll',
+    slug: 'polyforge#710',
+    goal: '自动刷新测试',
+    card: { step: 'build', stepIndex: 1, stepCount: 6 },
+  });
+  const pollRun = {
+    hub: 'default',
+    project: 'polyforge',
+    run: { wi: 'wi_poll', step: 'build', round: 1, session: 'step-build', lane, status: 'active', awaiting: 'session' },
+    members: { agents: {}, butler: '', woken: {} },
+    ledger: [
+      { seq: 1, at: at(0), change: { kind: 'run.opened', lane, settings: {} } },
+      { seq: 2, at: at(1), change: { kind: 'step.started', step: 'build', session: 'step-build' } },
+    ],
   };
+  state.runs = { wi_poll: pollRun };
   await page.clock.install();
   await page.route('**/api/polyforge/runs/wi_poll?*', route => {
     reads++;
     return route.fulfill({
       json: {
-        ...state.runs.wi_poll,
+        ...pollRun,
         pipelines: [{ progress: 'artifacts/build/units.json', steps: ['build', 'review'], status: 'ok', units }],
       },
     });
