@@ -91,7 +91,7 @@ async function editAndPutBack(page: Page) {
   await button(page, '查看改动').tap();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('写好再给用户看。');
-  await expectStackedDiff(page, { contextLine: '用户说想让它做什么，你来写提示词。' });
+  await expectStackedDiff(page, { contextLine: '- 先问清用途和权限。' });
   await fits(page);
   await dialog.getByRole('button', { name: '和我的对照' }).tap();
   await expectStackedDiff(page, { contextLine: '用户说想让它做什么，你来写提示词。', paired: true });

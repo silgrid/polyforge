@@ -102,10 +102,10 @@ test('LibraryEditingTag renders running and awaiting tags as buttons and Library
   assert.match(runningHtml, /<button[^>]*data-tone="blue"[^>]*data-editing="running"[^>]*>AI 正在编辑<\/button>/);
   const awaitingHtml = renderToStaticMarkup(createElement(LibraryEditingTag, { editing: 'awaiting', onOpen: () => {} }));
   assert.match(awaitingHtml, /<button[^>]*data-tone="amber"[^>]*data-editing="awaiting"[^>]*>等你回答<\/button>/);
-  const rowHtml = renderToStaticMarkup(createElement(
-    LibraryEditingRow,
-    { editing: 'running', onOpen: () => {} },
-    createElement('button', { type: 'button', className: 'pf-list-row' }, '聊票'),
-  ));
+  const rowHtml = renderToStaticMarkup(createElement(LibraryEditingRow, {
+    editing: 'running',
+    onOpen: () => {},
+    children: createElement('button', { type: 'button', className: 'pf-list-row' }, '聊票'),
+  }));
   assert.match(rowHtml, /<div class="library-row-wrap"><button[^>]*class="pf-list-row"[^>]*>聊票<\/button><button[^>]*library-editing-tag/);
 });
