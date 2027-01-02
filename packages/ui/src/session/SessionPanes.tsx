@@ -7,9 +7,9 @@ import { Button } from '../kit/ui/Button.tsx';
 import { PaneFoldIcon } from '../kit/ui/icons.tsx';
 import { CollapsedPane } from './CollapsedPane.tsx';
 import {
-  collapsiblePanes, isSessionTab, isWebTab, listPanes, maxPanes, minSize, placePanes, reducePanes, rightmostPaneId, tabStep,
+  collapsiblePanes, isFileTab, isSessionTab, isWebTab, listPanes, maxPanes, minSize, placePanes, reducePanes, rightmostPaneId, tabStep,
 } from './pane-layout.ts';
-import type { DividerPlacement, Pane, PaneAction, PaneLayout, Tab, TabPlace } from './pane-layout.ts';
+import type { DividerPlacement, FileTab, Pane, PaneAction, PaneLayout, Tab, TabPlace } from './pane-layout.ts';
 import { activityText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';
 import { ActivityMark } from './SessionRows.tsx';
@@ -28,6 +28,9 @@ type Props = {
   icon: PaneIcon;
   activity: (id: string) => SessionActivity | undefined;
   renderContent: (pane: Pane, session?: Session) => ReactNode;
+  renderFile?: (pane: Pane, tab: FileTab) => ReactNode;
+  renderTabMark?: (tab: Tab) => ReactNode;
+  onSaveFile?: (path: string) => void;
   onOpen: (session: Session, pane: number) => void;
   onAdd?: (pane: number) => void;
 };
@@ -77,9 +80,88 @@ type ConversationPaneProps = Props & {
   canvasWidth: number;
 };
 
+type PaneTabProps = {
+  pane: Pane;
+  panes: Pane[];
+  row: Tab;
+  index: number;
+  view: Props['view'];
+  content: string;
+  tabId: string;
+  icon: PaneIcon;
+  mark?: SessionActivity;
+  tabMark?: ReactNode;
+  dragging: boolean;
+  grip: ReturnType<typeof useTabDrag>['grip'];
+  show: (row: Tab) => void;
+  move: (id: string, to: TabPlace) => void;
+  focusTab: (index: number) => void;
+  closeTab: (index: number) => void;
+};
+
+function PaneTab({
+  pane, panes, row, index, view, content, tabId, icon: Icon, mark, tabMark, dragging, grip, show, move, focusTab, closeTab,
+}: PaneTabProps) {
+  const status = `${tabId}-status`;
+  const kind = isWebTab(row) ? 'web' : isFileTab(row) ? 'file' : undefined;
+  const title = isFileTab(row) ? row.path : mark ? `${row.title} · ${activityText[mark]}` : row.title;
+  return <div className="pane-tab" data-active={row.id === pane.active} data-kind={kind}
+    data-dragging={dragging || undefined} role="presentation">
+    <button type="button" id={tabId} className="pane-tab-select" role="tab" title={title}
+      aria-describedby={mark ? status : undefined} aria-controls={content}
+      aria-selected={row.id === pane.active}
+      tabIndex={row.id === pane.active ? 0 : -1}
+      aria-keyshortcuts="Delete Shift+ArrowLeft Shift+ArrowRight"
+      {...grip(row.id)} onClick={() => show(row)}
+      onMouseDown={event => {
+        if (event.button === 1) event.preventDefault();
+      }}
+      onAuxClick={event => {
+        if (event.button !== 1) return;
+        event.preventDefault();
+        closeTab(index);
+      }}
+      onKeyDown={event => {
+        if (event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+          event.preventDefault();
+          const to = tabStep(view === 'split' ? panes : [pane], pane.id, index, event.key === 'ArrowLeft' ? -1 : 1);
+          if (to) move(row.id, to);
+          return;
+        }
+        let next: number;
+        switch (event.key) {
+          case 'ArrowLeft':
+            next = (index - 1 + pane.tabs.length) % pane.tabs.length;
+            break;
+          case 'ArrowRight':
+            next = (index + 1) % pane.tabs.length;
+            break;
+          case 'Home':
+            next = 0;
+            break;
+          case 'End':
+            next = pane.tabs.length - 1;
+            break;
+          case 'Delete':
+            event.preventDefault();
+            closeTab(index);
+            return;
+          default:
+            return;
+        }
+        event.preventDefault();
+        show(pane.tabs[next]);
+        focusTab(next);
+      }}>{mark && <ActivityMark activity={mark} />}<span className="pane-tab-title">{row.title}</span>{tabMark}</button>
+    {mark && <span id={status} hidden>{activityText[mark]}</span>}
+    <button type="button" className="shell-button shell-icon-button pane-tab-close" aria-label={`关闭 ${row.title}`}
+      title={`关闭 ${row.title}`} tabIndex={row.id === pane.active ? 0 : -1} onClick={() => closeTab(index)}><Icon name="close" /></button>
+  </div>;
+}
+
 function ConversationPane({
-  pane, panes, layout, dispatch, connected, view, minPaneWidth, icon: Icon, activity, renderContent, onOpen, onAdd,
-  focusAfter, onRevealElement, move, tabDrag, collapseEdge, collapsed, canvasWidth,
+  pane, panes, layout, dispatch, connected, view, minPaneWidth, icon: Icon, activity, renderContent, renderFile, renderTabMark, onSaveFile,
+  onOpen, onAdd, focusAfter, onRevealElement, move, tabDrag, collapseEdge, collapsed, canvasWidth,
 }: ConversationPaneProps) {
   const strip = useRef<HTMLDivElement>(null);
   const add = useRef<HTMLButtonElement>(null);
@@ -152,7 +234,16 @@ function ConversationPane({
   return <section className="conversation-pane" id={collapsed ? undefined : `session-pane-${pane.id}`} aria-label="会话窗格"
     hidden={collapsed} data-phone={view === 'phone' || undefined}
     data-selected={selected} data-session={activeSession?.id ?? ''}
-    onFocusCapture={select} onPointerDownCapture={event => { if (event.button === 0) select(); }}>
+    onFocusCapture={select}
+    onPointerDownCapture={event => {
+      if (event.button === 0) select();
+    }}
+    onKeyDown={event => {
+      if (!isFileTab(active) || !onSaveFile || event.defaultPrevented) return;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
+      event.preventDefault();
+      onSaveFile(active.path);
+    }}>
     <div className="pane-tabbar">
       {collapseEdge === 'left' && collapseButton}
       {view === 'single' && panes.length > 1 && <PaneMenu switcher button={<Icon name="grid" />}>
@@ -167,40 +258,12 @@ function ConversationPane({
           }}><span>{paneLabel(item, index)}</span>{item.id === pane.id && <Icon name="check" />}</button>)}
       </PaneMenu>}
       <div ref={strip} className="pane-tabs" role="tablist" aria-label="会话标签">
-        {pane.tabs.map((row, index): ReactNode => {
-          const mark = isSessionTab(row) ? activity(row.id) : undefined;
-          const status = `${tabId(index)}-status`;
-          return <div className="pane-tab" data-active={row.id === pane.active} data-kind={isWebTab(row) ? 'web' : undefined}
-            data-dragging={row.id === drag?.id || undefined} role="presentation" key={row.id}>
-            <button type="button" id={tabId(index)} className="pane-tab-select" role="tab" title={mark ? `${row.title} · ${activityText[mark]}` : row.title}
-              aria-describedby={mark ? status : undefined} aria-controls={content}
-              aria-selected={row.id === pane.active} tabIndex={row.id === pane.active ? 0 : -1} aria-keyshortcuts="Delete Shift+ArrowLeft Shift+ArrowRight"
-              {...grip(row.id)} onClick={() => show(row)}
-              onKeyDown={event => {
-                if (event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-                  event.preventDefault();
-                  const to = tabStep(view === 'split' ? panes : [pane], pane.id, index, event.key === 'ArrowLeft' ? -1 : 1);
-                  if (to) move(row.id, to);
-                  return;
-                }
-                let next: number;
-                switch (event.key) {
-                  case 'ArrowLeft': next = (index - 1 + pane.tabs.length) % pane.tabs.length; break;
-                  case 'ArrowRight': next = (index + 1) % pane.tabs.length; break;
-                  case 'Home': next = 0; break;
-                  case 'End': next = pane.tabs.length - 1; break;
-                  case 'Delete': event.preventDefault(); closeTab(index); return;
-                  default: return;
-                }
-                event.preventDefault();
-                show(pane.tabs[next]);
-                focusTab(next);
-              }}>{mark && <ActivityMark activity={mark} />}<span className="pane-tab-title">{row.title}</span></button>
-            {mark && <span id={status} hidden>{activityText[mark]}</span>}
-            <button type="button" className="shell-button shell-icon-button pane-tab-close" aria-label={`关闭 ${row.title}`}
-              title={`关闭 ${row.title}`} tabIndex={row.id === pane.active ? 0 : -1} onClick={() => closeTab(index)}><Icon name="close" /></button>
-          </div>;
-        }).toSpliced(over?.index ?? 0, 0, over && <span className="pane-drop" key="drop" aria-hidden="true" />)}
+        {pane.tabs.map((row, index): ReactNode => (
+          <PaneTab key={row.id} pane={pane} panes={panes} row={row} index={index} view={view} content={content}
+            tabId={tabId(index)} icon={Icon} mark={isSessionTab(row) ? activity(row.id) : undefined}
+            tabMark={renderTabMark?.(row)} dragging={row.id === drag?.id} grip={grip} show={show} move={move}
+            focusTab={focusTab} closeTab={closeTab} />
+        )).toSpliced(over?.index ?? 0, 0, over && <span className="pane-drop" key="drop" aria-hidden="true" />)}
       </div>
       <button ref={add} type="button" className="shell-button shell-icon-button pane-tab-add" aria-label={panes.length === 1 ? '新建标签' : '打开会话标签页'}
         title={panes.length === 1 ? '新建标签' : '打开会话标签页'} disabled={!connected || !onAdd} onClick={() => onAdd?.(pane.id)}><Icon name="plus" /></button>
@@ -220,6 +283,7 @@ function ConversationPane({
     <div id={content} className="pane-content" role={active ? 'tabpanel' : undefined}
       aria-labelledby={active ? tabId(pane.tabs.indexOf(active)) : undefined}>
       {!collapsed && (!active || isSessionTab(active)) && renderContent(pane, activeSession)}
+      {!collapsed && isFileTab(active) && renderFile?.(pane, active)}
       {/* By id: an iframe loads anew when the tabs' order moves it in the page. */}
       {pane.tabs.filter(isWebTab).sort((a, b) => a.id < b.id ? -1 : 1).map(row => (
         <WebTabView key={row.id} tab={row} active={!collapsed && row.id === pane.active} dispatch={dispatch} />
