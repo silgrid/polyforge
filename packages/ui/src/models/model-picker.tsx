@@ -12,7 +12,7 @@ const modelIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,159}$/;
 export type ProbeState = { status: 'idle' } | { status: 'loading' } | { status: 'done'; models: readonly PickerModel[] }
   | { status: 'failed'; reason: string };
 
-export type PickerModel = GatewayModel & { detail?: string };
+export type PickerModel = GatewayModel & { detail?: string; disabledReason?: string };
 
 export function pickOf(id: string, models: readonly GatewayModel[] = []): ConnectionModelPick {
   const listed = models.find(model => model.id === id);
@@ -88,17 +88,21 @@ export function ModelPicker({ label, state, selected, onToggle, onProbe, probeDi
       {typed ? '无法读取模型列表，可手动输入模型 ID。' : '无法读取模型列表。'}</ErrorDetail>}
     {error && <p className="pf-settings-error" role="alert">{error}</p>}
     {rows.length > 0 && <ul className="pf-model-picker-list" aria-label="模型列表">
-      {shown.map(model => <li key={model.id}>
-        <label className="pf-model-picker-row">
-          <input type="checkbox" checked={chosen.has(model.id)} disabled={disabled}
-            onChange={event => onToggle(model.id, event.target.checked)} />
-          <span className="pf-model-picker-label">{model.name || model.id}</span>
-          {model.detail ? <span className="pf-model-picker-detail">{model.detail}</span>
-            : model.name && model.name !== model.id && <code className="pf-model-picker-detail">{model.id}</code>}
-          {model.contextTokens && <span className="pf-tag">上下文 {contextText(model.contextTokens)}</span>}
-          {model.imageInput && <span className="pf-tag">图片</span>}
-        </label>
-      </li>)}
+      {shown.map(model => {
+        const blocked = Boolean(model.disabledReason);
+        return <li key={model.id} data-unavailable={blocked ? 'true' : undefined}>
+          <label className="pf-model-picker-row">
+            <input type="checkbox" checked={chosen.has(model.id)} disabled={disabled || blocked}
+              onChange={event => onToggle(model.id, event.target.checked)} />
+            <span className="pf-model-picker-label">{model.name || model.id}</span>
+            {model.detail ? <span className="pf-model-picker-detail">{model.detail}</span>
+              : model.name && model.name !== model.id && <code className="pf-model-picker-detail">{model.id}</code>}
+            {model.disabledReason && <span className="pf-model-picker-reason">{model.disabledReason}</span>}
+            {model.contextTokens && <span className="pf-tag">上下文 {contextText(model.contextTokens)}</span>}
+            {model.imageInput && <span className="pf-tag">图片</span>}
+          </label>
+        </li>;
+      })}
       {!shown.length && <li className="pf-settings-muted">没有匹配的模型。</li>}
     </ul>}
     {state.status === 'done' && !listed.length && <p className="pf-settings-muted">网关的模型列表为空，可手动输入模型 ID。</p>}

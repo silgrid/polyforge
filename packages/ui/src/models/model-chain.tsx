@@ -80,9 +80,10 @@ export function ChainModels({ choices, effortEnding }: { choices: readonly Picke
 
 type Drag = { pointer: number; from: number; to: number };
 
-function RowControls({ candidate, index, candidates, catalogs, accept, pending, draftHarness, note, onChange, onHarness }: {
+function RowControls({ candidate, index, candidates, catalogs, accept, unavailable, pending, draftHarness, note, onChange, onHarness }: {
   candidate: string; index: number; candidates: readonly string[]; catalogs: SettingsHarnessCatalogs | undefined;
-  accept?: (candidate: string) => boolean; pending: boolean; draftHarness?: Harness; note?: string;
+  accept?: (candidate: string) => boolean; unavailable?: (candidate: string) => string | undefined;
+  pending: boolean; draftHarness?: Harness; note?: string;
   onChange: (index: number, next: string, picker: 'model' | 'effort') => void; onHarness: (index: number, harness: Harness) => void;
 }) {
   const saved = candidateParts(candidate);
@@ -98,15 +99,18 @@ function RowControls({ candidate, index, candidates, catalogs, accept, pending, 
   const occupied = new Set(candidates.filter((_, at) => at !== index).map(candidateModel));
   occupied.delete(currentBase);
   const accepted = (model: PickerModel) => !accept || accept(model.id);
+  const usable = (model: PickerModel) => !unavailable?.(model.id);
   const harnessModels = (harness: Harness) => allModels.filter(model => harnessOf(model.id) === harness);
   const available = (harness: Harness) => harnessModels(harness).filter(model =>
-    accepted(model) && (!occupied.has(candidateModel(model.id)) || candidateModel(model.id) === currentBase));
+    accepted(model) && usable(model) && (!occupied.has(candidateModel(model.id)) || candidateModel(model.id) === currentBase));
   function blockedReason(harness: Harness) {
     if (harness === savedHarness) return undefined;
     if (catalogs === undefined) return '模型目录未读取';
     const all = harnessModels(harness), allowed = all.filter(accepted);
     if (!all.length) return '没有可选模型';
     if (!allowed.length) return '没有适用于此处的模型';
+    const ok = allowed.filter(usable);
+    if (!ok.length) return unavailable?.(allowed[0]!.id);
     if (!available(harness).length) return '模型已在当前链中';
   }
   let listed = available(activeHarness);
@@ -171,13 +175,14 @@ export type RowWords = { rank: string; note?: string };
 const plainWords = (index: number): RowWords => ({ rank: index === 0 ? '首选' : `回退 ${index}` });
 
 export function CandidateList({ candidates, catalogs, label, editable, pending, hintId, onMove, onRemove, refusal, renderRow,
-  rowWords, atLeastOne, listRef }: {
+  rowWords, unavailable, atLeastOne, listRef }: {
   candidates: readonly string[]; catalogs: SettingsHarnessCatalogs | undefined; label: (candidate: string) => string; editable: boolean;
   pending: boolean; hintId: string;
   onMove: (from: number, to: number) => void; onRemove: (index: number) => void;
   refusal?: (key: string, index: number, candidate: string) => ReactNode;
   renderRow?: (candidate: string, index: number, key: string) => ReactNode;
   rowWords?: (index: number) => RowWords;
+  unavailable?: (candidate: string) => string | undefined;
   atLeastOne?: boolean; listRef?: RefObject<HTMLOListElement | null>;
 }) {
   const ownList = useRef<HTMLOListElement>(null);
@@ -224,9 +229,14 @@ export function CandidateList({ candidates, catalogs, label, editable, pending, 
   }
 
   return <ol className="pf-settings-candidates" ref={list} data-dragging={drag ? true : undefined}>
-    {candidates.map((candidate, index) => { const shown = chainName(candidate, catalogs); const key = keys[index]!;
-      const { rank, note } = (rowWords ?? plainWords)(index);
-      return <li key={key} data-dragging={drag?.from === index || undefined}
+    {candidates.map((candidate, index) => {
+      const shown = chainName(candidate, catalogs);
+      const key = keys[index]!;
+      const problem = unavailable?.(candidate);
+      const words = (rowWords ?? plainWords)(index);
+      const rank = problem ? '不可用' : words.rank;
+      const note = problem ?? words.note;
+      return <li key={key} data-unavailable={problem ? 'true' : undefined} data-dragging={drag?.from === index || undefined}
         data-drop={drag && drag.to === index && drag.from !== index ? (drag.to < drag.from ? 'before' : 'after') : undefined}>
         <div className="pf-settings-candidate">
           {sortable && <button type="button" className="pf-settings-handle" aria-label={`调整候选顺序：${label(candidate)}`} aria-describedby={hintId}
@@ -239,7 +249,7 @@ export function CandidateList({ candidates, catalogs, label, editable, pending, 
             ? <>{renderRow(candidate, index, key)}<small>{rank}</small></>
             : <span className="pf-settings-grow pf-settings-chain-model">{shown.name}
               <span className="pf-settings-muted"><Dotted text={[shown.detail, shown.effort && `思考 ${shown.effort}`, note].filter(Boolean).join(' · ')} /></span>
-              {(index === 0 || rowWords) && <small>{rank}</small>}</span>}
+              {(index === 0 || rowWords || problem) && <small>{rank}</small>}</span>}
           {editable && (!atLeastOne || candidates.length > 1) && <Button size="small" kind="plain" disabled={pending}
             aria-label={`删除 ${label(candidate)}`} onClick={() => onRemove(index)}>删除</Button>}
         </div>
@@ -248,7 +258,7 @@ export function CandidateList({ candidates, catalogs, label, editable, pending, 
   </ol>;
 }
 
-export function ChainField({ candidates, catalogs, editable, pending, onSave, empty, addLabel = '添加模型', accept,
+export function ChainField({ candidates, catalogs, editable, pending, onSave, empty, addLabel = '添加模型', accept, unavailable,
   removeTitle = '删除模型？', removeNote, readOnlyHelp, onAnnounce, lastRemovedText, noConnectionsText, onOpenConnections, atLeastOne,
   rowWords }: {
   candidates: readonly string[];
@@ -259,6 +269,7 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
   empty?: ReactNode;
   addLabel?: string;
   accept?: (candidate: string) => boolean;
+  unavailable?: (candidate: string) => string | undefined;
   removeTitle?: string;
   removeNote?: (last: boolean) => ReactNode;
   readOnlyHelp?: ReactNode;
@@ -280,7 +291,12 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
   const label = (candidate: string) => chainText(candidate, catalogs);
   const { models, effortEnding } = connectionModels(catalogs);
   const existing = new Set(candidates.map(candidateModel));
-  const choices = models.filter(model => !existing.has(candidateModel(model.id)) && (!accept || accept(model.id)));
+  const choices = models
+    .filter(model => !existing.has(candidateModel(model.id)) && (!accept || accept(model.id)))
+    .map(model => {
+      const disabledReason = unavailable?.(model.id);
+      return disabledReason ? { ...model, disabledReason } : model;
+    });
   const keys = rowKeys(candidates), candidateKey = candidates.join('\n');
 
   useEffect(() => {
@@ -356,10 +372,10 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
   return <>
     {candidates.length ? <CandidateList candidates={candidates} catalogs={catalogs} label={label} editable={editable}
       pending={active} hintId={hintId} onMove={move} onRemove={index => { setError(undefined); removing.ask(keys[index]!); }}
-      rowWords={rowWords} atLeastOne={atLeastOne} listRef={listRef}
+      rowWords={rowWords} unavailable={unavailable} atLeastOne={atLeastOne} listRef={listRef}
       renderRow={(candidate, index, key) => <RowControls candidate={candidate} index={index} candidates={candidates} catalogs={catalogs}
-        accept={accept} pending={active} draftHarness={draft?.key === key ? draft.harness : undefined} note={rowWords?.(index).note}
-        onChange={change} onHarness={changeHarness} />}
+        accept={accept} unavailable={unavailable} pending={active} draftHarness={draft?.key === key ? draft.harness : undefined}
+        note={unavailable?.(candidate) ?? rowWords?.(index).note} onChange={change} onHarness={changeHarness} />}
       refusal={key => error?.key === key
         ? <ErrorDetail className="pf-settings-error" role="alert">{error.message}</ErrorDetail> : undefined} /> : empty}
     {editable && (models.length

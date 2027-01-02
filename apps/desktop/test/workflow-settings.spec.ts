@@ -1164,7 +1164,7 @@ async function openStepWithAccess(page: Page, stepId: 'build' | 'research', mode
     harnessCatalogs: agyStepCatalogs,
     settings: { workflows: { develop: { step: { [stepId]: { models } } } } },
   });
-  if (stepId !== 'build') await own(page).getByRole('button', { name: new RegExp(`^${stepId}\\b`) }).click();
+  if (stepId !== 'build') await own(page).getByRole('button', { name: `步骤 ${stepId}`, exact: true }).click();
   return step(page, stepId);
 }
 
