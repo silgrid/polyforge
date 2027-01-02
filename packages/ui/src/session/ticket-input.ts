@@ -177,6 +177,8 @@ function systemInput(text: string, words: TicketWords): TicketInput {
     const about = new Set(rows.map(row => row[0]));
     return said(about.size === 1 ? rows[0]![0] : `${rows.length} 件事`, rows.map(row => row[1]).join('\n'), '查看原文');
   }
+  const note = /^(?:启动智能体|管家|执行者)附言：([\s\S]+)$/.exec(text);
+  if (note) return { from: 'system', who: `系统 · ${runnerIn(words)}附言`, line: note[1]! };
   return said('输入', text.trim().split('\n', 1)[0]!, '查看原文');
 }
 

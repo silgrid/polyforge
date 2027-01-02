@@ -120,7 +120,7 @@ export function restoreDraft<T extends PendingDraft>(
     draft: current.draft.trim() ? `${draft.trimEnd()}\n\n${current.draft}` : draft,
     ...(letter && !current.letter && { letter }),
     attachments: [...attachments, ...current.attachments],
-    references: current.references.length ? current.references : references,
+    references: [...references, ...current.references.filter(item => !references.some(kept => kept.id === item.id))],
     ...(mentions?.length && { mentions: (current.mentions ?? []).reduce(addMention, mentions) }),
     editing: (unsure ? undefined : editing) ?? current.editing,
   };
