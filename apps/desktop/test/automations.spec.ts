@@ -835,10 +835,13 @@ test('updates unsaved list and AI editing tags from library/automation events wi
   const initial = (await (await page.request.get('/api/automations')).json()).automations as { id: string; note: string }[];
   const originalNote = initial.find(item => item.id === 'pr-review-watch')!.note;
 
-  await itemRow(page, '检查待审 PR').click();
   const search = list(page).getByRole('searchbox', { name: '搜索自动化' });
-  await search.fill('PR');
+  await search.fill('检查');
+  expect(await list(page).locator('.pf-list-row').count()).toBeGreaterThanOrEqual(2);
+  await expect(list(page).locator('.pf-list-row').first()).not.toContainText('检查待审 PR');
+  await itemRow(page, '检查待审 PR').click();
   await expect(itemRow(page, '检查待审 PR')).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).getByRole('heading', { level: 1, name: '检查待审 PR' })).toBeVisible();
   const beforeScroll = await main(page).evaluate(el => {
     el.scrollTop = 120;
     return el.scrollTop;
@@ -869,19 +872,38 @@ test('updates unsaved list and AI editing tags from library/automation events wi
   await expect(runningTag).toBeVisible();
   await expect(runningTag).toHaveAttribute('data-tone', 'blue');
   await expect(itemRow(page, '检查待审 PR').locator('.library-editing-tag')).toHaveCount(0);
-  await expect(search).toHaveValue('PR');
+  await expect(search).toHaveValue('检查');
   await expect(itemRow(page, '检查待审 PR')).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).getByRole('heading', { level: 1, name: '检查待审 PR' })).toBeVisible();
   const afterScroll = await main(page).evaluate(el => el.scrollTop);
   expect(Math.abs(afterScroll - beforeScroll)).toBeLessThanOrEqual(1);
-  const [nameBox, rowBox, tagBox, listBox] = await Promise.all([
+  const [nameBox, rowBox, tagBox, listBox, wrapColors] = await Promise.all([
     itemRow(page, '检查待审 PR').locator('strong').boundingBox(),
     itemRow(page, '检查待审 PR').boundingBox(),
     runningTag.boundingBox(),
     list(page).boundingBox(),
+    savedWrap.evaluate(el => {
+      const probe = document.createElement('div');
+      probe.style.backgroundColor = 'var(--nav-active)';
+      document.body.append(probe);
+      const expected = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return {
+        expected,
+        wrapBg: getComputedStyle(el).backgroundColor,
+        rowBg: getComputedStyle(el.querySelector('.pf-list-row')!).backgroundColor,
+      };
+    }),
   ]);
   expect(nameBox!.width).toBeGreaterThanOrEqual(48);
   expect(tagBox!.x >= rowBox!.x + rowBox!.width - 1 || tagBox!.y >= rowBox!.y + rowBox!.height - 1).toBe(true);
   expect(tagBox!.x + tagBox!.width).toBeLessThanOrEqual(listBox!.x + listBox!.width + 1);
+  expect(wrapColors.wrapBg).toBe(wrapColors.expected);
+  expect(wrapColors.rowBg).toBe('rgba(0, 0, 0, 0)');
+
+  await search.fill('');
+  await expect(itemRow(page, '检查待审 PR')).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).getByRole('heading', { level: 1, name: '检查待审 PR' })).toBeVisible();
 
   expect((await page.request.post('/__fixture/automation-draft', {
     data: { id: 'pr-review-watch', editing: 'awaiting' },
@@ -919,6 +941,22 @@ test('updates unsaved list and AI editing tags from library/automation events wi
   })).ok()).toBe(true);
   await expect(group(page, '未保存')).toHaveCount(0);
   await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(editor).toBeVisible();
+  await editor.getByRole('button', { name: '放弃修改', exact: true }).click();
+  await page.getByRole('dialog', { name: '放弃修改「检查待审 PR」？' })
+    .getByRole('button', { name: '放弃修改', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+
+  expect((await page.request.post('/__fixture/automation-draft', {
+    data: { id: 'pr-review-watch', create: true, editing: 'running' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/automation', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  await expect(savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true })).toBeVisible();
+  await expect(editor).toHaveCount(0);
 });
 
 test('shows automation version history comparison in a two-column red-green diff dialog', async ({ page }) => {

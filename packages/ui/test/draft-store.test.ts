@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { HostUnavailable } from '@polyforge/contract';
 import { createDraftStore } from '../src/kit/library/draft-store.ts';
 
 type Item = { id: string; version?: string };
@@ -161,4 +162,30 @@ test('createDraftStore.change reports newVersion for a newly created item while 
   const result = await saving;
   await refresh;
   assert.equal(result.newVersion, '20261231.1');
+});
+
+test('createDraftStore silent read registers outage recovery without clearing content or setting error', async () => {
+  let lostCalls = 0;
+  let offline = false;
+  const initial: Reply = {
+    items: [{ id: 'a', version: '20261230.1' }],
+    drafts: [{ id: 'a', editing: 'running' }],
+  };
+  const store = createDraftStore<Reply, { id: string }>({
+    none: { items: [], drafts: [] },
+    read: async () => {
+      if (offline) throw new HostUnavailable('host offline');
+      return initial;
+    },
+    change: async () => ({ saved: 'a', ...initial }),
+    rows: current => current.items,
+    shown: () => {},
+  });
+
+  await store.read(() => { lostCalls += 1; });
+  offline = true;
+  await store.read(() => { lostCalls += 1; }, true);
+  assert.equal(lostCalls, 1);
+  assert.equal(store.snapshot().error, undefined);
+  assert.equal(store.snapshot().reply.drafts[0]?.editing, 'running');
 });
