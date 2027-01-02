@@ -376,14 +376,19 @@ test('opens single unseen failure directly and keeps multiple failures on the li
       at: '2026-12-30 09:00',
     },
   });
-  const customOk = mobileRow('m-custom-ok', '正常自定义任务');
+  const customOk = mobileRow('m-custom-ok', '安全巡检正常');
   const failA = mobileRow('m-fail-a', '手机失败甲');
   const failB = mobileRow('m-fail-b', '手机失败乙');
   await openMobileAutomations(page, { automations: { rows: [installedOk, customOk, failA, failB] } });
+  expect(await group(page, '自定义').locator('.pf-list-row strong').allTextContents()).toEqual([
+    '安全巡检正常',
+    '手机失败甲',
+    '手机失败乙',
+  ]);
   const search = list(page).getByRole('searchbox', { name: '搜索自动化' });
   await search.fill('已安装正常任务');
   await expect(list(page).getByRole('button', { name: /^已安装正常任务/ })).toBeVisible();
-  await expect(list(page).getByRole('button', { name: /^正常自定义任务/ })).toHaveCount(0);
+  await expect(list(page).getByRole('button', { name: /^安全巡检正常/ })).toHaveCount(0);
 
   const nowAt = Date.now();
   expect((await page.request.post('/__fixture/automation-run', {
@@ -400,9 +405,11 @@ test('opens single unseen failure directly and keeps multiple failures on the li
   await expect(search).toHaveValue('');
   await expect(list(page)).toBeVisible();
   await expect(detail(page)).toBeHidden();
-  const customTitles = await group(page, '自定义').locator('.pf-list-row strong').allTextContents();
-  expect(customTitles.slice(0, 2)).toEqual(['手机失败甲', '手机失败乙']);
-  expect(customTitles[2]).toBe('正常自定义任务');
+  expect(await group(page, '自定义').locator('.pf-list-row strong').allTextContents()).toEqual([
+    '手机失败甲',
+    '手机失败乙',
+    '安全巡检正常',
+  ]);
 
   await navButton(page).click();
   await expect(rail(page).getByRole('button', { name: '自动化，2 个失败', exact: true })).toBeVisible();
