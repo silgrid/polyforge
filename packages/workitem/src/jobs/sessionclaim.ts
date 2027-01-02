@@ -245,8 +245,8 @@ export class SessionClaims {
     let matches = true;
     try {
       matches = (await this.#o.hub.sessionVerify(c.work_item_id, c.session_id)).matches;
-    } catch (verifyErr) {
-      if (asPfError(verifyErr)?.code === 'CORE-404') matches = false;
+    } catch {
+      matches = true;
     }
     if (!matches) await this.#dropEnded(c);
     throw err;
@@ -318,21 +318,19 @@ export class SessionClaims {
     return this.#turn(wi, async () => {
       const c = this.#need(wi);
       if (c.state === ClaimHeld) return c;
-      if (c.state !== ClaimPaused) throw new PfError(ERROR_CODES.ErrDaemonConflict, `${c.slug || wi} is ${c.state}: only a paused session claim resumes`);
-      let matches: boolean;
-      try {
-        matches = (await this.#o.hub.sessionVerify(wi, c.session_id)).matches;
-      } catch (err) {
-        if (asPfError(err)?.code !== 'CORE-404') throw err;
-        matches = false;
+      if (c.state !== ClaimPaused) {
+        throw new PfError(ERROR_CODES.ErrDaemonConflict, `${c.slug || wi} is ${c.state}: only a paused session claim resumes`);
       }
-      if (!matches) await this.#dropEnded(c);
-      try {
-        await this.#o.hub.patchWorkItem(wi, { clean_pause: false });
-        await this.#o.hub.sessionAttach(wi, { work_item_id: wi, session_id: c.session_id, machine_id: this.#o.machineID() });
-      } catch (err) {
-        if (refused(err)) await this.#endedElsewhere(c, err);
-        throw err;
+      const verified = await this.#o.hub.sessionVerify(wi, c.session_id);
+      if (!verified.matches) await this.#dropEnded(c);
+      if (verified.status !== wistatus.StatusRunning) {
+        try {
+          await this.#o.hub.patchWorkItem(wi, { clean_pause: false });
+          await this.#o.hub.sessionAttach(wi, { work_item_id: wi, session_id: c.session_id, machine_id: this.#o.machineID() });
+        } catch (err) {
+          if (refused(err)) await this.#endedElsewhere(c, err);
+          throw err;
+        }
       }
       c.state = ClaimHeld;
       await this.#save();
