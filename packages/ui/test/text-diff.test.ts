@@ -50,9 +50,18 @@ test('diffRows keeps one context line on each side, folds remaining unchanged li
     { kind: 'pair', before: { text: '旧 5 行', change: 'remove' }, after: { text: '新 5 行', change: 'add' } },
     { kind: 'pair', before: { text: '旧 6 行', change: 'remove' }, after: { text: '', empty: true } },
     { kind: 'context', text: '第 7 行' },
-    { kind: 'fold', count: 3 },
+    { kind: 'fold', count: 4 },
     { kind: 'context', text: '第 11 行' },
     { kind: 'pair', before: { text: '', empty: true }, after: { text: '新 12 行', change: 'add' } },
+  ]);
+});
+
+test('diffRows keeps unchanged blank lines so edits across a blank line are not paired together', () => {
+  assert.deepEqual(diffRows(linesBetween('A\n\nB', '\nC\nB')), [
+    { kind: 'pair', before: { text: 'A', change: 'remove' }, after: { text: '', empty: true } },
+    { kind: 'context', text: '' },
+    { kind: 'pair', before: { text: '', empty: true }, after: { text: 'C', change: 'add' } },
+    { kind: 'context', text: 'B' },
   ]);
 });
 

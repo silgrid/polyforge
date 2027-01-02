@@ -3,64 +3,15 @@ import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { box, button, changes, content, detail, editor, history, inUse, list, main, notes, open, refuseWrites, row, save, saveAs, saveMenu, saved, select, told, updated, version } from './agents-fixture.ts';
 import { shot } from './run-world.ts';
+import { diffCells, expectTwoColumnDiff } from './text-diff-assertions.ts';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const dialog = (page: Page) => page.getByRole('dialog');
 const press = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true }).last().click();
-const changed = (page: Page, change: 'add' | 'remove') => dialog(page).locator(`.agents-diff-cell[data-change="${change}"]`);
+const changed = (page: Page, change: 'add' | 'remove') => diffCells(dialog(page), change);
 const notice = (page: Page) => editor(page).getByRole('region', { name: '当前使用的版本已更新' });
 const update = (page: Page) => detail(page).getByRole('region', { name: '官方有更新' });
-
-async function expectTwoColumnDiff(page: Page) {
-  const row = dialog(page).locator('.agents-diff-row').filter({
-    has: page.locator('[data-side="before"][data-change="remove"]'),
-  }).filter({
-    has: page.locator('[data-side="after"][data-change="add"]'),
-  }).first();
-  const before = row.locator('[data-side="before"][data-change="remove"]');
-  const after = row.locator('[data-side="after"][data-change="add"]');
-  const beforeBox = await before.boundingBox();
-  const afterBox = await after.boundingBox();
-  expect(beforeBox).not.toBeNull();
-  expect(afterBox).not.toBeNull();
-  expect(afterBox!.x).toBeGreaterThan(beforeBox!.x + beforeBox!.width);
-  expect(Math.abs(afterBox!.y - beforeBox!.y)).toBeLessThanOrEqual(2);
-  const themeChecks = await page.evaluate(() => {
-    const previous = document.documentElement.getAttribute('data-theme');
-    const results: { theme: string; removeOk: boolean; addOk: boolean; distinct: boolean }[] = [];
-    const probe = document.createElement('div');
-    document.body.append(probe);
-    const resolve = (bg: string, color: string) => {
-      probe.style.backgroundColor = `var(${bg})`;
-      probe.style.color = `var(${color})`;
-      const style = getComputedStyle(probe);
-      return { bg: style.backgroundColor, color: style.color };
-    };
-    const removeEl = document.querySelector('dialog .agents-diff-cell[data-change="remove"]')!;
-    const addEl = document.querySelector('dialog .agents-diff-cell[data-change="add"]')!;
-    for (const theme of ['light', 'dark', 'mist']) {
-      document.documentElement.setAttribute('data-theme', theme);
-      const red = resolve('--red-bg', '--red');
-      const green = resolve('--green-bg', '--green');
-      const rem = getComputedStyle(removeEl);
-      const add = getComputedStyle(addEl);
-      results.push({
-        theme,
-        removeOk: rem.backgroundColor === red.bg && rem.color === red.color,
-        addOk: add.backgroundColor === green.bg && add.color === green.color,
-        distinct: rem.backgroundColor !== add.backgroundColor && rem.color !== rem.backgroundColor && add.color !== add.backgroundColor,
-      });
-    }
-    probe.remove();
-    if (previous === null) document.documentElement.removeAttribute('data-theme');
-    else document.documentElement.setAttribute('data-theme', previous);
-    return results;
-  });
-  for (const check of themeChecks) {
-    expect(check, check.theme).toEqual({ theme: check.theme, removeOk: true, addOk: true, distinct: true });
-  }
-}
 async function elsewhere(page: Page, version: string) {
   const answer = await page.request.post('/api/settings/agents', { data: { action: 'use', id: 'notes', version } });
   expect(answer.ok(), await answer.text()).toBe(true);
@@ -141,7 +92,7 @@ test('an official update is told until it is answered, and shows what changed an
   await expect(changed(page, 'remove')).toHaveCount(0);
   await expect(dialog(page)).toContainText('- 只有一个明显合适的，就转给它。');
   await expect(dialog(page)).not.toContainText('收到信，先看是不是只是告知：');
-  await expect(dialog(page)).toContainText('其余 5 行相同。');
+  await expect(dialog(page)).toContainText('其余 7 行相同。');
   await press(page, '和我的对照');
   await expect(dialog(page)).toContainText('新版官方');
   await expect(changed(page, 'add')).toHaveText([/^＋- 只有一个明显合适的，就转给它。先说转给了谁。$/]);

@@ -4,58 +4,15 @@ import type { Page, Route } from '@playwright/test';
 import { shot } from './run-world.ts';
 import { aiWrites, body, button, changes, content, detail, editor, group, head, history, inUse, list, main, message, open, row, saveAs, saveMenu, shorterReplies,
   state, text, told, update, updated, useElsewhere, version } from './skills-fixture.ts';
+import { diffCells, expectTwoColumnDiff } from './text-diff-assertions.ts';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const dialog = (page: Page) => page.getByRole('dialog');
 const press = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true }).last().click();
-const changed = (page: Page, change: 'add' | 'remove') => dialog(page).locator(`.agents-diff-cell[data-change="${change}"]`);
+const changed = (page: Page, change: 'add' | 'remove') => diffCells(dialog(page), change);
 const notice = (page: Page) => editor(page).getByRole('region', { name: '当前使用的版本已更新' });
 const names = (page: Page, kind: string) => group(page, kind).getByRole('button').locator('strong');
-
-async function expectTwoColumnDiff(page: Page) {
-  const row = dialog(page).locator('.agents-diff-row').filter({
-    has: page.locator('[data-side="before"][data-change="remove"]'),
-  }).filter({
-    has: page.locator('[data-side="after"][data-change="add"]'),
-  }).first();
-  const beforeBox = await row.locator('[data-side="before"][data-change="remove"]').boundingBox();
-  const afterBox = await row.locator('[data-side="after"][data-change="add"]').boundingBox();
-  expect(beforeBox).not.toBeNull();
-  expect(afterBox).not.toBeNull();
-  expect(afterBox!.x).toBeGreaterThan(beforeBox!.x + beforeBox!.width);
-  expect(Math.abs(afterBox!.y - beforeBox!.y)).toBeLessThanOrEqual(2);
-  const themeChecks = await page.evaluate(() => {
-    const previous = document.documentElement.getAttribute('data-theme');
-    const probe = document.createElement('div');
-    document.body.append(probe);
-    const resolve = (bg: string, color: string) => {
-      probe.style.backgroundColor = `var(${bg})`;
-      probe.style.color = `var(${color})`;
-      const style = getComputedStyle(probe);
-      return { bg: style.backgroundColor, color: style.color };
-    };
-    const removeEl = document.querySelector('dialog .agents-diff-cell[data-change="remove"]')!;
-    const addEl = document.querySelector('dialog .agents-diff-cell[data-change="add"]')!;
-    const results = ['light', 'dark', 'mist'].map(theme => {
-      document.documentElement.setAttribute('data-theme', theme);
-      const red = resolve('--red-bg', '--red');
-      const green = resolve('--green-bg', '--green');
-      const rem = getComputedStyle(removeEl);
-      const add = getComputedStyle(addEl);
-      return {
-        theme,
-        removeOk: rem.backgroundColor === red.bg && rem.color === red.color,
-        addOk: add.backgroundColor === green.bg && add.color === green.color,
-      };
-    });
-    probe.remove();
-    if (previous === null) document.documentElement.removeAttribute('data-theme');
-    else document.documentElement.setAttribute('data-theme', previous);
-    return results;
-  });
-  for (const check of themeChecks) expect(check, check.theme).toEqual({ theme: check.theme, removeOk: true, addOk: true });
-}
 
 async function refuseWrites(page: Page) {
   const refuse = (route: Route) => route.request().postDataJSON()?.action === 'draft-change'

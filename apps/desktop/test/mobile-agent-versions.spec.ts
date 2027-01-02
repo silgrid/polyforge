@@ -4,59 +4,11 @@ import type { Page } from '@playwright/test';
 import { box, button, content, detail, editor, history, inUse, prepare, row, save, saveMenu, saved, stacked, told, updated, version, world } from './agents-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
+import { diffOverflowSelectors, expectStackedDiff } from './text-diff-assertions.ts';
 
-const fits = async (page: Page) => expect(await page.evaluate(() => [
-  ...document.querySelectorAll('html, .agents-page, .agents-content, dialog, .desktop-dialog-body, .agents-changes, .agents-diff-table, .agents-diff-row, .agents-diff-cell'),
-].filter(element => element.scrollWidth > element.clientWidth).map(element => element.className))).toEqual([]);
-
-async function expectStackedDiff(page: Page, options: { contextLine?: string; paired?: boolean } = {}) {
-  const dialog = page.getByRole('dialog');
-  const empties = dialog.locator('[data-empty]');
-  for (let i = 0; i < await empties.count(); i++) await expect(empties.nth(i)).toBeHidden();
-  const dups = dialog.locator('[data-context-dup]');
-  for (let i = 0; i < await dups.count(); i++) await expect(dups.nth(i)).toBeHidden();
-  if (options.contextLine) {
-    const visible = await dialog.locator('.agents-diff-cell').evaluateAll(
-      (cells, expected) => cells.filter(el => el.checkVisibility() && el.textContent?.includes(expected)).length,
-      options.contextLine,
-    );
-    expect(visible).toBe(1);
-  }
-  const paired = dialog.locator('.agents-diff-row').filter({
-    has: page.locator('[data-side="before"][data-change="remove"]'),
-  }).filter({
-    has: page.locator('[data-side="after"][data-change="add"]'),
-  });
-  if (options.paired) expect(await paired.count()).toBeGreaterThan(0);
-  if (await paired.count() > 0) {
-    const first = paired.first();
-    const removeBox = await first.locator('[data-side="before"][data-change="remove"]').boundingBox();
-    const addBox = await first.locator('[data-side="after"][data-change="add"]').boundingBox();
-    expect(removeBox).not.toBeNull();
-    expect(addBox).not.toBeNull();
-    expect(addBox!.y).toBeGreaterThanOrEqual(removeBox!.y + removeBox!.height - 1);
-  }
-  const colors = await page.evaluate(() => {
-    const probe = document.createElement('div');
-    document.body.append(probe);
-    const resolve = (bg: string, color: string) => {
-      probe.style.backgroundColor = `var(${bg})`;
-      probe.style.color = `var(${color})`;
-      const style = getComputedStyle(probe);
-      return { bg: style.backgroundColor, color: style.color };
-    };
-    const red = resolve('--red-bg', '--red');
-    const green = resolve('--green-bg', '--green');
-    probe.remove();
-    const rem = document.querySelector('dialog .agents-diff-cell[data-change="remove"]');
-    const add = document.querySelector('dialog .agents-diff-cell[data-change="add"]');
-    return {
-      remOk: !rem || (getComputedStyle(rem).backgroundColor === red.bg && getComputedStyle(rem).color === red.color),
-      addOk: !add || (getComputedStyle(add).backgroundColor === green.bg && getComputedStyle(add).color === green.color),
-    };
-  });
-  expect(colors).toEqual({ remOk: true, addOk: true });
-}
+const fits = async (page: Page) => expect(await page.evaluate(extra => [
+  ...document.querySelectorAll(`html, .agents-page, .agents-content, dialog, .desktop-dialog-body, ${extra}`),
+].filter(element => element.scrollWidth > element.clientWidth).map(element => element.className), diffOverflowSelectors)).toEqual([]);
 
 async function open(page: Page, more: object) {
   await prepare(page);
