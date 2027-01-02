@@ -26,15 +26,23 @@ type PopoverProps = {
 };
 
 const Popover = (filesUi as { FileTreePopover?: ComponentType<PopoverProps> }).FileTreePopover;
-const places: readonly FilesWorkspace[] = [{ id: 'ws-work', name: 'work', path: '/fixture/work' }];
+const places: readonly FilesWorkspace[] = [
+  { id: 'ws-work', name: 'work', path: '/fixture/work' },
+  { id: 'ws-side', name: 'side', path: '/fixture/side' },
+];
+const sessions = {
+  work: { id: 'ws-work', cwd: '/fixture/work' },
+  side: { id: 'ws-side', cwd: '/fixture/side' },
+} as const;
 const downloading = new Set<string>();
 
 function Fixture() {
   useDocumentTheme('light');
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [sessionKey, setSessionKey] = useState<'work' | 'side'>('work');
   const [activePath, setActivePath] = useState<string>();
   const [opened, setOpened] = useState<string[]>([]);
-  const [expanded, setExpanded] = useState<readonly string[]>(['/fixture/work']);
+  const [expanded, setExpanded] = useState<readonly string[]>([]);
   return <div style={{ display: 'flex', height: '100vh' }}>
     <aside style={{ width: 220, padding: 16, display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-start', borderRight: '1px solid var(--line)' }}>
       <button type="button" className="shell-button shell-icon-button" aria-label="文件" aria-haspopup="dialog"
@@ -47,9 +55,10 @@ function Fixture() {
     </aside>
     <main style={{ flex: 1, padding: 24, display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-start', gap: 12 }}>
       <output aria-label="已打开文件">{opened.join(',')}</output>
+      <button type="button" onClick={() => setSessionKey(current => current === 'work' ? 'side' : 'work')}>切换会话</button>
       <button type="button">外部区域</button>
     </main>
-    {anchor && Popover && <Popover anchor={anchor} places={places} roots={places} session={{ id: 'ws-work', cwd: '/fixture/work' }}
+    {anchor && Popover && <Popover anchor={anchor} places={places} roots={places} session={sessions[sessionKey]}
       activePath={activePath} expanded={expanded} onExpandedChange={setExpanded} downloading={downloading}
       onDownload={() => undefined} onOpenFile={path => {
         setActivePath(path);

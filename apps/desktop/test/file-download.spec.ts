@@ -100,6 +100,45 @@ test('a file gone from the host after it was downloaded once: the next 「下载
   expect(started).toBe(false);
 });
 
+test('when two files download concurrently, an earlier failure stays visible after a later download succeeds until closed', async ({ page }) => {
+  const releaseReadme = Promise.withResolvers<void>();
+  let readmeStarted!: () => void;
+  const readmeRequested = new Promise<void>(resolve => { readmeStarted = resolve; });
+  await page.route(/\/api\/sessions\/[^/?]+\/file-download\?/, async route => {
+    const path = new URL(route.request().url()).searchParams.get('path');
+    if (path === 'README.md' && route.request().headers().range === 'bytes=0-0') {
+      readmeStarted();
+      await releaseReadme.promise;
+    }
+    await route.continue();
+  });
+  try {
+    await openPanel(page);
+    rmSync(join(host.work, 'notes.txt'));
+
+    await row(page, 'README.md').hover();
+    await downloadButton(page, 'README.md').click();
+    await readmeRequested;
+
+    await row(page, 'notes.txt').hover();
+    await downloadButton(page, 'notes.txt').click();
+    const alert = explorer(page).getByRole('alert');
+    await expect(alert).toContainText('无法下载 notes.txt：文件不存在或已被移走，请刷新文件栏后重试。');
+
+    const downloadPromise = page.waitForEvent('download');
+    releaseReadme.resolve();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe('README.md');
+    await expect(explorer(page).getByRole('status').filter({ hasText: '已开始下载 README.md。' })).toHaveCount(1);
+    await expect(alert).toContainText('无法下载 notes.txt：文件不存在或已被移走，请刷新文件栏后重试。');
+
+    await alert.getByRole('button', { name: '关闭提示', exact: true }).click();
+    await expect(alert).toHaveCount(0);
+  } finally {
+    releaseReadme.resolve();
+  }
+});
+
 test('with a phone app that saves files the row hands the app the host route; its failure reads in the panel', async ({ page }) => {
   await page.addInitScript(() => {
     const win = window as unknown as { __saves: unknown[]; __saveAnswer: unknown };

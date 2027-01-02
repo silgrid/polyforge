@@ -17,8 +17,14 @@ const anchor = (page: Page) => page.getByRole('button', { name: '文件', exact:
 const popover = (page: Page) => page.getByRole('dialog', { name: '文件', exact: true });
 
 async function routeTree(page: Page) {
-  await page.route(/\/api\/sessions\/ws-work\/files\?/, route => {
-    const path = new URL(route.request().url()).searchParams.get('path') ?? '';
+  await page.route(/\/api\/sessions\/(ws-work|ws-side)\/files\?/, route => {
+    const url = new URL(route.request().url());
+    const path = url.searchParams.get('path') ?? '';
+    if (url.pathname.includes('/ws-side/') && path === '') {
+      return route.fulfill({ json: { path: '', truncated: false, entries: [
+        { name: 'notes.md', path: 'notes.md', kind: 'file' },
+      ] } });
+    }
     if (path === '') {
       return route.fulfill({ json: { path: '', truncated: false, entries: [
         { name: 'docs', path: 'docs', kind: 'directory' },
@@ -93,23 +99,65 @@ test('Escape closes an open row menu or an untouched inline rename without closi
   await expect(anchor(page)).toBeFocused();
 });
 
-test('stays open inside the viewport when the anchor hides temporarily', async ({ page }) => {
+test('stays open at its last coordinates when the anchor has display:none, and clamps inside a smaller viewport', async ({ page }) => {
   await routeTree(page);
   await page.goto(base);
   await anchor(page).click();
   await expect(popover(page)).toBeVisible();
   const readme = popover(page).getByRole('button', { name: 'README.md', exact: true });
   await expect(readme).toBeVisible();
+  const before = (await popover(page).boundingBox())!;
+  expect(before.x).toBeGreaterThan(150);
 
-  await page.evaluate(() => {
-    document.querySelector<HTMLElement>('button[aria-label="文件"]')!.hidden = true;
-  });
+  const anchorNode = page.locator('button[aria-label="文件"]');
+  await anchorNode.evaluate(element => { (element as HTMLElement).style.display = 'none'; });
+  expect(await anchorNode.evaluate(element => element.getClientRects().length)).toBe(0);
+
   await readme.click();
   await expect(popover(page)).toBeVisible();
-  const box = await popover(page).boundingBox();
-  const viewport = page.viewportSize()!;
-  expect(box).not.toBeNull();
-  expect(box!.x).toBeGreaterThanOrEqual(0);
-  expect(box!.y).toBeGreaterThanOrEqual(0);
-  expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
+  const kept = (await popover(page).boundingBox())!;
+  expect(kept.x).toBe(before.x);
+  expect(kept.y).toBe(before.y);
+
+  await page.setViewportSize({ width: 420, height: 320 });
+  await expect(popover(page)).toBeVisible();
+  const clamped = (await popover(page).boundingBox())!;
+  expect(clamped.x).toBeGreaterThanOrEqual(0);
+  expect(clamped.y).toBeGreaterThanOrEqual(0);
+  expect(clamped.x + clamped.width).toBeLessThanOrEqual(420);
+  expect(clamped.y + clamped.height).toBeLessThanOrEqual(320);
+  expect(clamped.x).toBeLessThan(before.x);
+});
+
+test('a manually collapsed session folder stays collapsed across close and reopen, and resets on session switch or reload', async ({ page }) => {
+  await routeTree(page);
+  await page.goto(base);
+  await anchor(page).click();
+  const workFolder = popover(page).getByRole('button', { name: 'work', exact: true });
+  await expect(workFolder).toHaveAttribute('aria-expanded', 'true');
+
+  await workFolder.click();
+  await expect(workFolder).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape');
+  await expect(popover(page)).toHaveCount(0);
+
+  await anchor(page).click();
+  await expect(popover(page)).toBeVisible();
+  await expect(popover(page).getByRole('button', { name: 'work', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: '切换会话', exact: true }).click();
+  await anchor(page).click();
+  await expect(popover(page).getByRole('button', { name: 'side', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: '切换会话', exact: true }).click();
+  await anchor(page).click();
+  await expect(popover(page).getByRole('button', { name: 'work', exact: true })).toHaveAttribute('aria-expanded', 'true');
+
+  await popover(page).getByRole('button', { name: 'work', exact: true }).click();
+  await expect(popover(page).getByRole('button', { name: 'work', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await page.reload();
+  await anchor(page).click();
+  await expect(popover(page).getByRole('button', { name: 'work', exact: true })).toHaveAttribute('aria-expanded', 'true');
 });
