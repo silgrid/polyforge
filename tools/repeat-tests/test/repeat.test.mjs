@@ -96,6 +96,23 @@ test('flaky', () => {
   assert.match(lines.join('\n'), /Error: the fifth run/);
 });
 
+test('the page tests keep off the port and the results of a run in the same checkout', async t => {
+  const config = `import { writeFileSync } from 'node:fs';
+writeFileSync('port', process.env.CLIENT_FIXTURE_PORT);
+export default { testDir: './test', workers: 1 };\n`;
+  const { dir, base, change } = checkout(t, { 'package.json': '{}', 'playwright.config.ts': config });
+  change({ 'test/a.spec.ts': `import { test } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
+test('a', ({}, info) => writeFileSync('results', info.project.outputDir));\n` });
+  const own = process.env.CLIENT_FIXTURE_PORT;
+  delete process.env.CLIENT_FIXTURE_PORT;
+  t.after(() => { if (own !== undefined) process.env.CLIENT_FIXTURE_PORT = own; });
+  const { code } = await repeat({ root: dir, base, seconds: 20, once: 20, least: 1, most: 1, ...quiet });
+  assert.equal(code, 0);
+  assert.equal(readFileSync(join(dir, 'port'), 'utf8'), '31666');
+  assert.equal(readFileSync(join(dir, 'results'), 'utf8'), join(dir, '.cache/repeat-results'));
+});
+
 test('acceptance tests run by the harness, by name, and its red run is the output', async t => {
   const harness = red => `echo "$E2E_RUN" >> runs; case $E2E_RUN in '^$') exit 1;; esac
 [ "$(grep -c Two runs)" -lt ${red} ] || { echo "=== output of TestTwo"; exit 1; }\n`;
