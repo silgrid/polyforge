@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, ReactNode } from 'react';
 
-export function RailFlyout({ label, icon, hold = false, children }: {
-  label: string; icon: ReactNode; hold?: boolean; children: (close: () => void) => ReactNode;
+export function RailFlyout({ label, icon, badge, description, hold = false, children }: {
+  label: string; icon: ReactNode; badge?: ReactNode; description?: string; hold?: boolean; children: (close: () => void) => ReactNode;
 }) {
   const [top, setTop] = useState<number>();
   const root = useRef<HTMLDivElement>(null);
@@ -55,8 +55,9 @@ export function RailFlyout({ label, icon, hold = false, children }: {
 
   return <div ref={root} className="shell-fold-card" onPointerEnter={show} onPointerLeave={closeSoon}
     onFocus={show} onBlur={handleBlur} onKeyDown={handleKeyDown}>
-    <button ref={button} type="button" className="shell-button shell-icon-button" aria-label={label} aria-expanded={open}
-      onClick={() => open ? close() : show()}>{icon}</button>
+    <button ref={button} type="button" className="shell-button shell-icon-button" aria-label={label}
+      aria-description={description} aria-expanded={open}
+      onClick={() => open ? close() : show()}>{icon}{badge}</button>
     {open && <div className="shell-flyout" role="group" aria-label={label} style={{ top: Math.max(8, Math.min(top, window.innerHeight - 240)) }}>
       {children(close)}</div>}
   </div>;

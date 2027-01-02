@@ -1106,7 +1106,7 @@ test('shows failure dot from automation events across expanded rail, folded abil
 
   await expect(main(page)).toBeVisible({ timeout: 20_000 });
   await expect(detail(page).getByRole('heading', { level: 1, name: '已安装巡检' })).toBeVisible();
-  await expect(group(page, '已安装').getByRole('button', { name: /^已安装/ })).toHaveAttribute('aria-expanded', 'true');
+  await expect(group(page, '已安装').locator('.library-fold')).toHaveAttribute('aria-expanded', 'true');
   await expect(stripAbilities.locator('.shell-rail-dot')).toHaveCount(0);
   await expect(stripAbilities).not.toHaveAttribute('aria-description');
   await expect.poll(async () => (await readClientState(page)).automationFailedSeen).toEqual({ 'inst-watch': failedAt });

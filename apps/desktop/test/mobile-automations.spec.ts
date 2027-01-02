@@ -406,14 +406,16 @@ test('opens single unseen failure directly and keeps multiple failures on the li
 
   await navButton(page).click();
   await expect(rail(page).getByRole('button', { name: '自动化，2 个失败', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '关闭会话导航', exact: true }).click();
+  await page.mouse.click(page.viewportSize()!.width - 10, 400);
+  await expect(rail(page)).toBeHidden();
 
   await list(page).getByRole('button', { name: /^手机失败甲/ }).click();
   await expect(detail(page).getByRole('heading', { level: 1, name: '手机失败甲' })).toBeVisible();
   await detail(page).getByRole('button', { name: '返回列表', exact: true }).click();
   await navButton(page).click();
   await expect(rail(page).getByRole('button', { name: '自动化，1 个失败', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '关闭会话导航', exact: true }).click();
+  await page.mouse.click(page.viewportSize()!.width - 10, 400);
+  await expect(rail(page)).toBeHidden();
 
   await list(page).getByRole('button', { name: /^手机失败乙/ }).click();
   await expect(detail(page).getByRole('heading', { level: 1, name: '手机失败乙' })).toBeVisible();
