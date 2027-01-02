@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { errorText, failure as refused, GoRawJSON, PfError } from '@polyforge/kernel';
-import { RunsScope, handoverPrompt, object, reasonCode, type BackgroundTask, type TurnWord } from '@polyforge/contract';
+import { RunsScope, handoverPrompt, object, type BackgroundTask, type TurnWord } from '@polyforge/contract';
 import { claudeStepEnv } from '@polyforge/contract/host';
 import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, stepPath, stepTMP } from '../runtime/proc/index.ts';
 import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/host';
@@ -17,6 +17,7 @@ import type { SessionListenerOptions } from '../agent-listeners.ts';
 import type { createHarnessRegistry, HarnessFactsTable } from '../harness/registry.ts';
 import { idleExitEligible, type TurnsHandovers } from './listeners.ts';
 import type { Sharing } from './sharing.ts';
+import { admissionDeferredFailure, admissionDetail, admissionFailure, refusal } from './turn-errors.ts';
 import { watchTurn, type TurnLimits, type WatchEvent } from './watch.ts';
 
 export type SessionOptions = {
@@ -97,10 +98,7 @@ export type DeliveryResult = 'queued' | { accepted: true } | { accepted: false; 
 
 export type Task = Pick<Start, 'harness' | 'cwd' | 'requested'> & Pick<Dispatch, 'env' | 'secrets'> & { text: string; maxTokens?: number };
 
-export function refusal(error: unknown): never {
-  if (error instanceof PfError || (error instanceof Error && error.name === 'AbortError')) throw error;
-  throw new PfError('', error instanceof Error ? error.message : String(error));
-}
+export { admissionDeferredFailure, admissionFailure, refusal };
 
 function settled(event: Record<string, unknown>) {
   return event.type === 'prompt_done' || event.type === 'agent_settled';
@@ -117,18 +115,6 @@ export async function cleanupDispatch(wiID: string, env: Dispatch['env']) {
   if (!wiID || !daemonID || !stepToken) return;
   const { err } = await cleanup({ wiID, daemonID, stepToken }, cleanupBoundMs);
   if (err) throw err;
-}
-
-export function admissionFailure(result: Extract<AdmitResult, { outcome: 'refused' }>): PfError {
-  const status = result.status ?? 409;
-  return refused(status, result.detail ?? result.reason, status >= 500 ? undefined : { accepted: false, reason: result.reason });
-}
-export function admissionDeferredFailure(result: Extract<AdmitResult, { outcome: 'deferred' }>): PfError {
-  return refused(409, result.detail ?? result.reason, { accepted: false, reason: result.reason });
-}
-function admissionDetail(error: unknown): { reason: string; detail: string; status: number } {
-  if (error instanceof PfError) return { reason: reasonCode(error) ?? 'refused', detail: error.detail, status: error.httpStatus };
-  return { reason: 'refused', detail: error instanceof Error ? error.message : String(error), status: 500 };
 }
 
 const wakeGraceMs = 2_000;
@@ -592,6 +578,9 @@ export function createTurns(
     const limits = typeof options.limits === 'function' ? options.limits(id) : options.limits;
     watch.updateLimits(limits ?? {});
   }
+  function stepCommand(id: string, active: boolean): void {
+    watches.get(id)?.commandActive(active);
+  }
   /** The local slot is reserved synchronously before any external I/O. */
   function admit(input: Delivery): AdmitResult | Promise<AdmitResult> {
     return admitWith(input, false);
@@ -780,7 +769,7 @@ export function createTurns(
     try { return options.lettersWait?.(id) ?? false; }
     catch (error) { process.stderr.write(`${id}: ${errorText(error)}\n`); return true; }
   }
-  setInterval(() => {
+  function sweepIdle(): void {
     for (const [id, host] of live) {
       if (!idleExitEligible(store.sessions.get(id)!, handovers.onDuty(id)) || host.gone) continue;
       if (sessionBusy(id) || host.stopRefusal('交接') || host.backgroundTasks().length || letterWaits(id)) rested(id);
@@ -791,7 +780,8 @@ export function createTurns(
         exits.set(id, exit);
       }
     }
-  }, idleExit.every).unref();
+  }
+  setInterval(sweepIdle, idleExit.every).unref();
   async function exited(id: string): Promise<void> {
     rested(id);
     const going = exits.get(id);
@@ -837,7 +827,7 @@ export function createTurns(
     retryQuota: () => { for (const id of holds.keys()) reconsider(id); },
     endQuotaWait: (id: string) => { if (takeHold(id)) settleRound(id); },
     deliver: (...args: Parameters<typeof deliver>) => deliver(...args).catch(refusal),
-    close: (id: string, cause?: string) => close(id, cause), reconsider, promote,
+    close: (id: string, cause?: string) => close(id, cause), reconsider, promote, stepCommand,
   };
 }
 export type Turns = ReturnType<typeof createTurns>;
