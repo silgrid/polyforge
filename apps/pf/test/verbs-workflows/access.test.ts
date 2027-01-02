@@ -75,3 +75,101 @@ test('validate reads an edit copy by its LANE.md header name and resolves _share
   const broken = await pf(b, ['--json', 'workflow', 'validate', draft]);
   assert.deepEqual([broken.code, JSON.parse(broken.stdout).lanes[0].ok], [1, false]);
 });
+
+test('validate enforces directory name matching LANE.md lane on non-draft directories and reports missing sibling _shared brief with zero daemon calls', async t => {
+  const b = await startBench();
+  t.after(() => b.close());
+  const deadEnv = { PF_DAEMON_SOCKET: join(b.dir, 'dead.sock') };
+
+  const mismatched = join(b.custom, 'feature-full');
+  mkdirSync(join(mismatched, 'steps'), { recursive: true });
+  writeFileSync(join(mismatched, 'steps', 'draft.md'), 'draft\n');
+  writeFileSync(join(mismatched, 'LANE.md'), '---\nformat: 1\nlane: notes\nsummary: mismatch\nsteps:\n  - {id: draft, run: session, brief: steps/draft.md}\n---\n');
+
+  const rMismatch = await pf(b, ['--json', 'workflows', 'validate', mismatched], { env: deadEnv });
+  assert.equal(rMismatch.code, 1);
+  assert.equal(rMismatch.stderr, 'pf: workflow validate: lanes with contract errors — see the report above\n');
+  const mDoc = JSON.parse(rMismatch.stdout);
+  assert.equal(mDoc.ok, false);
+  assert.deepEqual(mDoc.lanes[0].name, 'feature-full');
+  assert.equal(mDoc.lanes[0].errors[0], `${join(mismatched, 'LANE.md')}: LANE.md 格式错误：lane 应为 feature-full`);
+
+  const isolated = join(b.dir, 'isolated', 'notes');
+  mkdirSync(isolated, { recursive: true });
+  writeFileSync(join(isolated, 'LANE.md'), '---\nformat: 1\nlane: notes\nsummary: shared ref\nsteps:\n  - {id: draft, run: session, brief: _shared/principles.md}\n---\n');
+
+  const rMissingShared = await pf(b, ['workflows', 'validate', isolated], { env: deadEnv });
+  assert.equal(rMissingShared.code, 1);
+  assert.equal(rMissingShared.stderr, 'pf: workflow validate: lanes with contract errors — see the report above\n');
+  assert.equal(
+    rMissingShared.stdout,
+    `fail  notes  ${isolated} (1 contract error(s))\n      ${join(isolated, 'LANE.md')}: ENOENT: no such file or directory, open '${join(b.dir, 'isolated', '_shared', 'principles.md')}'\n`,
+  );
+
+  mkdirSync(join(b.dir, 'isolated', '_shared'), { recursive: true });
+  writeFileSync(join(b.dir, 'isolated', '_shared', 'principles.md'), 'shared\n');
+  const rOk = await pf(b, ['--json', 'workflows', 'validate', isolated], { env: deadEnv });
+  assert.deepEqual(rOk, {
+    code: 0,
+    stdout: JSON.stringify({ format: 1, lanes: [{ name: 'notes', dir: isolated, errors: [], ok: true }], ok: true }) + '\n',
+    stderr: '',
+  });
+});
+
+test('workflow show reads built-in, user, explicit, and relative paths identically, excludes extra files, and rejects invalid LANE.md and bad arity', async t => {
+  const b = await startBench();
+  t.after(() => b.close());
+  const deadEnv = { PF_DAEMON_SOCKET: join(b.dir, 'dead.sock') };
+
+  lane(join(b.root, 'feature-full'), 'feature-full', 'built-in full', [{ id: 'grill', run: 'session', brief: 'brief.md' }]);
+  const builtinShow = await pf(b, ['--json', 'workflows', 'show', 'feature-full']);
+  assert.equal(builtinShow.code, 0, builtinShow.stderr);
+  const builtinDoc = JSON.parse(builtinShow.stdout);
+  assert.deepEqual([builtinDoc.pin.name, builtinDoc.pin.source, builtinDoc.pin.version], ['feature-full', 'factory', 1]);
+
+  const notesDir = join(b.custom, 'notes');
+  mkdirSync(join(notesDir, 'steps', 'deep'), { recursive: true });
+  mkdirSync(join(notesDir, 'scripts'), { recursive: true });
+  mkdirSync(join(notesDir, 'skills'), { recursive: true });
+  mkdirSync(join(notesDir, 'tests'), { recursive: true });
+  writeFileSync(join(notesDir, 'LANE.md'), '---\nformat: 1\nlane: notes\nsummary: Draft note\nsteps:\n  - {id: draft, run: session, brief: steps/draft.md, budget: 20m}\n---\n# notes\n');
+  writeFileSync(join(notesDir, 'steps', 'draft.md'), 'Run draft.\n');
+  writeFileSync(join(notesDir, 'README.md'), 'ignored readme\n');
+  writeFileSync(join(notesDir, 'scripts', 'lint.py'), 'print("ignored")\n');
+  writeFileSync(join(notesDir, 'skills', 'lint.md'), 'ignored skill\n');
+  writeFileSync(join(notesDir, 'tests', 'green.yaml'), 'ignored test\n');
+  writeFileSync(join(notesDir, 'steps', 'deep', 'extra.md'), 'ignored deep\n');
+
+  const userJson = await pf(b, ['--json', 'workflows', 'show', 'notes']);
+  const userPlain = await pf(b, ['workflows', 'show', 'notes']);
+  assert.equal(userJson.code, 0, userJson.stderr);
+  assert.deepEqual(userPlain, userJson);
+  const userDoc = JSON.parse(userJson.stdout);
+  assert.deepEqual([userDoc.pin.name, userDoc.pin.source, userDoc.pin.version], ['notes', 'workspace', 0]);
+  assert.deepEqual(Object.keys(userDoc.files).sort(), ['LANE.md', 'steps/draft.md']);
+
+  const sibling = join(b.custom, 'other');
+  mkdirSync(sibling, { recursive: true });
+  const absShow = await pf(b, ['--json', 'workflows', 'show', notesDir], { env: deadEnv });
+  const relShow = await pf(b, ['workflows', 'show', '../notes'], { env: deadEnv, cwd: sibling });
+  assert.equal(absShow.code, 0, absShow.stderr);
+  assert.deepEqual(relShow, absShow);
+  const absDoc = JSON.parse(absShow.stdout);
+  assert.deepEqual([absDoc.pin.name, absDoc.pin.source, absDoc.pin.version], ['notes', 'factory', 1]);
+  assert.deepEqual(Object.keys(absDoc.files).sort(), ['LANE.md', 'steps/draft.md']);
+
+  const brokenDir = join(b.custom, 'broken');
+  mkdirSync(join(brokenDir, 'steps'), { recursive: true });
+  writeFileSync(join(brokenDir, 'steps', 'draft.md'), 'Run draft.\n');
+  writeFileSync(join(brokenDir, 'LANE.md'), '---\nformat: 1\nlane: broken\nsummary: bad budget\nsteps:\n  - {id: draft, run: session, brief: steps/draft.md, budget: invalid}\n---\n');
+  assert.deepEqual(await pf(b, ['--json', 'workflows', 'show', brokenDir], { env: deadEnv }), {
+    code: 1, stdout: '', stderr: 'pf: LANE.md 格式错误：draft.budget\n',
+  });
+
+  assert.deepEqual(await pf(b, ['workflows', 'show'], { env: deadEnv }), {
+    code: 1, stdout: '', stderr: 'pf: workflow show: name one lane (a lane name or a lane directory), got 0 argument(s)\n',
+  });
+  assert.deepEqual(await pf(b, ['workflows', 'show', 'notes', 'feature-full'], { env: deadEnv }), {
+    code: 1, stdout: '', stderr: 'pf: workflow show: name one lane (a lane name or a lane directory), got 2 argument(s)\n',
+  });
+});
