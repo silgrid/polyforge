@@ -164,6 +164,22 @@ test('a system text of no known shape shows its first line', () => {
   assert.deepEqual(shown(read('')), [['system', '系统 · 输入', '']]);
 });
 
+test('a standalone runner note keeps its whole text across lines and paragraphs', () => {
+  for (const label of ['启动智能体附言', '管家附言', '执行者附言']) {
+    assert.deepEqual(read(`${label}：第一行\n第二行`),
+      [{ from: 'system', who: '系统 · 启动智能体附言', line: '第一行\n第二行' }], label);
+    assert.deepEqual(read(`${label}：wi_7x · build@5\n第二行`),
+      [{ from: 'system', who: '系统 · 启动智能体附言', line: 'wi_7x · build@5\n第二行' }], label);
+    assert.equal(turnGiven(`${label}：wi_7x · build@5\n第二行`), undefined, label);
+  }
+  assert.deepEqual(read('启动智能体附言：只看这一句'),
+    [{ from: 'system', who: '系统 · 启动智能体附言', line: '只看这一句' }]);
+  assert.deepEqual(read('启动智能体附言：第一段\n\n第二段'),
+    [{ from: 'system', who: '系统 · 启动智能体附言', line: '第一段\n\n第二段' }]);
+  assert.deepEqual(read('未识别的系统提示第一行\n第二行'),
+    [{ from: 'system', who: '系统 · 输入', line: '未识别的系统提示第一行', raw: '未识别的系统提示第一行\n第二行', more: '查看原文' }]);
+});
+
 test('a letter the liaison got or gave shows what its writer wrote, and the note, not what the host put around it', () => {
   const from = { mine: false, person: '张三', agent: 'session' as const, name: '接口：联调' }, sender = { own: false, owner: '张三', name: '接口：联调' };
   const given = { hub: 'red', signal: 'msg_2', letters: [{ from, text: '登录 502\n\n> 日志在这' }, { from, text: '附言：还没好\n原文 · 见下' }] };
