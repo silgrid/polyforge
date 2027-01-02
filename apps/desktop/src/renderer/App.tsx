@@ -10,7 +10,7 @@ import { WorkstationMenu } from './WorkstationMenu.tsx';
 import { ConnectionBar } from './ConnectionBar.tsx';
 import './lazy-styles.ts?of=./settings/AddHostDialog.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/files';
-import { fileEdits } from '@polyforge/ui/files/model';
+import { fileEdits, useDirtyFiles } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
 import { answerQuestion, ButlerAsk, cardRef, cardTitle, markRead, PrepDecision, RunPane, RunTalk, runAsks, type ButlerSessionSlots, type RenderStep, type RunPanel, type RunTicketButler } from '@polyforge/ui/execution';
 import { availableLanes, pageLanes, projectSettings } from './lanes.ts';
@@ -52,6 +52,7 @@ import './app-shell.css';
 import { ListedSession } from './pages/ListedSession.tsx';
 import { AppNotices } from './pages/AppNotices.tsx';
 import { AutomationCenterPage } from './pages/AutomationCenterPage.tsx';
+import { DesktopFiles, DesktopFileTabView, fileTabMark } from './pages/DesktopFiles.tsx';
 import { EditingSessionSlot } from './pages/EditingSessionSlot.tsx';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
@@ -144,9 +145,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
     creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, scopeWorkspaces, erasure, archiving, setArchived,
     erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, settings,
     setSettings, phone, clientState, clientStore, theme, compact, shownTheme,
-    preferences, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal,
+    preferences, stateSettled, runningJobs, keptFiles, desktopFiles,
     shellRef, terminalOpen, terminalHeight, terminalMinHeight, terminalMaxHeight,
-    openTerminal, closeTerminal, resizeTerminal, clearTerminalRequest, terminalRequest, setTerminalRequest,
+    openTerminal, closeTerminal, resizeTerminal, clearTerminalRequest, terminalRequest,
     toolButtons, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, dashboardAgent, setDashboardAgent, dashboardLiveAgents, dashboardWaitingSessions, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
@@ -160,6 +161,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, openPanel, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, handOver, showAgents, continueSession, newSession, switchHarness, letterAt, setLetterAt, all, dispatchFromPanes, closing, closeBlank } = state;
+  const dirtyFiles = useDirtyFiles();
   const lastRunPanel = useRef<RunPanel>('jobs');
   if (runPanel) lastRunPanel.current = runPanel;
   const openRun = (wi: string, page?: 'conversation', ended?: CardRow) => { setRunningJobFocus({ wi, ...(ended && { ended }) }); setPanel('jobs', page); };
@@ -370,6 +372,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <SessionPanes layout={layout} dispatch={dispatchFromPanes} connected={Boolean(connection)} view={phone ? 'phone' : narrow ? 'single' : 'split'}
             minPaneWidth={Number(preferences.paneMinWidth)} panelCover={rightPanel.cover} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={panes.length > 1 ? pane => open('choose', pane) : canCreate ? newSession : undefined}
+            renderTabMark={tab => fileTabMark(tab, dirtyFiles)}
+            onSaveFile={path => { if (dirtyFiles.includes(path)) void desktopFiles.saveFile(path); }}
+            renderFile={(_pane, tab) => <DesktopFileTabView tab={tab} state={state} />}
             renderContent={(pane, row) => { const view = (slots?: ButlerSessionSlots) => connection && row && <SessionView key={`${connection.key}:${row.id}`} {...paneProps(connection, row, pane.id)} {...slots}
               ticketInputs={row.run !== undefined} runs={runsOf(row)}
               goTo={letterAt?.session === row.id ? letterAt.goTo : undefined}
@@ -500,22 +505,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onOpenProjectSettings={(cell, project) => openSettings('projects', { cell, project })}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} onChat={ticketChat.open} closeIcon={<Icon name="close" />} cards={cards} cardProjects={cardProjects} confirming={confirming}
           renderStep={renderStep} />
-        {(filesVisible || keptFiles === filesKey) && <FileExplorer key={connection?.key} hidden={!filesVisible}
+        {phone && (filesVisible || keptFiles === filesKey) && <FileExplorer key={connection?.key} hidden={!filesVisible}
           places={filePlaces} roots={fileRoots} session={connection && session}
-          unread={dataBlocked ?? (workspaceIndex ? undefined : workspaceState?.error ?? '正在读取工作空间…')}
-          onRefresh={scopeWorkspaces.reload}
-          onOpenTerminal={(place, folder) => {
-            const at = { id: place.id, cwd: folder ? `${place.path}/${folder}` : place.path, ...(folder && { path: folder }) };
-            setTerminalRequest(current => ({ at, serial: (current?.serial ?? 0) + 1 }));
-            openTerminal();
-          }}
+          unread={desktopFiles.unread} onRefresh={scopeWorkspaces.reload} onOpenTerminal={desktopFiles.openTerminalAt}
+          onRenamed={desktopFiles.onRenamed} onDeleted={desktopFiles.onDeleted}
           expanded={clientState.fileTrees} onExpandedChange={fileTrees => clientStore.update({ fileTrees })}
           tabs={clientState.fileTabs} onTabsChange={fileTabs => clientStore.update({ fileTabs })}
-          viewport={viewport} width={viewport > 1000 ? rightWidth : undefined} treeWidth={clientState.fileTreeWidth} onTreeWidthChange={width => clientStore.update({ fileTreeWidth: width })}
-          treeHidden={clientState.fileTreeHidden} onTreeHiddenChange={value => clientStore.update({ fileTreeHidden: value })}
-          reveal={fileReveal}
-          onRevealDone={serial => setFileReveal(current => current?.serial === serial ? undefined : current)}
-          icon={Icon} onClose={closePanel} onInsert={reference => {
+          reveal={desktopFiles.fileReveal} onRevealDone={desktopFiles.clearFileReveal} icon={Icon} onClose={closePanel}
+          onInsert={reference => {
             if (!connection || !session) return;
             updateSessionComposer(connection.key, session.id, current => ({
               ...current, draft: `${current.draft}${current.draft && !/\s$/.test(current.draft) ? ' ' : ''}${reference} `,
@@ -633,6 +630,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       </>} />}
     <ConfirmActionDialog action={closing} title="关闭此会话？" confirmLabel="关闭会话" onConfirm={closeBlank}
       body={<p>未发出或未保存的内容将丢失。</p>} />
+    <DesktopFiles state={state} />
     <HostMemoryNotice onHostNotice={onHostNotice} />
   </div></FeedbackProvider></UnsentDraftContext.Provider></PageStateContext.Provider>;
 }

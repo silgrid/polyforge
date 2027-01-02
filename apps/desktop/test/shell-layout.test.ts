@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Session } from '@polyforge/contract';
-import { collapsedPaneWidth, collapsiblePanes, initialPaneLayout, listPanes, minSize, placePanes, reducePanes, restorePaneLayout, rightmostPaneId, savePaneLayout, tabStep, webTab } from '@polyforge/ui/session/model';
+import {
+  collapsedPaneWidth, collapsiblePanes, fileTab, initialPaneLayout, isFileTab, isSessionTab, listPanes, minSize, placePanes, reducePanes,
+  restorePaneLayout, rightmostPaneId, savePaneLayout, tabStep, webTab,
+} from '@polyforge/ui/session/model';
 import type { DividerPlacement, PaneLayout } from '@polyforge/ui/session/model';
 import { decodeClientState } from '@polyforge/ui/kit/state';
 import { defaultPreferences, fontStackProblem, mergePreferences, rangePreferences, scrollbackProblem, terminalFontFamily, uiScale } from '@polyforge/ui/kit/state';
@@ -163,6 +166,200 @@ test('a saved static page address that is none, or not in its resolved form, is 
   const [pane] = listPanes(restorePaneLayout(saved, rows())!.tree);
   assert.deepEqual(pane.tabs, [pageTab('/files/acme/report', '/', 'report')]);
   assert.equal(pane.active, 'web:/files/acme/report');
+});
+
+test('a file tab opens in the selected pane, jumps across collapsed panes, and disambiguates duplicate names', () => {
+  const docs = fileTab('/fixture/docs/README.md')!;
+  const gmi = fileTab('/fixture/gmi-ws/README.md')!;
+  assert.deepEqual(docs, { kind: 'file', id: 'file:/fixture/docs/README.md', path: '/fixture/docs/README.md', title: 'README.md' });
+  assert.equal(isFileTab(docs), true);
+  assert.equal(isSessionTab(docs), false);
+  for (const bad of ['', '/', 'relative/a.md', '/work/docs/', '/work/../secret', '/work/./a.md', '/work//a.md', '/work/\0a', `/${'a'.repeat(4096)}`]) {
+    assert.equal(fileTab(bad), undefined, bad);
+  }
+
+  let layout = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  layout = reducePanes(layout, { type: 'open', row: docs });
+  layout = reducePanes(layout, { type: 'split', pane: 0, axis: 'columns' });
+  layout = reducePanes(layout, { type: 'open', row: gmi });
+  const titles = (value: PaneLayout) => listPanes(value.tree).map(pane => pane.tabs.map(tab => tab.title));
+  assert.deepEqual(titles(layout), [['a', 'README.md · docs'], ['README.md · gmi-ws']]);
+
+  let deeper = reducePanes(layout, { type: 'open', row: fileTab('/a/src/index.ts')!, pane: 0 });
+  deeper = reducePanes(deeper, { type: 'open', row: fileTab('/b/src/index.ts')!, pane: 1 });
+  deeper = reducePanes(deeper, { type: 'open', row: fileTab('/a/lib/index.ts')!, pane: 0 });
+  deeper = reducePanes(deeper, { type: 'open', row: fileTab('/b/lib/index.ts')!, pane: 1 });
+  assert.deepEqual(titles(deeper), [
+    ['a', 'README.md · docs', 'index.ts · a/src', 'index.ts · a/lib'],
+    ['README.md · gmi-ws', 'index.ts · b/src', 'index.ts · b/lib'],
+  ]);
+  const restoredDeeper = restorePaneLayout(JSON.parse(JSON.stringify(savePaneLayout(deeper))), rows('a'))!;
+  assert.deepEqual(titles(restoredDeeper), titles(deeper));
+  const afterCloseDeeper = reducePanes(deeper, { type: 'close-tab', pane: 1, id: 'file:/b/src/index.ts' });
+  assert.deepEqual(titles(afterCloseDeeper), [
+    ['a', 'README.md · docs', 'index.ts · src', 'index.ts · a/lib'],
+    ['README.md · gmi-ws', 'index.ts · b/lib'],
+  ]);
+
+  const collapsed = reducePanes(layout, { type: 'collapse', pane: 0 });
+  assert.equal(listPanes(collapsed.tree)[0].collapsed, true);
+  const jumped = reducePanes(collapsed, { type: 'open', row: fileTab('/fixture/docs/README.md')! });
+  assert.equal(jumped.selected, 0);
+  assert.equal(listPanes(jumped.tree)[0].collapsed, undefined);
+  assert.equal(listPanes(jumped.tree)[0].active, 'file:/fixture/docs/README.md');
+  assert.deepEqual(listPanes(jumped.tree).map(pane => pane.tabs.map(tab => tab.id)),
+    [['a', 'file:/fixture/docs/README.md'], ['file:/fixture/gmi-ws/README.md']]);
+
+  const afterClose = reducePanes(jumped, { type: 'close-tab', pane: 1, id: 'file:/fixture/gmi-ws/README.md' });
+  assert.deepEqual(titles(afterClose), [['a', 'README.md'], []]);
+  const refreshed = reducePanes(afterClose, { type: 'refresh', rows: new Map([['a', { ...row('a'), title: 'renamed' }]]) });
+  assert.deepEqual(titles(refreshed), [['renamed', 'README.md'], []]);
+});
+
+test('file tabs move, split, collapse, merge, rename and close by prefix across panes', () => {
+  let layout = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  layout = reducePanes(layout, { type: 'open', row: fileTab('/work/docs/README.md')! });
+  layout = reducePanes(layout, { type: 'split', pane: 0, axis: 'columns' });
+  layout = reducePanes(layout, { type: 'open', row: fileTab('/work/docs/sub/api.md')!, pane: 1 });
+  layout = reducePanes(layout, { type: 'open', row: fileTab('/work/docs-extra/note.md')!, pane: 1 });
+  layout = reducePanes(layout, { type: 'open', row: fileTab('/other/README.md')!, pane: 1 });
+
+  const moved = reducePanes(layout, { type: 'move', id: 'file:/work/docs/README.md', pane: 1, index: 0 });
+  assert.deepEqual(listPanes(moved.tree)[1].tabs.map(tab => tab.title),
+    ['README.md · docs', 'api.md', 'note.md', 'README.md · other']);
+
+  const split = reducePanes(moved, { type: 'split', pane: 1, axis: 'rows' });
+  const inThird = reducePanes(split, { type: 'move', id: 'file:/other/README.md', pane: 3, index: 0 });
+  assert.equal(listPanes(inThird.tree).length, 3);
+  assert.deepEqual(listPanes(inThird.tree)[2].tabs.map(tab => tab.id), ['file:/other/README.md']);
+  const splitAndMerged = reducePanes(inThird, { type: 'merge', pane: 3 });
+  assert.equal(listPanes(splitAndMerged.tree).length, 2);
+  assert.equal(splitAndMerged.selected, 1);
+  assert.deepEqual(listPanes(splitAndMerged.tree)[1].tabs.map(tab => tab.id),
+    ['file:/work/docs/README.md', 'file:/work/docs/sub/api.md', 'file:/work/docs-extra/note.md', 'file:/other/README.md']);
+  assert.equal(listPanes(splitAndMerged.tree)[1].active, 'file:/work/docs/README.md');
+
+  const collapsed = reducePanes(moved, { type: 'collapse', pane: 1 });
+  assert.equal(listPanes(collapsed.tree)[1].collapsed, true);
+  assert.equal(collapsed.selected, 0);
+  assert.equal(listPanes(collapsed.tree)[1].active, 'file:/work/docs/README.md');
+  const expanded = reducePanes(collapsed, { type: 'expand', pane: 1 });
+  assert.equal(listPanes(expanded.tree)[1].collapsed, undefined);
+  assert.equal(expanded.selected, 1);
+  assert.equal(listPanes(expanded.tree)[1].active, 'file:/work/docs/README.md');
+
+  const activeApi = reducePanes(expanded, { type: 'open', row: fileTab('/work/docs/sub/api.md')! });
+  const renamedFile = reducePanes(activeApi, { type: 'rename-file', from: '/work/docs/sub/api.md', to: '/work/docs/sub/guide.md' });
+  assert.equal(listPanes(renamedFile.tree)[1].active, 'file:/work/docs/sub/guide.md');
+  assert.deepEqual(listPanes(renamedFile.tree)[1].tabs.map(tab => [tab.id, tab.title]), [
+    ['file:/work/docs/README.md', 'README.md · docs'],
+    ['file:/work/docs/sub/guide.md', 'guide.md'],
+    ['file:/work/docs-extra/note.md', 'note.md'],
+    ['file:/other/README.md', 'README.md · other'],
+  ]);
+
+  const renamedDir = reducePanes(renamedFile, { type: 'rename-file', from: '/work/docs', to: '/work/guides' });
+  assert.equal(listPanes(renamedDir.tree)[1].active, 'file:/work/guides/sub/guide.md');
+  assert.deepEqual(listPanes(renamedDir.tree)[1].tabs.map(tab => [tab.id, tab.title]), [
+    ['file:/work/guides/README.md', 'README.md · guides'],
+    ['file:/work/guides/sub/guide.md', 'guide.md'],
+    ['file:/work/docs-extra/note.md', 'note.md'],
+    ['file:/other/README.md', 'README.md · other'],
+  ]);
+
+  const closedOne = reducePanes(renamedDir, { type: 'close-files', prefix: '/work/docs-extra/note.md' });
+  assert.deepEqual(listPanes(closedOne.tree)[1].tabs.map(tab => tab.id),
+    ['file:/work/guides/README.md', 'file:/work/guides/sub/guide.md', 'file:/other/README.md']);
+
+  const closedDir = reducePanes(closedOne, { type: 'close-files', prefix: '/work/guides' });
+  assert.deepEqual(listPanes(closedDir.tree)[1].tabs.map(tab => [tab.id, tab.title]),
+    [['file:/other/README.md', 'README.md']]);
+  assert.equal(listPanes(closedDir.tree)[1].active, 'file:/other/README.md');
+  assert.equal(reducePanes(closedDir, { type: 'close-files', prefix: '/work/none' }), closedDir);
+  assert.equal(reducePanes(closedDir, { type: 'rename-file', from: '/work/none', to: '/work/other' }), closedDir);
+});
+
+test('renaming onto an already open file closes the old tab of that name and keeps the renamed one in place', () => {
+  let same = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  same = reducePanes(same, { type: 'open', row: fileTab('/work/target.md')! });
+  same = reducePanes(same, { type: 'open', row: fileTab('/work/old.md')! });
+  const sameMerged = reducePanes(same, { type: 'rename-file', from: '/work/old.md', to: '/work/target.md' });
+  assert.deepEqual(listPanes(sameMerged.tree)[0].tabs.map(tab => tab.id), ['a', 'file:/work/target.md']);
+  assert.equal(listPanes(sameMerged.tree)[0].active, 'file:/work/target.md');
+
+  let cross = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  cross = reducePanes(cross, { type: 'open', row: fileTab('/work/old.md')! });
+  cross = reducePanes(cross, { type: 'split', pane: 0, axis: 'columns' });
+  cross = reducePanes(cross, { type: 'open', row: fileTab('/work/target.md')!, pane: 1 });
+  cross = reducePanes(cross, { type: 'open', row: row('b'), pane: 1 });
+  cross = reducePanes(cross, { type: 'collapse', pane: 1 });
+  cross = reducePanes(cross, { type: 'select', pane: 0 });
+  const crossMerged = reducePanes(cross, { type: 'rename-file', from: '/work/old.md', to: '/work/target.md' });
+  const [left, right] = listPanes(crossMerged.tree);
+  assert.deepEqual(left.tabs.map(tab => tab.id), ['a', 'file:/work/target.md']);
+  assert.equal(left.active, 'file:/work/target.md');
+  assert.deepEqual(right.tabs.map(tab => tab.id), ['b']);
+  assert.equal(right.active, 'b');
+  assert.equal(right.collapsed, true);
+  assert.equal(crossMerged.selected, 0);
+
+  let dirCross = reducePanes(initialPaneLayout, { type: 'open', row: fileTab('/work/docs/a.md')! });
+  dirCross = reducePanes(dirCross, { type: 'split', pane: 0, axis: 'columns' });
+  dirCross = reducePanes(dirCross, { type: 'open', row: fileTab('/work/guides/a.md')!, pane: 1 });
+  dirCross = reducePanes(dirCross, { type: 'open', row: row('b'), pane: 1 });
+  const dirMerged = reducePanes(dirCross, { type: 'rename-file', from: '/work/docs', to: '/work/guides' });
+  assert.deepEqual(listPanes(dirMerged.tree).map(pane => [pane.tabs.map(tab => tab.id), pane.active]), [
+    [['file:/work/guides/a.md'], 'file:/work/guides/a.md'],
+    [['b'], 'b'],
+  ]);
+
+  let both = reducePanes(initialPaneLayout, { type: 'open', row: fileTab('/new/b.md')! });
+  both = reducePanes(both, { type: 'open', row: fileTab('/old/a.md')! });
+  both = reducePanes(both, { type: 'split', pane: 0, axis: 'columns' });
+  both = reducePanes(both, { type: 'open', row: fileTab('/old/b.md')!, pane: 1 });
+  both = reducePanes(both, { type: 'select', pane: 0 });
+  const bothRenamed = reducePanes(both, { type: 'rename-file', from: '/old', to: '/new' });
+  assert.equal(bothRenamed.selected, 0);
+  assert.deepEqual(listPanes(bothRenamed.tree).map(pane => [pane.tabs.map(tab => tab.id), pane.active]), [
+    [['file:/new/a.md'], 'file:/new/a.md'],
+    [['file:/new/b.md'], 'file:/new/b.md'],
+  ]);
+});
+
+test('file tabs persist as file:<path> and restore with pane placement, active tab and disambiguated titles', () => {
+  let layout = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  layout = reducePanes(layout, { type: 'open', row: fileTab('/fixture/docs/README.md')! });
+  layout = reducePanes(layout, { type: 'split', pane: 0, axis: 'columns' });
+  layout = reducePanes(layout, { type: 'open', row: fileTab('/fixture/gmi-ws/README.md')!, pane: 1 });
+  const saved = JSON.parse(JSON.stringify(savePaneLayout(layout)));
+  assert.deepEqual(saved.tree.first.tabs, ['a', 'file:/fixture/docs/README.md']);
+  assert.equal(saved.tree.first.active, 'file:/fixture/docs/README.md');
+  assert.deepEqual(saved.tree.second.tabs, ['file:/fixture/gmi-ws/README.md']);
+  assert.equal(saved.tree.second.active, 'file:/fixture/gmi-ws/README.md');
+
+  const restored = restorePaneLayout(saved, rows('a'))!;
+  const panes = listPanes(restored.tree);
+  assert.deepEqual(panes.map(pane => pane.tabs), [
+    [row('a'), { kind: 'file', id: 'file:/fixture/docs/README.md', path: '/fixture/docs/README.md', title: 'README.md · docs' }],
+    [{ kind: 'file', id: 'file:/fixture/gmi-ws/README.md', path: '/fixture/gmi-ws/README.md', title: 'README.md · gmi-ws' }],
+  ]);
+  assert.deepEqual(panes.map(pane => pane.active), ['file:/fixture/docs/README.md', 'file:/fixture/gmi-ws/README.md']);
+});
+
+test('malformed file entries are skipped on restore while valid ones remain', () => {
+  const saved = {
+    tree: {
+      kind: 'pane', id: 0,
+      tabs: ['file:', 'file:/', 'file:relative/a.md', 'file:/work/docs/', 'file:/work/../etc/passwd',
+        'file:/work/./a.md', 'file:/work//a.md', 'file:/work/\0a', `file:/${'a'.repeat(4096)}`,
+        'file:/work/valid.md', 'file:/work/valid.md'],
+      active: 'file:relative/a.md',
+    },
+    selected: 0, nextId: 1,
+  };
+  const [pane] = listPanes(restorePaneLayout(saved, rows())!.tree);
+  assert.deepEqual(pane.tabs, [{ kind: 'file', id: 'file:/work/valid.md', path: '/work/valid.md', title: 'valid.md' }]);
+  assert.equal(pane.active, 'file:/work/valid.md');
 });
 
 test('a tab opened after another goes right beside it; one already open stays where it is', () => {

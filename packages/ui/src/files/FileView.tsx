@@ -6,12 +6,12 @@ import { codeLanguageForPath, highlightLimits, lineCount, useHighlightedCode, wi
 import type { CodeLanguage } from '../kit/code-highlight.ts';
 import { editBase, fileEdits, isDirty, useFileEdit } from './file-edit.ts';
 import { FileEditor } from './FileEditor.tsx';
-import { scrollIntoContainer } from './file-ide-layout.ts';
+import { scrollIntoContainer } from './file-folds.ts';
 import { fileKind, formatJson } from './file-types.ts';
 import { formatBytes } from '../kit/format.ts';
 import { ImageZoom } from '../kit/ImageZoom.tsx';
 import { PictureFailure, PictureView, useSvgPicture } from '../kit/MarkdownDiagram.tsx';
-import { useBackLayer } from '../kit/mobile-shell.ts';
+import { useBackLayer, usePhone } from '../kit/mobile-shell.ts';
 import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
 import { RailMenu } from '../kit/RailMenu.tsx';
 import { readSessionRoute, sessionRouteFailure } from '../kit/session-upload.ts';
@@ -162,6 +162,8 @@ export function FileView({ path, place, missing, revision, onSave, onInsert, dow
   target?: LineTarget;
   phone?: { back: () => void; active: boolean; linked?: boolean };
 }) {
+  const phoneViewport = usePhone();
+  const isPhone = Boolean(phone) || phoneViewport;
   const relative = place ? path.slice(place.path.length + 1) : '';
   const shown = place ? `${place.name}/${relative}` : path;
   const kind = fileKind(path);
@@ -202,7 +204,7 @@ export function FileView({ path, place, missing, revision, onSave, onInsert, dow
   const name = path.split('/').pop() ?? path;
   const insert = onInsert && (() => {
     onInsert();
-    if (phone) toast('已插入草稿。');
+    if (isPhone) toast('已插入草稿。');
     else setInserted(count => count + 1);
   });
 
@@ -237,13 +239,14 @@ export function FileView({ path, place, missing, revision, onSave, onInsert, dow
           onClick={() => setMode(value)}>{labels[index]}</button>)}
       </div>}
       {edit && !dirty && edit.outcome?.kind === 'saved' && <span className="file-view-saved">已保存</span>}
-      {edit && <button type="button" className="file-view-save" disabled={!dirty || edit.saving} aria-busy={edit.saving || undefined}
-        onClick={() => onSave(false)} title="保存（Ctrl+S / ⌘S）">{edit.saving ? '正在保存…' : '保存'}</button>}
+      {edit && !isPhone && <button type="button" className="file-view-save" disabled={!dirty || edit.saving}
+        aria-busy={edit.saving || undefined} onClick={() => onSave(false)}
+        title="保存（Ctrl+S / ⌘S）">{edit.saving ? '正在保存…' : '保存'}</button>}
       {place && <button type="button" className="file-view-download" disabled={downloading} aria-busy={downloading || undefined}
         onClick={onDownload}>下载</button>}
       {insert && <button type="button" className="file-view-insert" onClick={insert}>插入草稿</button>}
     </div>}
-    {phone && dirty && <div className="file-view-note file-phone-unsaved" role="status">
+    {isPhone && dirty && <div className="file-view-note file-phone-unsaved" role="status">
       <span>有在更宽的屏幕上未保存的修改。</span>
       <span className="file-view-conflict-actions">
         <button type="button" disabled={edit?.saving} onClick={() => onSave(false)}>{edit?.saving ? '正在保存…' : '保存修改'}</button>
@@ -271,10 +274,10 @@ export function FileView({ path, place, missing, revision, onSave, onInsert, dow
     <div className="file-view-body">
       {edit ? <>
         {loaded?.kind === 'error' && <p className="file-view-note" role="alert">{loaded.message}</p>}
-        {edit.text === '' && (phone || mode === 'preview' && switchable)
-          ? <p className="file-view-note">{phone ? '此文件为空。' : `此文件为空，切到「${labels[1]}」编辑。`}</p>
+        {edit.text === '' && (isPhone || mode === 'preview' && switchable)
+          ? <p className="file-view-note">{isPhone ? '此文件为空。' : `此文件为空，切到「${labels[1]}」编辑。`}</p>
           : <TextView path={path} text={edit.text} truncated={false} mode={mode} target={target}
-            onEdit={phone ? undefined : text => fileEdits.edit(path, text)}
+            onEdit={isPhone ? undefined : text => fileEdits.edit(path, text)}
             size={kind === 'svg' ? new TextEncoder().encode(edit.text).length : loaded?.kind === 'text' ? loaded.size : 0} />}
       </>
         : !loaded ? <p className="file-view-note" role="status">正在读取文件…</p>

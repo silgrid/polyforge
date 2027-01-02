@@ -23,17 +23,19 @@ async function openTabs(page: Page) {
   await routeFiles(page);
   await signIn(page);
   for (const name of ['Pi 历史', 'Claude 历史']) await rail(page).getByRole('button', { name }).click();
-  await page.locator('.pane-tabs').getByRole('tab', { name: 'Pi 历史', exact: true }).click();
-  await tool(page, '文件').click();
-  const files = page.getByRole('complementary', { name: '文件', exact: true });
+  await rail(page).locator('.shell-projects-heading').getByRole('button', { name: '文件', exact: true }).click();
+  const files = page.getByRole('dialog', { name: '文件', exact: true });
   await files.getByRole('button', { name: 'docs', exact: true }).click();
-  const tabs = files.getByRole('tablist', { name: '文件标签', exact: true }).getByRole('tab');
   for (const name of ['README.md', 'upgrade.md']) {
-    const tree = files.getByRole('tab', { name: '文件', exact: true });
-    if (await tree.count()) await tree.click();
     await files.getByRole('button', { name, exact: true }).click();
-    await expect(tabs.filter({ hasText: name })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.pane-tab[data-kind="file"]').getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
   }
+  await page.keyboard.press('Escape');
+  await rail(page).locator('.shell-rail-footer').getByRole('button', { name: '终端', exact: true }).click();
+  const shell = page.getByRole('complementary', { name: '终端', exact: true });
+  await expect(shell.getByRole('tab', { name: /^终端 1/ })).toBeVisible();
+  await shell.getByRole('button', { name: '新建终端', exact: true }).click();
+  await expect(shell.getByRole('tab', { name: /^终端 2/ })).toBeVisible();
 }
 
 const reset = async (page: Page, rightSidebarWidth: number) =>
@@ -41,16 +43,16 @@ const reset = async (page: Page, rightSidebarWidth: number) =>
 
 test.use({ viewport: { width: 1600, height: 900 } });
 
-test('session tabs and side panel tabs are the same 26px pills without a border, the selected one grey', async ({ page }) => {
+test('session tabs, file tabs and terminal side tabs are the same 26px pills without a border, the selected one grey', async ({ page }) => {
   await reset(page, 600);
   await openTabs(page);
   for (const theme of themes) {
     await chooseTheme(page, theme);
     const [grey, hover, surface, text] = await Promise.all(['--nav-active', '--hover', '--surface', '--text'].map(name => token(page, name)));
-    for (const kind of ['.pane-tab', '.shell-files-panel .side-tab']) {
+    for (const kind of ['.pane-tab', '.shell-terminal-slot .side-tab']) {
       const say = `${theme} ${kind}`;
-      const active = page.locator(`${kind}[data-active="true"]`);
-      const other = page.locator(`${kind}[data-active="false"]`);
+      const active = page.locator(`${kind}[data-active="true"]`).first();
+      const other = page.locator(`${kind}[data-active="false"]`).first();
       for (const tab of [active, other]) {
         expect((await box(tab)).height, say).toBe(26);
         expect(await css(tab, 'border-width'), say).toBe('0px');
@@ -58,7 +60,7 @@ test('session tabs and side panel tabs are the same 26px pills without a border,
         const close = await box(tab.getByRole('button', { name: /^关闭/ }));
         expect([close.width, close.height], say).toEqual([20, 20]);
       }
-      await page.mouse.move(700, 600);
+      await page.mouse.move(700, 300);
       await expect(active, say).toHaveCSS('background-color', grey);
       await expect(active.getByRole('tab'), say).toHaveCSS('color', text);
       await expect(other, say).not.toHaveCSS('background-color', hover);
@@ -66,18 +68,18 @@ test('session tabs and side panel tabs are the same 26px pills without a border,
       await expect(other, say).toHaveCSS('background-color', hover);
       await expect(other.getByRole('tab'), say).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     }
-    for (const bar of ['.pane-tabbar', '.shell-files-panel .side-tabs-head', '.file-ide-tree-head']) {
+    for (const bar of ['.pane-tabbar', '.shell-terminal-slot .side-tabs-head']) {
       expect((await box(page.locator(bar))).height, `${theme} ${bar}`).toBe(32);
       await expect(page.locator(bar), `${theme} ${bar}`).toHaveCSS('background-color', surface);
     }
-    const chosen = tool(page, '文件');
+    const chosen = tool(page, '运行中的工作流');
     await expect(chosen, theme).toHaveCSS('background-color', grey);
     await expect(chosen, theme).toHaveCSS('color', text);
     await expect(chosen, theme).toHaveCSS('border-width', '0px');
   }
 });
 
-test('a tab is pressed anywhere in the bar\'s height, and one behind the pinned tab scrolls clear of it', async ({ page }) => {
+test('a tab is pressed anywhere in the bar\'s height, and a scrolled terminal tab scrolls into view on click', async ({ page }) => {
   await reset(page, 389);
   await openTabs(page);
   const bar = await box(page.locator('.pane-tabbar'));
@@ -87,13 +89,13 @@ test('a tab is pressed anywhere in the bar\'s height, and one behind the pinned 
   await expect(other).toHaveAttribute('aria-selected', 'true');
   await page.locator('.pane-tabs').getByRole('tab', { name: 'Pi 历史', exact: true }).click();
 
-  const strip = page.locator('.shell-files-panel .side-tabs');
-  await strip.evaluate(node => { node.style.flex = 'none'; node.style.width = '200px'; node.scrollLeft = node.scrollWidth; });
-  const readme = strip.locator('.side-tab', { hasText: 'README.md' });
-  await readme.getByRole('tab').evaluate(node => { (node as HTMLElement).click(); });
-  await expect(readme).toHaveAttribute('data-active', 'true');
-  const pinned = await box(strip.locator('.side-tab[data-pinned="true"]'));
-  expect((await box(readme)).x).toBeGreaterThanOrEqual(pinned.x + pinned.width - .5);
+  const strip = page.locator('.shell-terminal-slot .side-tabs');
+  await strip.evaluate(node => { node.style.flex = 'none'; node.style.width = '120px'; node.scrollLeft = node.scrollWidth; });
+  const first = strip.locator('.side-tab').first();
+  await first.getByRole('tab').evaluate(node => { (node as HTMLElement).click(); });
+  await expect(first).toHaveAttribute('data-active', 'true');
+  const stripBox = await box(strip);
+  expect((await box(first)).x).toBeGreaterThanOrEqual(stripBox.x - 1);
 });
 
 test('the sidebar meets the page without a gap and is still dragged and keyed wider', async ({ page }) => {

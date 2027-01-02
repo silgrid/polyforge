@@ -219,7 +219,7 @@ const lists: Record<string, [open: (page: Page) => Promise<unknown>, rows: strin
   '任务': [page => openWorkItems(page, '任务'), '.work-list li > button'],
   '记忆': [page => openPage(page, '记忆'), '.memory-list li > button'],
   '工作流': [page => openPage(page, '工作流'), '.wf-item'],
-  '智能体': [page => openPage(page, '智能体'), '.agents-list section[aria-label="自定义"] > button'],
+  '智能体': [page => openPage(page, '智能体'), '.agents-list section[aria-label="自定义"] .pf-list-row'],
   '团队': [page => openTeam(page), '.team-messages-list[aria-label="单聊"] > .team-messages-row'],
 };
 const rowLook = (row: Locator) => row.evaluate(node => {

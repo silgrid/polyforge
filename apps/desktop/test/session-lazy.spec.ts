@@ -15,7 +15,8 @@ const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AA
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
 const box = (page: Page) => selected(page).getByRole('textbox', { name: '消息', exact: true });
-const tabs = (page: Page) => page.locator('.conversation-pane').getByRole('tab');
+const tabs = (page: Page) => page.locator('.conversation-pane .pane-tab:not([data-kind])').getByRole('tab');
+const fileTabs = (page: Page) => page.locator('.conversation-pane .pane-tab[data-kind="file"]').getByRole('tab');
 const send = (page: Page) => selected(page).getByRole('button', { name: '发送', exact: true }).click();
 const close = (page: Page, name = '新会话') => selected(page).getByRole('button', { name: `关闭 ${name}`, exact: true }).click();
 const asked = (page: Page) => page.getByRole('dialog', { name: '关闭此会话？', exact: true });
@@ -332,12 +333,14 @@ test('断网时排队的消息，关标签页先问；切到别的标签页，�
 });
 
 const edited = async (page: Page) => {
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).click();
-  const files = page.getByRole('complementary', { name: '文件', exact: true });
-  await files.getByRole('navigation', { name: '项目文件树' }).getByRole('button', { name: 'a.txt', exact: true }).click();
-  const editor = files.locator('.file-view').getByRole('textbox', { name: '编辑 a.txt', exact: true });
+  await rail(page).locator('.shell-projects-heading').getByRole('button', { name: '文件', exact: true }).click();
+  const popover = page.getByRole('dialog', { name: '文件', exact: true });
+  await popover.getByRole('navigation', { name: '项目文件树' }).getByRole('button', { name: 'a.txt', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const editor = selected(page).locator('.file-view').getByRole('textbox', { name: '编辑 a.txt', exact: true });
   await editor.fill('beta\n');
-  await expect(files.locator('.file-view').getByRole('img', { name: '未保存' })).toBeVisible();
+  await expect(fileTabs(page).getByRole('img', { name: '未保存' })).toBeVisible();
+  await tabs(page).first().click();
   return editor;
 };
 
@@ -348,12 +351,17 @@ test('「对话」的文件栏里有没保存的修改，关标签页先问；�
   const editor = await edited(page);
   await expectAsks(page);
   await answer(page, '取消');
+  await fileTabs(page).first().click();
   await expect(editor).toHaveValue('beta\n');
+  await tabs(page).first().click();
   expect(seen.deletes).toEqual([]);
   await expectAsks(page);
   await answer(page, '关闭会话');
   await expect.poll(() => seen.deletes).toEqual([id]);
-  await expect(page.getByRole('complementary', { name: '文件', exact: true }).getByRole('img', { name: '未保存' })).toHaveCount(0);
+  await expect(fileTabs(page).getByRole('img', { name: '未保存' })).toHaveCount(0);
+  await fileTabs(page).first().click();
+  await expect(selected(page).locator('.file-view').getByRole('img', { name: '未保存' })).toHaveCount(0);
+  await expect(editor).toHaveCount(0);
 });
 
 test('工作空间里的文件有没保存的修改，关掉空会话不问，修改还在', async ({ page, request }) => {
@@ -365,6 +373,8 @@ test('工作空间里的文件有没保存的修改，关掉空会话不问，�
   await expect(tabs(page)).toHaveCount(0);
   await expect(asked(page)).toHaveCount(0);
   await expect.poll(() => seen.deletes).toEqual([id]);
+  await expect(fileTabs(page).getByRole('img', { name: '未保存' })).toBeVisible();
+  await fileTabs(page).first().click();
   await expect(editor).toHaveValue('beta\n');
 });
 
@@ -378,13 +388,16 @@ test('两个空的「对话」在同一目录：关第一个不问，修改还�
   await tabs(page).first().click();
   await expect(selected(page)).toHaveAttribute('data-session', id);
   await selected(page).getByRole('button', { name: '关闭 新会话', exact: true }).first().click();
-  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
+  await expect(tabs(page)).toHaveCount(1);
   await expect(asked(page)).toHaveCount(0);
   await expect.poll(() => seen.deletes).toEqual([id]);
   await expect(editor).toHaveValue('beta\n');
+  await tabs(page).first().click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
   await expectAsks(page);
   await answer(page, '取消');
   expect(seen.deletes).toEqual([id]);
+  await fileTabs(page).first().click();
   await expect(editor).toHaveValue('beta\n');
 });
 
@@ -574,7 +587,9 @@ test('别处删掉空的「对话」，文件栏里有没保存的修改，标�
   const editor = await edited(page);
   await deletedElsewhere(page);
   await expect(tabs(page)).toHaveText(['新会话']);
+  await fileTabs(page).first().click();
   await expect(editor).toHaveValue('beta\n');
+  await tabs(page).first().click();
   await expectAsks(page);
   await answer(page, '取消');
   expect(seen.deletes).toEqual([]);

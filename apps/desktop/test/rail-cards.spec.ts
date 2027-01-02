@@ -94,7 +94,7 @@ test('folded, the strip shows 大盘, 工单, 记忆 as direct links followed by
   const strip = rail(page).locator('.shell-fold-strip');
   const stripButton = (name: string) => strip.getByRole('button', { name, exact: true });
   const flyout = (name: string) => rail(page).getByRole('group', { name, exact: true });
-  const expected = ['大盘', '工单入口', '记忆', '能力', '工作空间', '对话'];
+  const expected = ['大盘', '工单入口', '记忆', '能力', '工作空间', '文件', '对话'];
   await expect(strip.getByRole('button')).toHaveCount(expected.length);
   for (const [at, name] of expected.entries()) await expect(strip.getByRole('button').nth(at)).toHaveAccessibleName(name);
 

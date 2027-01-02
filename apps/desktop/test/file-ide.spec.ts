@@ -1,4 +1,4 @@
-// carries: apps/station/src/faces/files.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/ui/src/files/file-ide-layout.ts, packages/ui/src/kit/open-in-files.ts, apps/desktop/src/renderer/sidebar-width.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/files/src/files.ts
+// carries: apps/station/src/faces/files.ts, packages/ui/src/files/FileTree.tsx, packages/ui/src/files/FileTreePopover.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/ui/src/kit/open-in-files.ts, apps/desktop/src/renderer/useDesktopFiles.ts, apps/desktop/src/renderer/pages/DesktopFiles.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/files/src/files.ts
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -19,16 +19,19 @@ const host = fileHost({ async assets(info) {
   return assets;
 } });
 
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const fileButton = (page: Page) => rail(page).locator('.shell-projects-heading').getByRole('button', { name: '文件', exact: true });
+const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
+const paneFileTab = (page: Page, name: string) => selected(page).locator('.pane-tab[data-kind="file"]').getByRole('tab', { name, exact: true });
+const paneFileView = (page: Page) => selected(page).locator('.file-view');
+const popover = (page: Page) => page.getByRole('dialog', { name: '文件', exact: true });
+const popRow = (page: Page, name: string) => popover(page).getByRole('button', { name, exact: true });
 const explorer = (page: Page) => page.getByRole('complementary', { name: '文件', exact: true });
-const tree = (page: Page) => explorer(page).getByRole('navigation', { name: '项目文件树', exact: true });
 const row = (page: Page, name: string) => explorer(page).getByRole('button', { name, exact: true });
 const tabs = (page: Page) => explorer(page).getByRole('tablist', { name: '文件标签', exact: true });
-const tab = (page: Page, name: string) => tabs(page).getByRole('tab', { name, exact: true });
 const fileView = (page: Page) => explorer(page).locator('.file-view');
 const filesTool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true });
-const panelHandle = (page: Page) => page.getByRole('separator', { name: '调整右栏宽度', exact: true });
 const treeHandle = (page: Page) => explorer(page).getByRole('separator', { name: '调整文件树宽度', exact: true });
-const width = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!.width;
 const openInFiles = (page: Page, request: OpenInFilesRequest) => page.evaluate(value =>
   (window as unknown as { __openInFiles: (request: OpenInFilesRequest) => Promise<OpenInFilesResult> }).__openInFiles(value), request);
 
@@ -38,23 +41,19 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
-const savedPanelWidth = (page: Page, width: number) => host.reset(page, { clientState: { rightSidebarWidth: width } });
+async function openSession(page: Page) {
+  await signIn(page, host);
+  await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+}
 
 async function openPanel(page: Page, { phone = false } = {}) {
   await signIn(page, host);
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();
-  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
-  await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'seed-pi');
+  await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
   await filesTool(page).click();
   await expect(row(page, 'docs')).toBeVisible();
-}
-
-async function widestPanel(page: Page) {
-  const box = (await panelHandle(page).boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(0, box.y + box.height / 2, { steps: 4 });
-  await page.mouse.up();
 }
 
 const code = Array.from({ length: 120 }, (_, index) => `export const value${index + 1} = ${index + 1};`).join('\n');
@@ -70,221 +69,85 @@ test.beforeEach(async ({ page }) => {
   await host.reset(page);
 });
 
-test('the files panel opens in two columns at 1280 without a drag (owner 12-04)', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await openPanel(page);
-  expect(await width(page, '.shell-panel-slot')).toBe(560);
-  expect(await width(page, '.shell-center')).toBeGreaterThanOrEqual(340);
-  await expect(tree(page)).toBeVisible();
-  await expect(tab(page, '文件')).toHaveCount(0);
-  await row(page, 'README.md').click();
-  await expect(tree(page)).toBeVisible();
-  await expect(fileView(page)).toContainText('说明');
-  await shoot(page, `after-1280-default`);
-});
-
-test('at 1024 the default panel is one column, as a dragged narrow width is', async ({ page }) => {
-  await page.setViewportSize({ width: 1024, height: 800 });
-  await openPanel(page);
-  expect(await width(page, '.shell-panel-slot')).toBe(500);
-  await expect(tab(page, '文件')).toBeVisible();
-  await expect(treeHandle(page)).toHaveCount(0);
-  await shoot(page, 'after-1024-default');
-});
-
-test('a wide panel shows the tree beside the open file; a tree click opens its tab and marks its row', async ({ page }) => {
-  await openPanel(page);
-  await widestPanel(page);
-  expect(await width(page, '.shell-panel-slot')).toBe(864);
-  expect(await width(page, '.shell-center')).toBeGreaterThanOrEqual(340);
-  await expect(tree(page)).toBeVisible();
-  await expect(tab(page, '文件')).toHaveCount(0);
-  await expect(explorer(page).getByText('在左侧文件树中选择文件。', { exact: true })).toBeVisible();
-
-  await row(page, 'docs').click();
-  await row(page, 'guide.md').click();
-  await expect(tab(page, 'guide.md')).toHaveAttribute('aria-selected', 'true');
-  await expect(fileView(page).getByRole('heading', { name: '指南' })).toBeVisible();
-  await expect(tree(page)).toBeVisible();
-  const treeBox = (await tree(page).boundingBox())!;
-  const viewBox = (await fileView(page).boundingBox())!;
-  expect(treeBox.x + treeBox.width).toBeLessThanOrEqual(viewBox.x);
-  await expect(row(page, 'guide.md')).toHaveAttribute('aria-current', 'true');
-
-  await row(page, 'src').click();
-  await row(page, 'app').click();
-  await row(page, 'main.ts').click();
-  await expect(tab(page, 'main.ts')).toHaveAttribute('aria-selected', 'true');
-  await expect(row(page, 'main.ts')).toHaveAttribute('aria-current', 'true');
-  await expect(row(page, 'guide.md')).not.toHaveAttribute('aria-current', 'true');
-  await tab(page, 'guide.md').click();
-  await expect(row(page, 'guide.md')).toHaveAttribute('aria-current', 'true');
-  await shoot(page, 'after-1440-split');
-
-  await explorer(page).getByRole('button', { name: '关闭 guide.md', exact: true }).click();
-  await explorer(page).getByRole('button', { name: '关闭 main.ts', exact: true }).click();
-  await expect(tree(page)).toBeVisible();
-  await expect(explorer(page).getByText('在左侧文件树中选择文件。', { exact: true })).toBeVisible();
-});
-
-test('the divider drags the tree within its bounds; the tree hides and comes back; both outlive a reload', async ({ page }) => {
-  await openPanel(page);
-  await widestPanel(page);
-  const section = '.file-ide-tree';
-  expect(await width(page, section)).toBe(259);
-  const box = (await treeHandle(page).boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2, { steps: 4 });
-  await page.mouse.up();
-  expect(await width(page, section)).toBe(359);
-  await treeHandle(page).focus();
-  await page.keyboard.press('End');
-  expect(await width(page, section)).toBe(504);
-  await page.keyboard.press('Home');
-  expect(await width(page, section)).toBe(160);
-  await page.keyboard.press('ArrowRight');
-  expect(await width(page, section)).toBe(176);
-
-  await row(page, 'README.md').click();
-  await explorer(page).getByRole('button', { name: '隐藏文件树', exact: true }).click();
-  await expect(tree(page)).toHaveCount(0);
-  await expect(fileView(page)).toContainText('说明');
-  expect(await width(page, '.file-ide-main')).toBeGreaterThanOrEqual(860);
-  await shoot(page, 'after-1440-tree-hidden');
-  await expect.poll(async () => {
-    const { state } = await (await page.request.get(`${host.origin}/api/client-state`)).json();
-    return [state.fileTreeWidth, state.fileTreeHidden];
-  }).toEqual([176, true]);
-
-  await page.reload();
-  await expect(fileView(page)).toContainText('说明');
-  await expect(tree(page)).toHaveCount(0);
-  await explorer(page).getByRole('button', { name: '显示文件树', exact: true }).click();
-  await expect(tree(page)).toBeVisible();
-  expect(await width(page, section)).toBe(176);
-  await expect(row(page, 'README.md')).toHaveAttribute('aria-current', 'true');
-});
-
-test('a narrow panel keeps one column; the widest panel splits at 1280 and 2560 without squeezing the center', async ({ page }) => {
-  await savedPanelWidth(page, 389);
-  await openPanel(page);
-  expect(await width(page, '.shell-panel-slot')).toBe(389);
-  await row(page, 'README.md').click();
-  await expect(tab(page, 'README.md')).toHaveAttribute('aria-selected', 'true');
-  await expect(row(page, 'docs')).toBeHidden();
-  await expect(treeHandle(page)).toHaveCount(0);
-  await shoot(page, 'after-1440-narrow');
-  await tab(page, '文件').click();
-  await expect(row(page, 'README.md')).toHaveAttribute('aria-current', 'true');
-
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await widestPanel(page);
-  expect(await width(page, '.shell-panel-slot')).toBe(735);
-  expect(await width(page, '.shell-center')).toBeGreaterThanOrEqual(340);
-  await expect(tree(page)).toBeVisible();
-  await expect(fileView(page)).toContainText('说明');
-  await shoot(page, 'after-1280-max');
-
-  await page.setViewportSize({ width: 2560, height: 1200 });
-  await widestPanel(page);
-  expect(await width(page, '.shell-panel-slot')).toBe(1536);
-  await expect(tree(page)).toBeVisible();
-  await shoot(page, 'after-2560-max');
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect.poll(() => width(page, '.shell-panel-slot')).toBe(864);
-});
-
-test('the entry opens a file, unfolds the tree to it, shows its tab and marks the line', async ({ page }) => {
-  await openPanel(page);
-  await widestPanel(page);
-  await filesTool(page).click();
-  await expect(explorer(page)).toBeHidden();
+test('the entry opens a file in the session pane at its line, reveals it on next tree open, and opens the floating tree on a directory', async ({ page }) => {
+  await openSession(page);
 
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: '/fixture/work/src/app/main.ts', line: 60 }))
     .toEqual({ ok: true, kind: 'file', path: 'src/app/main.ts' });
-  await expect(explorer(page)).toBeVisible();
-  await expect(filesTool(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(tab(page, 'main.ts')).toHaveAttribute('aria-selected', 'true');
-  await expect(row(page, 'src')).toHaveAttribute('aria-expanded', 'true');
-  await expect(row(page, 'app')).toHaveAttribute('aria-expanded', 'true');
-  await expect(row(page, 'main.ts')).toHaveAttribute('aria-current', 'true');
-  await expect(row(page, 'main.ts')).toBeInViewport();
-  const mark = fileView(page).locator('.file-code-line-mark');
-  await expect(mark).toBeInViewport();
-  await expect(fileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('60');
+  await expect(paneFileTab(page, 'main.ts')).toHaveAttribute('aria-selected', 'true');
+  await expect(paneFileView(page).locator('.file-code-line-mark')).toBeInViewport();
+  await expect(paneFileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('60');
   await shoot(page, 'after-1440-open-in-files-line');
 
-  expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'docs/guide.md', line: 5 })).toEqual({ ok: true, kind: 'file', path: 'docs/guide.md' });
-  await expect(tab(page, 'guide.md')).toHaveAttribute('aria-selected', 'true');
-  await expect(fileView(page).getByRole('button', { name: '源码', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(fileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('5');
-  expect(await openInFiles(page, { sessionId: 'seed-pi', path: './notes.txt', line: 70 })).toEqual({ ok: true, kind: 'file', path: 'notes.txt' });
-  await expect(fileView(page).getByRole('textbox', { name: '编辑 notes.txt', exact: true })).toBeVisible();
-  await expect(fileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('70');
-  await expect(fileView(page).locator('.file-code-line-mark')).toBeInViewport();
-  expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'mixed.log', line: 70 })).toEqual({ ok: true, kind: 'file', path: 'mixed.log' });
-  await expect(fileView(page).locator('mark.file-text-line')).toHaveText('第 70 行日志');
-  await expect(fileView(page).locator('mark.file-text-line')).toBeInViewport();
-  expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'src/app/util.ts', line: 9 })).toEqual({ ok: true, kind: 'file', path: 'src/app/util.ts' });
-  await expect(fileView(page).getByText('第 9 行超出文件范围（共 1 行）。', { exact: true })).toBeVisible();
-  await expect(fileView(page).locator('.file-code-line-mark')).toHaveCount(0);
+  await fileButton(page).click();
+  await expect(popover(page)).toBeVisible();
+  await expect(popRow(page, 'src')).toHaveAttribute('aria-expanded', 'true');
+  await expect(popRow(page, 'app')).toHaveAttribute('aria-expanded', 'true');
+  await expect(popRow(page, 'main.ts')).toHaveAttribute('aria-current', 'true');
+  await expect(popRow(page, 'main.ts')).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(popover(page)).toHaveCount(0);
 
-  await row(page, 'docs').click();
-  await expect(row(page, 'guide.md')).toHaveCount(0);
+  await selected(page).getByRole('tab', { name: 'Pi 历史', exact: true }).click();
+  expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'docs/guide.md', line: 5 })).toEqual({ ok: true, kind: 'file', path: 'docs/guide.md' });
+  await expect(paneFileTab(page, 'guide.md')).toHaveAttribute('aria-selected', 'true');
+  await expect(paneFileView(page).getByRole('button', { name: '源码', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(paneFileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('5');
+
+  await fileButton(page).click();
+  await expect(popRow(page, 'docs')).toHaveAttribute('aria-expanded', 'true');
+  await expect(popRow(page, 'guide.md')).toHaveAttribute('aria-current', 'true');
+  await popRow(page, 'docs').click();
+  await expect(popRow(page, 'guide.md')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await selected(page).getByRole('tab', { name: 'Pi 历史', exact: true }).click();
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'docs' })).toEqual({ ok: true, kind: 'directory', path: 'docs' });
-  await expect(row(page, 'docs')).toHaveAttribute('aria-expanded', 'true');
-  const before = await tabs(page).getByRole('tab').allTextContents();
+  await expect(popover(page)).toBeVisible();
+  await expect(popRow(page, 'docs')).toHaveAttribute('aria-expanded', 'true');
+  await expect(popRow(page, 'docs')).toBeInViewport();
+  await page.keyboard.press('Escape');
+
+  await selected(page).getByRole('tab', { name: 'Pi 历史', exact: true }).click();
+  expect(await openInFiles(page, { sessionId: 'seed-pi', path: './notes.txt', line: 70 })).toEqual({ ok: true, kind: 'file', path: 'notes.txt' });
+  await expect(paneFileView(page).getByRole('textbox', { name: '编辑 notes.txt', exact: true })).toBeVisible();
+  await expect(paneFileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('70');
+  await expect(paneFileView(page).locator('.file-code-line-mark')).toBeInViewport();
+
+  await selected(page).getByRole('tab', { name: 'Pi 历史', exact: true }).click();
+  expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'mixed.log', line: 70 })).toEqual({ ok: true, kind: 'file', path: 'mixed.log' });
+  await expect(paneFileView(page).locator('mark.file-text-line')).toHaveText('第 70 行日志');
+  await expect(paneFileView(page).locator('mark.file-text-line')).toBeInViewport();
+
+  await selected(page).getByRole('tab', { name: 'Pi 历史', exact: true }).click();
+  expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'src/app/util.ts', line: 9 })).toEqual({ ok: true, kind: 'file', path: 'src/app/util.ts' });
+  await expect(paneFileView(page).getByText('第 9 行超出文件范围（共 1 行）。', { exact: true })).toBeVisible();
+  await expect(paneFileView(page).locator('.file-code-line-mark')).toHaveCount(0);
+
+  await selected(page).getByRole('tab', { name: 'Pi 历史', exact: true }).click();
+  const before = await selected(page).locator('.pane-tab[data-kind="file"]').getByRole('tab').allTextContents();
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'src/none.ts', line: 3 }))
     .toEqual({ ok: false, reason: 'missing', message: '会话目录里找不到 src/none.ts。' });
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: '/etc/passwd' }))
     .toEqual({ ok: false, reason: 'outside', message: '/etc/passwd 不在会话目录内。' });
   expect(await openInFiles(page, { sessionId: 'seed-claude', path: 'a.ts' }))
     .toEqual({ ok: false, reason: 'no-session', message: '该会话没有在窗格中打开，无法在文件栏中显示 a.ts。' });
-  expect(await tabs(page).getByRole('tab').allTextContents()).toEqual(before);
-  await expect(tab(page, 'util.ts')).toHaveAttribute('aria-selected', 'true');
+  expect(await selected(page).locator('.pane-tab[data-kind="file"]').getByRole('tab').allTextContents()).toEqual(before);
 });
 
-test('in one column the entry shows the file tab; the tree is already unfolded to it', async ({ page }) => {
-  await savedPanelWidth(page, 389);
-  await openPanel(page);
-  expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'src/app/main.ts', line: 100 })).toEqual({ ok: true, kind: 'file', path: 'src/app/main.ts' });
-  await expect(tab(page, 'main.ts')).toHaveAttribute('aria-selected', 'true');
-  await expect(tab(page, 'main.ts')).toBeFocused();
-  await expect(fileView(page).locator('.file-code-line-mark')).toBeInViewport();
-  await shoot(page, 'after-1440-narrow-open-in-files');
-  await tab(page, '文件').click();
-  await expect(row(page, 'main.ts')).toHaveAttribute('aria-current', 'true');
-  await expect(row(page, 'main.ts')).toBeInViewport();
-});
+test('the entry opens the file tab in the pane that shows the session', async ({ page }) => {
+  await openSession(page);
+  await selected(page).locator('summary[aria-label="窗格布局"]').click();
+  await selected(page).getByRole('button', { name: '左右分屏', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', '');
+  await rail(page).getByRole('button', { name: 'Claude 历史' }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
 
-test('the entry selects the pane that shows the session: the files panel follows the selected pane', async ({ page }) => {
-  await savedPanelWidth(page, 389);
-  await openPanel(page);
-  const selected = page.locator('.conversation-pane[data-selected="true"]');
-  await selected.locator('summary[aria-label="窗格布局"]').click();
-  await selected.getByRole('button', { name: '左右分屏', exact: true }).click();
-  await expect(selected).toHaveAttribute('data-session', '');
-  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Claude 历史' }).click();
-  await expect(selected).toHaveAttribute('data-session', 'seed-claude');
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'README.md' })).toEqual({ ok: true, kind: 'file', path: 'README.md' });
-  await expect(selected).toHaveAttribute('data-session', 'seed-pi');
-  await expect(tab(page, 'README.md')).toHaveAttribute('aria-selected', 'true');
-  await expect(fileView(page)).toContainText('说明');
+  const leftPane = page.locator('.conversation-pane').nth(0);
+  await expect(leftPane).toHaveAttribute('data-selected', 'true');
+  await expect(leftPane.locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: 'README.md', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(leftPane.locator('.file-view')).toContainText('说明');
   await expect(page.locator('.conversation-pane[data-session="seed-claude"]')).toBeVisible();
-});
-
-test('a collapsed wide panel reopens beside the tree as it was', async ({ page }) => {
-  await openPanel(page);
-  await widestPanel(page);
-  await row(page, 'README.md').click();
-  await filesTool(page).click();
-  await expect(explorer(page)).toBeHidden();
-  await filesTool(page).click();
-  await expect(explorer(page).getByRole('button', { name: '关闭文件栏', exact: true })).toBeFocused();
-  await expect(tree(page)).toBeVisible();
-  await expect(row(page, 'README.md')).toHaveAttribute('aria-current', 'true');
-  await expect(fileView(page)).toContainText('说明');
 });
 
 test.describe('phone 390', () => {

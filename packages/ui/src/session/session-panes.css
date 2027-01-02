@@ -71,6 +71,14 @@
 .pane-drop:first-child { margin-inline: -6px 2px; }
 .pane-workspace[data-tab-drag] * { cursor: grabbing; }
 .pane-tab-select > .shell-session-status { margin-top: 0; }
+.pane-tab-select > :is(.shell-icon, .file-type-icon) { order: -1; flex: none; width: 13px; height: 13px; color: var(--muted); }
+.pane-tab-select .file-tab-dirty {
+  flex: none;
+  margin-inline-start: 0;
+  color: var(--blue);
+  font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1)));
+  line-height: 1;
+}
 .pane-tab-close .shell-icon { width: 12px; height: 12px; }
 .conversation-pane[data-selected='true'] .pane-tab-select[aria-selected='true'] { color: inherit; }
 .pane-tab-select:focus-visible, .pane-tabbar .shell-icon-button:focus-visible { outline-offset: -2px; }

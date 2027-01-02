@@ -17,6 +17,7 @@ type Entry = {
   shown: (page: Page) => Locator;
 };
 
+const railFileButton = (page: Page) => rail(page).locator('.shell-projects-heading').getByRole('button', { name: '文件', exact: true });
 const railEntry = (name: string) => async (page: Page) => { await rail(page).getByRole('button', { name, exact: true }).click(); };
 const entries: Entry[] = [
   { name: '设置', what: '设置', open: railEntry('设置'),
@@ -26,8 +27,8 @@ const entries: Entry[] = [
   { name: '工作流', what: '工作流', open: railEntry('工作流'), shown: page => page.getByRole('main', { name: '工作流', exact: true }) },
   { name: '智能体', what: '智能体', open: railEntry('智能体'), shown: page => page.getByRole('main', { name: '智能体', exact: true }) },
   { name: '大盘', what: '大盘', open: railEntry('大盘'), shown: page => page.getByRole('main', { name: '大盘', exact: true }) },
-  { name: '文件', what: '文件', open: page => tool(page, '文件').click(),
-    shown: page => page.getByRole('complementary', { name: '文件', exact: true }).getByRole('tablist', { name: '文件标签' }) },
+  { name: '文件', what: '文件', open: page => railFileButton(page).click(),
+    shown: page => page.getByRole('dialog', { name: '文件', exact: true }).getByRole('navigation', { name: '项目文件树' }) },
   { name: '终端', what: '终端', open: railEntry('终端'),
     shown: page => page.getByRole('complementary', { name: '终端', exact: true }).locator('.xterm') },
 ];
@@ -68,6 +69,7 @@ test('the first screen loads no view chunk and one stylesheet; each view fetches
       expect(fetched.filter(assetScript).length, `${entry.name}: the chunks fetched on opening`).toBeGreaterThan(0);
       expect(fetched.filter(assetSheet)).toEqual([]);
       if (entry.name === '设置') await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
+      if (entry.name === '文件') await page.keyboard.press('Escape');
     });
   }
   const before = loaded.size;
@@ -111,6 +113,10 @@ test('a chunk the host no longer has (404) shows 「无法加载…」 with 「�
         await page.getByRole('dialog', { name: '设置（无法加载）', exact: true }).getByRole('button', { name: '关闭设置' }).click();
         await expect(failure).toHaveCount(0);
       }
+      if (entry.name === '文件') {
+        await page.getByRole('dialog', { name: '文件（无法加载）', exact: true }).getByRole('button', { name: '关闭文件树' }).click();
+        await expect(failure).toHaveCount(0);
+      }
     });
   }
   await expect(page.locator('html')).not.toHaveAttribute('data-pf-fatal');
@@ -123,20 +129,20 @@ test('a chunk the host no longer has (404) shows 「无法加载…」 with 「�
   await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
 });
 
-test('the files panel takes the focus once its chunk is there, as it does when it opens at once', async ({ page }) => {
+test('the file tree popover takes the focus once its chunk is there, as it does when it opens at once', async ({ page }) => {
   test.setTimeout(60_000);
   const { first } = await signedIn(page);
   const { release } = await holdChunks(page, first);
-  await tool(page, '文件').click();
-  const loading = page.getByRole('complementary', { name: '文件（正在加载）', exact: true });
+  await railFileButton(page).click();
+  const loading = page.getByRole('dialog', { name: '文件（正在加载）', exact: true });
   await expect(loading.getByText('正在加载文件…', { exact: true })).toBeVisible();
-  const files = page.getByRole('complementary', { name: '文件', exact: true });
-  await expect(tool(page, '文件')).toBeFocused();
+  const files = page.getByRole('dialog', { name: '文件', exact: true });
+  await expect(railFileButton(page)).toBeFocused();
   release();
-  await expect(files.getByRole('tablist', { name: '文件标签' })).toBeVisible();
+  await expect(files.getByRole('navigation', { name: '项目文件树' })).toBeVisible();
   const focused = page.locator(':focus');
-  await expect(focused).toHaveAttribute('aria-label', '关闭文件栏');
-  expect(await focused.evaluate(element => Boolean(element.closest('.shell-files-panel')))).toBe(true);
+  await expect(focused).toHaveAttribute('aria-label', '关闭文件树');
+  expect(await focused.evaluate(element => Boolean(element.closest('.file-tree-pop')))).toBe(true);
 });
 
 test('the Mac app\'s 添加远程主机 loads on first use; a chunk the host no longer has shows its failure in a dialog that × closes', async ({ page }) => {

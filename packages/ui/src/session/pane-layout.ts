@@ -1,4 +1,5 @@
 import type { Session } from '@polyforge/contract';
+import { validPathLength } from '../kit/open-in-files.ts';
 import { baseName, basePort, previewTarget } from '../kit/preview-link.ts';
 import {
   collapsedPaneWidth, dividerSize, minPaneHeight, minSize, placePanes, resizeColumns, syncShownColumns,
@@ -11,9 +12,12 @@ export type { DividerPlacement, Placement };
 
 export type Axis = 'columns' | 'rows';
 export type WebTab = { kind: 'web'; id: string; base: string; path: string; title: string; loads: number };
-export type Tab = Session | WebTab;
+export type FileTab = { kind: 'file'; id: string; path: string; title: string };
+export type Tab = Session | WebTab | FileTab;
 export const isWebTab = (tab: Tab | undefined): tab is WebTab => (tab as WebTab | undefined)?.kind === 'web';
-export const isSessionTab = (tab: Tab | undefined): tab is Session => Boolean(tab) && !isWebTab(tab);
+export const isFileTab = (tab: Tab | undefined): tab is FileTab => (tab as FileTab | undefined)?.kind === 'file';
+export const isSessionTab = (tab: Tab | undefined): tab is Session => Boolean(tab) && !isWebTab(tab) && !isFileTab(tab);
+const withinPath = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 function validWebPath(base: string, path: string): boolean {
   const target = previewTarget(`${base}${path}`);
   return target?.base === base && target.path === path;
@@ -21,6 +25,50 @@ function validWebPath(base: string, path: string): boolean {
 export function webTab(address: string): WebTab | undefined {
   const target = previewTarget(address);
   return target && { kind: 'web', id: `web:${basePort(target.base) ?? target.base}`, ...target, title: baseName(target.base), loads: 0 };
+}
+function validFilePath(path: string): boolean {
+  if (!path.startsWith('/') || path.endsWith('/') || path.includes('\0') || !validPathLength(path)) return false;
+  const parts = path.slice(1).split('/');
+  return parts.length > 0 && parts.every(part => Boolean(part) && part !== '.' && part !== '..');
+}
+export function fileTab(path: string): FileTab | undefined {
+  if (!validFilePath(path)) return undefined;
+  return { kind: 'file', id: `file:${path}`, path, title: path.slice(path.lastIndexOf('/') + 1) };
+}
+function fileTabTitle(path: string, paths: readonly string[]): string {
+  const parts = path.split('/');
+  const name = parts.at(-1)!;
+  const twins = paths.filter(other => other !== path).map(other => other.split('/')).filter(other => other.at(-1) === name);
+  if (!twins.length) return name;
+  const folders = parts.slice(1, -1);
+  for (let depth = 1; depth <= folders.length; depth++) {
+    const suffix = folders.slice(-depth).join('/');
+    if (twins.every(twin => twin.slice(1, -1).slice(-depth).join('/') !== suffix)) {
+      return `${name} · ${suffix}`;
+    }
+  }
+  return `${name} · ${folders.length ? `/${folders.join('/')}` : '/'}`;
+}
+function syncFileTitles(tree: PaneNode): PaneNode {
+  const paths = listPanes(tree).flatMap(pane => pane.tabs.filter(isFileTab).map(tab => tab.path));
+  if (!paths.length) return tree;
+  function visit(node: PaneNode): PaneNode {
+    if (node.kind === 'split') {
+      const first = visit(node.first);
+      const second = visit(node.second);
+      return first === node.first && second === node.second ? node : { ...node, first, second };
+    }
+    let changed = false;
+    const tabs = node.tabs.map(tab => {
+      if (!isFileTab(tab)) return tab;
+      const title = fileTabTitle(tab.path, paths);
+      if (title === tab.title) return tab;
+      changed = true;
+      return { ...tab, title };
+    });
+    return changed ? { ...node, tabs } : node;
+  }
+  return visit(tree);
 }
 export type Pane = { kind: 'pane'; id: number; tabs: Tab[]; active?: string; collapsed?: boolean };
 export type Split = { kind: 'split'; id: number; axis: Axis; ratio: number; even: boolean; first: PaneNode; second: PaneNode };
@@ -35,6 +83,8 @@ export type PaneAction =
   | { type: 'expand'; pane: number }
   | { type: 'open'; row: Tab; pane?: number; fallbackToSelected?: boolean; after?: string }
   | { type: 'web-page'; id: string; path: string; title?: string; reload?: boolean }
+  | { type: 'rename-file'; from: string; to: string }
+  | { type: 'close-files'; prefix: string }
   | { type: 'replace'; id: string; row: Session; pane: number }
   | { type: 'close-tab'; pane: number; id: string }
   | { type: 'move'; id: string } & TabPlace
@@ -156,6 +206,66 @@ function updateWebTab(node: PaneNode, action: Extract<PaneAction, { type: 'web-p
   return { ...node, tabs: node.tabs.with(index, { ...tab, path, title: title ?? tab.title, loads: tab.loads + (reload ? 1 : 0) }) };
 }
 
+function renameFileTabs(node: PaneNode, from: string, to: string): PaneNode {
+  if (node.kind === 'split') {
+    const first = renameFileTabs(node.first, from, to);
+    const second = renameFileTabs(node.second, from, to);
+    return first === node.first && second === node.second ? node : { ...node, first, second };
+  }
+  let changed = false;
+  let active = node.active;
+  const tabs = node.tabs.map(tab => {
+    if (!isFileTab(tab) || !withinPath(tab.path, from)) return tab;
+    const next = fileTab(`${to}${tab.path.slice(from.length)}`);
+    if (!next) return tab;
+    changed = true;
+    if (active === tab.id) active = next.id;
+    return next;
+  });
+  return changed ? { ...node, tabs, active } : node;
+}
+
+function closeFileTabs(node: PaneNode, closes: (path: string) => boolean): PaneNode {
+  if (node.kind === 'split') {
+    const first = closeFileTabs(node.first, closes);
+    const second = closeFileTabs(node.second, closes);
+    return first === node.first && second === node.second ? node : { ...node, first, second };
+  }
+  const removed = (tab: Tab) => isFileTab(tab) && closes(tab.path);
+  if (!node.tabs.some(removed)) return node;
+  const tabs = node.tabs.filter(tab => !removed(tab));
+  let active = node.active;
+  if (active && !tabs.some(tab => tab.id === active)) {
+    const at = node.tabs.findIndex(tab => tab.id === active);
+    const next = node.tabs.slice(at + 1).find(tab => !removed(tab)) ?? node.tabs.slice(0, at).findLast(tab => !removed(tab));
+    active = next?.id;
+  }
+  return { ...node, tabs, active };
+}
+
+function renameFiles(tree: PaneNode, from: string, to: string): PaneNode {
+  const open = listPanes(tree).flatMap(pane => pane.tabs.filter(isFileTab).map(tab => tab.path));
+  const taken = new Set(open.filter(path => withinPath(path, from)).map(path => `${to}${path.slice(from.length)}`));
+  const cleared = closeFileTabs(tree, path => taken.has(path) && !withinPath(path, from));
+  return renameFileTabs(cleared, from, to);
+}
+
+function replaceSessionTab(layout: PaneLayout, action: Extract<PaneAction, { type: 'replace' }>): PaneLayout {
+  const { tree, selected, reveal } = layout;
+  const owner = listPanes(tree).find(item => item.tabs.some(row => row.id === action.id));
+  if (!owner) return reducePanes(layout, { type: 'open', row: action.row, pane: action.pane, fallbackToSelected: true });
+  const shown = owner.active === action.id;
+  const there = listPanes(tree).find(item => item.tabs.some(row => row.id === action.row.id));
+  if (there) {
+    const closed = reducePanes(layout, { type: 'close-tab', pane: owner.id, id: action.id });
+    const next = shown && (owner === there || owner.id === selected) ? reducePanes(closed, { type: 'open', row: action.row }) : closed;
+    return owner.id === selected ? next : { ...next, selected };
+  }
+  const tabs = owner.tabs.map(row => row.id === action.id ? action.row : row);
+  const updated = updateNode(tree, owner.id, () => ({ ...owner, tabs, active: shown ? action.row.id : owner.active }));
+  return { ...layout, tree: updated, reveal: reveal + Number(shown) };
+}
+
 function collapsePane(layout: PaneLayout, panes: Pane[], pane: Pane, width?: number, minPaneWidth?: number): PaneLayout {
   if (pane.collapsed || panes.length <= 1 || !collapsiblePanes(layout.tree).has(pane.id)) return layout;
   if (panes.filter(item => !item.collapsed).length <= 1) return layout;
@@ -181,13 +291,13 @@ function mergePane(layout: PaneLayout, panes: Pane[], pane: Pane): PaneLayout {
     tabs: [...neighbor.tabs, ...pane.tabs],
     active: neighbor.active ?? pane.active,
   }));
-  return { ...layout, selected: neighbor.id, reveal: layout.reveal + 1, tree: dropPane(merged, pane.id)! };
+  return { ...layout, selected: neighbor.id, reveal: layout.reveal + 1, tree: syncFileTitles(dropPane(merged, pane.id)!) };
 }
 
 export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout {
   const { tree, selected, nextId, reveal } = layout;
   if (action.type === 'reset') return initialPaneLayout;
-  if (action.type === 'restore') return { ...action.layout, reveal: reveal + 1 };
+  if (action.type === 'restore') return { ...action.layout, tree: syncFileTitles(action.layout.tree), reveal: reveal + 1 };
   if (action.type === 'refresh') {
     return listPanes(tree).some(pane => pane.tabs.length) ? { ...layout, tree: refreshTabs(tree, action.rows) } : layout;
   }
@@ -195,20 +305,16 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
     const updated = updateWebTab(tree, action);
     return updated === tree ? layout : { ...layout, tree: updated };
   }
-  if (action.type === 'replace') {
-    const owner = listPanes(tree).find(item => item.tabs.some(row => row.id === action.id));
-    if (!owner) return reducePanes(layout, { type: 'open', row: action.row, pane: action.pane, fallbackToSelected: true });
-    const shown = owner.active === action.id;
-    const there = listPanes(tree).find(item => item.tabs.some(row => row.id === action.row.id));
-    if (there) {
-      const closed = reducePanes(layout, { type: 'close-tab', pane: owner.id, id: action.id });
-      const next = shown && (owner === there || owner.id === selected) ? reducePanes(closed, { type: 'open', row: action.row }) : closed;
-      return owner.id === selected ? next : { ...next, selected };
-    }
-    const tabs = owner.tabs.map(row => row.id === action.id ? action.row : row);
-    const updated = updateNode(tree, owner.id, () => ({ ...owner, tabs, active: shown ? action.row.id : owner.active }));
-    return { ...layout, tree: updated, reveal: reveal + Number(shown) };
+  if (action.type === 'rename-file') {
+    if (action.from === action.to || !validFilePath(action.from) || !validFilePath(action.to)) return layout;
+    const renamed = renameFiles(tree, action.from, action.to);
+    return renamed === tree ? layout : { ...layout, tree: syncFileTitles(renamed) };
   }
+  if (action.type === 'close-files') {
+    const closed = closeFileTabs(tree, path => withinPath(path, action.prefix));
+    return closed === tree ? layout : { ...layout, tree: syncFileTitles(closed) };
+  }
+  if (action.type === 'replace') return replaceSessionTab(layout, action);
   if (action.type === 'resize') {
     if (action.width !== undefined && action.minPaneWidth !== undefined) {
       const updated = resizeColumns(tree, action.split, action.ratio, action.width, action.minPaneWidth);
@@ -236,17 +342,18 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
       const after = action.after === undefined ? -1 : owner.tabs.findIndex(row => row.id === action.after);
       const tabs = existing ? owner.tabs : after < 0 ? [...owner.tabs, action.row] : owner.tabs.toSpliced(after + 1, 0, action.row);
       const updated = updateNode(tree, owner.id, () => ({ ...uncollapsePane(owner), tabs, active: action.row.id }));
-      return { ...layout, tree: updated, selected: owner.id, reveal: reveal + 1 };
+      return { ...layout, tree: syncFileTitles(updated), selected: owner.id, reveal: reveal + 1 };
     }
     case 'close-tab': {
       const index = pane.tabs.findIndex(row => row.id === action.id);
       if (index < 0) return layout;
       const active = pane.active === action.id ? (pane.tabs[index + 1] ?? pane.tabs[index - 1])?.id : pane.active;
       const tabs = pane.tabs.filter(row => row.id !== action.id);
+      const updated = updateNode(tree, pane.id, () => ({ ...pane, tabs, active }));
       return {
         ...layout,
         selected: pane.collapsed ? selected : pane.id,
-        tree: updateNode(tree, pane.id, () => ({ ...pane, tabs, active })),
+        tree: syncFileTitles(updated),
       };
     }
     case 'move': {
@@ -255,13 +362,14 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
       const at = from.tabs.findIndex(row => row.id === action.id);
       const index = from === pane && at < action.index ? action.index - 1 : action.index;
       const closed = reducePanes(layout, { type: 'close-tab', pane: from.id, id: action.id });
+      const updated = updateNode(closed.tree, pane.id, node => node.kind === 'pane'
+        ? { ...uncollapsePane(node), tabs: node.tabs.toSpliced(index, 0, from.tabs[at]), active: action.id }
+        : node);
       return {
         ...closed,
         selected: pane.id,
         reveal: reveal + 1,
-        tree: updateNode(closed.tree, pane.id, node => node.kind === 'pane'
-          ? { ...uncollapsePane(node), tabs: node.tabs.toSpliced(index, 0, from.tabs[at]), active: action.id }
-          : node),
+        tree: syncFileTitles(updated),
       };
     }
     case 'split': {
@@ -307,6 +415,10 @@ function savedWebTab(id: string): WebTab | undefined {
   return tab && `${tab.base}${tab.path}` === address ? tab : undefined;
 }
 
+function savedFileTab(id: string): FileTab | undefined {
+  return id.startsWith('file:') ? fileTab(id.slice('file:'.length)) : undefined;
+}
+
 const validId = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
 export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): PaneLayout | undefined {
@@ -324,7 +436,7 @@ export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): P
       if (++panes > maxPanes || !Array.isArray(node.tabs)) return undefined;
       const tabs: Tab[] = [];
       for (const id of node.tabs) {
-        const row = typeof id === 'string' ? savedWebTab(id) ?? rows.get(id) : undefined;
+        const row = typeof id === 'string' ? savedWebTab(id) ?? savedFileTab(id) ?? rows.get(id) : undefined;
         if (!row || placed.has(row.id)) continue;
         placed.add(row.id);
         tabs.push(row);
@@ -347,7 +459,7 @@ export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): P
   }
   const root = restore(tree, 0);
   if (!root) return undefined;
-  const normalized = normalizeCollapsed(root);
+  const normalized = syncFileTitles(normalizeCollapsed(root));
   const open = listPanes(normalized).filter(pane => !pane.collapsed);
   return {
     tree: normalized,
