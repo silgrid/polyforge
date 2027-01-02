@@ -734,11 +734,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setDialog(undefined);
     showPage('agents');
   }
-  const automations = useDesktopAutomations({
-    connectionKey: connection?.key, refreshRevision: jobsRevision,
-    seenFailed: clientState.automationFailedSeen, onRecover: () => void clientStore.reload(),
-    show: () => showPage('automations'), closePanel: () => { if (viewport <= 1000) setPanel('closed', 'automations'); },
-  });
+  function openAutomations(closePanel: boolean) {
+    showPage('automations');
+    if (closePanel && viewport <= 1000) setPanel('closed', 'automations');
+  }
+  const automations = useDesktopAutomations(connection?.key, jobsRevision, clientState, clientStore, openAutomations);
 
   const [dashboardAgent, setDashboardAgent] = useState<string>();
   function showDashboard(agent?: string) {

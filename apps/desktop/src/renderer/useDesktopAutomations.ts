@@ -1,20 +1,20 @@
 import { useCallback, useState } from 'react';
 import { automationAskFor, useAutomationStatus } from '@polyforge/ui/automation/status';
 import type { AutomationAsk } from '@polyforge/ui/automation/status';
+import type { ClientState, ClientStateStore } from '@polyforge/ui/kit/state';
 
-export function useDesktopAutomations(options: {
-  connectionKey: string | undefined;
-  refreshRevision: number;
-  seenFailed: Readonly<Record<string, number>> | undefined;
-  onRecover: () => void;
-  show: () => void;
-  closePanel: () => void;
-}) {
+export function useDesktopAutomations(
+  connectionKey: string | undefined,
+  refreshRevision: number,
+  clientState: Pick<ClientState, 'automationFailedSeen'>,
+  clientStore: Pick<ClientStateStore, 'reload'>,
+  onOpen: (closePanel: boolean) => void,
+) {
   const status = useAutomationStatus(
-    options.connectionKey,
-    options.refreshRevision,
-    options.seenFailed,
-    options.onRecover,
+    connectionKey,
+    refreshRevision,
+    clientState.automationFailedSeen,
+    () => void clientStore.reload(),
   );
   const [asked, setAsked] = useState<AutomationAsk>();
   const clearAsked = useCallback(() => setAsked(undefined), []);
@@ -22,8 +22,7 @@ export function useDesktopAutomations(options: {
   function open(id?: string) {
     const next = automationAskFor(id !== undefined ? { id } : { failedIds: status.failedIds });
     if (next) setAsked(next);
-    options.show();
-    if (id !== undefined) options.closePanel();
+    onOpen(id !== undefined);
   }
 
   return { status, asked, clearAsked, open };

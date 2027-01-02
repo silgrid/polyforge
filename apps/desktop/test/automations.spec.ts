@@ -1218,6 +1218,14 @@ test('merges seen failures across two open windows without disconnecting', async
 
 test('unfolds installed group again on a second direct jump and when the target loads later', async ({ page }) => {
   const firstAt = Date.now() - 30_000;
+  const reopenNotice: SystemNotice = {
+    id: 'automation-failed:reopen-inst:1735689600000',
+    at: ago(0.2),
+    read: false,
+    title: '自动化「二次直达任务」运行失败',
+    reason: '自动化任务「二次直达任务」连续失败 3 次',
+    place: { automation: 'reopen-inst' },
+  };
   const installed = sampleRow('reopen-inst', '二次直达任务', {
     origin: {
       hub: 'team',
@@ -1230,6 +1238,7 @@ test('unfolds installed group again on a second direct jump and when the target 
     },
   }, [{ id: 'run-re-1', startedAt: firstAt, endedAt: firstAt + 500, durationMs: 500, status: 'failed', reason: '退出码 1' }]);
 
+  await routeNotices(page, [reopenNotice]);
   expect((await page.request.post('/__fixture/reset', {
     data: {
       automations: { rows: [installed] },
@@ -1249,12 +1258,8 @@ test('unfolds installed group again on a second direct jump and when the target 
   await foldButton.click();
   await expect(foldButton).toHaveAttribute('aria-expanded', 'false');
 
-  const secondAt = Date.now();
-  expect((await page.request.post('/__fixture/automation-run', {
-    data: { id: 'reopen-inst', runId: 'run-re-2', create: true, status: 'failed', startedAt: secondAt, reason: '退出码 2' },
-  })).ok()).toBe(true);
-  await expect(autoButton).toHaveAccessibleName('自动化，1 个失败');
-  await autoButton.click();
+  await bell(page).click();
+  await noticeRow(page, '自动化「二次直达任务」运行失败').click();
   await expect(foldButton).toHaveAttribute('aria-expanded', 'true');
 
   const lateNotice: SystemNotice = {
@@ -1446,7 +1451,10 @@ test('shows running count across rail states, clears on disable, ignores trials 
   page.on('request', request => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/automations') idleReads += 1;
   });
-  await page.clock.runFor(30_000);
+  for (let step = 0; step < 6; step += 1) {
+    await page.clock.runFor(5_000);
+    expect((await page.request.post('/__fixture/heartbeat')).ok()).toBe(true);
+  }
   expect(idleReads).toBe(0);
 
   expect((await page.request.post('/api/automations', { data: { action: 'trial', id: 'trial-fail-auto' } })).ok()).toBe(true);
