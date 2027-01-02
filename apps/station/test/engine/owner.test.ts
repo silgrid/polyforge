@@ -59,7 +59,12 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
     if (uri.endsWith('/session-verify')) return json({ matches: !lost, status: paused ? 'paused' : 'running', clean_pause: clean,
       current_fingerprint: '0123456789abcdef' });
     if (uri.endsWith('/session-attach')) {
+      if (lost) return json({ code: 'CORE-403', detail: 'session does not match the current holder', extra: { reason: 'STALE_SESSION' } }, 403);
+      if (!paused || clean) {
+        return json({ code: 'CORE-409', detail: 'attach requires a paused, non-clean-paused work item', extra: { reason: 'NOT_ATTACHABLE' } }, 409);
+      }
       paused = false;
+      item.status = 'running';
       return json({ claim: {}, work_item: item });
     }
     if (uri.endsWith('/comments')) { comment.resolve(req.body); return json({}); }

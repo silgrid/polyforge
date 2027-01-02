@@ -26,6 +26,7 @@ class FakeHub {
   dead: string[] = [];
   deps: { blocking: string; blocked: string; kind: string }[] = [];
   held = '';
+  cleanPause = false;
   notes: { id: string; kind: string; state: string }[] = [];
   fail = new Map<string, Error>();
 
@@ -51,6 +52,7 @@ class FakeHub {
   async patchWorkItem(id: string, body: any): Promise<Buffer | null> {
     this.calls.push({ op: 'patch', arg: { id, ...body } });
     if (typeof body.content === 'string') this.content = body.content;
+    if (typeof body.clean_pause === 'boolean') this.cleanPause = body.clean_pause;
     if (body.bundle_name !== undefined) {
       this.bundle = body.bundle_name;
       this.updatedAt = '2026-12-07T09:00:01Z';
@@ -72,24 +74,37 @@ class FakeHub {
     if (this.status !== 'ready') throw new AihubError('CORE-409', `not claimable (${this.status})`);
     this.status = 'running';
     this.held = req.session_id;
+    this.cleanPause = false;
     this.#maybeFail('claim');
     return { claim: {}, work_item: {} };
   }
   async sessionVerify(_wi: string, sid: string): Promise<any> {
     this.calls.push({ op: 'verify', arg: sid });
     this.#maybeFail('verify');
-    return { matches: this.held !== '' && this.held === sid };
+    return { matches: this.held !== '' && this.held === sid, status: this.status, clean_pause: this.cleanPause };
   }
   async sessionEnd(wi: string, req: any): Promise<void> {
     this.calls.push({ op: 'end:' + req.status, arg: { wi, ...req } });
-    if (this.held === '' || req.session_id !== this.held) throw new AihubError('CORE-409', 'session changed');
+    if (this.held === '' || req.session_id !== this.held) {
+      throw new AihubError('CORE-403', 'session does not match the current holder', new GoRawJSON('{"reason":"STALE_SESSION"}'));
+    }
     this.#maybeFail('end:' + req.status);
     this.status = req.status;
-    if (req.status === 'done') this.held = '';
+    if (req.status === 'paused') {
+      this.cleanPause = req.clean_pause === true;
+    } else if (req.status !== 'wrapping') {
+      this.cleanPause = false;
+      this.held = '';
+    }
   }
   async sessionAttach(wi: string, req: any): Promise<any> {
     this.calls.push({ op: 'attach', arg: { wi, ...req } });
-    if (this.status !== 'paused' || req.session_id !== this.held) throw new AihubError('CORE-409', 'not paused');
+    if (this.held === '' || req.session_id !== this.held) {
+      throw new AihubError('CORE-403', 'session does not match the current holder', new GoRawJSON('{"reason":"STALE_SESSION"}'));
+    }
+    if (this.status !== 'paused' || this.cleanPause) {
+      throw new AihubError('CORE-409', 'attach requires a paused, non-clean-paused work item', new GoRawJSON('{"reason":"NOT_ATTACHABLE"}'));
+    }
     this.status = 'running';
     return { claim: {}, work_item: {} };
   }
@@ -401,17 +416,70 @@ test('a crash between wrapping and done is finished by the next start', T, async
   assert.deepEqual(await onDisk(dir), []);
 });
 
-test('pause keeps the session (clean_pause); a paused claim does not wrap; resume attaches it again', T, async (t) => {
-  const { hub, make } = await setup(t);
+test('pause keeps the session (clean_pause); a paused claim does not wrap; resume clears clean_pause, attaches and wraps', T, async (t) => {
+  const { dir, hub, make } = await setup(t);
   const s = make();
   await s.claim('alpha#1');
   const p = await s.pause('wi_1');
   assert.equal(p.state, ClaimPaused);
+  assert.equal(hub.cleanPause, true);
   assert.equal(hub.calls.find((x) => x.op === 'end:paused')!.arg.clean_pause, true);
+  await assert.rejects(
+    hub.sessionAttach('wi_1', { work_item_id: 'wi_1', session_id: 'wrong', machine_id: 'mach_a' }),
+    (e: any) => e.code === 'CORE-403' && JSON.parse(e.extra.text).reason === 'STALE_SESSION',
+  );
+  await assert.rejects(
+    hub.sessionAttach('wi_1', { work_item_id: 'wi_1', session_id: p.session_id, machine_id: 'mach_a' }),
+    (e: any) => e.code === 'CORE-409' && JSON.parse(e.extra.text).reason === 'NOT_ATTACHABLE',
+  );
   await assert.rejects(s.wrap('wi_1'), /DAEMON-409.*resume it first/);
   assert.equal((await s.pause('wi_1')).state, ClaimPaused, 'a second pause is the same answer');
+  hub.calls = [];
   assert.equal((await s.resume('wi_1')).state, ClaimHeld);
   assert.equal(hub.status, 'running');
+  assert.equal(hub.cleanPause, false);
+  assert.deepEqual(hub.ops().slice(0, 3), ['verify', 'patch', 'attach']);
+  assert.deepEqual(hub.calls[1]!.arg, { id: 'wi_1', clean_pause: false });
+  await s.wrap('wi_1');
+  assert.equal(hub.status, 'done');
+  assert.equal(s.holds('wi_1'), false);
+  assert.deepEqual(await onDisk(dir), []);
+});
+
+test('resuming a paused claim taken over by another holder drops the stale claim without clearing clean_pause', T, async (t) => {
+  const { dir, hub, make } = await setup(t);
+  const s = make();
+  await s.claim('alpha#1');
+  await s.pause('wi_1');
+  hub.held = 'other';
+  hub.status = 'paused';
+  hub.cleanPause = true;
+  hub.calls = [];
+  await assert.rejects(s.resume('wi_1'), /DAEMON-409.*no longer holds this session claim/);
+  assert.equal(s.holds('wi_1'), false);
+  assert.deepEqual(await onDisk(dir), []);
+  assert.equal(hub.cleanPause, true);
+  assert.deepEqual(hub.ops(), ['verify']);
+});
+
+test('resuming a paused claim drops it on missing ticket and keeps it on transient verify failure', T, async (t) => {
+  const { dir, hub, make } = await setup(t);
+  const s = make();
+  await s.claim('alpha#1');
+  await s.pause('wi_1');
+  hub.calls = [];
+  hub.fail.set('verify', new AihubTransportError('connection reset'));
+  await assert.rejects(s.resume('wi_1'), /connection reset/);
+  assert.equal(s.holds('wi_1'), true);
+  assert.equal(hub.cleanPause, true);
+  assert.deepEqual(hub.ops(), ['verify']);
+  hub.calls = [];
+  hub.fail.set('verify', new AihubError('CORE-404', 'work item wi_1'));
+  await assert.rejects(s.resume('wi_1'), /DAEMON-409.*no longer holds this session claim/);
+  assert.equal(s.holds('wi_1'), false);
+  assert.deepEqual(await onDisk(dir), []);
+  assert.equal(hub.cleanPause, true);
+  assert.deepEqual(hub.ops(), ['verify']);
 });
 
 test('a claim the hub no longer holds (force-ended) is dropped and said so on the next move', T, async (t) => {

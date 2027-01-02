@@ -70,12 +70,18 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
         if (refuse.end) return json({ code: 'CORE-500', detail: 'refused' }, refuse.end);
         row.status = said.status;
         if (said.clean_pause) cleanly.add(row.id);
+        else cleanly.delete(row.id);
         ended.push({ wi: row.id, status: said.status });
         return json({});
       }
       if (uri.endsWith('/session-verify')) return json({ matches: true, status: row.status, clean_pause: cleanly.has(row.id) });
       if (said.clean_pause === false) cleanly.delete(row.id);
-      if (uri.endsWith('/session-attach')) row.status = 'running';
+      if (uri.endsWith('/session-attach')) {
+        if (row.status !== 'paused' || cleanly.has(row.id)) {
+          return json({ code: 'CORE-409', detail: 'attach requires a paused, non-clean-paused work item', extra: { reason: 'NOT_ATTACHABLE' } }, 409);
+        }
+        row.status = 'running';
+      }
       if (uri.endsWith('/attrs')) row.attrs = { ...row.attrs, [said.key]: said.value };
       if (uri.endsWith('/resume-parked')) row.status = said.to;
       if (uri.endsWith('/cancel')) {
