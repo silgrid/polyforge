@@ -360,3 +360,97 @@ test('each step state has one word and one icon, matching dashboard and session 
     ['已中断', '已中断', '已中断'],
   );
 });
+
+test('conditional branches stay pending when bypassed, activate when taken, and backFrom distinguishes rework vs non-rework returns', () => {
+  const dagSteps: LaneStep[] = [
+    { id: 'build', run: 'session', budget: '180m' },
+    { id: 'review', run: 'session', metric: 'review', back: ['build'], next: [{ to: 'sync', when: '全部审过' }] },
+    { id: 'sync', run: 'tool:sync' },
+    { id: 'verify', run: 'tool:script', back: ['build'], next: [{ to: 'publish', when: '全部通过' }, { to: 'diagnose', when: '没过' }] },
+    { id: 'diagnose', run: 'session', back: ['build'], next: [{ to: 'publish', when: '补跑通过' }] },
+    { id: 'publish', run: 'tool:publish', back: ['build'] },
+    { id: 'merge', run: 'tool:merge', back: ['sync'], next: [] },
+  ];
+  const passView = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', end('s1')],
+    ['10:02:00', start('s2', 'review')],
+    ['10:03:00', end('s2')],
+    ['10:04:00', { kind: 'tool.started', tool: 'sync', step: 'sync' }],
+    ['10:05:00', { kind: 'tool.done', tool: 'sync' }],
+    ['10:06:00', { kind: 'tool.started', tool: 'script', step: 'verify' }],
+    ['10:07:00', { kind: 'tool.done', tool: 'script' }],
+    ['10:08:00', { kind: 'tool.started', tool: 'publish', step: 'publish' }],
+  ], '10:09:00', { steps: dagSteps });
+  const diagBypass = passView.steps.find(step => step.id === 'diagnose')!;
+  assert.equal(diagBypass.state, 'pending');
+  assert.equal(diagBypass.skipped, false);
+  assert.equal(diagBypass.conditional, true);
+  assert.equal(diagBypass.branchWhen, '没过');
+
+  const failView = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', end('s1')],
+    ['10:02:00', { kind: 'tool.started', tool: 'script', step: 'verify' }],
+    ['10:03:00', { kind: 'tool.done', tool: 'script', result: { status: 'fail', exit: 1, text: '红灯', fields: {}, log: 'v.log', output: '' } }],
+    ['10:04:00', { kind: 'decision', action: 'next', target: 'diagnose', why: '查红灯' }],
+    ['10:05:00', start('s3', 'diagnose')],
+  ], '10:06:00', { steps: dagSteps });
+  const diagActive = failView.steps.find(step => step.id === 'diagnose')!;
+  assert.equal(diagActive.state, 'running');
+  assert.equal(diagActive.conditional, true);
+  assert.equal(diagActive.branchWhen, '没过');
+
+  const reworkView = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', end('s1')],
+    ['10:02:00', start('s2', 'review')],
+    ['10:03:00', end('s2')],
+    ['10:04:00', { kind: 'decision', action: 'rework', target: 'build', why: '修改阻断项' }],
+    ['10:05:00', start('s3', 'build')],
+  ], '10:06:00', { steps: dagSteps });
+  const buildRework = reworkView.steps.find(step => step.id === 'build')!;
+  assert.equal(buildRework.reworks, 1);
+  assert.equal(buildRework.round, 2);
+  assert.deepEqual(buildRework.backFrom, ['review']);
+
+  const baseMovedView = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', end('s1')],
+    ['10:02:00', { kind: 'tool.started', tool: 'sync', step: 'sync' }],
+    ['10:03:00', { kind: 'tool.done', tool: 'sync' }],
+    ['10:04:00', { kind: 'tool.started', tool: 'merge', step: 'merge' }],
+    ['10:05:00', { kind: 'tool.done', tool: 'merge' }],
+    ['10:06:00', { kind: 'decision', action: 'next', target: 'sync', why: 'base-moved' }],
+  ], '10:07:00', { steps: dagSteps });
+  const syncAgain = baseMovedView.steps.find(step => step.id === 'sync')!;
+  assert.equal(syncAgain.reworks, 0);
+  assert.equal(syncAgain.round, 2);
+  assert.deepEqual(syncAgain.backFrom, ['merge']);
+
+  const reorderedSteps: LaneStep[] = [
+    { id: 'a', run: 'session', next: ['c'] },
+    { id: 'b', run: 'session', next: [] },
+    { id: 'c', run: 'session', next: ['b'] },
+  ];
+  const reorderedWhileC = viewOf([
+    ['10:00:00', start('s1', 'a')],
+    ['10:01:00', end('s1')],
+    ['10:02:00', { kind: 'decision', action: 'next', target: 'c', why: 'forward' }],
+    ['10:03:00', start('s2', 'c')],
+  ], '10:04:00', { steps: reorderedSteps });
+  assert.equal(reorderedWhileC.steps.find(s => s.id === 'b')!.state, 'pending');
+
+  const reorderedAtB = viewOf([
+    ['10:00:00', start('s1', 'a')],
+    ['10:01:00', end('s1')],
+    ['10:02:00', { kind: 'decision', action: 'next', target: 'c', why: 'forward' }],
+    ['10:03:00', start('s2', 'c')],
+    ['10:04:00', end('s2')],
+    ['10:05:00', { kind: 'decision', action: 'next', target: 'b', why: 'forward to b' }],
+    ['10:06:00', start('s3', 'b')],
+  ], '10:07:00', { steps: reorderedSteps });
+  const stepB = reorderedAtB.steps.find(s => s.id === 'b')!;
+  assert.equal(stepB.round, 1);
+  assert.equal(stepB.backFrom, undefined);
+});

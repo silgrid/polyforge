@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { button, expectFinger, expectTaps, missed } from './finger-target.ts';
 import { signIn } from './page-fixture.ts';
 import { cards as twinCards, openTwins, showSession, showTool } from './twin-world.ts';
-import { ask, at, broadcast, cardOf, catalogs, composer, conversation, expectCountCorners, filterOf, headOf, hubRows, hubs, hubTab, hubWorld, longHistory, openPane, pane, panelTitle, pickProject, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, wokenRun, world, writes } from './run-world.ts';
+import { ask, at, broadcast, cardOf, catalogs, composer, conversation, dagDevelopHeader, expectCountCorners, filterOf, headOf, hubRows, hubs, hubTab, hubWorld, longHistory, openPane, pane, panelTitle, pickProject, queueCard, queueWorld, shot, stepCell, stepFlyout, steps, tool, toQueue, toRunning, wokenRun, world, writes } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -379,4 +379,43 @@ test('same-named projects fit @phone-390-only', async ({ page }) => {
     await whole(pane(page).locator(name === 'running' ? '.run-card-name:visible, .run-card-sub:visible' : '.queue-card b:visible'));
     await shot(page, `twins-long-${name}`);
   }
+});
+
+test('手机宽下步骤图切为竖排、无横向溢出、每格高 >= 44px 且可展开流水线单元进度', async ({ page }) => {
+  const lane = { project: 'polyforge', header: dagDevelopHeader };
+  const state = world({ wi: 'wi_mob', slug: 'polyforge#720', goal: '手机竖排步骤图', card: { step: 'build', stepIndex: 1, stepCount: 6 } });
+  state.runs = {
+    wi_mob: {
+      hub: 'default',
+      project: 'polyforge',
+      run: { wi: 'wi_mob', step: 'build', round: 1, session: 'step-build', lane, status: 'active', awaiting: 'session' },
+      members: { agents: {}, butler: '', woken: { review: { session: 'step-review', live: true } } },
+      ledger: [
+        { seq: 1, at: at(0), change: { kind: 'run.opened', lane, settings: {} } },
+        { seq: 2, at: at(1), change: { kind: 'step.started', step: 'build', session: 'step-build' } },
+      ],
+      pipelines: [{
+        progress: 'artifacts/build/units.json',
+        steps: ['build', 'review'],
+        status: 'ok',
+        units: [
+          { id: 'u1', label: '单元 1', step: 'review', state: 'running' },
+          { id: 'u2', label: '单元 2', step: 'build', state: 'waiting', waiting_for: ['u1'] },
+        ],
+      }],
+    },
+  };
+  await openPane(page, state);
+  await cardOf(page, 'polyforge#720').tap();
+  await expect(steps(page)).toHaveAttribute('data-direction', 'TB');
+  expect(await steps(page).evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  for (const btn of await conversation(page).locator('.run-conv-steps button').all()) {
+    expect((await btn.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await conversation(page).locator('.run-pipe-toggle').tap();
+  await expect(conversation(page).locator('.wf-pipe-grid')).toContainText('单元 1');
+  await expect(conversation(page).locator('.wf-pipe-grid')).toContainText('等待 单元 1');
+  await stepCell(page, '审查').tap();
+  await expect(stepFlyout(page)).toHaveAccessibleName('审查');
 });

@@ -133,7 +133,7 @@ export function createButler(options, sessions, publish) {
     moved(wi);
     return { taken };
   }
-  function open({ wi, workflow = 'note', title = '周报', text, state: now = 'running', at = new Date().toISOString(), header, settings = {}, changes = [], members, session = `agent-${wi}`, reason, more = {}, context }) {
+  function open({ wi, workflow = 'note', title = '周报', text, state: now = 'running', at = new Date().toISOString(), header, settings = {}, changes = [], members, pipelines, session = `agent-${wi}`, reason, more = {}, context }) {
     const lane = { project: 'none', header, lane_version: more.workflowVersion ?? '20261231.1' };
     const startedStep = changes.findLast(change => change.kind === 'step.started')?.step;
     const step = more.step ?? startedStep;
@@ -148,6 +148,7 @@ export function createButler(options, sessions, publish) {
     };
     const ended = now === 'done' || now === 'failed', held = now === 'stopped';
     (state.runs ??= {})[wi] = { hub: RunsScope.hub, project: RunsScope.project, about, members: { agents: {}, butler: '', woken: {}, ...members },
+      ...(pipelines !== undefined ? { pipelines } : {}),
       run: { wi, step: '', round: 0, lane, settings, status: ended ? now === 'done' ? 'done' : 'fail' : held || now === 'waiting' ? 'needs_owner' : 'active',
         awaiting: ended ? null : held || now === 'waiting' ? 'owner' : 'butler', ...(held && { held }) },
       ledger: [{ kind: 'run.opened', lane, settings }, ...changes, ...(held ? [{ kind: 'decision', action: 'park', why: '停住', held }] : [])]
@@ -159,12 +160,13 @@ export function createButler(options, sessions, publish) {
     return about;
   }
   for (const run of state.open ?? []) open(run);
-  function change({ wi, about, members, ticket, decide, inbox, resume, silent }) {
+  function change({ wi, about, members, pipelines, ticket, decide, inbox, resume, silent }) {
     const found = state.runs[wi], row = state.rows.find(item => item.ticket?.wi === wi);
     if (inbox) messages.push({ ...inbox, hub: 'default', project: found.project, from: 'butler', text: inbox.title, ref: { wi }, read: false }), publish('mailbox/owner', 'mailbox.received');
     if (about) Object.assign(found.about, about);
     if (about?.state === 'done') Object.assign(found.run, { status: 'done', awaiting: null });
     if (members) Object.assign(found.members, members);
+    if (pipelines !== undefined) found.pipelines = pipelines;
     if (ticket) { Object.assign(row.ticket, ticket); seat(row); }
     if (resume) goOn(wi);
     if (decide) {
@@ -212,7 +214,13 @@ export function createButler(options, sessions, publish) {
       const wi = decodeURIComponent(pathname.slice('/api/polyforge/runs/'.length));
       const found = state.runs?.[wi];
       if (found && found.hub === searchParams.get('hub') && found.project === searchParams.get('project')) {
-        return send(response, { run: found.run, ledger: found.ledger, members: found.members ?? { agents: {}, butler: '' }, about: found.about });
+        return send(response, {
+          run: found.run,
+          ledger: found.ledger,
+          members: found.members ?? { agents: {}, butler: '' },
+          about: found.about,
+          ...(found.pipelines !== undefined ? { pipelines: found.pipelines } : {}),
+        });
       }
       return send(response, { error: `Run not open: ${wi}` }, 404);
     }
