@@ -145,3 +145,39 @@ export async function composerLineBesideHistory(page: Page, request: APIRequestC
   await expect(thread(page).getByText('第 59 条回答', { exact: true })).toBeVisible();
   await expect.poll(() => sent).toEqual(['打开前排好的消息']);
 }
+
+export async function sendWhileHistoryLoads(page: Page, request: APIRequestContext) {
+  const history = await connect(page, request);
+  await page.route(/\/api\/agent\/seed-pi$/, route => route.request().postDataJSON()?.type === 'get_harness_options'
+    ? route.fulfill({ json: { requested: { model: { id: 'pi-standard', provider: 'fixture' } }, runtime: {}, locked: false } })
+    : route.fallback());
+  await page.route('**/api/sessions/seed-pi/permissions', route => route.fulfill({ json: permissionView({ requested: 'guard' }) }));
+  const sent: string[] = [];
+  page.on('request', item => {
+    const body = item.method() === 'POST' && /\/api\/agent\/seed-pi$/.test(item.url()) ? item.postDataJSON() : undefined;
+    if (body?.type === 'prompt') sent.push(body.message);
+  });
+  history.state.mode = 'hold';
+  await open(page, 'Pi 历史');
+  await expect(thread(page).locator('.history-skeleton')).toBeVisible();
+  const model = page.locator('.session-chip[data-picker="model"]');
+  const permission = page.locator('.session-chip.session-permission');
+  await expect(model).not.toHaveText('模型 —', { timeout: 5_000 });
+  await expect(permission).not.toHaveText('权限 —');
+  await expect(model).toBeDisabled();
+  await expect(permission).toBeDisabled();
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  await input.fill('历史还在加载时发的消息');
+  await input.press('Enter');
+  await expect(input).toHaveValue('');
+  const queue = page.getByRole('region', { name: '待发送', exact: true });
+  await expect(queue.getByRole('listitem')).toContainText(['历史还在加载时发的消息']);
+  await page.waitForTimeout(500);
+  expect(sent).toEqual([]);
+  await history.release();
+  await expect(thread(page).getByText('第 59 条回答', { exact: true })).toBeVisible();
+  await expect.poll(() => sent).toEqual(['历史还在加载时发的消息']);
+  await expect(queue).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(sent).toEqual(['历史还在加载时发的消息']);
+}
