@@ -54,18 +54,23 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
   if (progress) {
     const bar = upgradeProgress(progress);
     return <section className="native-host-update-card" aria-label="主机更新">
-      <div className="native-host-update-text">
-        <h2>{terminal ? '主机更新' : '更新中'}</h2>
-        <p className="native-host-update-summary" role="status">{terminal ?? progress.reason ?? bar.text}</p>
-        {!terminal && bar.value === undefined && <progress aria-label="主机更新进度" />}
-        {!terminal && bar.value !== undefined && <span className="native-host-update-progress" role="progressbar" aria-label="主机更新进度" aria-valuemin={0} aria-valuemax={1}
-          aria-valuenow={bar.value} style={{ '--progress': bar.value } as CSSProperties} />}
-        {refreshBlocked && <p className="native-host-update-status native-host-update-blocked" role="status">{refreshBlocked}</p>}
+      <h2>{terminal ? '主机更新' : '更新中'}</h2>
+      <div className="native-host-update-body">
+        <div className="native-host-update-text">
+          <p className="native-host-update-summary" role="status">{terminal ?? progress.reason ?? bar.text}</p>
+          {!terminal && bar.value === undefined && <progress aria-label="主机更新进度" />}
+          {!terminal && bar.value !== undefined && <span
+            className="native-host-update-progress" role="progressbar" aria-label="主机更新进度"
+            aria-valuemin={0} aria-valuemax={1} aria-valuenow={bar.value}
+            style={{ '--progress': bar.value } as CSSProperties}
+          />}
+          {refreshBlocked && <p className="native-host-update-status native-host-update-blocked" role="status">{refreshBlocked}</p>}
+        </div>
+        {(terminal || refreshBlocked) && <div className="native-host-update-actions">
+          {refreshBlocked && onRefresh && <Button size="small" kind="primary" onClick={onRefresh}>手动刷新</Button>}
+          {terminal && <Button size="small" onClick={onLater}>关闭</Button>}
+        </div>}
       </div>
-      {(terminal || refreshBlocked) && <div className="native-host-update-actions">
-        {refreshBlocked && onRefresh && <Button size="small" kind="primary" onClick={onRefresh}>手动刷新</Button>}
-        {terminal && <Button size="small" onClick={onLater}>关闭</Button>}
-      </div>}
     </section>;
   }
   if (starting) return <section className="native-host-update-card" aria-label="主机更新">
@@ -76,15 +81,17 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
   </section>;
   const { version } = candidate!;
   return <section className="native-host-update-card" aria-label="主机有新版本">
-    <div className="native-host-update-text">
-      <h2>主机可更新</h2>
-      <p className="native-host-update-summary">新版本：{version}</p>
-      <p className="native-host-update-warning">会重启主机，在做的会接着做</p>
-      {failed && <p className="native-host-update-status" role="status">{failed}</p>}
-    </div>
-    <div className="native-host-update-actions">
-      <Button size="small" onClick={onLater}>稍后</Button>
-      <Button size="small" kind="primary" onClick={upgrade}>更新</Button>
+    <h2>主机可更新</h2>
+    <div className="native-host-update-body">
+      <div className="native-host-update-text">
+        <p className="native-host-update-summary">新版本：{version}</p>
+        <p className="native-host-update-warning">会重启主机，在做的会接着做</p>
+        {failed && <p className="native-host-update-status" role="status">{failed}</p>}
+      </div>
+      <div className="native-host-update-actions">
+        <Button size="small" onClick={onLater}>稍后</Button>
+        <Button size="small" kind="primary" onClick={upgrade}>更新</Button>
+      </div>
     </div>
   </section>;
 }

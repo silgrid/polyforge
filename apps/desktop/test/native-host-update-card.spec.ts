@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { ink } from './finger-target.ts';
+import { expectCenteredCardHeading } from './host-update-fixture.ts';
 
 const root = process.cwd();
 const entry = resolve(root, 'test/native-host-update-card-runtime-fixture.tsx');
@@ -115,8 +116,11 @@ test('the candidate card is compact, shows the version, and leaves no empty stat
   await expect(view.locator('.native-host-update-status')).toHaveCount(0);
   await expect(view.getByRole('button', { name: '稍后' })).toBeVisible();
   await expect(view.getByRole('button', { name: '更新' })).toBeVisible();
-  const starts = await Promise.all([view.locator('h2'), version, restart].map(async part => (await ink(part)).left));
-  for (const left of [...starts, (await view.getByRole('button', { name: '稍后' }).boundingBox())!.x]) expect(left).toBeCloseTo(starts[0]!, 0);
+  const { inner } = await expectCenteredCardHeading(view, 'candidate', { requireWarning: true });
+  const starts = await Promise.all([version, restart].map(async part => (await ink(part)).left));
+  for (const left of [...starts, (await view.getByRole('button', { name: '稍后' }).boundingBox())!.x]) {
+    expect(left).toBeCloseTo(inner.left, 0);
+  }
   expect(await view.getByRole('button', { name: '更新' }).evaluate(node => getComputedStyle(node).backgroundColor)).toBe(await page.evaluate(() => {
     const probe = document.body.appendChild(document.createElement('i'));
     probe.style.background = 'var(--blue)';
@@ -147,6 +151,8 @@ test('pending start shows immediate indeterminate feedback until progress takes 
   const bar = page.getByRole('progressbar');
   await expect(bar).toBeVisible();
   await expect(bar).not.toHaveAttribute('aria-valuenow');
+  await expect(card(page, '主机更新').locator('h2')).toHaveCount(0);
+  expect((await card(page, '主机更新').boundingBox())!.height).toBeLessThan(100);
   await expect(page.getByRole('button')).toHaveCount(0);
   await page.clock.fastForward(2000);
   await expect(page.getByText('正在启动…')).toBeVisible();
@@ -189,11 +195,13 @@ test('the running card shows step, verification wording and bar, then the commit
   await expect(view).toBeVisible();
   await expect(view.locator('h2')).toHaveText('更新中');
   await expect(view.locator('.native-host-update-summary')).toHaveText('正在确认新版本运行正常…');
+  await expectCenteredCardHeading(view, 'running');
   await expect(view.getByRole('progressbar', { name: '主机更新进度' })).toHaveAttribute('aria-valuenow', String(10 / 11));
   await expect(view.locator('.native-host-update-status')).toHaveCount(0);
   await page.clock.fastForward(2000);
   await expect(view.locator('h2')).toHaveText('主机更新');
   await expect(view.locator('.native-host-update-summary')).toHaveText('主机已更新。');
+  await expectCenteredCardHeading(view, 'terminal');
   await expect(view.getByRole('progressbar')).toHaveCount(0);
   await view.getByRole('button', { name: '关闭' }).click();
   await expect(view).toHaveCount(0);
@@ -358,4 +366,21 @@ test('the card shows the download, then the steps, and refreshes once', async ({
   await page.clock.fastForward(2000);
   await expect(summary).toHaveText('主机已更新。');
   await expect.poll(() => reloads(page)).toBe(1);
+});
+
+test('a long heading wraps across the full card with every line centered and no overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 480 });
+  await setup(page, { check: { ok: true, prepared } });
+  const view = card(page, '主机有新版本');
+  await expect(view).toBeVisible();
+  const longTitle = '主机可更新并且有一个非常长需要自动换行并且跨满整张卡片宽度的标题文本';
+  await view.locator('h2').evaluate((node, text) => { node.textContent = text; }, longTitle);
+  for (const width of [224, 360]) {
+    await page.locator('#root > div').evaluate((box, px) => { (box as HTMLElement).style.width = `${px}px`; }, width);
+    const { heading } = await expectCenteredCardHeading(view, `long-title-${width}`, { requireWarning: true });
+    expect(heading.lines.length, `wraps at ${width}`).toBeGreaterThanOrEqual(2);
+    const later = (await view.getByRole('button', { name: '稍后' }).boundingBox())!;
+    expect(heading.bottom, `heading above actions at ${width}`).toBeLessThan(later.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
 });

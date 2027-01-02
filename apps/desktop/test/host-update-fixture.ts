@@ -46,6 +46,96 @@ export const offer = (page: Page) => page.getByRole('region', { name: '主机有
 export const updating = (page: Page) => page.getByRole('region', { name: '主机更新' });
 export const summary = (page: Page) => page.locator('.native-host-update-summary');
 
+export type HeadingCheckOptions = { requireWarning?: boolean; requireStatus?: boolean };
+
+export async function expectCenteredCardHeading(view: Locator, label: string, options: HeadingCheckOptions = {}) {
+  const layout = await view.evaluate(node => {
+    const box = (part: Element) => {
+      const { left, right, top, bottom } = part.getBoundingClientRect();
+      return { left, right, top, bottom };
+    };
+    const inkLines = (part: Element) => {
+      const range = document.createRange();
+      const texts = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+      const rects: DOMRect[] = [];
+      while (texts.nextNode()) {
+        range.selectNodeContents(texts.currentNode);
+        rects.push(...[...range.getClientRects()].filter(({ width }) => width > 0));
+      }
+      const grouped = new Map<number, { left: number; right: number }>();
+      for (const rect of rects) {
+        const key = Math.round(rect.top);
+        const cur = grouped.get(key);
+        if (cur) {
+          cur.left = Math.min(cur.left, rect.left);
+          cur.right = Math.max(cur.right, rect.right);
+        } else {
+          grouped.set(key, { left: rect.left, right: rect.right });
+        }
+      }
+      return [...grouped.values()].map(line => ({ ...line, center: (line.left + line.right) / 2 }));
+    };
+    const style = getComputedStyle(node);
+    const rect = node.getBoundingClientRect();
+    const innerLeft = rect.left + node.clientLeft + parseFloat(style.paddingLeft);
+    const innerRight = rect.left + node.clientLeft + node.clientWidth - parseFloat(style.paddingRight);
+    const h2 = node.querySelector('h2')!;
+    const h2Box = box(h2);
+    return {
+      inner: { left: innerLeft, right: innerRight, center: (innerLeft + innerRight) / 2 },
+      heading: { ...h2Box, overflow: h2.scrollWidth > h2.clientWidth + 0.5, lines: inkLines(h2) },
+      words: [...node.querySelectorAll('p, [role="progressbar"]')].map(box),
+      copy: [...node.querySelectorAll('.native-host-update-summary, .native-host-update-warning, .native-host-update-status')].map(part => ({
+        className: part.className,
+        top: part.getBoundingClientRect().top,
+        textAlign: getComputedStyle(part).textAlign,
+        lines: inkLines(part),
+      })),
+      bar: [...node.querySelectorAll('[role="progressbar"]')].map(box)[0],
+      buttons: [...node.querySelectorAll('button')].map(box),
+    };
+  });
+  const { inner, heading, words, copy, buttons } = layout;
+  expect(Math.abs(heading.left - inner.left), `${label} h2 left`).toBeLessThanOrEqual(1);
+  expect(Math.abs(heading.right - inner.right), `${label} h2 right`).toBeLessThanOrEqual(1);
+  expect(heading.overflow, `${label} h2 overflow`).toBe(false);
+  expect(heading.lines.length, `${label} h2 lines`).toBeGreaterThan(0);
+  for (const line of heading.lines) {
+    expect(Math.abs(line.center - inner.center), `${label} h2 center`).toBeLessThanOrEqual(1);
+    expect(line.left, `${label} h2 ink left`).toBeGreaterThanOrEqual(inner.left - 0.5);
+    expect(line.right, `${label} h2 ink right`).toBeLessThanOrEqual(inner.right + 0.5);
+  }
+  expect(words.length, `${label} words count`).toBeGreaterThan(0);
+  const wordsTop = Math.min(...words.map(({ top }) => top));
+  const wordsBottom = Math.max(...words.map(({ bottom }) => bottom));
+  expect(heading.bottom, `${label} h2 above words`).toBeLessThan(wordsTop);
+  expect(copy.length, `${label} copy count`).toBeGreaterThan(0);
+  if (options.requireWarning) {
+    expect(copy.some(part => part.className.includes('native-host-update-warning')), `${label} has warning`).toBe(true);
+  }
+  if (options.requireStatus) {
+    expect(copy.some(part => part.className.includes('native-host-update-status')), `${label} has status`).toBe(true);
+  }
+  for (const part of copy) {
+    expect(heading.bottom, `${label} h2 above ${part.className}`).toBeLessThan(part.top);
+    expect(part.textAlign, `${label} ${part.className} text-align`).not.toBe('center');
+    const first = part.lines[0]!;
+    expect(Math.abs(first.left - inner.left), `${label} ${part.className} left`).toBeLessThanOrEqual(1);
+    if (first.right < inner.right - 4) {
+      expect(Math.abs(first.center - inner.center), `${label} ${part.className} not centered`).toBeGreaterThan(1);
+    }
+  }
+  for (const button of buttons) {
+    expect(heading.bottom, `${label} h2 above button`).toBeLessThan(button.top);
+    expect(button.left, `${label} button left`).toBeGreaterThanOrEqual(inner.left - 0.5);
+    expect(button.right, `${label} button right`).toBeLessThanOrEqual(inner.right + 0.5);
+  }
+  if (buttons.length && buttons[0]!.top > wordsBottom) {
+    expect(Math.abs(buttons[0]!.left - inner.left), `${label} wrapped buttons left`).toBeLessThanOrEqual(1);
+  }
+  return layout;
+}
+
 export const navButton = (page: Page) => page.getByRole('button', { name: /^会话导航/ });
 export const unfold = (page: Page) => page.getByRole('button', { name: /^展开侧栏/ });
 export async function expectMark(button: Locator, mark?: string, trouble = false) {
