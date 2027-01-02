@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
-import { errorText } from '@polyforge/contract';
+import { errorText, stepCandidateProblem, stepChainRefusal } from '@polyforge/contract';
 import type { AgentSettings, LaneClient, LaneEntry, LaneHeader, LaneStep, ProjectsList, StepSettings, WorkflowSettings } from '@polyforge/contract';
 import { projectLabel, usePhone, useProjectSettings, useScopedRead, withoutEmpty, type ProjectSettingsState } from '@polyforge/ui/kit/browser';
 import { AddRow, Button, ConfirmDialog, Dotted, ErrorDetail, FoldRow, GroupSelect, InlineField, InlineSwitch, ReadState, RemoveButton,
@@ -32,17 +32,28 @@ export function followText(source: FollowSource, catalogs: SettingsModelProps['h
   return `跟随${source.label} · ${first ? chainText(first, catalogs) : piDefault}`;
 }
 
-export function FollowChain({ label, own, source, catalogs, pending, addLabel, removeTitle, onWrite, onOpenConnections }: {
+export function FollowChain({
+  label, own, source, catalogs, pending, addLabel, removeTitle, onWrite, onOpenConnections, unavailable, validateSave,
+}: {
   label: ReactNode; own: readonly string[] | undefined; source: FollowSource; catalogs: SettingsModelProps['harnessCatalogs'];
   pending?: boolean; addLabel: string; removeTitle: string;
   onWrite: (next: readonly string[] | undefined) => Promise<void>; onOpenConnections?: () => void;
+  unavailable?: (candidate: string) => string | undefined;
+  validateSave?: (next: readonly string[]) => string | undefined;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string>();
   const showChain = own !== undefined || expanded;
+  const followReason = !showChain && source.models?.[0] ? unavailable?.(source.models[0]) : undefined;
   async function separately() {
     setError(undefined);
     if (!source.models?.length) { setExpanded(true); return; }
+    const refusal = validateSave?.(source.models);
+    if (refusal) {
+      setError(refusal);
+      setExpanded(true);
+      return;
+    }
     try { await onWrite([...source.models]); setExpanded(false); } catch (failure) { setError(errorText(failure)); }
   }
   async function follow() {
@@ -58,13 +69,17 @@ export function FollowChain({ label, own, source, catalogs, pending, addLabel, r
       {showChain
         ? <button type="button" className="pf-set-link" disabled={pending} onClick={() => void follow()}>改回跟随{source.label}</button>
         : <>
-          <span className="pf-set-value" data-follow><Dotted text={followText(source, catalogs)} /></span>
+          <span className="pf-set-value" data-follow data-unavailable={followReason ? 'true' : undefined}>
+            <Dotted text={followReason ? `${followText(source, catalogs)} · ${followReason}` : followText(source, catalogs)} />
+          </span>
           <button type="button" className="pf-set-link" disabled={pending} onClick={() => void separately()}>单独设置</button>
         </>}
     </SettingRow>
     {showChain && <SettingBlock className="pf-project-chain">
-      <ChainField candidates={own ?? []} catalogs={catalogs} editable pending={pending}
+      <ChainField candidates={own ?? []} catalogs={catalogs} editable pending={pending} unavailable={unavailable}
         onSave={async next => {
+          const refusal = validateSave?.(next);
+          if (refusal) throw new Error(refusal);
           setError(undefined);
           try { await onWrite(next.length ? [...next] : undefined); setExpanded(false); }
           catch (failure) { setError(errorText(failure)); throw failure; }
@@ -118,6 +133,8 @@ function StepCard({ id, stepDef, laneParams, step, catalogs, saving, hostModels,
   return <div role="region" aria-label={`步骤 ${id}`} className="pf-project-step">
     {showModels ? <FollowChain label="模型" own={step.models} source={{ label: '主机', ...(hostModels !== undefined ? { models: hostModels } : {}) }}
       catalogs={catalogs} pending={saving} addLabel="添加模型" removeTitle={`从步骤 ${id} 删除模型？`}
+      unavailable={candidate => stepCandidateProblem(candidate, stepDef?.access)?.reason}
+      validateSave={next => stepChainRefusal(step.models ?? [], next, stepDef?.access)}
       onWrite={next => change({ models: next ? [...next] : undefined })} onOpenConnections={onOpenConnections} />
       : <SettingRow label="模型"><span className="pf-set-value">不用模型</span></SettingRow>}
     {names.map(name => {
