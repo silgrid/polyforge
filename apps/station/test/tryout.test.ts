@@ -167,9 +167,13 @@ await import(${JSON.stringify(piFixture)});
   assert.equal(await groupEmpty(pgid), false);
   assert.equal(existsSync(join(state, 'sessions', tryRes.sessionId, 'meta.json')), true);
 
-  const sent = spawnSync(join(current, 'bin/pf'), ['msg', 'send', '--to', `agent:${normalRes.sessionId}@localhost`, '--text', 'wake-after-crash'],
-    { cwd: ws, env: { ...env, PF_STATION_SESSION: normalRes.sessionId }, encoding: 'utf8' });
+  const sent = spawnSync(
+    join(current, 'bin/pf'),
+    ['--json', 'msg', 'send', '--to', `agent:${normalRes.sessionId}@localhost`, '--text', 'wake-after-crash'],
+    { cwd: ws, env: { ...env, PF_STATION_SESSION: normalRes.sessionId }, encoding: 'utf8' },
+  );
   assert.equal(sent.status, 0, sent.stderr);
+  assert.equal((JSON.parse(sent.stdout) as { state: string }).state, 'pending');
   await end('SIGKILL');
   assert.equal(await groupEmpty(pgid), false, 'background process group survives station SIGKILL');
   Object.assign(env, { PF_TRYOUT_BOOT: '2' });
