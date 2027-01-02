@@ -60,7 +60,8 @@ export function SessionPopover({ label, buttonClassName, buttonTap, buttonProps,
       box.style.bottom = `${window.innerHeight - top + 6}px`;
       box.style.maxHeight = `${Math.max(0, Math.min(maxHeight, top - Math.max(0, bounds.top) - 12))}px`;
       const vp = row ? anchor.closest<HTMLElement>('.pane-viewport') : null;
-      const cover = vp ? parseFloat(getComputedStyle(vp).getPropertyValue('--shell-panel-cover')) || 0 : 0;
+      const single = vp?.closest('.pane-workspace')?.getAttribute('data-single') === 'true';
+      const cover = vp && single ? parseFloat(getComputedStyle(vp).getPropertyValue('--shell-panel-cover')) || 0 : 0;
       const seen = row && cover > 0 ? vp?.getBoundingClientRect() : undefined;
       const clampedLeft = row && seen ? Math.max(row.left, seen.left + 8) : undefined;
       const clampedRight = row && seen ? Math.min(row.right, seen.right - cover - 8) : undefined;
