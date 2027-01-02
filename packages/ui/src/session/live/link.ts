@@ -164,7 +164,10 @@ export function openLink({ transport, address, record, returns, unavailable, cac
         history.outdated();
         void history.read();
       }
-      if (watched(value) && attach && !history.opening && !watch.token && !watch.down && (!watch.stopped || value.awaiting)) void watch.open().catch(() => undefined);
+      if (watched(value) && attach && !history.opening && !watch.token && !watch.down
+        && (!watch.stopped || value.running || value.awaiting)) {
+        void watch.open().catch(() => undefined);
+      }
       if (!recovering && (!sending.waiting || sending.due)) void sending.flush();
       return value;
     } catch (failure) {
@@ -343,7 +346,9 @@ export function openLink({ transport, address, record, returns, unavailable, cac
   void history.read().then(async () => {
     const value = await opened;
     if (scope.closed || history.opening) return;
-    if (value && watched(value) && !watch.token && !watch.down && !watch.stopped) void watch.open().catch(() => undefined);
+    if (value && watched(value) && !watch.token && !watch.down && (!watch.stopped || value.running || value.awaiting)) {
+      void watch.open().catch(() => undefined);
+    }
     void sending.flush();
   });
   const timer = setInterval(() => {

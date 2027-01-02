@@ -2,6 +2,7 @@
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 import { createServer as createVite } from 'vite';
@@ -19,10 +20,11 @@ let workstation: Server;
 let origin: string;
 
 test.use({ viewport: { width: 1100, height: 740 } });
-test.beforeAll(async () => {
+test.beforeAll(async ({}, testInfo) => {
   workstation = createFixture();
   vite = await createVite({
-    configFile: false, logLevel: 'error', cacheDir: '.cache/vite-session-composer', esbuild: { jsx: 'automatic' },
+    configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' },
+    cacheDir: join(testInfo.project.outputDir, 'session-composer-vite-cache'),
     optimizeDeps: { entries: ['test/session-view-fixture.tsx'] },
     server: { middlewareMode: true, ws: false, watch: null },
   });

@@ -1,6 +1,6 @@
 // carries: packages/ui/src/host/feedback/*, packages/ui/src/kit/ui/ErrorDetail.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/host/src/feedback/service.ts
 import { expect, test } from '@playwright/test';
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Page, Route } from '@playwright/test';
 import { json, signIn, tlsFixture } from './page-fixture.ts';
 import { pickSettings, settingsTab } from './settings-nav.ts';
 import { feedbackPages } from '../../station/src/faces/host.ts';
@@ -430,4 +430,69 @@ test('a phone has 反馈问题 at its drawer\'s foot and the same dialog, within
   } finally {
     await context.close();
   }
+});
+
+async function expectSummaryCleared(page: Page) {
+  await expect(page.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-pending]')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
+}
+async function expectReconnectedWithoutSend(page: Page) {
+  const lease = page.waitForResponse(res => res.status() === 200 && /\/api\/agent\/seed-pi\/lease$/.test(res.url()));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await lease;
+  await sessionFeedback(page).click();
+  await expect(sessionPopover(page).getByRole('button', { name: '总结', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expectSummaryCleared(page);
+  expect(await promptsSent(page)).toEqual([]);
+}
+test('总结 abandoned on disconnect clears pending and queue without resending', async ({ page }) => {
+  test.setTimeout(90_000);
+  const summarize = sessionPopover(page).getByRole('button', { name: '总结', exact: true });
+  const dialog = sessionDialog(page);
+  const failed = dialog.getByText('没有总结出来，可以自己写', { exact: true });
+  const close = async () => {
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await openSession(page);
+  await sessionFeedback(page).click();
+  await expect(summarize).toBeEnabled();
+  try {
+    expect((await page.request.post(`${host.origin}/__fixture/outage`, { data: { offline: true } })).ok()).toBe(true);
+    await summarize.click();
+    await expect(failed).toBeVisible();
+    await close();
+    await expectSummaryCleared(page);
+  } finally {
+    expect((await page.request.post(`${host.origin}/__fixture/outage`, { data: { offline: false } })).ok()).toBe(true);
+  }
+  await expectReconnectedWithoutSend(page);
+  await freshSession(page);
+  await sessionFeedback(page).click();
+  await expect(summarize).toBeEnabled();
+  let watches = 0;
+  let held: Route | undefined;
+  let promptRequests = 0;
+  page.on('request', req => {
+    if (req.method() === 'POST' && /\/watch$/.test(req.url()) && req.postDataJSON()?.session === 'seed-pi') watches += 1;
+  });
+  await page.route(/\/api\/agent\/seed-pi$/, route => {
+    if (route.request().method() !== 'POST' || route.request().postDataJSON()?.type !== 'prompt') return route.fallback();
+    promptRequests += 1;
+    if (held) return route.fallback();
+    held = route;
+  });
+  await summarize.click();
+  await expect.poll(() => held).toBeDefined();
+  expect(watches).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => watches).toBeGreaterThanOrEqual(2);
+  await expect(failed).toBeVisible();
+  await expectSummaryCleared(page);
+  await held!.abort('connectionreset');
+  await close();
+  await expectReconnectedWithoutSend(page);
+  expect(promptRequests).toBe(1);
 });

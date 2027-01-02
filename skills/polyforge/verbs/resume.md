@@ -1,7 +1,8 @@
 # resume — continue work or reopen host admissions
 
-Use `pf resume <id>` to return a paused work item to its ticket butler.
-Use `pf answer <id> --text "…"` to relay instructions or a decision instead.
+Use `pf resume <id>` to return a paused workflow work item to its ticket butler.
+For a paused session claim (`pf submit <id> --session`, where work is done by hand in a session with no lane), `pf resume <id>` clears `clean_pause` and reattaches the held session (`outcome: session_attached`) without starting a lane so you can continue and close it with `pf wrap <id>` (`verbs/wrap.md`).
+Use `pf answer <id> --text "…"` to relay instructions or a decision to a ticket butler instead.
 Confirm the item and show its new state with `pf watch <id> --once`.
 
 `pf resume --host` is for the host operator or host operation, on the

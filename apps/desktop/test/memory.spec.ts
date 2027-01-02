@@ -436,10 +436,7 @@ test.describe('memory references and scope', () => {
     });
     await page.route('**/api/workspaces', route => route.fulfill({ json: workspaceIndex('/workspace/polyforge') }));
     await page.route('**/api/client-state', route => {
-      if (route.request().method() === 'PATCH') {
-        patches.push(route.request().postDataJSON());
-        return route.fulfill({ json: { state: saved } });
-      }
+      if (route.request().method() === 'PATCH') patches.push(route.request().postDataJSON());
       return route.fulfill({ json: { state: saved } });
     });
   });
@@ -510,22 +507,25 @@ test.describe('memory references and scope', () => {
   });
 
   test('the scope defaults to the session workspace, then the saved data workspace, then the first', async ({ page }) => {
+    const unwanted: string[] = [];
+    page.on('websocket', socket => { if (socket.url().includes(':24678')) unwanted.push(socket.url()); });
+    page.on('request', req => { if (/\/(?:session\/pane|messaging|TeamMessages)(?:[/?#.]|$)/.test(req.url())) unwanted.push(req.url()); });
+    const visit = async (extra: string, workspace: string, title?: RegExp) => {
+      await page.goto(`${harness}&mode=scope${extra}`);
+      await expectScopeWorkspace(page, workspace);
+      if (title) await expect(memoryList(page).getByRole('button', { name: title })).toBeVisible();
+    };
     saved = { dataWorkspace: '/workspace/web' };
-    await page.goto(harness);
-    await expectScopeWorkspace(page, 'polyforge');
-    await expect(memoryList(page).getByRole('button', { name: /首期平台评审/ })).toBeVisible();
-    await page.goto(`${harness}&scope=none`);
-    await expectScopeWorkspace(page, 'web');
-    await expect(memoryList(page).getByRole('button', { name: /网页端约定/ })).toBeVisible();
+    await visit('', 'polyforge', /首期平台评审/);
+    await visit('&scope=none', 'web', /网页端约定/);
     saved = { dataWorkspace: '/workspace/removed' };
-    await page.goto(`${harness}&scope=none`);
-    await expectScopeWorkspace(page, 'polyforge');
+    await visit('&scope=none', 'polyforge');
     saved = {};
-    await page.goto(`${harness}&scope=/workspace/web`);
-    await expectScopeWorkspace(page, 'web');
+    await visit('&scope=/workspace/web', 'web');
     expect(requests.every(path => /[?&]profile=[^&]+/.test(path) && /[?&]project=[^&]+/.test(path))).toBe(true);
     expect(requests.filter(path => path.includes('profile=public') && path.includes('workspace=%2Fworkspace%2Fweb'))).toEqual([]);
     expect(patches).toEqual([]);
+    expect(unwanted).toEqual([]);
   });
 
   test('without an editable session the button is disabled; the global view reads every workspace without one', async ({ page }) => {

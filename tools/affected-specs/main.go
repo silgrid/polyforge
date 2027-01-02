@@ -116,10 +116,27 @@ func runSpecs(root string, specs []string, stdout, stderr io.Writer) int {
 	for _, s := range specs {
 		args = append(args, strings.TrimPrefix(s, appDir+"/"))
 	}
+	log, err := os.CreateTemp("", "affected-specs-*.log")
+	if err != nil {
+		fmt.Fprintln(stderr, "affected-specs:", err)
+		return 1
+	}
+	defer os.Remove(log.Name())
+	defer log.Close()
 	cmd := exec.Command("npx", args...)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = filepath.Join(root, appDir), stdout, stderr
+	cmd.Dir, cmd.Stdout, cmd.Stderr = filepath.Join(root, appDir), io.MultiWriter(stdout, log), stderr
 	if err := cmd.Run(); err != nil {
 		fmt.Fprintln(stderr, "affected-specs: playwright:", err)
+		return rerunReds(root, log.Name(), stdout, stderr)
+	}
+	return 0
+}
+
+func rerunReds(root, log string, stdout, stderr io.Writer) int {
+	cmd := exec.Command("node", "tools/affected-specs/rerun.mjs", log)
+	cmd.Dir, cmd.Stdout, cmd.Stderr = root, stdout, stderr
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintln(stderr, "affected-specs: rerun:", err)
 		return 1
 	}
 	return 0

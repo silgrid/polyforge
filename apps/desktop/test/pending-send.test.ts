@@ -91,7 +91,18 @@ test('改后重发 puts the message back before what was written since, its stag
     { draft: '看一下', attachments: [file], references: [reference], editing: 'u1' });
   const written = restoreDraft({ draft: '第二条', attachments: [], references: [{ id: 'm2', title: '另一条', text: '' }] }, sent.restore);
   assert.equal(written.draft, '看一下\n\n第二条');
-  assert.deepEqual(written.references.map(item => item.id), ['m2']);
+  assert.deepEqual(written.references.map(item => item.id), ['m1', 'm2']);
+});
+
+test('改后重发 brings the references the message carried back beside those added since, each once', { timeout: 5_000 }, () => {
+  const ref = (id: string) => ({ id, title: id, text: '' });
+  const kept = restoreDraft({ draft: '', attachments: [], references: [ref('m1'), ref('m2')] },
+    { draft: '看一下', attachments: [], references: [ref('m0'), ref('m1')] });
+  assert.deepEqual(kept.references.map(item => item.id), ['m0', 'm1', 'm2']);
+  const recovered = (title: string, text: string) => ({ id: '', title, text });
+  const merged = restoreDraft({ draft: '', attachments: [], references: [recovered('甲', '正文甲'), recovered('乙', '正文乙')] },
+    { draft: '退回的', attachments: [], references: [recovered('乙', '正文乙')] });
+  assert.deepEqual(merged.references.map(item => item.title), ['乙', '甲']);
 });
 
 test('改后重发 brings the sessions the message named back beside those named since, each once', { timeout: 5_000 }, () => {

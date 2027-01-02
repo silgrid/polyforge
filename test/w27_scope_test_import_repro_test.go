@@ -25,8 +25,8 @@ func TestScopedSelectionIncludesTestOnlyImporters(t *testing.T) {
 	want := "GOWORK=off go test -count=1 ./internal/common/bar ./internal/polyforge/driver ./internal/polyforge/runtime"
 	scoped := r.phase("scoped")
 	tests := slices.DeleteFunc(slices.Clone(scoped), func(c string) bool { return !strings.HasPrefix(c, "GOWORK=off go test ") })
-	specs := slices.Contains(scoped, `GOWORK=off go run ./tools/affected-specs -run -base "`+base+`"`)
-	if got := strings.Join(tests, "\n"); r.full() || got != want || !specs {
+	repeats := slices.Contains(scoped, `node tools/repeat-tests/repeat.mjs "`+base+`"`)
+	if got := strings.Join(tests, "\n"); r.full() || got != want || !repeats {
 		t.Fatalf("changed package and both its normal and test-only importers: %s", strings.Join(scoped, "\n"))
 	}
 }

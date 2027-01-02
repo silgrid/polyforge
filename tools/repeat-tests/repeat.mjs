@@ -61,9 +61,14 @@ function browser(root, files, counts, scratch) {
     const read = () => existsSync(events) ? readFileSync(events, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
     const done = await run(process.execPath, [join(root, 'node_modules/@playwright/test/cli.js'), 'test',
       ...files.flatMap(({ path, tests }) => tests.map(t => `${relative(dir, path)}:${t.line}`)),
-      `--repeat-each=${times}`, '--max-failures=1', `--reporter=list,${reporter}`], {
+      `--repeat-each=${times}`, '--max-failures=1', `--reporter=list,${reporter}`, '--output=.cache/repeat-results'], {
       cwd: join(root, dir), seconds, signal: 'SIGINT', started: () => read().find(event => event.start)?.start,
-      env: { REPEAT_TESTS_EVENTS: events, CLIENT_BROWSER_WORKERS: process.env.CLIENT_BROWSER_WORKERS || String(Math.max(1, Math.min(8, cpus >> 2))) },
+      // a browser run in this checkout has the default port and its build directory
+      env: {
+        REPEAT_TESTS_EVENTS: events,
+        CLIENT_FIXTURE_PORT: process.env.CLIENT_FIXTURE_PORT || '31666',
+        CLIENT_BROWSER_WORKERS: process.env.CLIENT_BROWSER_WORKERS || String(Math.max(1, Math.min(8, cpus >> 2))),
+      },
     });
     const all = read();
     for (const name of all.flatMap(event => event.planned ?? [])) counts.set(join(dir, name), counts.get(join(dir, name)) ?? 0);
