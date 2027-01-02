@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { boundWork, resetProjects, seedProject, settingsPuts, workflowLane } from './project-settings.ts';
+import { diffCells, expectTwoColumnDiff } from './text-diff-assertions.ts';
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -109,11 +110,21 @@ test('the start agent is changed in the edit page: the preview tells it alone, s
   await expect(old.getByRole('region', { name: '启动智能体', exact: true })).toContainText('先跑测试。');
   await expect(old).not.toContainText('AGENT.md');
   await first.getByRole('button', { name: '与当前对比' }).click();
-  await expect(page.getByRole('region', { name: '与当前对比' }).getByRole('listitem')).toHaveText([
-    '启动智能体的模型：pi:fixture/swift → pi:fixture/swift，再 pi:gateway-fixture/swift',
-    '启动智能体的权限：只读 → 全部放行（默认）',
-    '启动智能体的提示词 第 1 行：先跑测试。 → 先跑测试，再开工 。',
+  await expect(page.getByRole('region', { name: '与当前对比' })).toHaveCount(0);
+  const diffDialog = page.getByRole('dialog');
+  await expect(diffDialog).toContainText('启动智能体');
+  await expect(diffCells(diffDialog, 'remove')).toHaveText([
+    '−模型：pi:fixture/swift',
+    '−权限：只读',
+    '−先跑测试。',
   ]);
+  await expect(diffCells(diffDialog, 'add')).toHaveText([
+    '＋模型：pi:fixture/swift，再 pi:gateway-fixture/swift',
+    '＋权限：全部放行（默认）',
+    '＋先跑测试，再开工 。',
+  ]);
+  await expectTwoColumnDiff(page, diffDialog);
+  await diffDialog.getByRole('button', { name: '关闭' }).last().click();
 });
 
 const editTeam = async (page: Page, agent: string) => {
@@ -173,7 +184,10 @@ test('a start agent told to use no model of its own keeps saying so when its pro
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(detail(page).locator('.agents-detail-head')).toContainText('v2');
   await page.getByRole('region', { name: '历史版本' }).locator('[data-version="1"]').getByRole('button', { name: '与当前对比' }).click();
-  await expect(page.getByRole('region', { name: '与当前对比' }).getByRole('listitem').first()).toHaveText('启动智能体的模型：Pi 默认模型 → 跟随主机');
+  const diffDialog = page.getByRole('dialog');
+  await expect(diffCells(diffDialog, 'remove').first()).toHaveText('−模型：Pi 默认模型');
+  await expect(diffCells(diffDialog, 'add').first()).toHaveText('＋模型：跟随主机');
+  await expectTwoColumnDiff(page, diffDialog);
 });
 
 test('a start agent that says nothing follows the host and is allowed all; a built-in workflow only shows it', async ({ page }) => {

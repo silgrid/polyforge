@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { LANE_AGENT_FILE, TICKET_LANE_FIELDS, errorText, hasNews, onlineMark, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep, type LaneTrial, type LaneVersionView } from '@polyforge/contract';
 import { parseHeader } from '@polyforge/workflow/model';
-import { LaneGraph, TrialResult, briefFiles, contentDiff, diffContent, isTicketLane, laneBody, laneVersionName, runText, shortHash, stepBriefNote, useTrial } from '../index.ts';
+import { LaneGraph, TrialResult, briefFiles, contentDiff, isTicketLane, laneBody, laneVersionName, runText, shortHash, stepBriefNote, useTrial, workflowChanges } from '../index.ts';
 import { budgetText, failedText, hasOnlineShare, isInstalledVersion, isLaneBuiltin, isLaneModified, libraryTags, readShareContent, shareAuthor, usePhone, useScopedRead, type SharesState } from '@polyforge/ui/kit/browser';
-import { Button, ConfirmActionDialog, ErrorDetail, LibraryHead, NewsCompareDialog, SafeSessionMarkdown, ShareNewsNotice, toast, useAction, useConfirmAction, useShareNewsActions } from '@polyforge/ui/kit/components';
+import { Button, ConfirmActionDialog, ErrorDetail, LibraryHead, NewsCompareDialog, SafeSessionMarkdown, ShareNewsNotice, TextDiff, toast, useAction, useConfirmAction, useShareNewsActions } from '@polyforge/ui/kit/components';
 import { WorkflowHistory } from './workflow-history.tsx';
 import { LaneFileList } from './lane-files.tsx';
 import { WorkflowAgent } from './workflow-agent.tsx';
@@ -108,9 +108,74 @@ type DiffCompareState = {
   error?: string;
 };
 
-function DiffLines({ lines }: { lines?: string[] }) {
-  if (!lines) return null;
-  return <ul className="wf-diff">{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>;
+function WorkflowNewsDialog({
+  mode,
+  entry,
+  detailRead,
+  label,
+  usingInstalledOfficial,
+  shareNews,
+  compare,
+  readOnly,
+  anyVersionBusy,
+  versionAction,
+  shareActions,
+  onRetry,
+  onKeepMine,
+  onUseOfficial,
+  onClose,
+}: {
+  mode: 'official' | 'share';
+  entry: LaneEntry;
+  detailRead?: LaneRead;
+  label: string;
+  usingInstalledOfficial: boolean;
+  shareNews?: ReturnType<typeof hasNews>;
+  compare: DiffCompareState;
+  readOnly: boolean;
+  anyVersionBusy: boolean;
+  versionAction: ReturnType<typeof useAction>;
+  shareActions: ReturnType<typeof useShareNewsActions>;
+  onRetry: () => void;
+  onKeepMine: () => void;
+  onUseOfficial: () => void;
+  onClose: () => void;
+}) {
+  const upstreamChanges = compare.base && compare.incoming
+    ? workflowChanges(contentDiff(compare.base), contentDiff(compare.incoming))
+    : undefined;
+  const mineChanges = compare.incoming && detailRead
+    ? workflowChanges(
+      contentDiff(compare.incoming),
+      contentDiff(detailRead),
+      isTicketLane(compare.incoming.header) || isTicketLane(detailRead.header, entry.ticketOnly),
+    )
+    : undefined;
+  const upstreamBefore = mode === 'share' && entry.origin ? `已安装的 ${entry.origin.version}` : '旧版官方';
+  const upstreamAfter = mode === 'share' && shareNews ? `新版本 ${shareNews.version}` : '新版官方';
+  const mineBefore = mode === 'share' && shareNews ? `新版本 ${shareNews.version}` : '新版官方';
+
+  return <NewsCompareDialog
+    title={mode === 'official' ? `「${entry.name}」官方有更新` : `「${entry.name}」有新版本`}
+    upstreamLabel={mode === 'official' ? '官方改了什么' : '新版本改了什么'}
+    busy={anyVersionBusy}
+    loading={compare.loading}
+    loadingText={mode === 'official' ? '正在读取官方版本…' : '正在读取新版本对比…'}
+    loadError={compare.error}
+    onRetry={onRetry}
+    onClose={onClose}
+    footer={mode === 'share' ? shareActions.footer : readOnly ? <Button onClick={onClose}>关闭</Button> : <>
+      <Button disabled={anyVersionBusy} busy={versionAction.isBusy('keep')} onClick={onKeepMine}>继续用我的</Button>
+      <Button kind="primary" disabled={anyVersionBusy} busy={versionAction.isBusy('official')} onClick={onUseOfficial}>改用官方</Button>
+    </>}
+    error={mode === 'share'
+      ? shareActions.error
+      : versionAction.error && <ErrorDetail className="desktop-form-error">{versionAction.error}</ErrorDetail>}
+    upstream={upstreamChanges && <TextDiff before={upstreamBefore} after={upstreamAfter} changes={upstreamChanges} />}
+    mine={mode === 'official' || !usingInstalledOfficial
+      ? (mineChanges ? <TextDiff before={mineBefore} after={label} changes={mineChanges} /> : null)
+      : undefined}
+  />;
 }
 
 export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
@@ -119,7 +184,8 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   client: LaneClient; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
   onEditCopy: (place: WorkflowEditorPlace) => void;
   onBack: () => void; onRetry: () => void; onReloadList: () => void;
-  onAnalyze: () => void; onAskTrial?: (trial: LaneTrial) => void; onEdit?: () => void; onClone?: () => void; onDelete: () => Promise<void>;
+  onAnalyze: () => void; onAskTrial?: (trial: LaneTrial) => void; onEdit?: () => void; onClone?: () => void;
+  onDelete: (target: LaneEntry) => Promise<void>;
   settings: OwnSettings; projects: ReactNode; runs?: RunsPort; shares?: SharesState;
 }) {
   const phone = usePhone();
@@ -137,14 +203,16 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
 
   const builtin = isLaneBuiltin(entry);
   const official = entry.builtin === true;
-  const customized = Boolean(entry.customized || detail.read?.customized);
-  const hasOfficialNews = Boolean(entry.news || detail.read?.news);
+  const customized = Boolean(entry.customized);
+  const hasOfficialNews = Boolean(entry.news);
   const shareRows = shares?.rows ?? [];
   const shareNews = hasNews('workflow', entry.origin, shareRows, entry.shared);
   const author = entry.origin ? shareAuthor(entry.origin, shares) : undefined;
   const hash = detail.read?.hash;
   const trial = useTrial(hash);
-  const rawLabel = detail.read?.versionLabel || entry.versionLabel || (entry.hash ? `sha256:${shortHash(entry.hash)}` : '');
+  const rawLabel = (entry.pending ? undefined : entry.versionLabel)
+    || detail.read?.versionLabel
+    || (entry.hash ? `sha256:${shortHash(entry.hash)}` : '');
   const usingInstalledOfficial = isInstalledVersion(entry.origin, rawLabel);
   const label = usingInstalledOfficial ? rawLabel : laneVersionName(customized || Boolean(entry.origin), rawLabel);
   const header = detail.read?.header;
@@ -155,7 +223,16 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
 
   const readVersions = useCallback(() => client.versions(entry.name), [client, entry.name]);
   const versionsRead = useScopedRead(entry.name, showHistory, readVersions, errorText);
-  const versionSig = `${entry.hash ?? ''}\0${entry.versionLabel ?? ''}\0${entry.shared?.length ?? 0}`;
+  const versionSig = [
+    entry.hash ?? '',
+    entry.versionLabel ?? '',
+    entry.builtin ? '1' : '0',
+    entry.customized ? '1' : '0',
+    entry.news ? '1' : '0',
+    entry.origin?.version ?? '',
+    entry.origin?.hash ?? '',
+    entry.shared?.length ?? 0,
+  ].join('\0');
   const lastVersion = useRef<{ name: string; sig: string } | undefined>(undefined);
   useEffect(() => {
     if (!showHistory) return;
@@ -180,13 +257,13 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
 
   function askDelete() {
     setDeleteConflict(false);
-    deleting.ask(entry);
+    deleting.ask({ ...entry, hash: entry.hash ?? detail.read?.hash });
   }
 
-  async function confirmDelete() {
+  async function confirmDelete(target: LaneEntry) {
     setDeleteConflict(false);
     try {
-      await onDelete();
+      await onDelete(target);
     } catch (caught) {
       setDeleteConflict(/冲突|变化|changed|conflict/i.test(errorText(caught)));
       throw caught;
@@ -256,16 +333,6 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     }, { key: 'keep' });
   }
 
-  const upstreamLines = compare.base && compare.incoming
-    ? diffContent(contentDiff(compare.base), contentDiff(compare.incoming))
-    : undefined;
-  const mineLines = compare.incoming && detail.read
-    ? diffContent(
-      contentDiff(compare.incoming),
-      contentDiff(detail.read),
-      isTicketLane(compare.incoming.header) || isTicketLane(detail.read.header, entry.ticketOnly),
-    )
-    : undefined;
   const usingVersion = versionAction.busy
     ? (versionAction.active ?? '')
     : shareActions.action.busy ? 'share' : '';
@@ -354,19 +421,23 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
           copiesUnknown={copiesUnknown} readOnly={readOnly} settings={settings} shares={shares} onEditCopy={onEditCopy}
           usingVersion={usingVersion} onUseVersion={useVersion} onShareChanged={onReloadList} />
       </>}
-    {newsMode && (newsMode === 'official' || shareNews) && <NewsCompareDialog
-      title={newsMode === 'official' ? `「${entry.name}」官方有更新` : `「${entry.name}」有新版本`}
-      upstreamLabel={newsMode === 'official' ? '官方改了什么' : '新版本改了什么'}
-      busy={anyVersionBusy}
-      loading={compare.loading} loadingText={newsMode === 'official' ? '正在读取官方版本…' : '正在读取新版本对比…'}
-      loadError={compare.error} onRetry={() => void loadCompare(newsMode)} onClose={() => setNewsMode(undefined)}
-      footer={newsMode === 'share' ? shareActions.footer : readOnly ? <Button onClick={() => setNewsMode(undefined)}>关闭</Button> : <>
-        <Button disabled={anyVersionBusy} busy={versionAction.isBusy('keep')} onClick={keepMine}>继续用我的</Button>
-        <Button kind="primary" disabled={anyVersionBusy} busy={versionAction.isBusy('official')} onClick={() => void useVersion()}>改用官方</Button>
-      </>}
-      error={newsMode === 'share' ? shareActions.error : versionAction.error && <ErrorDetail className="desktop-form-error">{versionAction.error}</ErrorDetail>}
-      upstream={<DiffLines lines={upstreamLines} />}
-      mine={newsMode === 'official' || !usingInstalledOfficial ? <DiffLines lines={mineLines} /> : undefined} />}
+    {newsMode && (newsMode === 'official' || shareNews) && <WorkflowNewsDialog
+      mode={newsMode}
+      entry={entry}
+      detailRead={detail.read}
+      label={label}
+      usingInstalledOfficial={usingInstalledOfficial}
+      shareNews={shareNews}
+      compare={compare}
+      readOnly={readOnly}
+      anyVersionBusy={anyVersionBusy}
+      versionAction={versionAction}
+      shareActions={shareActions}
+      onRetry={() => void loadCompare(newsMode)}
+      onKeepMine={keepMine}
+      onUseOfficial={() => void useVersion()}
+      onClose={() => setNewsMode(undefined)}
+    />}
     <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name ?? ''}」？`}
       points={deletePoints} confirmLabel="删除" onConfirm={confirmDelete}
       more={deleting.failure && deleteConflict

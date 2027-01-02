@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
+import { diffCells, expectTwoColumnDiff } from './text-diff-assertions.ts';
 
 test.use({ viewport: { width: 1360, height: 900 } });
 
@@ -246,10 +247,20 @@ test('workflow upstream news: keep mine, adopt newer version, and hub degradatio
   await expect(detail(page).locator('.agents-detail-head .pf-tag')).toHaveText(['AIHub · 小满', '已修改', '有更新', '自定义 20261230.2']);
   const banner = detail(page).getByRole('region', { name: 'AIHub 有新版本' });
   await expect(banner).toContainText('小满公开了新版本（20261231.2），当前使用的版本不受影响');
+  await history(page).locator('[data-version="20261230.2"]').getByRole('button', { name: '对照原版', exact: true }).click();
+  await expect(history(page).getByRole('region', { name: '对照原版' })).toHaveCount(0);
+  await expect(diffCells(dialog(page), 'remove')).toContainText(['−检查链接和措辞。']);
+  await expect(diffCells(dialog(page), 'add')).toContainText(['＋检查链接、措辞和目录。']);
+  await expectTwoColumnDiff(page, dialog(page));
+  await dialog(page).getByRole('button', { name: '关闭' }).last().click();
+  await expect(dialog(page)).toHaveCount(0);
+
   await banner.getByRole('button', { name: '查看改动', exact: true }).click();
-  await expect(dialog(page)).toContainText('文档校对流程（新版）');
+  await expect(diffCells(dialog(page), 'add')).toContainText(['＋文档校对流程（新版）']);
+  await expectTwoColumnDiff(page, dialog(page));
   await dialog(page).getByRole('button', { name: '和我的对照', exact: true }).click();
-  await expect(dialog(page)).toContainText('目录');
+  await expect(diffCells(dialog(page), 'add')).toContainText(['＋检查链接、措辞和目录。']);
+  await expectTwoColumnDiff(page, dialog(page));
   await dialog(page).getByRole('button', { name: '继续用我的', exact: true }).click();
   await expect(banner).toHaveCount(0);
   await expect(detail(page)).toContainText('文档校对流程');

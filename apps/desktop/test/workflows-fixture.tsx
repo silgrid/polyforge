@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { TopicContext, type TopicSource } from '@polyforge/ui/kit';
 import { installMobileShell } from '@polyforge/ui/kit/browser';
 import { appendedDraft } from '@polyforge/ui/session/pane';
 import { WorkflowPage, type WorkflowSessionRequest } from '@polyforge/ui/workflow/page';
@@ -12,6 +13,19 @@ import '../src/renderer/app-shell.css';
 const query = new URLSearchParams(location.search);
 const ensureCalls: WorkflowSessionRequest[] = [];
 const composerUpdates: { sessionId: string; draft: string }[] = [];
+const topicListeners = new Map<string, Set<() => void>>();
+const subscribeTopic: TopicSource = (topic, refresh) => {
+  let listeners = topicListeners.get(topic);
+  if (!listeners) {
+    listeners = new Set();
+    topicListeners.set(topic, listeners);
+  }
+  listeners.add(refresh);
+  return () => {
+    listeners.delete(refresh);
+    if (listeners.size === 0) topicListeners.delete(topic);
+  };
+};
 (window as unknown as { __wfEnsureCalls?: WorkflowSessionRequest[] }).__wfEnsureCalls = ensureCalls;
 (window as unknown as { __wfComposerUpdates?: { sessionId: string; draft: string }[] }).__wfComposerUpdates = composerUpdates;
 type SessionStatus = { running?: boolean; awaiting?: boolean; background?: number };
@@ -20,9 +34,11 @@ let sessionEvent: (kind: 'activity' | 'settled') => void = () => {};
 const w = window as unknown as {
   __wfSetSessionStatus?: (next: SessionStatus) => void; __wfSessionEvent?: (kind: 'activity' | 'settled') => void;
   __wfStatusReads?: () => number; __wfEnsureCalls?: WorkflowSessionRequest[]; __wfPrepareRefresh?: () => ReturnType<typeof prepareRefresh>;
+  __wfPublishTopic?: (topic: string) => void;
 };
 w.__wfSetSessionStatus = next => { Object.assign(sessionStatus, { running: false, awaiting: false, background: 0 }, next); };
 w.__wfSessionEvent = kind => sessionEvent(kind); w.__wfStatusReads = () => statusReads; w.__wfPrepareRefresh = () => prepareRefresh();
+w.__wfPublishTopic = topic => { for (const refresh of topicListeners.get(topic) ?? []) refresh(); };
 function FixtureSession({ copyId, onBusy, draft, tick }: { copyId: string; onBusy: (busy: boolean) => void; draft: string; tick?: number }) {
   useEffect(() => {
     const read = () => { statusReads++; onBusy(Boolean(sessionStatus.running || sessionStatus.awaiting || (sessionStatus.background ?? 0) > 0)); };
@@ -52,6 +68,7 @@ function Fixture() {
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center"><div className="shell-center-page">
       <WorkflowPage onOpenHubs={() => {}} lanes={pageLanes} registerUnsaved={registerRefreshParticipant} workspaces={workspaces} blocked={query.get('blocked') ?? undefined}
+        runs={query.get('runs') ? { status: () => null, onOpen: () => {}, onQueue: () => {} } : undefined}
         settings={{ catalogs: undefined, readProjects: async () => ({ cells: [] }) }}
         ensureSession={async request => {
           ensureCalls.push(request);
@@ -66,4 +83,8 @@ function Fixture() {
 }
 
 installMobileShell();
-createRoot(document.getElementById('root')!).render(<FixturePageState><Fixture /></FixturePageState>);
+createRoot(document.getElementById('root')!).render(
+  <TopicContext.Provider value={subscribeTopic}>
+    <FixturePageState><Fixture /></FixturePageState>
+  </TopicContext.Provider>,
+);
