@@ -10,7 +10,7 @@ import {
   type DagPoint,
   type DagRect,
 } from '../src/workflow/dag-layout.ts';
-import { pipelineSummaryText, unitBadge } from '../src/workflow/PipelineRunGraph.tsx';
+import { pipelineSummaryText, unitBadge } from '../src/workflow/pipeline-summary.ts';
 
 const sevenStepFixture: { steps: LaneStep[]; pipelines: LanePipeline[] } = {
   pipelines: [
