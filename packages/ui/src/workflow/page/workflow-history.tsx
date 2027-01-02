@@ -230,6 +230,30 @@ function WorkflowOfficialRow({
   </li>;
 }
 
+function WorkflowStartFromConfirmDialog({
+  label,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  label: string;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return <Dialog
+    size="small"
+    onClose={onCancel}
+    title={`从版本 ${label} 开始编辑？`}
+    footer={<>
+      <Button onClick={onCancel} disabled={busy}>取消</Button>
+      <Button kind="primary" busy={busy} onClick={onConfirm}>覆盖并开始编辑</Button>
+    </>}
+  >
+    <p>当前有未保存的编辑副本改动；以此版本开始编辑会覆盖副本里尚未保存的改动。</p>
+  </Dialog>;
+}
+
 export function WorkflowHistory(props: WorkflowHistoryProps) {
   const {
     client, entry, current, versions, onReloadVersions, copies, copiesLoading, copiesUnknown,
@@ -412,16 +436,16 @@ export function WorkflowHistory(props: WorkflowHistoryProps) {
       onUse={() => void useVersion(selected.label, true)}
       onClose={() => setSelected(undefined)}
     />}
-    {confirming && <Dialog size="small" onClose={() => setConfirming(undefined)} title={`从版本 ${displayLabel(confirming.label)} 开始编辑？`} footer={<>
-      <Button onClick={() => setConfirming(undefined)} disabled={!!starting}>取消</Button>
-      <Button kind="primary" busy={starting === confirming.label} onClick={() => {
+    {confirming && <WorkflowStartFromConfirmDialog
+      label={displayLabel(confirming.label)}
+      busy={Boolean(starting)}
+      onCancel={() => setConfirming(undefined)}
+      onConfirm={() => {
         const version = confirming;
         setConfirming(undefined);
         void startFrom(version);
-      }}>覆盖并开始编辑</Button>
-    </>}>
-      <p>当前有未保存的编辑副本改动；以此版本开始编辑会覆盖副本里尚未保存的改动。</p>
-    </Dialog>}
+      }}
+    />}
     {shareDialogs.dialogs}
   </section>;
 }
