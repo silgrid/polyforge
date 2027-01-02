@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { fakeStation, noIndex, runPf, type Answer } from '../helpers.ts';
+import { fakeStation, noIndex, runPf, takeRequests, type Answer } from '../helpers.ts';
 
 const T = { timeout: 20_000 };
 
@@ -12,7 +12,7 @@ test('run decide forwards all decision actions and validates cursor and options 
   const st = await fakeStation(r => {
     if (r.method === 'GET' && r.path === '/profiles') return noIndex;
     if (r.method === 'POST' && r.path === '/run/decide') return reply;
-    throw new Error(`unexpected ${r.method} ${r.path}`);
+    return { status: 500, body: JSON.stringify({ code: 'UNEXPECTED', detail: `unexpected ${r.method} ${r.path}` }) };
   });
   t.after(() => st.close());
   const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
@@ -37,7 +37,7 @@ test('run decide forwards all decision actions and validates cursor and options 
   ] as const) {
     assert.deepEqual(await pf(...argv), { code: 1, stdout: '', stderr }, argv.join(' '));
   }
-  assert.equal(st.seen.length, 0);
+  assert.deepEqual(takeRequests(st), []);
 
   for (const [argv, wantBody] of [
     [['run', 'decide', 'wi_demo', '--next', 'review', '--expect', 'build@1', '--why', 'ok', '--evidence', '1', '2', '3'],
@@ -51,22 +51,26 @@ test('run decide forwards all decision actions and validates cursor and options 
     [['run', 'decide', 'wi_demo', '--fail', '--expect', 'build@1', '--why', 'broken', '--per-owner', 'm2'],
       { wi: 'wi_demo', action: 'fail', why: 'broken', expect: { step: 'build', round: 1 }, perOwner: 'm2' }],
   ] as const) {
-    const before = st.seen.length;
     assert.deepEqual(await pf(...argv), { code: 0, stdout: '{"ledgerSeq":4}\n', stderr: '' }, argv.join(' '));
-    const reqs = st.seen.slice(before);
-    assert.deepEqual(reqs.map(r => `${r.method} ${r.path}`), ['GET /profiles', 'POST /run/decide']);
-    assert.deepEqual(JSON.parse(reqs[1]!.body), wantBody);
+    assert.deepEqual(takeRequests(st), [
+      { method: 'GET', path: '/profiles' },
+      { method: 'POST', path: '/run/decide', body: wantBody },
+    ], argv.join(' '));
   }
 
   reply = { status: 500, body: '{"code":"DAEMON-500","detail":"Stale step@round"}' };
   assert.deepEqual(await pf('run', 'decide', 'wi_demo', '--done', '--why', 'ready', '--expect', 'build@0'), {
     code: 2, stdout: '', stderr: 'pf: DAEMON-500: Stale step@round\n',
   });
+  assert.deepEqual(takeRequests(st), [
+    { method: 'GET', path: '/profiles' },
+    { method: 'POST', path: '/run/decide', body: { wi: 'wi_demo', action: 'done', why: 'ready', expect: { step: 'build', round: 0 } } },
+  ]);
 });
 
 test('run subcommands and step agent start reject bad invocations locally before any request', T, async t => {
   const st = await fakeStation(r => {
-    throw new Error(`unexpected ${r.method} ${r.path}`);
+    return { status: 500, body: JSON.stringify({ code: 'UNEXPECTED', detail: `unexpected ${r.method} ${r.path}` }) };
   });
   t.after(() => st.close());
   const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
@@ -97,7 +101,7 @@ test('run subcommands and step agent start reject bad invocations locally before
   ] as const) {
     assert.deepEqual(await pf(...argv), { code: 1, stdout: '', stderr }, argv.join(' '));
   }
-  assert.equal(st.seen.length, 0);
+  assert.deepEqual(takeRequests(st), []);
 });
 
 test('run lifecycle, evidence, repo ops, project queries, and step agent start forward exact POST bodies and pass through object or array responses', T, async t => {
@@ -143,7 +147,8 @@ test('run lifecycle, evidence, repo ops, project queries, and step agent start f
     { argv: ['run', 'landings', '--project', 'demo', '--from', 'v1'], path: '/run/landings', body: { project: 'demo', from: 'v1' }, reply: { body: '{"count":1,"landings":[]}' }, code: 0, stdout: '{"count":1,"landings":[]}\n', stderr: '' },
     { argv: ['run', 'landings', '--project', 'demo', '--to', 'HEAD'], path: '/run/landings', body: { project: 'demo', to: 'HEAD' }, reply: { body: '{"count":0,"landings":[]}' }, code: 0, stdout: '{"count":0,"landings":[]}\n', stderr: '' },
     { argv: ['run', 'landings', '--project', 'demo', '--from', 'v1', '--to', 'v2'], path: '/run/landings', body: { project: 'demo', from: 'v1', to: 'v2' }, reply: { body: '{"count":1,"landings":[]}' }, code: 0, stdout: '{"count":1,"landings":[]}\n', stderr: '' },
-    { argv: ['run', 'known-red', 'list'], env: { PF_BUTLER_PROJECT: 'demo' }, path: '/run/known-red', body: { project: 'demo', action: 'list' }, reply: { body: '[{"batch":"b1","state":"open"}]' }, code: 0, stdout: '[{"batch":"b1","state":"open"}]\n', stderr: '' },
+    { argv: ['run', 'known-red', '--project', 'demo'], path: '/run/known-red', body: { project: 'demo', action: 'list' }, reply: { body: '[{"batch":"b1","state":"open"}]' }, code: 0, stdout: '[{"batch":"b1","state":"open"}]\n', stderr: '' },
+    { argv: ['run', 'known-red', 'list'], env: { PF_BUTLER_PROJECT: 'demo' }, path: '/run/known-red', body: { project: 'demo', action: 'list' }, reply: { body: '[]' }, code: 0, stdout: '[]\n', stderr: '' },
     { argv: ['run', 'known-red', 'open', '--project', 'demo', '--data', `@${redFile}`], path: '/run/known-red', body: { project: 'demo', action: 'open', data: { batch: 'b1', source: 'l2', tests: ['unit'], wi: 'wi_demo' } }, reply: { body: '[{"batch":"b1"}]' }, code: 0, stdout: '[{"batch":"b1"}]\n', stderr: '' },
     { argv: ['run', 'known-red', 'close', '--project', 'demo', '--data', '{"batch":"b2","state":"fixed","wi":"wi_demo"}'], path: '/run/known-red', body: { project: 'demo', action: 'close', data: { batch: 'b2', state: 'fixed', wi: 'wi_demo' } }, reply: { body: '[{"batch":"b1","state":"fixed"}]' }, code: 0, stdout: '[{"batch":"b1","state":"fixed"}]\n', stderr: '' },
   ];
@@ -152,16 +157,16 @@ test('run lifecycle, evidence, repo ops, project queries, and step agent start f
   const st = await fakeStation(r => {
     if (r.method === 'GET' && r.path === '/profiles') return noIndex;
     if (current && r.method === 'POST' && r.path === current.path) return current.reply;
-    throw new Error(`unexpected ${r.method} ${r.path}`);
+    return { status: 500, body: JSON.stringify({ code: 'UNEXPECTED', detail: `unexpected ${r.method} ${r.path}` }) };
   });
   t.after(() => st.close());
 
   for (const row of rows) {
     current = row;
-    const before = st.seen.length;
     assert.deepEqual(await runPf(row.argv, { PF_DAEMON_SOCKET: st.socket, ...row.env }), { code: row.code, stdout: row.stdout, stderr: row.stderr }, row.argv.join(' '));
-    const reqs = st.seen.slice(before);
-    assert.deepEqual(reqs.map(r => `${r.method} ${r.path}`), ['GET /profiles', `POST ${row.path}`], row.argv.join(' '));
-    assert.deepEqual(JSON.parse(reqs[1]!.body), row.body, row.argv.join(' '));
+    assert.deepEqual(takeRequests(st), [
+      { method: 'GET', path: '/profiles' },
+      { method: 'POST', path: row.path, body: row.body },
+    ], row.argv.join(' '));
   }
 });

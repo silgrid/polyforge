@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fakeStation, noIndex, runPf, type Answer } from '../helpers.ts';
+import { fakeStation, noIndex, runPf, takeRequests, type Answer } from '../helpers.ts';
 
 const T = { timeout: 20_000 };
 
 test('msg mailbox refuses bad arguments and mismatched flags before sending any request', T, async t => {
   const st = await fakeStation(r => {
-    throw new Error(`unexpected ${r.method} ${r.path}`);
+    return { status: 500, body: JSON.stringify({ code: 'UNEXPECTED', detail: `unexpected ${r.method} ${r.path}` }) };
   });
   t.after(() => st.close());
   const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
@@ -22,22 +22,22 @@ test('msg mailbox refuses bad arguments and mismatched flags before sending any 
     [['msg', 'inbox', 'owner'], 'pf: msg inbox: no positional arguments\n'],
     [['msg', 'ack', '--id='], 'pf: msg ack: expected --id for mailbox\n'],
     [['msg', 'ack', 'c', '--id', 'm1'], 'pf: msg ack: expected --id for mailbox\n'],
+    [
+      ['msg', 'inbox', '--after', 'm1'],
+      'flag provided but not defined: -after\nUsage of pf msg inbox:\n  -agent\n    \tread the local mailbox\n  -project string\n    \tmailbox project\n  -since string\n    \tmessage cursor\n  -unread\n    \tonly unread messages\npf: flag provided but not defined: -after\n',
+    ],
+    [
+      ['msg', 'ack', '--id', 'm1', '--seq', '1'],
+      'flag provided but not defined: -seq\nUsage of pf msg ack:\n  -id string\n    \tmailbox message id\n  -project string\n    \tmailbox project\n  -reply string\n    \tanswer\npf: flag provided but not defined: -seq\n',
+    ],
+    [
+      ['msg', 'ack', '--reply', 'yes'],
+      'flag provided but not defined: -reply\nUsage of pf msg ack:\n  -seq int\n    \tsequence to acknowledge (without it: the newest message)\npf: flag provided but not defined: -reply\n',
+    ],
   ] as const) {
-    assert.deepEqual(await pf(...argv), { code: 1, stdout: '', stderr });
+    assert.deepEqual(await pf(...argv), { code: 1, stdout: '', stderr }, argv.join(' '));
   }
-
-  for (const [argv, flag] of [
-    [['msg', 'inbox', '--after', 'm1'], '-after'],
-    [['msg', 'ack', '--id', 'm1', '--seq', '1'], '-seq'],
-    [['msg', 'ack', '--reply', 'yes'], '-reply'],
-  ] as const) {
-    const r = await pf(...argv);
-    assert.equal(r.code, 1);
-    assert.equal(r.stdout, '');
-    assert.ok(r.stderr.startsWith(`flag provided but not defined: ${flag}\n`), r.stderr);
-    assert.ok(r.stderr.endsWith(`pf: flag provided but not defined: ${flag}\n`), r.stderr);
-  }
-  assert.equal(st.seen.length, 0);
+  assert.deepEqual(takeRequests(st), []);
 });
 
 test('msg mailbox relays send, inbox, and ack shapes and surfaces daemon errors', T, async t => {
@@ -77,6 +77,12 @@ test('msg mailbox relays send, inbox, and ack shapes and surfaces daemon errors'
       method: 'POST', path: '/msg/send',
       body: { to: 'owner', text: 'Choose\nDetails', ref: { wi: 'wi_demo' }, options: [{ id: '1', label: 'Yes' }, { id: '2', label: 'No' }] },
       reply: { body: '{"id":"m1"}' }, code: 0, stdout: 'sent m1 to owner\n', stderr: '',
+    },
+    {
+      argv: ['msg', 'send', '--to', 'session:', '--text', 'hello'],
+      method: 'POST', path: '/msg/send', body: { to: 'session:', text: 'hello' },
+      reply: { status: 400, body: '{"code":"CORE-400","detail":"Invalid mailbox address."}' },
+      code: 1, stdout: '', stderr: 'pf: CORE-400: Invalid mailbox address.\n',
     },
     {
       argv: ['msg', 'send', '--to', 'butler', '--text', '  '],
@@ -135,16 +141,16 @@ test('msg mailbox relays send, inbox, and ack shapes and surfaces daemon errors'
   const st = await fakeStation(r => {
     if (r.method === 'GET' && r.path === '/profiles') return noIndex;
     if (current && r.method === current.method && r.path === current.path) return current.reply;
-    throw new Error(`unexpected ${r.method} ${r.path}`);
+    return { status: 500, body: JSON.stringify({ code: 'UNEXPECTED', detail: `unexpected ${r.method} ${r.path}` }) };
   });
   t.after(() => st.close());
 
   for (const c of cases) {
     current = c;
-    const before = st.seen.length;
     assert.deepEqual(await runPf(c.argv, { PF_DAEMON_SOCKET: st.socket }), { code: c.code, stdout: c.stdout, stderr: c.stderr }, c.argv.join(' '));
-    const reqs = st.seen.slice(before);
-    assert.deepEqual(reqs.map(r => `${r.method} ${r.path}`), ['GET /profiles', `${c.method} ${c.path}`], c.argv.join(' '));
-    if (c.body !== undefined) assert.deepEqual(JSON.parse(reqs[1]!.body), c.body, c.argv.join(' '));
+    assert.deepEqual(takeRequests(st), [
+      { method: 'GET', path: '/profiles' },
+      { method: c.method, path: c.path, ...(c.body !== undefined && { body: c.body }) },
+    ], c.argv.join(' '));
   }
 });
