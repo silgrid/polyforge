@@ -7,11 +7,13 @@
   position: relative;
   display: block;
   padding: 4px;
-  overflow-x: hidden;
+  overflow-x: auto;
   overflow-y: auto;
+  overscroll-behavior-x: contain;
 }
 .run-conv-steps[data-direction='TB'] {
   max-height: 210px;
+  overflow-x: hidden;
 }
 .run-pane[data-phone] .run-conv-steps[data-direction='TB'] {
   max-height: clamp(56px, calc(100dvh - var(--pf-keyboard-inset, 0px) - 430px), 176px);
@@ -136,7 +138,7 @@
 .run-conv-steps .run-step-tab small {
   max-width: 100%;
   color: var(--muted);
-  font-size: calc(10px * var(--pf-ui-scale, 1));
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   line-height: 1.15;
   text-align: center;
   white-space: normal;
@@ -170,7 +172,7 @@
   border-radius: var(--r6);
   background: var(--surface);
   color: var(--text);
-  font-size: calc(10.5px * var(--pf-ui-scale, 1));
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   text-align: left;
   cursor: pointer;
   overflow: hidden;
@@ -179,7 +181,7 @@
   flex: none;
   font-weight: var(--pf-ui-bold);
   color: var(--blue);
-  font-size: calc(10.5px * var(--pf-ui-scale, 1));
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   line-height: 1.15;
   white-space: nowrap;
 }
@@ -187,7 +189,7 @@
   width: 100%;
   min-width: 0;
   color: var(--dim);
-  font-size: calc(10px * var(--pf-ui-scale, 1));
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   line-height: 1.2;
   white-space: normal;
   overflow-wrap: anywhere;

@@ -75,9 +75,9 @@ function pipelineToggleHeight(
   const minH = direction === 'TB' ? 44 : 30;
   if (!pipe) return minH;
   const summary = pipelineSummaryText(pipe, labels.stepLabel);
-  const lineW = direction === 'TB' ? 154 : 84;
-  const lines = Math.max(1, Math.ceil(estimateTextWidth(summary, 10) / lineW));
-  return Math.max(minH, 26 + lines * 14);
+  const lineW = direction === 'TB' ? 148 : 80;
+  const lines = Math.max(1, Math.ceil(estimateTextWidth(summary, 11) / lineW));
+  return Math.max(minH, 28 + lines * 15);
 }
 
 function expandGroupHeaders(layout: DagLayout, toggleHeights: readonly number[]): DagLayout {
@@ -116,7 +116,7 @@ function stepMeta(step: RunStepView, waiting: boolean, awake: boolean, waits: nu
   return { untriggered, hasBack, note, ariaState, backText };
 }
 
-function computeMetrics(layout: DagLayout, containerWidth: number): StageMetrics {
+function computeMetrics(layout: DagLayout, containerWidth: number, direction: DagDirection): StageMetrics {
   const xs: number[] = [];
   const ys: number[] = [];
   for (const r of [...layout.nodes, ...layout.groups]) {
@@ -143,7 +143,8 @@ function computeMetrics(layout: DagLayout, containerWidth: number): StageMetrics
   const rawW = Math.max(1, maxX - minX);
   const rawH = Math.max(1, maxY - minY);
   const availW = Math.max(200, containerWidth - 8);
-  const scaleX = rawW > availW ? availW / rawW : 1;
+  const fitScale = rawW > availW ? availW / rawW : 1;
+  const scaleX = direction === 'LR' ? Math.max(0.58, fitScale) : fitScale;
   return {
     ox: minX,
     oy: minY,
@@ -284,9 +285,9 @@ export function RunStepGraph({
         const awake = Boolean(step && step.state === 'running' && step.id !== view.running);
         const waits = stepSpec.id === view.running ? (snapshot.members?.waits ?? 0) : 0;
         const noteLen = step ? stepMeta(step, waiting, awake, waits, labels).note.length : 0;
-        if (direction === 'TB') return { width: 156, height: noteLen > 12 ? 62 : 48 };
-        const extraH = noteLen > 10 ? Math.ceil((noteLen - 8) / 3) * 14 : 0;
-        return { width: 76, height: 76 + extraH };
+        if (direction === 'TB') return { width: 156, height: noteLen > 12 ? 64 : 48 };
+        const extraH = noteLen > 10 ? Math.ceil((noteLen - 8) / 3) * 16 : 0;
+        return { width: 76, height: 80 + extraH };
       },
       nodesep: direction === 'TB' ? 14 : 10,
       ranksep: direction === 'TB' ? 14 : 18,
@@ -294,7 +295,7 @@ export function RunStepGraph({
     return expandGroupHeaders(raw, toggleHeights);
   }, [graphSteps, snapshot.header.pipelines, direction, stepMap, waitingId, view.running, snapshot.members?.waits, labels, toggleHeights]);
 
-  const metrics = useMemo(() => computeMetrics(layout, containerWidth), [layout, containerWidth]);
+  const metrics = useMemo(() => computeMetrics(layout, containerWidth, direction), [layout, containerWidth, direction]);
 
   useLayoutEffect(() => {
     const key = `${wi}\0${direction}`;
