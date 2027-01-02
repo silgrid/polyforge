@@ -15,7 +15,8 @@ export type DetailState = { loading: boolean; read?: LaneRead; error?: string };
 export type LaneVersionsState = { loading: boolean; rows: LaneVersionView[]; error?: string };
 
 function owesText(step: LaneStep) {
-  if (!step.owes?.length) return '—'; return step.owes.map(item => typeof item === 'string' ? item
+  if (!step.owes?.length) return '—';
+  return step.owes.map(item => typeof item === 'string' ? item
     : 'file' in item ? `file:${item.file}` : 'evidence' in item ? `evidence:${item.evidence}` : `handoff:${item.handoff}`).join('、');
 }
 function Props({ header, ticket }: { header: LaneHeader; ticket: boolean }) {
@@ -178,8 +179,7 @@ function WorkflowNewsDialog({
   />;
 }
 
-export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
-  onBack, onRetry, onReloadList, onAnalyze, onAskTrial, onEdit, onClone, onDelete, settings, projects, runs, shares }: {
+type DetailProps = {
   entry: LaneEntry; detail: DetailState; readOnly: boolean; canAnalyze: boolean; analyzeNote?: string; showBack: boolean;
   client: LaneClient; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
   onEditCopy: (place: WorkflowEditorPlace) => void;
@@ -187,10 +187,12 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   onAnalyze: () => void; onAskTrial?: (trial: LaneTrial) => void; onEdit?: () => void; onClone?: () => void;
   onDelete: (target: LaneEntry) => Promise<void>;
   settings: OwnSettings; projects: ReactNode; runs?: RunsPort; shares?: SharesState;
+};
+
+function useWorkflowVersions({ client, entry, showHistory, shareNews, shares, onReloadList }: {
+  client: LaneClient; entry: LaneEntry; showHistory: boolean; shareNews?: ReturnType<typeof hasNews>;
+  shares?: SharesState; onReloadList: () => void;
 }) {
-  const phone = usePhone();
-  const deleting = useConfirmAction<LaneEntry>();
-  const [deleteConflict, setDeleteConflict] = useState(false);
   const [newsMode, setNewsMode] = useState<'official' | 'share'>();
   const [compare, setCompare] = useState<DiffCompareState>({ loading: false });
   const versionAction = useAction();
@@ -202,25 +204,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   }, [entry.name]);
 
   const builtin = isLaneBuiltin(entry);
-  const official = entry.builtin === true;
-  const customized = Boolean(entry.customized);
-  const hasOfficialNews = Boolean(entry.news);
   const shareRows = shares?.rows ?? [];
-  const shareNews = hasNews('workflow', entry.origin, shareRows, entry.shared);
-  const author = entry.origin ? shareAuthor(entry.origin, shares) : undefined;
-  const hash = detail.read?.hash;
-  const trial = useTrial(hash);
-  const rawLabel = (entry.pending ? undefined : entry.versionLabel)
-    || detail.read?.versionLabel
-    || (entry.hash ? `sha256:${shortHash(entry.hash)}` : '');
-  const usingInstalledOfficial = isInstalledVersion(entry.origin, rawLabel);
-  const label = usingInstalledOfficial ? rawLabel : laneVersionName(customized || Boolean(entry.origin), rawLabel);
-  const header = detail.read?.header;
-  const files = detail.read?.files ?? {};
-  const error = detail.error ?? entry.error;
-  const publishedOnline = hasOnlineShare('workflow', entry.name, entry.shared, shareRows, shares?.error);
-  const showHistory = Boolean(!error && header);
-
   const readVersions = useCallback(() => client.versions(entry.name), [client, entry.name]);
   const versionsRead = useScopedRead(entry.name, showHistory, readVersions, errorText);
   const versionSig = [
@@ -254,21 +238,6 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     onReloadList();
   });
   const anyVersionBusy = versionAction.busy || shareActions.action.busy;
-
-  function askDelete() {
-    setDeleteConflict(false);
-    deleting.ask({ ...entry, hash: entry.hash ?? detail.read?.hash });
-  }
-
-  async function confirmDelete(target: LaneEntry) {
-    setDeleteConflict(false);
-    try {
-      await onDelete(target);
-    } catch (caught) {
-      setDeleteConflict(/冲突|变化|changed|conflict/i.test(errorText(caught)));
-      throw caught;
-    }
-  }
 
   async function loadCompare(mode: 'official' | 'share') {
     setCompare({ loading: true });
@@ -337,6 +306,105 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     ? (versionAction.active ?? '')
     : shareActions.action.busy ? 'share' : '';
 
+  return {
+    versions, reloadVersions: versionsRead.refresh, currentPublished, newsMode,
+    closeNews: () => setNewsMode(undefined), compare, versionAction, shareActions,
+    anyVersionBusy, usingVersion, loadCompare, openCompare, useVersion, keepMine,
+  };
+}
+
+type WorkflowVersions = ReturnType<typeof useWorkflowVersions>;
+
+function WorkflowDetailBody({ detailProps, trial, versionState }: {
+  detailProps: DetailProps; trial: ReturnType<typeof useTrial>; versionState: WorkflowVersions;
+}) {
+  const {
+    entry, detail, readOnly, runs, settings, projects, client, copies, copiesLoading, copiesUnknown, shares,
+    onRetry, onAskTrial, onEditCopy, onReloadList,
+  } = detailProps;
+  const header = detail.read?.header;
+  const files = detail.read?.files ?? {};
+  const error = detail.error ?? entry.error;
+  const official = entry.builtin === true;
+  const ticket = header ? isTicketLane(header, entry.ticketOnly) : Boolean(entry.ticketOnly);
+  const backLabel = ticket ? '返工' : '退回';
+  if (detail.loading && !header) return <p className="wf-muted" role="status">正在读取工作流…</p>;
+  if (error || !header) {
+    return <div className="wf-detail-error" role="alert">
+      <ErrorDetail>{error || '无法读取工作流。'}</ErrorDetail>
+      {entry.error && !official && !readOnly && <p className="wf-muted">点击「编辑」，修复后点击「保存」即可恢复。</p>}
+      <div className="wf-detail-actions"><Button onClick={onRetry}>重试读取</Button></div>
+    </div>;
+  }
+  return <>
+    <p className="wf-summary">{header.summary}</p>
+    <TrialResult run={trial.run} onPath={trial.choose} onAsk={onAskTrial} readOnly={readOnly}/>
+    <section className="wf-dag" aria-label={`${entry.name} 步骤图`}>
+      <h2>执行流程 <small>实线 → 前进，虚线框条件步骤，橙色虚线 ↶ {backLabel}</small></h2>
+      <LaneGraph steps={header.steps} pipelines={header.pipelines} trial={trial.row} backLabel={backLabel}/>
+    </section>
+    {detail.error && <div className="wf-detail-error" role="alert"><ErrorDetail>{detail.error}</ErrorDetail></div>}
+    <Props header={header} ticket={ticket}/>
+    {runs && !entry.ticketOnly && <RunHistory key={entry.name} {...runs} name={entry.name} />}
+    <StepsTable steps={header.steps} ticket={ticket} />
+    <FilesSections files={files} />
+    <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} ticket={ticket} />
+    {projects}
+    <WorkflowHistory client={client} entry={entry} current={detail.read} versions={versionState.versions}
+      onReloadVersions={versionState.reloadVersions} copies={copies} copiesLoading={copiesLoading}
+      copiesUnknown={copiesUnknown} readOnly={readOnly} settings={settings} shares={shares} onEditCopy={onEditCopy}
+      usingVersion={versionState.usingVersion} onUseVersion={versionState.useVersion} onShareChanged={onReloadList} />
+  </>;
+}
+
+export function WorkflowDetail(props: DetailProps) {
+  const {
+    entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client,
+    onBack, onReloadList, onAnalyze, onEdit, onClone, onDelete, runs, shares,
+  } = props;
+  const phone = usePhone();
+  const deleting = useConfirmAction<LaneEntry>();
+  const [deleteConflict, setDeleteConflict] = useState(false);
+
+  const builtin = isLaneBuiltin(entry);
+  const official = entry.builtin === true;
+  const customized = Boolean(entry.customized);
+  const hasOfficialNews = Boolean(entry.news);
+  const shareRows = shares?.rows ?? [];
+  const shareNews = hasNews('workflow', entry.origin, shareRows, entry.shared);
+  const author = entry.origin ? shareAuthor(entry.origin, shares) : undefined;
+  const hash = detail.read?.hash;
+  const trial = useTrial(hash);
+  const rawLabel = (entry.pending ? undefined : entry.versionLabel)
+    || detail.read?.versionLabel
+    || (entry.hash ? `sha256:${shortHash(entry.hash)}` : '');
+  const usingInstalledOfficial = isInstalledVersion(entry.origin, rawLabel);
+  const label = usingInstalledOfficial ? rawLabel : laneVersionName(customized || Boolean(entry.origin), rawLabel);
+  const header = detail.read?.header;
+  const error = detail.error ?? entry.error;
+  const publishedOnline = hasOnlineShare('workflow', entry.name, entry.shared, shareRows, shares?.error);
+  const showHistory = Boolean(!error && header);
+  const versionState = useWorkflowVersions({ client, entry, showHistory, shareNews, shares, onReloadList });
+  const {
+    currentPublished, newsMode, closeNews, compare, versionAction, shareActions,
+    anyVersionBusy, loadCompare, openCompare, useVersion, keepMine,
+  } = versionState;
+
+  function askDelete() {
+    setDeleteConflict(false);
+    deleting.ask({ ...entry, hash: entry.hash ?? detail.read?.hash });
+  }
+
+  async function confirmDelete(target: LaneEntry) {
+    setDeleteConflict(false);
+    try {
+      await onDelete(target);
+    } catch (caught) {
+      setDeleteConflict(/冲突|变化|changed|conflict/i.test(errorText(caught)));
+      throw caught;
+    }
+  }
+
   const tags = libraryTags({
     builtin,
     origin: entry.origin,
@@ -358,11 +426,11 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     </>
     : <StartRun key={entry.name} {...runs} name={entry.name} params={header.params} />);
   const extraActions = <>
-    <Button disabled={!hash} busy={trial.run?.busy} onClick={() => { if (hash) trial.start(hash, () => client.trial(entry.name)); }}>试跑</Button>
+    <Button disabled={!hash} busy={trial.run?.busy}
+      onClick={() => { if (hash) trial.start(hash, () => client.trial(entry.name)); }}>试跑</Button>
     <Button disabled={!canAnalyze} title={!canAnalyze ? analyzeNote : undefined} onClick={onAnalyze}>分析</Button>
   </>;
   const ticket = header ? isTicketLane(header, entry.ticketOnly) : Boolean(entry.ticketOnly);
-  const backLabel = ticket ? '返工' : '退回';
   const deletePoints = [
     ticket ? '删除后，新工单不能再选它。' : '删除后，不能再开新的运行。',
     ...(publishedOnline ? ['AIHub 上公开的版本仍在，如需取消公开请到「AIHub 公开」。'] : []),
@@ -387,7 +455,8 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
       <div>
         <Button kind="plain" size="small" disabled={anyVersionBusy} onClick={() => openCompare('official')}>查看改动</Button>
         {!readOnly && <>
-          <Button size="small" disabled={anyVersionBusy} busy={versionAction.isBusy('official')} onClick={() => void useVersion()}>改用官方</Button>
+          <Button size="small" disabled={anyVersionBusy} busy={versionAction.isBusy('official')}
+            onClick={() => void useVersion()}>改用官方</Button>
           <Button size="small" disabled={anyVersionBusy} busy={versionAction.isBusy('keep')} onClick={keepMine}>继续用我的</Button>
         </>}
       </div>
@@ -396,31 +465,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
       onCompare={() => openCompare('share')} onAdopt={shareActions.adopt} onKeep={shareActions.keep} />}
     {versionAction.error && newsMode !== 'official' && <ErrorDetail className="desktop-form-error">{versionAction.error}</ErrorDetail>}
     {newsMode !== 'share' && shareActions.error}
-    {detail.loading && !header ? <p className="wf-muted" role="status">正在读取工作流…</p>
-      : error || !header ? <div className="wf-detail-error" role="alert">
-        <ErrorDetail>{error || '无法读取工作流。'}</ErrorDetail>
-        {entry.error && !official && !readOnly && <p className="wf-muted">点击「编辑」，修复后点击「保存」即可恢复。</p>}
-        <div className="wf-detail-actions"><Button onClick={onRetry}>重试读取</Button></div>
-      </div>
-      : <>
-        <p className="wf-summary">{header.summary}</p>
-        <TrialResult run={trial.run} onPath={trial.choose} onAsk={onAskTrial} readOnly={readOnly}/>
-        <section className="wf-dag" aria-label={`${entry.name} 步骤图`}>
-          <h2>执行流程 <small>实线 → 前进，虚线框条件步骤，橙色虚线 ↶ {backLabel}</small></h2>
-          <LaneGraph steps={header.steps} pipelines={header.pipelines} trial={trial.row} backLabel={backLabel}/>
-        </section>
-        {detail.error && <div className="wf-detail-error" role="alert"><ErrorDetail>{detail.error}</ErrorDetail></div>}
-        <Props header={header} ticket={ticket}/>
-        {runs && !entry.ticketOnly && <RunHistory key={entry.name} {...runs} name={entry.name} />}
-        <StepsTable steps={header.steps} ticket={ticket} />
-        <FilesSections files={files} />
-        <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} ticket={ticket} />
-        {projects}
-        <WorkflowHistory client={client} entry={entry} current={detail.read} versions={versions} onReloadVersions={versionsRead.refresh}
-          copies={copies} copiesLoading={copiesLoading}
-          copiesUnknown={copiesUnknown} readOnly={readOnly} settings={settings} shares={shares} onEditCopy={onEditCopy}
-          usingVersion={usingVersion} onUseVersion={useVersion} onShareChanged={onReloadList} />
-      </>}
+    <WorkflowDetailBody detailProps={props} trial={trial} versionState={versionState} />
     {newsMode && (newsMode === 'official' || shareNews) && <WorkflowNewsDialog
       mode={newsMode}
       entry={entry}
@@ -436,12 +481,15 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
       onRetry={() => void loadCompare(newsMode)}
       onKeepMine={keepMine}
       onUseOfficial={() => void useVersion()}
-      onClose={() => setNewsMode(undefined)}
+      onClose={closeNews}
     />}
     <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name ?? ''}」？`}
       points={deletePoints} confirmLabel="删除" onConfirm={confirmDelete}
       more={deleting.failure && deleteConflict
-        ? <Button size="small" onClick={() => { deleting.cancel(); onReloadList(); }}>重新加载</Button>
+        ? <Button size="small" onClick={() => {
+          deleting.cancel();
+          onReloadList();
+        }}>重新加载</Button>
         : undefined} />
   </section>;
 }

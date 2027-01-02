@@ -164,11 +164,10 @@ type WorkflowHistoryProps = {
   onShareChanged?: () => void;
 };
 
-export function WorkflowHistory(props: WorkflowHistoryProps) {
-  const {
-    client, entry, current, versions, onReloadVersions, copies, copiesLoading, copiesUnknown,
-    readOnly, settings, shares, onEditCopy, usingVersion, onUseVersion, onShareChanged,
-  } = props;
+export function WorkflowHistory({
+  client, entry, current, versions, onReloadVersions, copies, copiesLoading, copiesUnknown,
+  readOnly, settings, shares, onEditCopy, usingVersion, onUseVersion, onShareChanged,
+}: WorkflowHistoryProps) {
   const [selected, setSelected] = useState<{ label: string; mode: 'view' | 'diff' | 'official-diff' }>();
   const [loaded, setLoaded] = useState<Record<string, ContentState>>({});
   const [confirming, setConfirming] = useState<LaneVersionView>();
@@ -315,10 +314,12 @@ export function WorkflowHistory(props: WorkflowHistoryProps) {
         </ol>}
     {historyNote && <p className="wf-history-note">{historyNote}</p>}
     {actionError && !comparing && <p className="wf-history-body wf-error" role="alert">{actionError}</p>}
-    {selected?.mode === 'view' && state?.loading && <p className="wf-history-body wf-muted" role="status">正在读取版本 {displayLabel(selected.label)}…</p>}
+    {selected?.mode === 'view' && state?.loading && <p className="wf-history-body wf-muted" role="status">
+      正在读取版本 {displayLabel(selected.label)}…</p>}
     {selected?.mode === 'view' && state?.error && selectedKey && <div className="wf-history-body wf-detail-error">
       <ErrorDetail>{`版本 ${displayLabel(selected.label)} 读取失败：${state.error}`}</ErrorDetail>
-      <div className="wf-detail-actions"><Button size="small" onClick={() => void loadVersion(selected.label, selectedKey, true)}>重试</Button></div>
+      <div className="wf-detail-actions"><Button size="small"
+        onClick={() => void loadVersion(selected.label, selectedKey, true)}>重试</Button></div>
     </div>}
     {selected?.mode === 'view' && versionContent && <WorkflowVersionContent
       label={displayLabel(selected.label)} content={versionContent} settings={settings} ticket={versionTicket} />}
@@ -331,7 +332,8 @@ export function WorkflowHistory(props: WorkflowHistoryProps) {
         if (officialState?.error) void loadVersion(OFFICIAL, officialKey, true);
       }}
       onUse={() => void useVersion(selected.label, true)} onClose={() => setSelected(undefined)} />}
-    {confirming && <Dialog size="small" onClose={() => setConfirming(undefined)} title={`从版本 ${displayLabel(confirming.label)} 开始编辑？`} footer={<>
+    {confirming && <Dialog size="small" onClose={() => setConfirming(undefined)}
+      title={`从版本 ${displayLabel(confirming.label)} 开始编辑？`} footer={<>
       <Button onClick={() => setConfirming(undefined)} disabled={!!starting}>取消</Button>
       <Button kind="primary" busy={starting === confirming.label} onClick={() => {
         const version = confirming;
