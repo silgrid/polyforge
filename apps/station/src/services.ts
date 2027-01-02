@@ -60,16 +60,19 @@ function recordDeliveryFailureNotice(
   }).catch(err => log(errorText(err)));
 }
 
-function stationListenerOptions(
+function stationEventSessionOptions(
   options: SessionOptions,
-  events: EventStore,
+  stationEvents: ReturnType<typeof createStationEvents>,
   mailbox: () => ReturnType<typeof createMailbox>,
   log: (line: string) => void,
 ) {
   return {
-    events: options.listeners?.events ?? events,
-    onDeliveryFailed: (notice: ListenerFailureNotice) => recordDeliveryFailureNotice(mailbox(), log, notice),
-    options: options.listeners?.options,
+    listeners: {
+      events: options.listeners?.events ?? stationEvents.events,
+      onDeliveryFailed: (notice: ListenerFailureNotice) => recordDeliveryFailureNotice(mailbox(), log, notice),
+      options: options.listeners?.options,
+    },
+    onLibraryChange: stationEvents.libraryEvents.notify,
   };
 }
 
@@ -125,15 +128,6 @@ function createStationAutomation({ options, stationEvents, service, mailbox, bus
   };
 }
 
-function workspaceStateOf(
-  workspaces: SessionOptions['workspaces'],
-  cwd: string,
-): 'active' | 'disabled' | 'deleted' {
-  if (workspaces?.deletedAt(cwd)) return 'deleted';
-  if (workspaces?.disabledAt(cwd)) return 'disabled';
-  return 'active';
-}
-
 function gateTryoutCleanup(mailbox: ReturnType<typeof createMailbox>, service: Sessions) {
   let pending: Promise<void> | null | undefined;
   const cleanup = () => {
@@ -178,7 +172,11 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     if (!runs) throw new PfError('CORE-409', '主机还在启动，稍等再试。');
     return runs;
   }
-  const workspaceState = (cwd: string): 'active' | 'disabled' | 'deleted' => workspaceStateOf(options.workspaces, cwd);
+  const workspaceState = (cwd: string): 'active' | 'disabled' | 'deleted' => {
+    if (options.workspaces?.deletedAt(cwd)) return 'deleted';
+    if (options.workspaces?.disabledAt(cwd)) return 'disabled';
+    return 'active';
+  };
   function eachPlaceOnce<T>(read: (cwd: string) => T): (cwd: string) => T {
     const known = new Map<string, T>();
     return cwd => {
@@ -202,11 +200,10 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     hubs, runs: () => runs, service: () => service, mailbox: () => mailbox, waitsFor, workspaceState, protocolOf, log,
     moved: (hub, wi) => bus.publish(topics.run(hub, wi), 'member.changed', { wi }) });
   const service: Sessions = sessions({ ...options, log, limits: sessionLimits,
-    listeners: stationListenerOptions(options, stationEvents.events, () => mailbox, log),
+    ...stationEventSessionOptions(options, stationEvents, () => mailbox, log),
     lettersWait: id => mailbox.awaits(`session:${id}`),
     wordOf: (id, letter) => mailbox.wordOf(id, letter),
     onChange() { options.onChange?.(); office.sessionsChanged(); },
-    onLibraryChange: stationEvents.libraryEvents.notify,
     onEnding: ({ id }, act, why) => handBack.ends(id, act, why),
     stepOf,
     async spoken({ id, butler }, said) {
