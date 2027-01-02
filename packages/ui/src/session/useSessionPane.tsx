@@ -230,9 +230,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }, [outbox, id]);
   const offline = useSyncExternalStore(subscribeConnection, () => connectionSnapshot().down) || retrying || Boolean(streamError);
   const [preparing, setPreparing] = useState(false);
-  const canCompose = !preparing && !record && !unavailable && !closed && !loading && !status.awaiting && !attaching && !stopping &&
+  const canCompose = !preparing && !record && !unavailable && !closed && !status.awaiting && !attaching && !stopping &&
     !stopPending && !resuming && !sessionOptions.saving;
-  const canSubmit = canCompose && !retrying && !streamError;
+  const canSubmit = canCompose && !loading && !retrying && !streamError;
   const free = !pending && !queuedMessages.length;
   const answering = asked !== undefined || onAnswer !== undefined;
   const canSend = canCompose && (answering || !status.running);
@@ -366,7 +366,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       ...(!status.running && editOf !== undefined && { editOf }), ...(harness && { harness, stops }) }, pending.restore, true);
     outbox.remove(id, pending.requestId);
   }
-  const canRetry = Boolean(pending) && canCompose && (pending?.harness ? !status.running : status.running || !modelless);
+  const canRetry = Boolean(pending) && canCompose && !loading && (pending?.harness ? !status.running : status.running || !modelless);
 
   function restore(stay = false) {
     if (!pending) return;
