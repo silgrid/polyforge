@@ -347,12 +347,12 @@
 .shell-polyforge-card .shell-rail-links { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
 .shell-polyforge-card .shell-rail-links .shell-button { padding-inline-start: 15px; }
 .app-shell[data-phone] :is(.shell-rail-top-links, .shell-polyforge-card) { margin-bottom: 0; padding-block: 0; }
-.app-shell[data-phone] .shell-rail-links { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
+.app-shell[data-phone] .shell-rail-links { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
 .app-shell[data-phone] .shell-rail .shell-rail-links .shell-button {
   flex-direction: row;
   justify-content: flex-start;
   gap: 3px;
-  min-height: 36px;
+  min-height: 28px;
   padding: 4px 2px;
   font-size: min(calc(12px * var(--pf-ui-scale, 1)), 13.5px);
   line-height: 1.2;
@@ -532,6 +532,8 @@
   .shell-nav-scrim:hover:not(:disabled) { background: var(--desktop-scrim); }
   .shell-topbar { gap: 5px; padding-inline: 4px; }
   :root[data-titlebar='inset'] .shell-topbar { padding-inline-start: max(4px, var(--titlebar-inset)); }
+  .app-shell[data-phone] .shell-rail-links { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .app-shell[data-phone] .shell-rail .shell-rail-links .shell-button { min-height: 36px; }
 }
 @media (max-width: 700px) {
   .app-shell { --shell-toolbar-height: 42px; }
