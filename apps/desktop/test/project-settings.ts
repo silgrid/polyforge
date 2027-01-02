@@ -36,7 +36,8 @@ export const settingsPuts = (page: Page, project = 'polyforge') => {
 export const seedProject = (page: Page, settings: Record<string, unknown>, settingsRev = 2, maxRunning = 4, project = 'polyforge') =>
   page.request.post('/__fixture/projects', { data: { profile: 'default', project, settings, settings_rev: settingsRev, max_running: maxRunning } });
 
-export const workflowLane = (name: string, source: 'factory' | 'workspace', steps: { id: string; run: string; brief?: string }[],
+export const workflowLane = (name: string, source: 'factory' | 'workspace',
+  steps: { id: string; run: string; brief?: string; access?: { network?: string; files?: string; deny?: string[] } }[],
   params?: Record<string, string>, files?: Record<string, string>) => ({
   name, source, version: source === 'factory' ? 1 : 0, builtin: source === 'factory',
   versionLabel: '1', hash: `sha256:${'a'.repeat(64)}`,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { errorText, parseCandidate } from '@polyforge/contract';
-import type { JobDispatchStep, JobDispatchView } from '@polyforge/contract';
+import { errorText, parseCandidate, stepCandidateProblem } from '@polyforge/contract';
+import type { JobDispatchStep, JobDispatchView, LaneStep } from '@polyforge/contract';
 import { useScopedRead, writeRefused } from '@polyforge/ui/kit/browser';
 import { ChainField } from '../models/model-chain.tsx';
 import { candidateName, candidateText } from '@polyforge/ui/models';
@@ -47,9 +47,10 @@ function errorLine(error: unknown): string {
 
 const readOnlyReason = '手机上的工单页为只读，如需修改请到「运行中的工作流」中打开这一步';
 
-function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, sessionStep }: {
+function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, sessionStep, stepAccess }: {
   row: JobDispatchStep; posture: string; models?: StepModels;
   save: DispatchClient['save']; readOnly: boolean; onSaved: () => void; stepLabel: (name: string) => string; sessionStep: boolean;
+  stepAccess?: LaneStep['access'];
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);
@@ -133,10 +134,11 @@ function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, s
   }
   const whySkip = !row.skippable ? '此步骤不可跳过' : queued ? '工单开始运行后才能调整' : '此步骤已开始，不能再跳过';
   const whyFixed = readOnly ? readOnlyReason : queued && sessionStep ? '工单开始运行后才能调整' : undefined;
+  const unavailable = (candidate: string) => stepCandidateProblem(candidate, stepAccess)?.reason;
   const skipped = skip ?? row.skip === true;
   const first = chain[0] === undefined ? undefined : candidateName(chain[0], models?.catalogs);
   const next = skipped ? '跳过' : !sessionStep ? '不用模型' : first ? candidateText({ ...first, connection: undefined }) : '未设置';
-  const backups = skipped || !sessionStep ? 0 : Math.max(0, chain.length - 1);
+  const backups = skipped || !sessionStep ? 0 : chain.slice(1).filter(candidate => !unavailable(candidate)).length;
   return <div ref={box} className="run-step-settings" data-step={row.id} aria-current={row.status === 'in_progress' ? 'step' : undefined}>
     <button ref={button} type="button" className="step-next" aria-haspopup="dialog" aria-expanded={open}
       title={!skipped && sessionStep && first ? candidateText(first) : undefined} onClick={() => setOpen(!open)}>
@@ -147,7 +149,7 @@ function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, s
     {open && <div ref={panel} className="step-next-panel" role="dialog" aria-label="下一轮设置" tabIndex={-1}>
       {sessionStep ? <div className="step-next-models pf-inline-scope">
         <ChainField candidates={chain} catalogs={models?.catalogs} editable={canModels} pending={state.saving} atLeastOne
-          addLabel="添加备用模型" rowWords={index => index
+          unavailable={unavailable} addLabel="添加备用模型" rowWords={index => index
             ? { rank: '备用', note: '首选不可用时使用' } : { rank: '首选', note: sourceLabel(row.source) }}
           empty={<p className="run-muted">暂无模型设置</p>} onSave={saveModels}
           noConnectionsText={models?.loading ? '正在读取模型…' : models?.error ? '无法读取模型目录。' : undefined} />
@@ -169,13 +171,14 @@ function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, s
   </div>;
 }
 
-export function StepSettings({ client, models, read, step, readOnly, stepLabel, sessionStep = true }: {
+export function StepSettings({ client, models, read, step, readOnly, stepLabel, sessionStep = true, stepAccess }: {
   client: DispatchClient; models?: StepModels;
   read: StepSettingsRead;
   step?: string;
   readOnly: boolean;
   stepLabel: (name: string) => string;
   sessionStep?: boolean;
+  stepAccess?: LaneStep['access'];
 }) {
   const row = read.view?.steps.find(item => item.id === step);
   return <section className="run-step-settings-section" aria-label="步骤设置">
@@ -183,6 +186,6 @@ export function StepSettings({ client, models, read, step, readOnly, stepLabel, 
       : read.loading ? <span className="run-muted" role="status">正在读取步骤设置…</span>
       : !row ? <span className="run-muted" role="status">没有这一步的设置</span>
       : <NextRound key={row.id} row={row} posture={read.view!.posture} models={models} save={client.save}
-        readOnly={readOnly} onSaved={read.reload} stepLabel={stepLabel} sessionStep={sessionStep} />}
+        readOnly={readOnly} onSaved={read.reload} stepLabel={stepLabel} sessionStep={sessionStep} stepAccess={stepAccess} />}
   </section>;
 }
