@@ -4,13 +4,63 @@ import type { Page, Route } from '@playwright/test';
 import { box, button, changes, content, detail, editor, history, inUse, list, main, notes, open, refuseWrites, row, save, saveAs, saveMenu, saved, select, told, updated, version } from './agents-fixture.ts';
 import { shot } from './run-world.ts';
 
-test.use({ viewport: { width: 1360, height: 900 } });
+test.use({ viewport: { width: 1440, height: 900 } });
 
 const dialog = (page: Page) => page.getByRole('dialog');
 const press = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true }).last().click();
-const changed = (page: Page, change: 'add' | 'remove') => dialog(page).locator(`p[data-change="${change}"]`);
+const changed = (page: Page, change: 'add' | 'remove') => dialog(page).locator(`.agents-diff-cell[data-change="${change}"]`);
 const notice = (page: Page) => editor(page).getByRole('region', { name: '当前使用的版本已更新' });
 const update = (page: Page) => detail(page).getByRole('region', { name: '官方有更新' });
+
+async function expectTwoColumnDiff(page: Page) {
+  const row = dialog(page).locator('.agents-diff-row').filter({
+    has: page.locator('[data-side="before"][data-change="remove"]'),
+  }).filter({
+    has: page.locator('[data-side="after"][data-change="add"]'),
+  }).first();
+  const before = row.locator('[data-side="before"][data-change="remove"]');
+  const after = row.locator('[data-side="after"][data-change="add"]');
+  const beforeBox = await before.boundingBox();
+  const afterBox = await after.boundingBox();
+  expect(beforeBox).not.toBeNull();
+  expect(afterBox).not.toBeNull();
+  expect(afterBox!.x).toBeGreaterThan(beforeBox!.x + beforeBox!.width);
+  expect(Math.abs(afterBox!.y - beforeBox!.y)).toBeLessThanOrEqual(2);
+  const themeChecks = await page.evaluate(() => {
+    const previous = document.documentElement.getAttribute('data-theme');
+    const results: { theme: string; removeOk: boolean; addOk: boolean; distinct: boolean }[] = [];
+    const probe = document.createElement('div');
+    document.body.append(probe);
+    const resolve = (bg: string, color: string) => {
+      probe.style.backgroundColor = `var(${bg})`;
+      probe.style.color = `var(${color})`;
+      const style = getComputedStyle(probe);
+      return { bg: style.backgroundColor, color: style.color };
+    };
+    const removeEl = document.querySelector('dialog .agents-diff-cell[data-change="remove"]')!;
+    const addEl = document.querySelector('dialog .agents-diff-cell[data-change="add"]')!;
+    for (const theme of ['light', 'dark', 'mist']) {
+      document.documentElement.setAttribute('data-theme', theme);
+      const red = resolve('--red-bg', '--red');
+      const green = resolve('--green-bg', '--green');
+      const rem = getComputedStyle(removeEl);
+      const add = getComputedStyle(addEl);
+      results.push({
+        theme,
+        removeOk: rem.backgroundColor === red.bg && rem.color === red.color,
+        addOk: add.backgroundColor === green.bg && add.color === green.color,
+        distinct: rem.backgroundColor !== add.backgroundColor && rem.color !== rem.backgroundColor && add.color !== add.backgroundColor,
+      });
+    }
+    probe.remove();
+    if (previous === null) document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', previous);
+    return results;
+  });
+  for (const check of themeChecks) {
+    expect(check, check.theme).toEqual({ theme: check.theme, removeOk: true, addOk: true, distinct: true });
+  }
+}
 async function elsewhere(page: Page, version: string) {
   const answer = await page.request.post('/api/settings/agents', { data: { action: 'use', id: 'notes', version } });
   expect(answer.ok(), await answer.text()).toBe(true);
@@ -49,6 +99,8 @@ test('a built-in agent is edited: each save is a version, and any of them or the
   await version(page, '自定义 20261231.2').getByRole('button', { name: '和官方对照' }).click();
   await expect(dialog(page).getByRole('heading', { level: 3 })).toHaveText(['说明', '提示词']);
   await expect(changed(page, 'add')).toHaveText(['＋收信并转给合适的会话', '＋你是联络员。', '＋先说结论。']);
+  await expectTwoColumnDiff(page);
+  await shot(page, '电脑-和官方对照');
   await press(page, '关闭');
   await version(page, '自定义 20261231.1').getByRole('button', { name: '查看内容' }).click();
   await expect(dialog(page)).toContainText('你是联络员。');
@@ -94,6 +146,8 @@ test('an official update is told until it is answered, and shows what changed an
   await expect(dialog(page)).toContainText('新版官方');
   await expect(changed(page, 'add')).toHaveText([/^＋- 只有一个明显合适的，就转给它。先说转给了谁。$/]);
   await expect(changed(page, 'remove')).toHaveText([/^−- 只有一个明显合适的，就转给它。$/]);
+  await expectTwoColumnDiff(page);
+  await shot(page, '电脑-官方更新对照');
   await press(page, '继续用我的');
   await told(page, '继续使用当前版本。官方下次更新时仍会提示。');
   await expect(dialog(page)).toHaveCount(0);
@@ -125,6 +179,7 @@ test('an agent of one\'s own has versions too: compared with the one in use, ten
   await expect(dialog(page).getByRole('heading', { name: '20261224.1 与当前对比' })).toBeVisible();
   await expect(changed(page, 'remove')).toHaveText(['−写成 1 组。']);
   await expect(changed(page, 'add')).toHaveText(['＋写成 11 组。']);
+  await expectTwoColumnDiff(page);
   await press(page, '用这个版本');
   await told(page, '当前使用的是 20261224.1。');
   await expect(row(page, '整理发布说明').locator('.pf-tag')).toHaveText(['值守']);
@@ -294,4 +349,27 @@ test('versions that cannot be read say why, and are read again on request', asyn
   await inUse(page, '官方');
   await expect(list(page)).toBeVisible();
   expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+});
+
+test('an AIHub-installed agent compares a customized version against its original in two columns', async ({ page }) => {
+  await open(page, {
+    agents: [{
+      id: 'api-check',
+      name: '接口巡检',
+      note: '发版前核对接口契约',
+      prompt: '逐条核对 OpenAPI。\n确认错误码。',
+      origin: { hub: 'team', user: 'usr_xiaoman', item: 'api-check', by: '小满', version: '20261230.1', at: '2026-12-30T10:20:00Z', hash: 'h1' },
+    }],
+    agentVersions: {
+      'api-check': {
+        versions: [{ at: '2026-12-30 12:00', note: '发版前核对接口契约', prompt: '逐条核对 OpenAPI。\n确认错误码和鉴权。' }],
+      },
+    },
+  });
+  await row(page, '接口巡检').click();
+  await version(page, '自定义 20261230.1').getByRole('button', { name: '对照原版' }).click();
+  await expect(changed(page, 'remove')).toHaveText(['−确认错误码。']);
+  await expect(changed(page, 'add')).toHaveText(['＋确认错误码和鉴权。']);
+  await expectTwoColumnDiff(page);
+  await press(page, '关闭');
 });
