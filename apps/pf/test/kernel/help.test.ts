@@ -150,41 +150,63 @@ test('pf help file lists all subcommands, shared create/edit flags, summary, and
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stderr, '');
   assert.match(r.stdout, /^usage: pf file create --project P --goal G /);
-  for (const line of [
+  const subcommands = [
+    'pf file edit <id> [flags] | --stdin',
+    'pf file comment <id> --body TEXT [--reply-to COMMENT]',
+    'pf file show <id> [--events]',
+    'pf file jira <id>',
     'pf file dep add <blocking> <blocked> [--kind KIND]',
     'pf file dep rm <blocking> <blocked> [--kind KIND]',
     'pf file dep list <id>',
     'pf file review <id> --content TEXT | --skip WORDS',
     'pf file analysis confirm <id> [--approve]',
     'pf file note list [<id>] [--project P] [--milestone M] [--state S]',
-    'pf file followup list --project P',
-    'Other flags of create and edit:',
-    'Create, edit, show or comment on a work item; manage its dependencies',
-  ]) assert.ok(r.stdout.includes(line), line);
+    'pf file followup list --project P [--state unclaimed|claimed|dismissed|all] [--area A] [--source ID] [--limit N] [--after FU]',
+    'pf file followup add <id> --title T [--body TEXT] [--area A] [--severity S] [--note NOTE] [--recurs FU]',
+    'pf file followup claim <followup> --ticket <id>',
+    'pf file followup dismiss <followup> --reason TEXT',
+  ];
+  for (const line of subcommands) assert.ok(r.stdout.includes(line), line);
+  assert.ok(r.stdout.includes('Other flags of create and edit:\n'));
+  const sharedFlags = [
+    '  --goal TEXT',
+    '  --content TEXT',
+    '  --label LABEL',
+    '  --priority P',
+    '  --milestone NAME',
+    '  --bundle NAME',
+    '  --parent ID',
+    '  --attr PATH=JSON',
+    '  --waiting-on VALUE',
+    '  --assignee USER',
+  ];
+  for (const flag of sharedFlags) assert.ok(r.stdout.includes(flag), flag);
+  assert.ok(r.stdout.includes('\nCreate, edit, show or comment on a work item; manage its dependencies\n'));
   assert.ok(r.stdout.endsWith('\nFull usage: pf help file --full\n'));
 });
 
-test('pf help extensions lists all ten extending.md subsections and footer, and pf help submit lists all six flags', { timeout: 30_000 }, async () => {
+test('pf help extensions maps all ten entry points to their extending.md subsections and footer, and pf help submit lists all six flags', { timeout: 30_000 }, async () => {
   const ext = await runPf(['help', 'extensions'], {});
   assert.equal(ext.code, 0, ext.stderr);
   assert.equal(ext.stderr, '');
   const lines = ext.stdout.trimEnd().split('\n');
   assert.equal(lines[0], 'Extension points — each documented in one docs/extending.md subsection:');
-  const subsections = [
-    'Per-repo rules',
-    'Area notes',
-    'Model candidates',
-    'Harness facts and lookup',
-    'Host default chain',
-    'Memory policy',
-    'Workspace mapping',
-    'Daemon knobs',
-    'Harness installations and Step rules',
-    'Custom workflow bundles',
+  const entries: readonly [string, string][] = [
+    ['repos/<repo>/AGENTS.md (else CLAUDE.md)', 'Per-repo rules'],
+    ['docs/agents/ area notes', 'Area notes'],
+    ['projects/<hub>/<project>.json workflows.<lane>.step.<id> models, params, skip', 'Model candidates'],
+    ['harnessFacts (packages/contract/src/candidate.ts)', 'Harness facts and lookup'],
+    ['config.toml [host] default_models', 'Host default chain'],
+    ['projects/<hub>/<project>.json memory_policy', 'Memory policy'],
+    ['config.toml [workspace."<path>".project.<p>] hub', 'Workspace mapping'],
+    ['config.toml [host]', 'Daemon knobs'],
+    ['config.toml [host] claude_bin, packages/host/src/agy-install.ts', 'Harness installations and Step rules'],
+    ['custom-workflows/<lane>/LANE.md, steps/<id>.md', 'Custom workflow bundles'],
   ];
-  assert.equal(lines.length, subsections.length + 3);
-  for (const [i, section] of subsections.entries()) {
-    assert.ok(lines[i + 1]!.includes(`docs/extending.md › ${section}`), section);
+  assert.equal(lines.length, entries.length + 3);
+  for (const [i, [left, section]] of entries.entries()) {
+    const escaped = left.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(lines[i + 1]!, new RegExp(`^ {2}${escaped} +docs/extending\\.md › ${section}$`), `${left} -> ${section}`);
   }
   assert.equal(lines[11], 'Daily-use guide: docs/user-guide.md');
   assert.equal(lines[12], 'Read them at https://github.com/silgrid/polyforge/tree/main/docs — a host carries no docs/');

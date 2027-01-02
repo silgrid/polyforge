@@ -87,15 +87,20 @@ test('validate inspects a pending-save draft without crashing on a missing forma
   assert.ok(report.lanes.some((l: { name: string; ok: boolean }) => l.name === 'good-one' && l.ok));
 });
 
-test('workflow list degrades one broken lane alongside valid lanes and reports daemon_reachable false when station is down', async t => {
+test('workflow list reports lane header facts, degrades one broken lane with parse reason, and reports daemon_reachable false when station is down', async t => {
   const b = await startBench();
   t.after(() => b.close());
-  const goodDir = join(b.root, 'good');
+  const epicDir = join(b.root, 'epic');
+  const gatedDir = join(b.root, 'gated');
   const brokenDir = join(b.root, 'broken');
-  mkdirSync(join(goodDir, 'steps'), { recursive: true });
-  mkdirSync(brokenDir, { recursive: true });
-  writeFileSync(join(goodDir, 'steps', 'work.md'), 'work\n');
-  writeFileSync(join(goodDir, 'LANE.md'), '---\nformat: 1\nlane: good\nsummary: ok\nsteps:\n  - {id: work, run: session, brief: steps/work.md}\n---\n');
+  for (const d of [join(epicDir, 'steps'), join(gatedDir, 'steps'), brokenDir]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(epicDir, 'steps', 'fix.md'), 'fix\n');
+  writeFileSync(join(epicDir, 'LANE.md'), '---\nformat: 1\nlane: epic\nsummary: epic lane\nbranch: "epic/{seq}"\nsteps:\n  - {id: fix, run: session, brief: steps/fix.md}\n---\n');
+  for (const s of ['build', 'review']) writeFileSync(join(gatedDir, 'steps', `${s}.md`), `${s}\n`);
+  writeFileSync(
+    join(gatedDir, 'LANE.md'),
+    '---\nformat: 1\nlane: gated\nsummary: gated lane\nmax_rework: 2\nsteps:\n  - {id: build, run: session, brief: steps/build.md}\n  - {id: review, run: session, brief: steps/review.md, back: [build]}\n---\n',
+  );
   writeFileSync(join(brokenDir, 'LANE.md'), '---\nformat: 1\nlane: broken\nsteps: [\n---\n');
 
   const listed = await pf(b, ['workflows']);
@@ -104,13 +109,25 @@ test('workflow list degrades one broken lane alongside valid lanes and reports d
   const doc = JSON.parse(listed.stdout);
   assert.equal(doc.format, 1);
   assert.equal(doc.custom_dir, b.custom);
-  const good = doc.lanes.find((l: { name: string }) => l.name === 'good');
+  const epic = doc.lanes.find((l: { name: string }) => l.name === 'epic');
+  const gated = doc.lanes.find((l: { name: string }) => l.name === 'gated');
   const broken = doc.lanes.find((l: { name: string }) => l.name === 'broken');
-  assert.deepEqual(good.errors, []);
-  assert.equal(good.header.lane, 'good');
+  assert.deepEqual(epic.errors, []);
+  assert.deepEqual(epic.header, {
+    format: 1, lane: 'epic', summary: 'epic lane', branch: 'epic/{seq}',
+    steps: [{ id: 'fix', run: 'session', brief: 'steps/fix.md' }],
+  });
+  assert.deepEqual(gated.errors, []);
+  assert.deepEqual(gated.header, {
+    format: 1, lane: 'gated', summary: 'gated lane', max_rework: 2,
+    steps: [
+      { id: 'build', run: 'session', brief: 'steps/build.md' },
+      { id: 'review', run: 'session', brief: 'steps/review.md', back: ['build'] },
+    ],
+  });
   assert.equal(broken.header, null);
   assert.equal(broken.errors.length, 1);
-  assert.match(broken.errors[0], /broken\/LANE\.md:/);
+  assert.match(broken.errors[0], /broken\/LANE\.md: built-in lane broken: Flow sequence in block collection must be sufficiently indented and end with a \]/);
 
   const down = await pf(b, ['workflows'], { env: { PF_DAEMON_SOCKET: join(b.dir, 'none.sock') } });
   assert.equal(down.code, 0, down.stderr);
@@ -119,7 +136,7 @@ test('workflow list degrades one broken lane alongside valid lanes and reports d
   assert.match(downDoc.reason, /daemon is not reachable/);
 });
 
-test('workflow validate refuses missing lanes, _shared, _drafts, and invalid header contracts', async t => {
+test('workflow validate refuses missing lanes, _shared, _drafts, and all twelve invalid header contracts', async t => {
   const b = await startBench();
   t.after(() => b.close());
   const notes = join(b.custom, 'notes');
@@ -145,12 +162,19 @@ test('workflow validate refuses missing lanes, _shared, _drafts, and invalid hea
   assert.equal(mixed.stderr, 'pf: workflow validate: lanes with contract errors — see the report above\n');
   assert.match(mixed.stdout, new RegExp(`^ok    notes  ${notes.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\nfail  noets  `));
 
-  const badHeaders: readonly [string, string, RegExp][] = [
-    ['duplicate', '---\nformat: 1\nlane: duplicate\nsummary: x\nsteps:\n  - {id: build, run: tool:sync}\n  - {id: build, run: tool:sync}\n---\n', /steps\.id build/],
-    ['reserved', '---\nformat: 1\nlane: reserved\nsummary: x\nsteps:\n  - {id: session, run: tool:sync}\n---\n', /steps\.id session is reserved/],
-    ['bad-back', '---\nformat: 1\nlane: bad-back\nsummary: x\nsteps:\n  - {id: review, run: tool:sync, back: [nope]}\n---\n', /review\.back/],
-    ['parent-path', '---\nformat: 1\nlane: parent-path\nsummary: x\nsteps:\n  - {id: build, run: session, brief: ../outside.md}\n---\n', /文件路径 \.\.\/outside\.md/],
-    ['zero-budget', '---\nformat: 1\nlane: zero-budget\nsummary: x\nsteps:\n  - {id: build, run: tool:sync, budget: 0s}\n---\n', /build\.budget/],
+  const badHeaders: readonly [string, string, string][] = [
+    ['duplicate', '---\nformat: 1\nlane: duplicate\nsummary: x\nsteps:\n  - {id: build, run: tool:sync}\n  - {id: build, run: tool:sync}\n---\n', 'LANE.md 格式错误：steps.id build'],
+    ['reserved', '---\nformat: 1\nlane: reserved\nsummary: x\nsteps:\n  - {id: session, run: tool:sync}\n---\n', 'LANE.md 格式错误：steps.id session is reserved for manual claims'],
+    ['bad-back', '---\nformat: 1\nlane: bad-back\nsummary: x\nsteps:\n  - {id: review, run: tool:sync, back: [nope]}\n---\n', 'LANE.md 格式错误：review.back'],
+    ['missing-brief', '---\nformat: 1\nlane: missing-brief\nsummary: x\nsteps:\n  - {id: build, run: session}\n---\n', 'LANE.md 格式错误：build.brief'],
+    ['bad-owe', '---\nformat: 1\nlane: bad-owe\nsummary: x\nsteps:\n  - {id: test, run: tool:sync, owes: [bogus]}\n---\n', 'LANE.md 格式错误：test.owes'],
+    ['parent-path', '---\nformat: 1\nlane: parent-path\nsummary: x\nsteps:\n  - {id: build, run: session, brief: ../outside.md}\n---\n', 'LANE.md 格式错误：文件路径 ../outside.md'],
+    ['negative-limit', '---\nformat: 1\nlane: negative-limit\nsummary: x\nmax_rework: -1\nsteps:\n  - {id: build, run: tool:sync}\n---\n', 'LANE.md 格式错误：max_rework'],
+    ['invalid-acceptance', '---\nformat: 1\nlane: invalid-acceptance\nsummary: x\nacceptance: maybe\nsteps:\n  - {id: build, run: tool:sync}\n---\n', 'LANE.md 格式错误：acceptance'],
+    ['nontext-param', '---\nformat: 1\nlane: nontext-param\nsummary: x\nparams: {n: 42}\nsteps:\n  - {id: build, run: tool:sync}\n---\n', 'LANE.md 格式错误：params'],
+    ['bad-access', '---\nformat: 1\nlane: bad-access\nsummary: x\nsteps:\n  - {id: build, run: tool:sync, access: {files: 123}}\n---\n', 'LANE.md 格式错误：build.access'],
+    ['zero-budget', '---\nformat: 1\nlane: zero-budget\nsummary: x\nsteps:\n  - {id: build, run: tool:sync, budget: 0s}\n---\n', 'LANE.md 格式错误：build.budget'],
+    ['empty-hub', '---\nformat: 1\nlane: empty-hub\nsummary: x\nsteps:\n  - {id: build, run: tool:sync, hub: {verbs: [""]}}\n---\n', 'LANE.md 格式错误：build.hub'],
   ];
   for (const [name, md, want] of badHeaders) {
     const dir = join(b.dir, name);
@@ -158,7 +182,10 @@ test('workflow validate refuses missing lanes, _shared, _drafts, and invalid hea
     writeFileSync(join(dir, 'LANE.md'), md);
     const r = await pf(b, ['--json', 'workflows', 'validate', `./${name}`], { cwd: b.dir });
     assert.equal(r.code, 1, name);
-    assert.match(JSON.parse(r.stdout).lanes[0].errors[0], want, name);
+    assert.equal(r.stderr, 'pf: workflow validate: lanes with contract errors — see the report above\n', name);
+    const parsed = JSON.parse(r.stdout);
+    assert.equal(parsed.ok, false, name);
+    assert.equal(parsed.lanes[0].errors[0], `${join(dir, 'LANE.md')}: ${want}`, name);
   }
 });
 
@@ -174,6 +201,7 @@ test('workflow show reports unreadable, missing-frontmatter, bad-YAML, and non-d
 
   const rMissing = await pf(b, ['--json', 'workflows', 'show', missing]);
   assert.equal(rMissing.code, 1);
+  assert.equal(rMissing.stdout, '');
   assert.match(rMissing.stderr, /ENOENT.*missing\/LANE\.md/);
 
   const rEmpty = await pf(b, ['--json', 'workflows', 'show', empty]);
@@ -181,7 +209,8 @@ test('workflow show reports unreadable, missing-frontmatter, bad-YAML, and non-d
 
   const rBadYaml = await pf(b, ['--json', 'workflows', 'show', noyaml]);
   assert.equal(rBadYaml.code, 1);
-  assert.match(rBadYaml.stderr, /steps: \[/);
+  assert.equal(rBadYaml.stdout, '');
+  assert.match(rBadYaml.stderr, /^pf: Flow sequence in block collection must be sufficiently indented and end with a \]/);
 
   const nowhere = join(b.dir, 'nowhere');
   assert.deepEqual(await pf(b, ['workflows', 'show', nowhere]), {
