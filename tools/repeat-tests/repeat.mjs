@@ -63,7 +63,7 @@ function browser(root, files, counts, scratch) {
       ...files.flatMap(({ path, tests }) => tests.map(t => `${relative(dir, path)}:${t.line}`)),
       `--repeat-each=${times}`, '--max-failures=1', `--reporter=list,${reporter}`, '--output=.cache/repeat-results'], {
       cwd: join(root, dir), seconds, signal: 'SIGINT', started: () => read().find(event => event.start)?.start,
-      // affected-specs runs in this checkout at the same time, under the default port and its build directory
+      // a browser run in this checkout has the default port and its build directory
       env: {
         REPEAT_TESTS_EVENTS: events,
         CLIENT_FIXTURE_PORT: process.env.CLIENT_FIXTURE_PORT || '31666',

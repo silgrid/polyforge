@@ -33,15 +33,15 @@ func TestVerifyScopeDeclaresThePostMergeChecks(t *testing.T) {
 	found := false
 	for _, s := range scoped {
 		glob, cmd, _ := strings.Cut(s, "|")
-		if strings.Contains(cmd, "go run ./tools/affected-specs -run") {
+		if strings.Contains(cmd, "node tools/repeat-tests/repeat.mjs") {
 			found = true
 			if !confGlob(glob).MatchString("apps/desktop/src/renderer/App.tsx") || !confGlob(glob).MatchString("packages/contract/src/index.ts") {
-				t.Errorf("the affected-specs scoped_command must be selected by page and shared-package changes, its glob is %q", glob)
+				t.Errorf("the repeat-tests scoped_command must be selected by page and shared-package changes, its glob is %q", glob)
 			}
 		}
 	}
 	if !found {
-		t.Error("a scoped_command= line must run tools/affected-specs -run")
+		t.Error("a scoped_command= line must run tools/repeat-tests")
 	}
 
 	for _, p := range []string{

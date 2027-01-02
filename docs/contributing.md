@@ -283,28 +283,30 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   selection names tests by hand again.
 - **This repository's post-merge checks.** These declarations and one local
   gate item reach what a merge used to leave for the gate or the release:
-  - `scoped_command=*|GOWORK=off go run ./tools/affected-specs -run` runs
-    the desktop page's Playwright specs (`apps/desktop/test/**/*.spec.ts`)
-    the change reaches. `tools/affected-specs` reads the same diff as the
-    planner (or `-base <rev>` or
-    explicit paths instead) and selects a spec when a changed path is the
-    spec, a runner file every spec runs under, a glob of its `carries:`
-    header, a file of its import closure (relative and `@polyforge/*`
-    imports, a fixture page named by string and that page's scripts — not
-    the app's own entry), or a page source whose distinctive name (a
-    PascalCase component, a hyphenated stem) stands as a word in the spec
-    or its test files. Without `-run` it prints the specs (`-why` adds each
-    spec's reason); with nothing selected `-run` runs nothing. When that
-    run is red, the red tests, with any other declared on the same line,
-    run again alone, 20 times each, under the gate's rule
+  - The desktop page's Playwright specs (`apps/desktop/test/**/*.spec.ts`)
+    are in no work item's plan but for the ones it names and the cases
+    `repeat-tests` below runs: a change to a shared page module reaches most
+    of them, fifteen minutes and more with the landing lock held. The full
+    gate runs them all, once for a batch of landed work items and before
+    every release.
+  - `go run ./tools/affected-specs -base <rev>` prints the specs a change
+    reaches, to pick from while working. It reads the same diff as the
+    planner (or `-base <rev>` or explicit paths instead) and selects a spec
+    when a changed path is the spec, a runner file every spec runs under, a
+    glob of its `carries:` header, a file of its import closure (relative
+    and `@polyforge/*` imports, a fixture page named by string and that
+    page's scripts — not the app's own entry), or a page source whose
+    distinctive name (a PascalCase component, a hyphenated stem) stands as a
+    word in the spec or its test files. `-why` adds each spec's reason;
+    `-run` runs them, and with nothing selected runs nothing. When that run
+    is red, the red tests, with any other declared on the same line, run
+    again alone, 20 times each, under the gate's rule
     (`tools/gate/README.md`): all green, and the check passes and names
     each as 偶发; red once more, more than five red, a test that never ran
-    or ten minutes used up, and it stays red. The
-    verification image ships the browser of the page's Playwright pin
-    (`.polyforge/Dockerfile.verify`, kept equal to `package-lock.json` by
-    `TestVerifyImageShipsThePageSpecsBrowser`). After a merge, run
-    `go run ./tools/affected-specs -base <the merge's first parent>` and
-    hand the list to `npm run test:browser --`.
+    or ten minutes used up, and it stays red. The verification image ships
+    the browser of the page's Playwright pin (`.polyforge/Dockerfile.verify`,
+    kept equal to `package-lock.json` by
+    `TestVerifyImageShipsThePageSpecsBrowser`).
   - `scoped_command=*|node tools/repeat-tests/repeat.mjs "$PF_CHANGE_BASE"`
     runs the test cases the change adds or edits over and over: the cases
     a changed line lies in, or every case of a test file whose changed
