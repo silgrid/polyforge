@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 	"github.com/silgrid/polyforge/internal/common/api"
+	"github.com/silgrid/polyforge/internal/testenv/aihubclient"
 )
 
 func w286CreateWI(t *testing.T, e *srvEnv, body map[string]any) string {

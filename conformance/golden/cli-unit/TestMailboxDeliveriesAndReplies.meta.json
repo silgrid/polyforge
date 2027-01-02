@@ -1,7 +1,0 @@
-{
-  "commit": "55148b955d4f7f16c11f93831dc9438d0203ca76",
-  "describe": "v0.3.0-dev.20261228.2-137-g55148b955",
-  "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestMailboxDeliveriesAndReplies",
-  "recorded_at": "2026-12-28T06:59:29.083Z"
-}

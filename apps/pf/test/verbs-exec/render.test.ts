@@ -47,21 +47,46 @@ test('task show: created/ended in RFC 3339 (no fraction, Z for a zero offset), w
   }
 });
 
+test('task show: capped task omits ended line, prints zero timestamps and truncated flag before report body', { timeout: 20_000 }, async () => {
+  const st = await fakeStation({
+    'GET /profiles': noIndex,
+    'GET /task/show/task_capped': { body: JSON.stringify({
+      id: 'task_capped', spec: { project: 'p', max_tokens: 10 }, state: 'capped',
+      truncated: true, report: 'the report body',
+    }) },
+  });
+  try {
+    assert.deepEqual(await runPf(['task', 'show', 'task_capped'], { PF_DAEMON_SOCKET: st.socket }), {
+      code: 0,
+      stderr: '',
+      stdout: 'id: task_capped\nproject: p\nstate: capped\ncreated: 0001-01-01T00:00:00Z\nwall: 0s of 0s\ntokens: 0 of 10\ntruncated: true\n\nthe report body\n',
+    });
+  } finally {
+    await st.close();
+  }
+});
+
 test('task show: a stuck attempt reads stuck:, a transient one failed:', { timeout: 20_000 }, async () => {
   const st = await fakeStation({
     'GET /profiles': noIndex,
     'GET /task/show/task_2': { body: JSON.stringify({ id: 'task_2', spec: { project: 'p', max_duration_ns: 2_400_000_000_000, max_tokens: 1000000 }, state: 'completed',
-      created_at: '2026-12-04T00:00:00Z', ended_at: '2026-12-04T00:05:00Z', wall_consumed_ns: 300_000_000_000, tokens_consumed: 9, report: 'r',
+      created_at: '2026-12-04T00:00:00Z', ended_at: '2026-12-04T00:05:00Z', wall_consumed_ns: 300_000_000_000, tokens_consumed: 9, candidate: 'pi:m/second', report: 'the draft',
       attempts: [
         { candidate: 'pi:p/glm', cause: 'upstream_transient', evidence: 'pi failed: exit status 1: 503' },
         { candidate: 'pi:p/kimi', cause: 'model_hung', evidence: 'no token for 5m' },
+        { candidate: 'pi:m/first', cause: 'harness_silent', evidence: 'no output for 10m0s' },
       ] }) },
   });
   try {
-    const r = await runPf(['task', 'show', 'task_2'], { PF_DAEMON_SOCKET: st.socket });
-    assert.equal(r.code, 0, r.stderr);
-    assert.ok(r.stdout.includes('failed: pi:p/glm (upstream_transient): pi failed: exit status 1: 503\n'), r.stdout);
-    assert.ok(r.stdout.includes('stuck: pi:p/kimi (model_hung): no token for 5m\n'), r.stdout);
+    assert.deepEqual(await runPf(['task', 'show', 'task_2'], { PF_DAEMON_SOCKET: st.socket }), {
+      code: 0,
+      stderr: '',
+      stdout: 'id: task_2\nproject: p\nstate: completed\ncreated: 2026-12-04T00:00:00Z\nended: 2026-12-04T00:05:00Z\n' +
+        'wall: 5m0s of 40m0s\ntokens: 9 of 1000000\ncandidate: pi:m/second\n' +
+        'failed: pi:p/glm (upstream_transient): pi failed: exit status 1: 503\n' +
+        'stuck: pi:p/kimi (model_hung): no token for 5m\n' +
+        'stuck: pi:m/first (harness_silent): no output for 10m0s\n\nthe draft\n',
+    });
   } finally {
     await st.close();
   }

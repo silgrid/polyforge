@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
 type w503SubmitAnswer struct {
@@ -183,7 +181,7 @@ func TestSubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
 		t.Fatalf("add blocks edge %s -> %s: %v", holder, wi, err)
 	}
 	gate.release()
-	var rejected *protocol.EventEntry
+	var rejected *EventEntry
 	waitDeadline(t, time.Until(deadline), func() string {
 		return fmt.Sprintf("no submit_rejected event for %s after the slot freed (kinds %v)", wi, d.eventKinds(t, wi))
 	}, func() bool {

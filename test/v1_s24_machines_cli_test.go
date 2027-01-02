@@ -1,4 +1,4 @@
-// carries: internal/aihub/core/admin.go, internal/aihub/server/server.go, packages/hub/src/verbs/admin/ops.ts, packages/hub/src/aihub/client.ts
+// carries: internal/aihub/core/admin*.go, internal/aihub/server/server.go, internal/aihub/server/auth.go, internal/aihub/server/machines.go, internal/aihub/server/admin.go, packages/hub/src/verbs/admin/ops.ts, packages/hub/src/aihub/client.ts
 
 package test
 
@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/internal/testenv/aihubclient"
 )
 
 func listedMachine(t *testing.T, inst *v1Install, stale bool) time.Time {

@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { configFile } from '@polyforge/settings';
-import { fakeStation, runPf, type Seen } from '../helpers.ts';
+import { cannedWI, fakeStation, runPf, takeRequests, type Answer, type Seen } from '../helpers.ts';
 
 async function configured(socket: string) {
   const root = dirname(socket);
@@ -196,4 +196,123 @@ test('agent list names the AIHub of this host\'s rows when there are several', a
   const pf = await host(t, [gmi], () => ({ aihubs: ['hub1', 'hub2'], agents: [{ ...row, scope: { wi: 'wi_1', cell: 'hub2' } }, { ...row, role: 'session', scope: {} }] }));
   assert.equal((await pf('gmi-ws', 'agent', 'list')).stdout,
     'wi_1  step  agent:x@localhost  build  -  gmi-ws  idle  我  本机  now  hub2\n-  session  agent:x@localhost  build  -  gmi-ws  idle  我  本机  now  -\n');
+});
+
+test('combined --server and --api-key overrides are refused with the host AIHub settings hint and zero requests', async t => {
+  const st = await fakeStation(() => ({ body: '{}' }));
+  t.after(() => st.close());
+  const r = await runPf(['--server', 'http://127.0.0.1:1', '--api-key', 'k_flag', 'file', 'show', 'wi_abc'], { PF_DAEMON_SOCKET: st.socket });
+  assert.deepEqual(r, {
+    code: 1,
+    stdout: '',
+    stderr: "pf: --server, --api-key refused: a Cell's AIHub server and api key come from its config file and every business call goes through the daemon to that Cell — configure the Cell in the host page's 设置 › AIHub instead, unset --server, --api-key, and retry; nothing was sent\n",
+  });
+  assert.deepEqual(takeRequests(st), []);
+});
+
+test('unbound Cell forwards exact named --project requests to AIHub and refuses omitted --project, while bound Cell refuses unmapped projects', async t => {
+  let routes: Record<string, Answer> = {};
+  const st = await fakeStation((req): Answer => routes[`${req.method} ${req.path}`] ?? { status: 599, body: JSON.stringify({ code: 'TEST-UNEXPECTED', detail: `${req.method} ${req.path}` }) });
+  t.after(() => st.close());
+  const root = dirname(st.socket);
+  const unboundCfg = join(root, 'unbound.toml');
+  const uc = configFile(unboundCfg);
+  await uc.update('host', { socket: st.socket }, uc.read('host'));
+  await uc.update({ hub: 'default' }, { server: 'https://default.invalid' }, uc.read({ hub: 'default' }));
+  const profiles: Answer = { body: '{"profiles":[],"index":[]}' };
+
+  const named: readonly {
+    argv: string[];
+    method: string;
+    path: string;
+    body?: Record<string, unknown>;
+    okReply: Answer;
+    okOut: string;
+    deniedPath: string;
+    deniedBody?: Record<string, unknown>;
+  }[] = [
+    {
+      argv: ['recall', '--project', 'anyproj', 'probe'],
+      method: 'GET',
+      path: '/aihub/api/v1/memories/search?excerpt=120&limit=20&project=anyproj&q=probe',
+      okReply: { body: '{"items":[],"total":0}' },
+      okOut: '0 hit(s)\nID  TYPE  AUTHOR  WRITER  SUMMARY  UPDATED  TAGS\n--  ----  ------  ------  -------  -------  ----\n',
+      deniedPath: '/aihub/api/v1/memories/search?excerpt=120&limit=20&project=denied&q=probe',
+    },
+    {
+      argv: ['remember', '--project', 'anyproj', '--type', 'fact.note', 'probe'],
+      method: 'POST',
+      path: '/aihub/api/v1/memories',
+      body: { content: 'probe', project: 'anyproj', type: 'fact.note', visibility: 'project' },
+      okReply: { body: '{"id":"mem_u1","type":"fact.note","visibility":"project"}' },
+      okOut: 'stored mem_u1 (type fact.note, visibility project)\n',
+      deniedPath: '/aihub/api/v1/memories',
+      deniedBody: { content: 'probe', project: 'denied', type: 'fact.note', visibility: 'project' },
+    },
+    {
+      argv: ['file', 'create', '--project', 'anyproj', '--goal', 'g'],
+      method: 'POST',
+      path: '/aihub/api/v1/work-items',
+      body: { project: 'anyproj', goal: 'g' },
+      okReply: { body: cannedWI },
+      okOut: '\npf-42 (wi_abc)\n  status:   ready (priority normal)\n  project:  polyforge\n  goal:     the goal\n  labels:   a\n  bundle:   -\n  created:  2026-10-01T00:00:00Z\n',
+      deniedPath: '/aihub/api/v1/work-items',
+      deniedBody: { project: 'denied', goal: 'g' },
+    },
+  ];
+  for (const c of named) {
+    routes = { 'GET /profiles': profiles, [`${c.method} ${c.path}`]: c.okReply };
+    assert.deepEqual(await runPf(['--config', unboundCfg, ...c.argv], {}), { code: 0, stdout: c.okOut, stderr: '' }, c.argv[0]);
+    assert.deepEqual(takeRequests(st, { profile: true }), [
+      { method: 'GET', path: '/profiles' },
+      { method: c.method, path: c.path, ...(c.body && { body: c.body }), profile: 'default' },
+    ], `${c.argv[0]} ok`);
+
+    routes = { 'GET /profiles': profiles, [`${c.method} ${c.deniedPath}`]: { status: 404, body: '{"code":"CORE-404","detail":"project denied not found"}' } };
+    assert.deepEqual(
+      await runPf(['--config', unboundCfg, ...c.argv.map(a => a === 'anyproj' ? 'denied' : a)], {}),
+      { code: 1, stdout: '', stderr: 'pf: CORE-404: project denied not found\n' },
+      `${c.argv[0]} denied`,
+    );
+    assert.deepEqual(takeRequests(st, { profile: true }), [
+      { method: 'GET', path: '/profiles' },
+      { method: c.method, path: c.deniedPath, ...(c.deniedBody && { body: c.deniedBody }), profile: 'default' },
+    ], `${c.argv[0]} denied`);
+  }
+
+  routes = { 'GET /profiles': profiles };
+  const omitted: readonly [string[], string][] = [
+    [['recall', 'probe'], 'recall'],
+    [['remember', '--type', 'fact.note', 'probe'], 'remember'],
+    [['file', 'create', '--goal', 'g'], 'file create'],
+    [['queue'], 'queue'],
+  ];
+  for (const [argv, label] of omitted) {
+    assert.deepEqual(await runPf(['--config', unboundCfg, ...argv], {}), {
+      code: 1,
+      stdout: '',
+      stderr: `pf: ${label}: --project is required — this Cell is unbound (no [workspace] mapping is configured in unbound.toml), so no project is implied: pass --project P (AIHub decides whether you may use it), or bind a workspace on the host page\n`,
+    }, label);
+    assert.deepEqual(takeRequests(st, { profile: true }), [{ method: 'GET', path: '/profiles' }], label);
+  }
+
+  const boundCfg = join(root, 'bound.toml');
+  const bc = configFile(boundCfg);
+  const ws = join(root, 'ws');
+  mkdirSync(ws, { recursive: true });
+  await bc.update('host', { socket: st.socket }, bc.read('host'));
+  await bc.update({ hub: 'default' }, { server: 'https://default.invalid' }, bc.read({ hub: 'default' }));
+  await bc.update({ workspace: ws }, { name: 'ws', project: { polyforge: { hub: 'default' } } }, bc.read({ workspace: ws }));
+  for (const [argv, label] of [
+    [['recall', '--project', 'anyproj', 'probe'], 'recall'],
+    [['remember', '--project', 'anyproj', '--type', 'fact.note', 'probe'], 'remember'],
+    [['file', 'create', '--project', 'anyproj', '--goal', 'g'], 'file create'],
+  ] as const) {
+    assert.deepEqual(await runPf(['--config', boundCfg, ...argv], {}), {
+      code: 1,
+      stdout: '',
+      stderr: `pf: ${label}: 这个 AIHub 在这台主机上没有绑项目 anyproj：核对名字，或去「设置 › 工作空间」绑定。这个 AIHub 在本机绑了：polyforge\n`,
+    }, label);
+    assert.deepEqual(takeRequests(st, { profile: true }), [{ method: 'GET', path: '/profiles' }], label);
+  }
 });

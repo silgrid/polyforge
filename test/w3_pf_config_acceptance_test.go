@@ -13,8 +13,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
 func w3PF(t *testing.T, inst *v1Install, e w113Env, stdin string, args ...string) (string, int) {
@@ -42,7 +40,7 @@ func w3NewDaemon(t *testing.T, inst *v1Install, ws []w113WS, args ...string) (*w
 	return w113NewDaemon(t, inst, opts...), cfg
 }
 
-func w3Status(t *testing.T, sock string) pfstatus.StatusResponse {
+func w3Status(t *testing.T, sock string) StatusResponse {
 	t.Helper()
 	st, _, err := engineStatus(sock)
 	if err != nil {
@@ -96,10 +94,10 @@ func w3Update(t *testing.T, path string, section any, patch map[string]any) {
 	}
 }
 
-func w3Outcome(t *testing.T, sock, key, class, status string) pfstatus.ReloadStatus {
+func w3Outcome(t *testing.T, sock, key, class, status string) ReloadStatus {
 	t.Helper()
 	body := engineReloadOK(t, sock, "default")
-	var reload pfstatus.ReloadStatus
+	var reload ReloadStatus
 	if err := json.Unmarshal([]byte(body), &reload); err != nil {
 		t.Fatal(err)
 	}

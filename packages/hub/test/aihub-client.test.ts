@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer, type Server, type Socket } from 'node:net';
+import { createServer, type Socket } from 'node:net';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -9,148 +9,17 @@ import { httpHub } from '../../../test/ts/http-hub.mts';
 import { AihubClient, AihubError, AihubTransportError, LeaseJournal } from '../src/aihub/index.ts';
 import { canonical, privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
 import { createPublicKey, verify as edVerify, type KeyObject } from 'node:crypto';
-import { invoke, type Call } from '../../../conformance/aihub-invoke.mts';
 import { pathBytes, query, queryPart, segment, target } from '../src/aihub/target.ts';
-
-const file = JSON.parse(readFileSync(join(import.meta.dirname, '../../../conformance/tables/aihubclient-vectors.json'), 'utf8'));
-
-type Pair = [string, string];
-interface Body {
-  text?: string;
-  b64?: string;
-}
-interface Canned {
-  status: number;
-  headers?: Pair[];
-  body: Body;
-}
-interface Recorded {
-  method: string;
-  uri: string;
-  headers: Pair[];
-  body: Body;
-}
-
-const bytesOf = (b: Body): Buffer => (b.text !== undefined ? Buffer.from(b.text) : b.b64 !== undefined ? Buffer.from(b.b64, 'base64') : Buffer.alloc(0));
-const bodyOf = (b: Buffer): Body => {
-  const s = b.toString('utf8');
-  return Buffer.from(s).equals(b) ? { text: s } : { b64: b.toString('base64') };
-};
-
-const valueOf = (text: string): unknown => {
-  try {
-    return JSON.parse(text, (_, v) => (v === 0 ? 0 : v));
-  } catch {
-    return text;
-  }
-};
-const bodyValue = (b: Body | null) => (b?.text === undefined ? b : valueOf(b.text));
-const byValue = (r: Recorded) => ({
-  ...r, body: bodyValue(r.body), headers: r.headers.map(([k, v]) => [k, k === 'x-pf-signature' || k === 'content-length' ? '' : v]),
-});
-const resultByValue = (r: any) => (typeof r.ok?.json === 'string' ? { ok: { json: valueOf(r.ok.json) } } : r);
+import {
+  attachIdentity,
+  buildClientOptions,
+  createCaptureServer,
+  registerAihubClientContract,
+  type ContractFixture,
+} from '../../../test/ts/aihub-client-contract.mts';
 
 const publicKey = (key: KeyObject): KeyObject =>
   createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), publicKeyRaw(key)]), format: 'der', type: 'spki' });
-
-const STATUS_TEXT: Record<number, string> = { 200: 'OK', 201: 'Created', 204: 'No Content', 301: 'Moved Permanently', 302: 'Found', 303: 'See Other', 304: 'Not Modified', 307: 'Temporary Redirect', 308: 'Permanent Redirect' };
-
-class Capture {
-  queue: Canned[] = [];
-  got: Recorded[] = [];
-  origin = '';
-  originAlt = '';
-  readonly server: Server;
-  readonly sockets = new Set<Socket>();
-
-  constructor() {
-    this.server = createServer((sock) => this.conn(sock));
-  }
-
-  async listen(): Promise<void> {
-    await new Promise<void>((res) => this.server.listen(0, '127.0.0.1', res));
-    const port = (this.server.address() as { port: number }).port;
-    this.origin = `http://127.0.0.1:${port}`;
-    this.originAlt = `http://localhost:${port}`;
-  }
-
-  async close(): Promise<void> {
-    for (const s of this.sockets) s.destroy();
-    await new Promise((res) => this.server.close(res));
-  }
-
-  private placeholders(s: string): string {
-    return s
-      .replaceAll(this.origin, '{{origin}}')
-      .replaceAll(this.originAlt, '{{origin_alt}}')
-      .replaceAll(this.origin.slice('http://'.length), '{{host}}')
-      .replaceAll(this.originAlt.slice('http://'.length), '{{host_alt}}');
-  }
-
-  private conn(sock: Socket): void {
-    this.sockets.add(sock);
-    sock.on('close', () => this.sockets.delete(sock));
-    sock.on('error', () => {});
-    let buf = Buffer.alloc(0);
-    sock.on('data', (chunk) => {
-      buf = Buffer.concat([buf, chunk]);
-      for (;;) {
-        const end = buf.indexOf('\r\n\r\n');
-        if (end < 0) return;
-        const head = buf.subarray(0, end).toString('latin1').split('\r\n');
-        let length = 0;
-        const headers: Pair[] = [];
-        for (const h of head.slice(1)) {
-          const i = h.indexOf(':');
-          const name = h.slice(0, i).toLowerCase();
-          const value = h.slice(i + 1).trim();
-          if (name === 'content-length') length = Number(value);
-          if (name === 'user-agent' || name === 'connection') continue;
-          headers.push([name, this.placeholders(Buffer.from(value, 'latin1').toString('utf8'))]);
-        }
-        if (buf.length < end + 4 + length) return;
-        const body = buf.subarray(end + 4, end + 4 + length);
-        buf = buf.subarray(end + 4 + length);
-        const [method, uri] = head[0]!.split(' ');
-        headers.sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
-        this.got.push({ method: method!, uri: uri!, headers, body: bodyOf(Buffer.from(body)) });
-        const resp = this.queue.shift() ?? { status: 599, headers: [['Content-Type', 'text/plain']], body: { text: 'no canned response' } };
-        let out = `HTTP/1.1 ${resp.status} ${STATUS_TEXT[resp.status] ?? 'Status'}\r\n`;
-        for (const [k, v] of resp.headers ?? []) out += `${k}: ${v.replaceAll('{{origin_alt}}', this.originAlt).replaceAll('{{origin}}', this.origin)}\r\n`;
-        const b = bytesOf(resp.body);
-        if (resp.status !== 204 && resp.status !== 304) out += `Content-Length: ${b.length}\r\n`;
-        sock.write(Buffer.concat([Buffer.from(out + '\r\n', 'latin1'), method !== 'HEAD' && resp.status !== 204 && resp.status !== 304 ? b : Buffer.alloc(0)]));
-      }
-    });
-  }
-}
-
-interface ClientCfg {
-  api_key: string;
-  header?: Pair[];
-  machine_id?: string;
-  seed_hex?: string;
-  base_path?: string;
-}
-
-function client(cfg: ClientCfg, origin: string, recorded: Recorded[]): AihubClient {
-  const header: Record<string, string[]> = {};
-  for (const [k, v] of cfg.header ?? []) (header[k] ??= []).push(v);
-  // In the order the client draws them: a request's body nonce before its signing nonce.
-  const ts = recorded.flatMap((r) => r.headers).find(([k]) => k === 'x-pf-timestamp')?.[1];
-  const nonces = recorded.flatMap((r) => [
-    /"nonce":"([0-9a-f]{32})"/.exec(r.body.text ?? '')?.[1],
-    r.headers.find(([k]) => k === 'x-pf-nonce')?.[1],
-  ]).filter((x): x is string => x !== undefined);
-  const c = httpHub(origin + (cfg.base_path ?? ''), cfg.api_key, {
-    header,
-    now: ts ? () => Number(ts) * 1000 + 250 : undefined,
-    nonce: nonces.length > 0 ? () => nonces.shift() ?? 'f'.repeat(32) : undefined,
-  });
-  if (cfg.seed_hex) c.setMachineIdentity(cfg.machine_id ?? '', privateKeyFromSeed(Buffer.from(cfg.seed_hex, 'hex')));
-  else if (cfg.machine_id) c.machineID = cfg.machine_id;
-  return c;
-}
 
 
 test('status-only writes ignore successful bodies but still reject typed errors', async () => {
@@ -167,55 +36,158 @@ test('status-only writes ignore successful bodies but still reject typed errors'
   await assert.rejects(client.patchWorkItem('p#1', {}, { discard: true }), { code: 'CORE-409', detail: 'stale' });
 });
 
-test('request targets preserve the signed path and raw query, including a trailing question mark', () => {
-  for (const row of file.url) {
-    assert.equal(segment(row.in), row.path_escape);
-    assert.equal(queryPart(row.in), row.query_escape);
-    if (row.path_unescape === null) assert.throws(() => pathBytes(row.in));
-    else assert.equal(pathBytes(row.in).toString('base64'), row.path_unescape);
+const contractCap = createCaptureServer();
+let httpFixture: ContractFixture;
+test.before(async () => {
+  await new Promise<void>((res) => contractCap.server.listen(0, '127.0.0.1', res));
+  const port = (contractCap.server.address() as { port: number }).port;
+  contractCap.origin = `http://127.0.0.1:${port}`;
+  contractCap.originAlt = `http://localhost:${port}`;
+  httpFixture = {
+    get origin() {
+      return contractCap.origin;
+    },
+    get originAlt() {
+      return contractCap.originAlt;
+    },
+    reset: (r) => contractCap.reset(r),
+    recorded: () => contractCap.recorded(),
+    remaining: () => contractCap.remaining(),
+    client(cfg = {}) {
+      const { apiKey, basePath, opts } = buildClientOptions(cfg);
+      return attachIdentity(httpHub(contractCap.origin + basePath, apiKey, opts), cfg);
+    },
+  };
+});
+test.after(() => contractCap.close());
+
+registerAihubClientContract(test, () => httpFixture);
+
+test('request targets preserve path/query escaping, unescaping errors, sorted params, and raw requestURI', () => {
+  const urlCases: Array<[string, string, string, Buffer | null]> = [
+    ['', '', '', Buffer.alloc(0)],
+    ['abc', 'abc', 'abc', Buffer.from('abc')],
+    ['task#1', 'task%231', 'task%231', Buffer.from('task#1')],
+    ['workbench%231', 'workbench%25231', 'workbench%25231', Buffer.from('workbench#1')],
+    ['a b', 'a%20b', 'a+b', Buffer.from('a b')],
+    ['a+b', 'a+b', 'a%2Bb', Buffer.from('a+b')],
+    ['a%2Bb', 'a%252Bb', 'a%252Bb', Buffer.from('a+b')],
+    ['a/b', 'a%2Fb', 'a%2Fb', Buffer.from('a/b')],
+    ['a;b,c?d', 'a%3Bb%2Cc%3Fd', 'a%3Bb%2Cc%3Fd', Buffer.from('a;b,c?d')],
+    ['a:b@c$d&e=f', 'a:b@c$d&e=f', 'a%3Ab%40c%24d%26e%3Df', Buffer.from('a:b@c$d&e=f')],
+    ['~-_.', '~-_.', '~-_.', Buffer.from('~-_.')],
+    ["!*'()", '%21%2A%27%28%29', '%21%2A%27%28%29', Buffer.from("!*'()")],
+    ['%', '%25', '%25', null],
+    ['%z', '%25z', '%25z', null],
+    ['%zz', '%25zz', '%25zz', null],
+    ['%2', '%252', '%252', null],
+    ['%2g', '%252g', '%252g', null],
+    ['%25', '%2525', '%2525', Buffer.from('%')],
+    ['%ff%FE', '%25ff%25FE', '%25ff%25FE', Buffer.from([0xff, 0xfe])],
+    ['%E4%B8%AD', '%25E4%25B8%25AD', '%25E4%25B8%25AD', Buffer.from('中')],
+    ['中文', '%E4%B8%AD%E6%96%87', '%E4%B8%AD%E6%96%87', Buffer.from('中文')],
+    ['😀', '%F0%9F%98%80', '%F0%9F%98%80', Buffer.from('😀')],
+    ['\x7f', '%7F', '%7F', Buffer.from([0x7f])],
+    ['\x00', '%00', '%00', Buffer.from([0x00])],
+    ['a%20b+c', 'a%2520b+c', 'a%2520b%2Bc', Buffer.from('a b+c')],
+    ['[]{}|\\^`"<>', '%5B%5D%7B%7D%7C%5C%5E%60%22%3C%3E', '%5B%5D%7B%7D%7C%5C%5E%60%22%3C%3E', Buffer.from('[]{}|\\^`"<>')],
+    ['é%C3%A9', '%C3%A9%25C3%25A9', '%C3%A9%25C3%25A9', Buffer.from('éé')],
+    ['100%', '100%25', '100%25', null],
+    ['%%31', '%25%2531', '%25%2531', null],
+  ];
+  for (const [input, wantPath, wantQuery, wantBytes] of urlCases) {
+    assert.equal(segment(input), wantPath);
+    assert.equal(queryPart(input), wantQuery);
+    if (wantBytes === null) assert.throws(() => pathBytes(input));
+    else assert.ok(pathBytes(input).equals(wantBytes));
   }
-  for (const row of file.values) assert.equal(query(new URLSearchParams(row.pairs ?? [])), row.encode);
+  const valuesCases: Array<[Array<[string, string]>, string]> = [
+    [[], ''],
+    [[['b', '2'], ['a', '1'], ['b', '1']], 'a=1&b=2&b=1'],
+    [[['q', 'a b&c=d'], ['é', 'ü'], ['', 'empty key'], ['k', '']], '=empty+key&k=&q=a+b%26c%3Dd&%C3%A9=%C3%BC'],
+    [[['attr', 'z'], ['Attr', 'y'], ['attr', 'a'], ['_', '+']], 'Attr=y&_=%2B&attr=z&attr=a'],
+  ];
+  for (const [pairs, want] of valuesCases) {
+    assert.equal(query(new URLSearchParams(pairs)), want);
+  }
   for (const uri of ['/a/../b?', '/a/%2e%2e/b?x=1', "/a?q=a'b"]) {
     assert.equal(target('https://fixture.invalid' + uri).requestURI, uri);
   }
 });
 
-const cap = new Capture();
-test.before(() => cap.listen());
-test.after(() => cap.close());
+test('aihub client: lease journal handles fresh, empty, whitespace, null, corrupt, foreign, and compact files', async () => {
+  const roots: string[] = [];
+  const makeJournal = (initial?: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'pf-lease-journal-'));
+    roots.push(dir);
+    const path = join(dir, 'sub', 'lease-journal.json');
+    if (initial !== undefined) {
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      writeFileSync(path, initial, { mode: 0o600 });
+    }
+    return { path, journal: new LeaseJournal(path) };
+  };
+  try {
+    const fresh = makeJournal();
+    assert.deepEqual(await fresh.journal.entries(), []);
+    assert.equal(existsSync(fresh.path), false);
+    await fresh.journal.add({ request_id: 'req_1', kind: 'landing', key: 'polyforge@main', work_item: 'wi_1', cycle: 'c1' });
+    assert.equal(statSync(fresh.path).mode & 0o777, 0o600);
+    await fresh.journal.add({ request_id: 'req_2', kind: 'landing', key: 'k <&>', work_item: 'wi_2' });
+    await fresh.journal.add({ request_id: 'req_1', kind: 'landing', key: 'polyforge@main', work_item: 'wi_1', cycle: 'c2' });
+    assert.deepEqual(await fresh.journal.entries(), [
+      { request_id: 'req_1', kind: 'landing', key: 'polyforge@main', work_item: 'wi_1', cycle: 'c2' },
+      { request_id: 'req_2', kind: 'landing', key: 'k <&>', work_item: 'wi_2' },
+    ]);
+    assert.equal(Object.hasOwn(JSON.parse(readFileSync(fresh.path, 'utf8'))[1], 'cycle'), false);
+    await fresh.journal.remove('req_2');
+    const keptEntry = [{ request_id: 'req_1', kind: 'landing', key: 'polyforge@main', work_item: 'wi_1', cycle: 'c2' }];
+    assert.deepEqual(await fresh.journal.entries(), keptEntry);
+    await fresh.journal.remove('unknown');
+    assert.deepEqual(await fresh.journal.entries(), keptEntry);
+    assert.deepEqual(JSON.parse(readFileSync(fresh.path, 'utf8')), keptEntry);
+    await assert.rejects(fresh.journal.add({ request_id: '  ', kind: 'landing', key: 'k', work_item: 'wi' }));
+    assert.deepEqual(await fresh.journal.entries(), keptEntry);
+    await assert.rejects(fresh.journal.add({ request_id: '', kind: 'landing', key: 'k', work_item: 'wi' }));
+    assert.deepEqual(await fresh.journal.entries(), keptEntry);
+    assert.deepEqual(JSON.parse(readFileSync(fresh.path, 'utf8')), keptEntry);
+    await fresh.journal.remove('req_1');
+    assert.equal(readFileSync(fresh.path, 'utf8'), '[]\n');
+    assert.deepEqual(await fresh.journal.entries(), []);
 
-test('aihub client: every Go vector — same requests, same results', async () => {
-  assert.ok(file.vectors.length >= 150, `only ${file.vectors.length} vectors`);
-  const bad: string[] = [];
-  let signed = 0;
-  for (const v of file.vectors as { name: string; client: ClientCfg; calls: Call[]; responses: Canned[]; requests: Recorded[]; results: unknown[] }[]) {
-    cap.queue = [...(v.responses ?? [])];
-    cap.got = [];
-    const c = client(v.client, cap.origin, v.requests);
-    const results = [];
-    for (const call of v.calls) results.push(await invoke(c, call));
-    for (const r of cap.got) {
-      const header = Object.fromEntries(r.headers);
-      if (header['x-pf-signature'] === undefined) continue;
-      signed++;
-      const msg = canonical(r.method, pathBytes(r.uri.split('?')[0]!), bytesOf(r.body), BigInt(header['x-pf-timestamp']!), header['x-pf-machine-id']!, header['x-pf-nonce']!);
-      const key = publicKey(privateKeyFromSeed(Buffer.from(v.client.seed_hex!, 'hex')));
-      if (!edVerify(null, msg, key, Buffer.from(header['x-pf-signature'], 'hex'))) bad.push(`${v.name}: the signature is not over the body received`);
+    for (const initial of ['', ' \n\t', 'null']) {
+      const s = makeJournal(initial);
+      assert.deepEqual(await s.journal.entries(), []);
+      if (initial === ' \n\t') {
+        await s.journal.remove('x');
+        assert.equal(readFileSync(s.path, 'utf8'), '[]\n');
+      } else {
+        await s.journal.add({ request_id: 'r', kind: 'k', key: 'k', work_item: 'w' });
+        assert.equal(statSync(s.path).mode & 0o777, 0o600);
+        assert.equal((await s.journal.entries())[0]?.request_id, 'r');
+      }
     }
-    try {
-      assert.deepEqual(cap.got.map(byValue), v.requests.map(byValue));
-    } catch (e) {
-      bad.push(`${v.name}: requests\n${(e as Error).message}`);
-    }
-    try {
-      assert.deepEqual(results.map(resultByValue), v.results.map(resultByValue));
-    } catch (e) {
-      bad.push(`${v.name}: results\n${(e as Error).message}`);
-    }
-    if (cap.queue.length) bad.push(`${v.name}: ${cap.queue.length} canned responses left over`);
+
+    const corrupt = makeJournal('[{');
+    await assert.rejects(corrupt.journal.entries());
+    await assert.rejects(corrupt.journal.add({ request_id: 'r', kind: 'k', key: 'k', work_item: 'w' }));
+    await assert.rejects(corrupt.journal.remove('r'));
+    assert.equal(readFileSync(corrupt.path, 'utf8'), '[{');
+
+    const foreign = makeJournal('{"a":1}');
+    await assert.rejects(foreign.journal.entries());
+
+    const compact = makeJournal('[{"request_id":"r1","kind":"k","key":"x","work_item":"w","extra":1}]');
+    assert.deepEqual(await compact.journal.entries(), [{ request_id: 'r1', kind: 'k', key: 'x', work_item: 'w' }]);
+    await compact.journal.add({ request_id: 'r2', kind: 'k', key: 'y', work_item: 'w', cycle: 'c' });
+    const parsed = JSON.parse(readFileSync(compact.path, 'utf8'));
+    assert.deepEqual(parsed, [
+      { request_id: 'r1', kind: 'k', key: 'x', work_item: 'w' },
+      { request_id: 'r2', kind: 'k', key: 'y', work_item: 'w', cycle: 'c' },
+    ]);
+  } finally {
+    for (const d of roots) rmSync(d, { recursive: true, force: true });
   }
-  assert.equal(bad.length, 0, bad.join('\n\n'));
-  assert.ok(signed > 0);
 });
 
 test('aihub client: listMessages keeps bigint cursors exact', async () => {
@@ -234,47 +206,6 @@ test('aihub client: listMessages keeps bigint cursors exact', async () => {
     '/api/v1/conversations/conv_1/messages?after=3&before=9&limit=20',
   ]);
 });
-
-test('aihub client: the lease journal writes and reads as Go’s', async () => {
-  const roots: string[] = [];
-  try {
-    for (const v of file.lease_journal) {
-      const dir = mkdtempSync(join(tmpdir(), 'pf-core-journal-'));
-      roots.push(dir);
-      const path = join(dir, 'sub', 'lease-journal.json');
-      if (v.initial) {
-        mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-        writeFileSync(path, bytesOf(v.initial), { mode: 0o600 });
-      }
-      const j = new LeaseJournal(path);
-      for (const op of v.ops) {
-        let err = false;
-        try {
-          if (op.op === 'add') await j.add(op.entry);
-          else if (op.op === 'remove') await j.remove(op.id);
-        } catch {
-          err = true;
-        }
-        const what = `${v.name}: ${op.op} ${op.id || op.entry?.request_id || ''}`;
-        assert.equal(err, op.err, `${what}: error`);
-        assert.deepEqual(existsSync(path) ? bodyValue(bodyOf(readFileSync(path))) : null, bodyValue(op.after), `${what}: file`);
-        if (existsSync(path) && op.op === 'add' && !op.err) assert.equal(statSync(path).mode & 0o777, 0o600, `${what}: mode`);
-        let entries: string;
-        try {
-          entries = JSON.stringify((await j.entries()).map(e => ({
-            request_id: e.request_id ?? '', kind: e.kind ?? '', key: e.key ?? '', work_item: e.work_item ?? '', cycle: e.cycle || undefined,
-          })));
-        } catch {
-          entries = 'error';
-        }
-        assert.deepEqual(valueOf(entries), op.entries === 'null' ? [] : valueOf(op.entries), `${what}: entries`);
-      }
-    }
-  } finally {
-    for (const d of roots) rmSync(d, { recursive: true, force: true });
-  }
-});
-
 
 async function rawServer(handler: (sock: Socket) => void): Promise<{ origin: string; close: () => Promise<void> }> {
   const socks = new Set<Socket>();

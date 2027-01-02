@@ -1,7 +1,0 @@
-{
-  "commit": "bb1576af97e30e016df4aad51e88e5d9fd59d2e4",
-  "describe": "v0.3.0-dev.20261226.1-351-gbb1576af9",
-  "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>'",
-  "recorded_at": "2026-12-27T19:46:44.577Z"
-}

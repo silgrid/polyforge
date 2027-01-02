@@ -1,4 +1,4 @@
-// carries: internal/aihub/core/claimhold.go, internal/aihub/core/admin.go, packages/hub/src/engine/cell.ts, packages/hub/src/verbs/admin/ops.ts, apps/pf/src/verbs/file/cli.ts
+// carries: internal/aihub/core/claimhold.go, internal/aihub/core/admin*.go, packages/hub/src/engine/cell.ts, packages/hub/src/verbs/admin/ops.ts, apps/pf/src/verbs/file/cli.ts
 
 package test
 
@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/internal/testenv/aihubclient"
 )
 
 var pf468Plan = []map[string]any{

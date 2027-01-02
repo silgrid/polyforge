@@ -20,8 +20,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
 type engineHost interface {
@@ -325,19 +323,19 @@ func engineStatusRaw(endpoint string, timeout time.Duration) (json.RawMessage, e
 	return engineCLI(endpoint, timeout, "watch", "--host")
 }
 
-func engineStatus(endpoint string) (*pfstatus.StatusResponse, json.RawMessage, error) {
+func engineStatus(endpoint string) (*StatusResponse, json.RawMessage, error) {
 	raw, err := engineStatusRaw(endpoint, 120*time.Second)
 	if err != nil {
 		return nil, nil, err
 	}
-	var st pfstatus.StatusResponse
+	var st StatusResponse
 	if err := json.Unmarshal(raw, &st); err != nil {
 		return nil, raw, fmt.Errorf("status undecodable: %v (%s)", err, raw)
 	}
 	return &st, raw, nil
 }
 
-func engineHarnesses(endpoint string) (map[string]pfstatus.HarnessStatus, error) {
+func engineHarnesses(endpoint string) (map[string]HarnessStatus, error) {
 	client := &http.Client{Timeout: 120 * time.Second, Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
@@ -356,7 +354,7 @@ func engineHarnesses(endpoint string) (map[string]pfstatus.HarnessStatus, error)
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET /status?harnesses=1: HTTP %d: %s", resp.StatusCode, body)
 	}
-	var st pfstatus.StatusResponse
+	var st StatusResponse
 	if err := json.Unmarshal(body, &st); err != nil {
 		return nil, fmt.Errorf("GET /status?harnesses=1: undecodable: %v (%s)", err, body)
 	}

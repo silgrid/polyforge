@@ -47,7 +47,7 @@ func TestGovulncheckPinsAgree(t *testing.T) {
 	named := map[string]bool{}
 	var stale []string
 	for _, rel := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
-		if rel == "" || strings.HasPrefix(rel, "conformance/golden/") {
+		if rel == "" {
 			continue
 		}
 		body, err := os.ReadFile(filepath.Join(root, rel))

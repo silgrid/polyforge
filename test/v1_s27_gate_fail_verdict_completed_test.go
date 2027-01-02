@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/internal/testenv/aihubclient"
 )
 
 func gateProject(t *testing.T, inst *v1Install) *v1Daemon {

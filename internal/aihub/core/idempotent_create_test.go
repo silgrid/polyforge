@@ -1,6 +1,6 @@
 package core
 
-// carries: internal/aihub/core/workitem.go, internal/aihub/core/store.go
+// carries: internal/aihub/core/workitem.go, internal/aihub/core/workitem_read.go, internal/aihub/core/store.go
 
 import (
 	"strings"

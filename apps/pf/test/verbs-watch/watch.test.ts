@@ -8,7 +8,7 @@ import type { OpContext } from '@polyforge/execution';
 import type { EngineRequest } from '@polyforge/contract/host';
 import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';
 import { renderTranscript } from '@polyforge/execution';
-import { fakeStation, runPf } from '../helpers.ts';
+import { fakeStation, runPf, takeRequests } from '../helpers.ts';
 
 const T = { timeout: 15_000 };
 
@@ -119,4 +119,176 @@ test('renderTranscript: no dispatch; the missing/running labels; the next page b
   assert.ok(renderTranscript('p#1', a).endsWith("more: pf watch 'p#1' --transcript --step plan --round 3 --after 8\n"));
   a.selection = { step: 'plan', round: 3, spawn: 2, spawns: [2] };
   assert.ok(renderTranscript('p#1', a).endsWith("more: pf watch 'p#1' --transcript --spawn 2 --after 8\n"));
+});
+
+test('host pause/resume, event bus cursors, watch argument conflicts, and retired watch faces', T, async t => {
+  let routes: Record<string, { status?: number; body: string }> = {};
+  const st = await fakeStation((req) => routes[`${req.method} ${req.path}`] ?? { status: 599, body: JSON.stringify({ code: 'TEST-UNEXPECTED', detail: `${req.method} ${req.path}` }) });
+  t.after(() => st.close());
+  const env = { PF_DAEMON_SOCKET: st.socket };
+
+  routes = { 'POST /ops/pause': { body: '{"busyCells":[],"idle":true,"paused":true,"running":0}' } };
+  assert.deepEqual(await runPf(['pause', '--host'], env), { code: 0, stdout: 'Host paused; no sync, publish or merge is running.\n', stderr: '' });
+  assert.deepEqual(takeRequests(st), [{ method: 'POST', path: '/ops/pause' }]);
+  const busyBody = '{"busyCells":["blue"],"idle":false,"paused":true,"running":1}';
+  routes = { 'POST /ops/pause': { body: busyBody } };
+  assert.deepEqual(await runPf(['pause', '--host'], env), { code: 0, stdout: 'Host paused; a sync, publish or merge is still running.\n', stderr: '' });
+  assert.deepEqual(takeRequests(st), [{ method: 'POST', path: '/ops/pause' }]);
+  assert.deepEqual(await runPf(['--json', 'pause', '--host'], env), { code: 0, stdout: busyBody + '\n', stderr: '' });
+  assert.deepEqual(takeRequests(st), [{ method: 'POST', path: '/ops/pause' }]);
+  routes = { 'POST /ops/resume': { body: '{"paused":false}' } };
+  assert.deepEqual(await runPf(['resume', '--host'], env), { code: 0, stdout: 'Host resumed: accepting new work.\n', stderr: '' });
+  assert.deepEqual(takeRequests(st), [{ method: 'POST', path: '/ops/resume' }]);
+  assert.deepEqual(await runPf(['--json', 'resume', '--host'], env), { code: 0, stdout: '{"paused":false}\n', stderr: '' });
+  assert.deepEqual(takeRequests(st), [{ method: 'POST', path: '/ops/resume' }]);
+
+  routes = {};
+  const localErrors: readonly [string[], number, string][] = [
+    [['--profile', 'blue', 'pause', '--host'], 1, 'pf: Host pause and resume take no --profile\n'],
+    [['--profile', 'blue', 'resume', '--host'], 1, 'pf: Host pause and resume take no --profile\n'],
+    [['pause', '--host', 'w'], 1, 'pf: pause --host: takes no work item\n'],
+    [['resume', '--host', 'w'], 1, 'pf: resume --host: takes no work item\n'],
+    [['watch', '--host', 'w'], 1, 'pf: watch: host and event watch take no work item\n'],
+    [['watch', '--host', '--artifact', 'file'], 1, 'pf: watch: host and event watch take no work item\n'],
+    [['watch', '--host', '--transcript'], 1, 'pf: watch: host and event watch take no work item\n'],
+    [['watch', '--once', '--bus', '--transcript'], 1, 'pf: watch: host and event watch take no work item\n'],
+    [['watch', '--topics', 'host', '--once'], 1, 'pf: watch: --topics and --since require --bus\n'],
+    [['watch', '--since', 'e:1', '--host'], 1, 'pf: watch: --topics and --since require --bus\n'],
+    [['watch', 'w', '--events', '3', '--topics', 'host'], 1, 'pf: watch: --topics and --since require --bus\n'],
+    [['watch'], 1, 'pf: watch: a work item id is required (pf watch <wi> --once)\n'],
+    [['watch', 'adopt', 'wi_1'], 1, 'pf: watch: expected one work item id (with --once)\n'],
+    [['watch', 'subscribe', 'wi_1'], 1, 'pf: watch: expected one work item id (with --once)\n'],
+    [['watch', 'unsubscribe', 'wi_1'], 1, 'pf: watch: expected one work item id (with --once)\n'],
+    [['chat', 'init', '--harness', 'claude', '--harness-session', 's'], 2, 'pf: unknown command "chat" (see `pf help`)\n'],
+  ];
+  for (const [argv, code, stderr] of localErrors) {
+    assert.deepEqual(await runPf(argv, env), { code, stdout: '', stderr }, argv.join(' '));
+    assert.deepEqual(takeRequests(st), [], argv.join(' '));
+  }
+  for (const [argv, flag] of [
+    [['watch', '--chat', 'chat_x'], '-chat'],
+    [['watch', '--wait-decision'], '-wait-decision'],
+    [['watch', '--statusline', '--harness-session', '-'], '-statusline'],
+  ] as const) {
+    const r = await runPf([...argv], env);
+    assert.equal(r.code, 2, flag);
+    assert.match(r.stderr, new RegExp(`^flag provided but not defined: ${flag}\\nUsage of pf watch:\\n`), flag);
+    assert.deepEqual(takeRequests(st), [], flag);
+  }
+
+  routes = { 'GET /profiles': { status: 503, body: '{"code":"DAEMON-503","detail":"workspace index unavailable"}' } };
+  for (const argv of [
+    ['watch', 'list'],
+    ['watch', 'ack'],
+    ['watch', 'list', '--once'],
+    ['watch', 'subscribe', '--once'],
+    ['watch', 'unsubscribe', '--once'],
+    ['watch', 'adopt', '--once'],
+    ['watch', 'ack', '--once'],
+  ]) {
+    const r = await runPf(argv, env);
+    assert.equal(r.code, 1, argv.join(' '));
+    assert.equal(r.stdout, '', argv.join(' '));
+    assert.match(r.stderr, /^pf: DAEMON-410: .*GET \/profiles: DAEMON-503: workspace index unavailable/, argv.join(' '));
+    assert.deepEqual(takeRequests(st), [{ method: 'GET', path: '/profiles' }], argv.join(' '));
+  }
+
+  const resetEvent = '{"epoch":"new","reset":true,"seq":4,"snapshot":{"host":null}}';
+  const wiEvent = '{"at":"2026-03-01T09:00:00.000Z","data":{"hub":"blue","project":"demo","wi":"wi_demo"},"epoch":"e","kind":"wi.submitted","seq":4,"topic":"wi/blue/demo"}';
+  const ackEvent = '{"at":"2026-03-01T09:00:00.000Z","data":{"id":"m1"},"epoch":"e","kind":"msg.ack","seq":5,"topic":"mailbox/owner"}';
+  const busCases: readonly [string[], string, string, string][] = [
+    [['watch', '--bus', '--once'], '/events?topics=host&wait=25s', `[${resetEvent}]`, resetEvent + '\n'],
+    [['watch', '--bus', '--once', '--since', 'old:12'], '/events?topics=host&since=old%3A12&wait=25s', `[${resetEvent}]`, resetEvent + '\n'],
+    [['watch', '--bus', '--once', '--since', 'e:0'], '/events?topics=host&since=e%3A0&wait=25s', '[]', ''],
+    [['watch', '--bus', '--once', '--topics', 'wi/blue/demo,mailbox/owner', '--since', 'e:3'], '/events?topics=wi%2Fblue%2Fdemo%2Cmailbox%2Fowner&since=e%3A3&wait=25s', `[${wiEvent},${ackEvent}]`, `${wiEvent}\n${ackEvent}\n`],
+  ];
+  for (const [argv, path, body, stdout] of busCases) {
+    routes = { [`GET ${path}`]: { body } };
+    assert.deepEqual(await runPf(argv, env), { code: 0, stdout, stderr: '' }, argv.join(' '));
+    assert.deepEqual(takeRequests(st), [{ method: 'GET', path }], argv.join(' '));
+  }
+
+  routes = {
+    'GET /jobs/wi_def/watch?after=0': { body: '{"work_item":"x","known":true,"events":null,"last_seq":0}' },
+    'GET /aihub/api/v1/work-items/wi_def/notes': { body: '{"notes":[],"tickets":[]}' },
+    'POST /jobs/p%232/answer': { body: '{"question_id":"q-1"}' },
+  };
+  const routedEnv = { ...env, PF_PROFILE: 'beta', PF_USER_ID: 'u' };
+  const watchHead = 'work item:  x\nstatus:     queued/preparing\nnote:       submitted, not yet registered with a monitor (queued/preparing, not an error)\n';
+  assert.deepEqual(await runPf(['watch', 'wi_def', '--once'], routedEnv), { code: 0, stdout: watchHead, stderr: '' });
+  assert.deepEqual(takeRequests(st, { profile: true }), [
+    { method: 'GET', path: '/jobs/wi_def/watch?after=0', profile: 'beta' },
+    { method: 'GET', path: '/aihub/api/v1/work-items/wi_def/notes', profile: 'beta' },
+  ]);
+  assert.deepEqual(await runPf(['--profile', 'gamma', 'watch', 'wi_def', '--once'], routedEnv), { code: 0, stdout: watchHead, stderr: '' });
+  assert.deepEqual(takeRequests(st, { profile: true }), [
+    { method: 'GET', path: '/jobs/wi_def/watch?after=0', profile: 'gamma' },
+    { method: 'GET', path: '/aihub/api/v1/work-items/wi_def/notes', profile: 'gamma' },
+  ]);
+  assert.deepEqual(await runPf(['answer', 'p#2', '--text', 'yes'], routedEnv), {
+    code: 0,
+    stdout: 'message recorded for step  (dispatch 0, at ): accepted by the step process; delivery confirmation pending for this dispatch\n',
+    stderr: '',
+  });
+  assert.deepEqual(takeRequests(st, { profile: true }), [
+    { method: 'POST', path: '/jobs/p%232/answer', profile: 'beta', body: { answer_text: 'yes', answered_by: 'u' } },
+  ]);
+});
+
+test('pf watch --transcript forwards flags, renders text and empty transcripts, and rejects all nine usage errors', T, async t => {
+  const sample = JSON.stringify({
+    work_item: 'wi_1', slug: 'proj#7',
+    dispatches: [{ spawn: 3, step: 'build', round: 2, harness: 'pi', running: true }],
+    selection: { step: 'build', round: 2, spawns: [3] },
+    entries: [
+      { seq: 1, spawn: 3, at: '2026-11-30T10:00:01Z', role: 'user', kind: 'text', text: '# This dispatch\nmore lines', truncated: true, full_chars: 9000 },
+      { seq: 2, spawn: 3, at: '2026-11-30T10:00:02Z', role: 'assistant', kind: 'tool_call', tool: 'bash', input: '{"command":"go test ./..."}' },
+      { seq: 3, spawn: 3, at: '2026-11-30T10:00:03Z', role: 'tool', kind: 'tool_result', text: 'FAIL', tool: 'bash', is_error: true },
+    ],
+    total: 10, after: 0, next_after: 3, more: true,
+  });
+  const empty = '{"work_item":"wi_2","dispatches":[],"selection":{"spawns":null},"entries":[],"total":0,"after":0,"next_after":0,"more":false}';
+  let routes: Record<string, { body: string }> = {};
+  const st = await fakeStation((req) => routes[`${req.method} ${req.path}`] ?? { status: 599, body: JSON.stringify({ code: 'TEST-UNEXPECTED', detail: `${req.method} ${req.path}` }) });
+  t.after(() => st.close());
+  const env = { PF_DAEMON_SOCKET: st.socket };
+  const profiles = { body: '{"profiles":[],"index":[]}' };
+  const renderedSample =
+    'transcript: proj#7 — step build, round 2, dispatch #3 (running); entries 10\n' +
+    '    1 2026-11-30T10:00:01Z user/text: # This dispatch …\n' +
+    '    2 2026-11-30T10:00:02Z assistant/tool_call bash: {"command":"go test ./..."}\n' +
+    '    3 2026-11-30T10:00:03Z tool/tool_result bash (error): FAIL\n' +
+    "more: pf watch 'wi_1' --transcript --step build --round 2 --after 3\n";
+
+  const reads: readonly [string[], string, string, string][] = [
+    [['watch', 'proj#7', '--transcript', '--step', 'build', '--round', '2', '--after', '40', '--limit', '50', '--max-chars', '300', '--json'], '/jobs/proj%237/transcript?after=40&limit=50&max_chars=300&round=2&step=build', sample, sample + '\n'],
+    [['watch', 'wi_1', '--transcript', '--spawn', '5'], '/jobs/wi_1/transcript?limit=200&max_chars=4000&spawn=5', sample, renderedSample],
+    [['watch', 'wi_1', '--transcript'], '/jobs/wi_1/transcript?limit=200&max_chars=4000', sample, renderedSample],
+    [['watch', 'wi_2', '--transcript'], '/jobs/wi_2/transcript?limit=200&max_chars=4000', empty, 'transcript: wi_2 — no step has run in its capsule on this machine\n'],
+  ];
+  for (const [argv, path, body, stdout] of reads) {
+    routes = { 'GET /profiles': profiles, [`GET ${path}`]: { body } };
+    assert.deepEqual(await runPf(argv, env), { code: 0, stdout, stderr: '' }, argv.join(' '));
+    assert.deepEqual(takeRequests(st, { profile: true }), [
+      { method: 'GET', path: '/profiles' },
+      { method: 'GET', path, profile: 'default' },
+    ], argv.join(' '));
+  }
+
+  routes = {};
+  const usageErrors: readonly [string[], string][] = [
+    [['watch', 'wi_1', '--once', '--step', 'build'], 'pf: DAEMON-400: watch: --step belongs to --transcript (pf watch <wi> --transcript --step ...)\n'],
+    [['watch', 'wi_1', '--once', '--limit', '5'], 'pf: DAEMON-400: watch: --limit belongs to --transcript (pf watch <wi> --transcript --limit ...)\n'],
+    [['watch', 'wi_1', '--transcript', '--artifact', 'plan.md'], 'pf: DAEMON-400: watch: --transcript reads a conversation; --artifact belongs to the snapshot read (--once)\n'],
+    [['watch', 'wi_1', '--transcript', '--spawn', '2', '--round', '1'], "pf: DAEMON-400: watch: --spawn selects one dispatch; --step/--round select a step's round — not both\n"],
+    [['watch', 'wi_1', '--transcript', '--limit', '0'], 'pf: DAEMON-400: watch: --limit 0 is out of range [1, 1000]\n'],
+    [['watch', 'wi_1', '--transcript', '--max-chars', '70000'], 'pf: DAEMON-400: watch: --max-chars 70000 is out of range [1, 65536]\n'],
+    [['watch', 'wi_1', '--transcript', '--round', '0'], 'pf: DAEMON-400: watch: --round 0 is out of range [1, 2147483648]\n'],
+    [['--json', 'watch', 'wi_1', '--transcript', '--spawn', '1', '--step', 'a'], '{"code":"DAEMON-400","detail":"watch: --spawn selects one dispatch; --step/--round select a step\'s round — not both"}\n'],
+    [['watch', 'wi_1', '--transcript', '--json', '--limit', '0'], '{"code":"DAEMON-400","detail":"watch: --limit 0 is out of range [1, 1000]"}\n'],
+  ];
+  for (const [argv, stderr] of usageErrors) {
+    assert.deepEqual(await runPf(argv, env), { code: 1, stdout: '', stderr }, argv.join(' '));
+    assert.deepEqual(takeRequests(st), [], argv.join(' '));
+  }
 });

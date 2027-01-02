@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/internal/testenv/aihubclient"
 )
 
 func TestDoctorProjectsWithTheMachineKey(t *testing.T) {

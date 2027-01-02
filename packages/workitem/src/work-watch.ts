@@ -263,7 +263,6 @@ export async function activeJobs(ctx: WorkCtx, cell: Cell, verify: Verify) {
     })));
   return { ...daemon, jobs: daemon.jobs.map((job, index) => ({ ...job, ...states[index], context: states[index]?.context ?? job.context })) };
 }
-type ActiveJobs = Awaited<ReturnType<typeof activeJobs>>;
 
 export async function dispatchView(ctx: WorkCtx, cell: Cell, wi: string, verify: Verify) {
   const { source, at } = ctx;

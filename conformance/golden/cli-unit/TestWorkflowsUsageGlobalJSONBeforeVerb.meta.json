@@ -1,7 +1,0 @@
-{
-  "commit": "d65a4059b890e7feed8920b5b4f1636c3b2d4ae5",
-  "describe": "v0.3.0-dev.20261231.1-57-gd65a4059b",
-  "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors,TestPF233HelpFileNamesRedo,TestWorkflowsUsageGlobalJSONBeforeVerb",
-  "recorded_at": "2026-12-31T11:24:05.922Z"
-}

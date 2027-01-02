@@ -1,7 +1,0 @@
-{
-  "commit": "3bd4c9070d5ecf1b2ca782ea75dde5996627238c",
-  "describe": "v0.3.0-dev.20270101.1-144-g3bd4c9070",
-  "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestStepWrapNeverReachesAihub",
-  "recorded_at": "2027-01-01T09:43:51.910Z"
-}
