@@ -20,7 +20,10 @@ export type Claim = {
   project: string; lane: string; slug?: string; pin?: LanePin; settings: ProjectSettings; seq?: number; content?: string; goal?: string;
   repos: { name: string; source: string; target: string; branch?: string; adopt?: string; wip?: string }[];
 };
-export type StartOptions = Pick<RunOptions, 'dispatch' | 'memberFailed' | 'sessionHarness' | 'waitsFor' | 'stopStarted'> & {
+export type StartOptions = Pick<
+  RunOptions,
+  'dispatch' | 'memberFailed' | 'sessionHarness' | 'waitsFor' | 'stopStarted' | 'onStepCommand'
+> & {
   claim?(wi: string, signal?: AbortSignal): Promise<Claim>;
   snapshot?(name: string, destination: string, pinned?: LanePin): Promise<{ header: LaneHeader; pin: LanePin; versionLabel?: string }>;
   pin?(wi: string, pin: LanePin): Promise<void>;
