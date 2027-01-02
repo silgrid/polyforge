@@ -175,10 +175,16 @@ function computeMetrics(
     ys.push(r.y, r.y + r.height);
   }
   for (const edge of layout.edges) {
-    for (const p of edge.points) { xs.push(p.x); ys.push(p.y); }
+    for (const p of edge.points) {
+      xs.push(p.x);
+      ys.push(p.y);
+    }
   }
   for (const back of activeBackPaths(layout, stepMap)) {
-    for (const p of [...back.trunk, ...back.spurs.flat()]) { xs.push(p.x); ys.push(p.y); }
+    for (const p of [...back.trunk, ...back.spurs.flat()]) {
+      xs.push(p.x);
+      ys.push(p.y);
+    }
   }
   const pad = 6;
   const minX = Math.min(...xs) - pad;

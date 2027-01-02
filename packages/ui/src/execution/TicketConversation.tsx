@@ -32,7 +32,9 @@ type StepParts = {
 
 const MoreIcon = () => <Icon name="more" />;
 
-export function TicketConversation({ row: card, asks, open = true, onAnswered, onBack, onOpenWorkItem, ticketButler, ...steps }: StepParts & {
+export function TicketConversation({
+  row: card, asks, open = true, onAnswered, onBack, onOpenWorkItem, ticketButler, ...steps
+}: StepParts & {
   row: CardRow; asks: readonly ButlerPending[];
   open?: boolean;
   onAnswered: () => void;

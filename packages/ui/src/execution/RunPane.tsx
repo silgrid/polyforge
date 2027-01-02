@@ -276,9 +276,8 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
               pressed={phone ? undefined : row?.key ?? ''} expanded={detailRow?.key} starter={ticketButler?.starter} onOpen={openLine} />)}
           </section>
           {conversation ? <TicketConversation key={row.key} row={row} asks={runAsks(butlers.view?.rows, row.profile, row.project, [row.wi, row.slug])}
-            open={open && panel === 'jobs'}
             onAnswered={() => void reread()} onBack={phone ? back : undefined} onOpenWorkItem={onOpenWorkItem} ticketButler={ticketButler}
-            labels={labels} models={models} renderStep={renderStep} phone={phone} panel={pane}
+            labels={labels} models={models} renderStep={renderStep} phone={phone} panel={pane} open={open && panel === 'jobs'}
             step={step} onStep={next => { setStep(next); setDetail(undefined); }} />
             : !phone && all.length > 0 && !cards.loading && empty}
         </div>
