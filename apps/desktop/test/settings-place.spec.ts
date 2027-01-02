@@ -85,7 +85,7 @@ test('{ page: projects, cell, project } opens that project\'s own page and tabs;
   await openAt(page, { page: 'projects', cell: 'team', project: 'delta' });
   await expect(current(page)).toHaveText('delta');
   const tabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
-  await expect(tabs.getByRole('tab')).toHaveText(['概况', '记忆', '成员']);
+  await expect(tabs.getByRole('tab')).toHaveText(['概况', '记忆', '成员', '维护']);
   await expect(tabs.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(aihubRows(page).filter({ hasText: 'team' })).not.toHaveAttribute('aria-current', 'page');
   await expect(settingsNav(page).locator('[data-settings-page="projects"]')).toHaveText(['delta']);

@@ -420,7 +420,7 @@ test('fits at 390 wide with the repos and the add-repo group open', async ({ pag
 test('默认工作流在概况里改: a project keeps no workflow page of its own', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: boundWork, lanes: stepLanes });
   await pickProject(page, 'polyforge');
-  await expect(projectSettingsTabs(page).getByRole('tab')).toHaveText(['概况', '记忆', '成员']);
+  await expect(projectSettingsTabs(page).getByRole('tab')).toHaveText(['概况', '记忆', '成员', '维护']);
   const puts = settingsPuts(page);
   await scope(page, '仅此主机').getByRole('combobox', { name: '默认工作流', exact: true }).selectOption({ label: 'develop · 内置' });
   await expect.poll(() => puts).toEqual([{ settings: { default_workflow: 'develop' }, expected_rev: '0' }]);
@@ -1000,6 +1000,7 @@ test('why a project did not move runs under its select, which keeps its place', 
 test('maintainer deactivates a project, workspaces tab keeps binding with 已停用 badge, and restoring clears it', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: spaces });
   await pickProject(page, 'polyforge');
+  await settingsTab(page, '维护').click();
   const lifecycle = detail(page).getByRole('region', { name: '项目状态', exact: true });
   await lifecycle.getByRole('button', { name: '停用', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '停用项目 polyforge？', exact: true });
@@ -1030,6 +1031,7 @@ test('deactivating a project with open work items shows refusal and work item ID
   await openProject(page, 'polyforge');
   await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
     openWorkItems: ['polyforge#12', 'polyforge#15'] } });
+  await settingsTab(page, '维护').click();
   const lifecycle = detail(page).getByRole('region', { name: '项目状态', exact: true });
   await lifecycle.getByRole('button', { name: '停用', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '停用项目 polyforge？', exact: true });
@@ -1049,6 +1051,7 @@ test('ordinary member does not see deactivate or restore buttons and lifecycle s
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await pickProject(page, 'polyforge');
+    await settingsTab(page, '维护').click();
     const lifecycle = detail(page).getByRole('region', { name: '项目状态', exact: true });
     await lifecycle.scrollIntoViewIfNeeded();
     await expect(lifecycle.getByRole('button', { name: '停用', exact: true })).toBeVisible();
@@ -1072,6 +1075,7 @@ const adminHub = (extraProjects: Record<string, unknown>[] = []) => ({
 test('admin soft-deletes a project after full-name confirmation, unbinds workspace, refuses duplicate create, and restores it from deleted list', async ({ page }) => {
   await openProjects(page, adminHub(), { workspaces: spaces });
   await pickProject(page, 'polyforge');
+  await settingsTab(page, '维护').click();
   const lifecycle = detail(page).getByRole('region', { name: '项目状态', exact: true });
   await expect(lifecycle.getByRole('button', { name: '停用', exact: true })).toBeVisible();
   await expect(lifecycle.getByRole('button', { name: '删除', exact: true })).toBeVisible();
@@ -1126,11 +1130,13 @@ test('maintainer does not see delete button or deleted projects list, while ordi
   });
   await expect(group(page).getByRole('region', { name: '已删除的项目', exact: true })).toHaveCount(0);
   await pickProject(page, 'polyforge');
+  await settingsTab(page, '维护').click();
   const lifecycle = detail(page).getByRole('region', { name: '项目状态', exact: true });
   await expect(lifecycle.getByRole('button', { name: '停用', exact: true })).toBeVisible();
   await expect(lifecycle.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
 
   await pickProject(page, 'workbench');
+  await expect(projectSettingsTabs(page, 'workbench').getByRole('tab')).toHaveText(['概况', '记忆', '成员']);
   await expect(detail(page).getByRole('region', { name: '项目状态', exact: true })).toHaveCount(0);
 });
 
@@ -1150,6 +1156,7 @@ for (const width of [390, 1440]) {
 
     await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge', openWorkItems: manyOpen } });
     await pickProject(page, 'polyforge');
+    await settingsTab(page, '维护').click();
     const lifecycle = detail(page).getByRole('region', { name: '项目状态', exact: true });
     await lifecycle.scrollIntoViewIfNeeded();
     await expect(lifecycle.getByRole('button', { name: '停用', exact: true })).toBeVisible();
