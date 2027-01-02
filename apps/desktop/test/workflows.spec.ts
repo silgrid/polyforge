@@ -941,6 +941,15 @@ test('viewing a standalone historical version of a ticket-only lane uses standal
   await expect(versionView).not.toContainText('返工');
 });
 
+test('a workflow of two steps draws its graph at its own size, not stretched to the page', async ({ page }) => {
+  await fakeHost(page); await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  const graph = detail(page).getByRole('img', { name: /^主路径与/ });
+  await expect(graph).toBeVisible();
+  const scale = await graph.evaluate((svg: SVGSVGElement) => svg.getBoundingClientRect().width / svg.viewBox.baseVal.width);
+  expect(scale).toBeLessThanOrEqual(1.01);
+});
+
 test('a step card shows its run type and budget without a model chain, and keeps its geometry', async ({ page }, info) => {
   const chain = ['pi:polyforge-b6857920-0589-438d-bb45-f097e4bd6513/gpt-6.3-astra', 'antigravity:gemini-4-neon-high', 'claude:default:high'];
   await fakeHost(page, { buildModels: chain }); await page.goto(url);

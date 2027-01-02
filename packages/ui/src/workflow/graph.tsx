@@ -123,6 +123,7 @@ export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: Lan
       role="img"
       aria-label={`主路径与${backLabel}`}
       data-direction={direction}
+      style={{ maxWidth: direction === 'LR' ? `min(100%, ${layout.width}px)` : undefined }}
       viewBox={`0 0 ${layout.width} ${layout.height}`}
     >
       <defs>
