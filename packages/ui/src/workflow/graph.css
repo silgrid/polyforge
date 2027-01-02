@@ -42,7 +42,7 @@
   stroke: var(--green);
 }
 .wf-graph-title {
-  font-weight: 600;
+  font-weight: var(--pf-ui-bold);
   font-family: var(--pf-font-mono);
 }
 .wf-graph-sub {
@@ -50,11 +50,11 @@
 }
 .wf-graph-node[data-trial='reached'] .wf-graph-trial {
   fill: var(--green);
-  font-weight: 600;
+  font-weight: var(--pf-ui-bold);
 }
 .wf-graph-node[data-trial='stopped'] .wf-graph-trial {
   fill: var(--red);
-  font-weight: 600;
+  font-weight: var(--pf-ui-bold);
 }
 .wf-graph-node[data-trial='stopped'] .wf-graph-box {
   stroke: var(--red);
@@ -71,8 +71,8 @@
 }
 .wf-graph-group-title {
   fill: var(--blue);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-bold);
 }
 .wf-graph-edge,
 .wf-graph-back {
@@ -90,7 +90,7 @@
   fill: var(--amber);
 }
 .wf-graph-label {
-  font-size: 11px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   fill: var(--text);
 }
 .wf-graph-label-back {

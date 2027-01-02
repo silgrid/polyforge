@@ -27,7 +27,7 @@
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .wf-pipe-unit {
-  font-weight: 600;
+  font-weight: var(--pf-ui-bold);
   color: var(--text);
   min-width: 56px;
 }
@@ -47,7 +47,7 @@
   border-color: var(--blue);
   background: var(--blue-bg);
   color: var(--blue);
-  font-weight: 600;
+  font-weight: var(--pf-ui-bold);
 }
 .wf-pipe-stage[data-active='true'][data-badge='merged'] {
   border-color: var(--green);
@@ -74,7 +74,7 @@
   padding: 1px 7px;
   border-radius: 999px;
   font-size: calc(11px * var(--pf-ui-scale, 1));
-  font-weight: 600;
+  font-weight: var(--pf-ui-bold);
 }
 .wf-pipe-badge[data-badge='waiting'] {
   background: var(--sub);
