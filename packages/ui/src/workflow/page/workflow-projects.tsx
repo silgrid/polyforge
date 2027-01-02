@@ -32,7 +32,9 @@ export function followText(source: FollowSource, catalogs: SettingsModelProps['h
   return `跟随${source.label} · ${first ? chainText(first, catalogs) : piDefault}`;
 }
 
-export function FollowChain({ label, own, source, catalogs, pending, addLabel, removeTitle, onWrite, onOpenConnections, unavailable, validateSave }: {
+export function FollowChain({
+  label, own, source, catalogs, pending, addLabel, removeTitle, onWrite, onOpenConnections, unavailable, validateSave,
+}: {
   label: ReactNode; own: readonly string[] | undefined; source: FollowSource; catalogs: SettingsModelProps['harnessCatalogs'];
   pending?: boolean; addLabel: string; removeTitle: string;
   onWrite: (next: readonly string[] | undefined) => Promise<void>; onOpenConnections?: () => void;
