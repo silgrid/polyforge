@@ -1012,6 +1012,34 @@ INSERT INTO shared_items(kind, user_id, item, name, note, version, content, hash
 	}
 }
 
+func TestDeployV0326SoftDeleteSQL(t *testing.T) {
+	d := newSQLWorldVers(t, "v0.3.25", []string{"v0.3.26"}, []sqlVer{{"v0.3.26",
+		realSQLOf(t, "v0.3.26", "upgrade.sql"), realSQLOf(t, "v0.3.26", "rollback.sql"), realSQLOf(t, "v0.3.26", "probe.sql")}}, nil)
+	sqliteQuery(t, d.dbPath(), `INSERT INTO projects(id) VALUES (1), (2)`)
+	env := d.env
+	d.env = append(append([]string{}, env...), "FAKE_BAD_IMG=polyforge/aihub:v0.3.26")
+	out, err := d.run("", "v0.3.26", "--confirm", "v0.3.26")
+	if exitCode(err) != 10 || !strings.Contains(out, "schema: rolled back by the rollback.sql of v0.3.26") {
+		t.Fatalf("want exit 10 and a schema rollback line, got %v\n%s", err, out)
+	}
+	if cols := dbTableCols(t, d.dbPath(), "projects"); hasCol(cols, "deleted_at") {
+		t.Errorf("projects columns after rollback: %v", cols)
+	}
+	if got := sqliteQuery(t, d.dbPath(), `SELECT COUNT(*) FROM projects`); got != "2" {
+		t.Errorf("projects rows after rollback: %q, want 2", got)
+	}
+	d.env = env
+	if out, err = d.run("", "v0.3.26", "--confirm", "v0.3.26"); err != nil || !strings.Contains(out, "upgrade SQL:    applied v0.3.26") {
+		t.Fatalf("the retry: %v\n%s", err, out)
+	}
+	if cols := dbTableCols(t, d.dbPath(), "projects"); !hasCol(cols, "deleted_at") {
+		t.Errorf("projects columns after deploy: %v", cols)
+	}
+	if got := sqliteQuery(t, d.dbPath(), `SELECT COUNT(*) FROM projects WHERE deleted_at IS NULL`); got != "2" {
+		t.Errorf("null deleted_at rows after deploy: %q, want 2", got)
+	}
+}
+
 // The newest dir the v0.3.0-rc.1 tag shipped: a later dir in the tree would be taken as the scenarios' own schema.
 const rc1SQLThrough = "v0.3.1"
 

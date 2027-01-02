@@ -1,0 +1,582 @@
+package server
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/silgrid/polyforge/internal/aihub/core"
+	"github.com/silgrid/polyforge/internal/common/api"
+)
+
+func snapshotDatabase(t *testing.T, db *sql.DB, maskCols map[string]map[string]bool) map[string][]string {
+	t.Helper()
+	trows, err := db.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	if err != nil {
+		t.Fatalf("list tables: %v", err)
+	}
+	var tables []string
+	for trows.Next() {
+		var name string
+		if err := trows.Scan(&name); err != nil {
+			trows.Close()
+			t.Fatalf("scan table name: %v", err)
+		}
+		tables = append(tables, name)
+	}
+	trows.Close()
+	if err := trows.Err(); err != nil {
+		t.Fatalf("tables err: %v", err)
+	}
+
+	snap := make(map[string][]string, len(tables))
+	for _, tbl := range tables {
+		rows, err := db.Query(`SELECT * FROM "` + strings.ReplaceAll(tbl, `"`, `""`) + `"`)
+		if err != nil {
+			t.Fatalf("query table %s: %v", tbl, err)
+		}
+		cols, err := rows.Columns()
+		if err != nil {
+			rows.Close()
+			t.Fatalf("columns %s: %v", tbl, err)
+		}
+		masked := maskCols[tbl]
+		var lines []string
+		for rows.Next() {
+			vals := make([]any, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range vals {
+				ptrs[i] = &vals[i]
+			}
+			if err := rows.Scan(ptrs...); err != nil {
+				rows.Close()
+				t.Fatalf("scan %s: %v", tbl, err)
+			}
+			parts := make([]string, len(cols))
+			for i, col := range cols {
+				if masked[col] {
+					parts[i] = col + "=<masked>"
+					continue
+				}
+				switch v := vals[i].(type) {
+				case nil:
+					parts[i] = col + "=NULL"
+				case []byte:
+					parts[i] = fmt.Sprintf("%s=0x%x", col, v)
+				default:
+					parts[i] = fmt.Sprintf("%s=%v", col, v)
+				}
+			}
+			lines = append(lines, strings.Join(parts, "|"))
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			t.Fatalf("rows %s: %v", tbl, err)
+		}
+		slices.Sort(lines)
+		snap[tbl] = lines
+	}
+	return snap
+}
+
+func assertSnapshotsEqual(t *testing.T, label string, want, got map[string][]string) {
+	t.Helper()
+	if len(want) != len(got) {
+		t.Fatalf("%s: table count = %d, want %d", label, len(got), len(want))
+	}
+	for tbl, wRows := range want {
+		gRows, ok := got[tbl]
+		if !ok {
+			t.Fatalf("%s: missing table %s", label, tbl)
+		}
+		if !slices.Equal(wRows, gRows) {
+			t.Errorf("%s: table %s changed:\nwant (%d rows): %v\ngot  (%d rows): %v",
+				label, tbl, len(wRows), wRows, len(gRows), gRows)
+		}
+	}
+}
+
+func seedBareRepoCommit(t *testing.T, bareDir string) string {
+	t.Helper()
+	work := t.TempDir()
+	runGit := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=tester", "GIT_AUTHOR_EMAIL=tester@example.invalid",
+			"GIT_COMMITTER_NAME=tester", "GIT_COMMITTER_EMAIL=tester@example.invalid",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit(work, "init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(work, "note.txt"), []byte("kept\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(work, "add", "note.txt")
+	runGit(work, "commit", "-q", "-m", "seed commit")
+	runGit(work, "remote", "add", "origin", bareDir)
+	runGit(work, "push", "-q", "origin", "main")
+	return runGit(bareDir, "show-ref")
+}
+
+func gitRefs(t *testing.T, bareDir string) string {
+	t.Helper()
+	cmd := exec.Command("git", "--git-dir", bareDir, "show-ref")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git show-ref %s: %v\n%s", bareDir, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestSoftDeleteAndRestorePreservesAllUserData(t *testing.T) {
+	e := newSlackEnv(t, (*Server).receiveSlack)
+	e.connect(t)
+
+	doomed, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "doomed", Description: "keep everything"}, e.adminID)
+	if err != nil {
+		t.Fatalf("create doomed: %v", err)
+	}
+	memberID, memberKey := memberUser(t, e.srvEnv, "writer-user", "writer")
+	if err := e.admin.AddMember(doomed.ID, memberID, "writer"); err != nil {
+		t.Fatalf("add member: %v", err)
+	}
+	scopedKey, err := e.admin.CreateAPIKey(memberID, "doomed-scoped", doomed.ID)
+	if err != nil {
+		t.Fatalf("scoped key: %v", err)
+	}
+	e.bind(t, memberKey, "UDOOMED")
+	e.srv.sendSlack(t.Context())
+
+	wi1 := deleteTerminalWI(t, e.srvEnv, "doomed", "done 20 days ago")
+	wi2 := deleteTerminalWI(t, e.srvEnv, "doomed", "second terminal wi")
+	oldClosed := time.Now().UTC().AddDate(0, 0, -20).Format(time.RFC3339Nano)
+	e.sql(t, `UPDATE work_items SET closed_at=?2 WHERE id=?1`, wi1, oldClosed)
+
+	repo1 := filepath.Join(e.dataDir, "git", wi1+".git")
+	refs1Before := seedBareRepoCommit(t, repo1)
+
+	e.call(t, http.StatusCreated, "POST", "/api/v1/work-items/"+wi1+"/comments", e.key,
+		map[string]any{"body": "auto record kept"}, nil)
+	var tc1 api.ThreadComment
+	e.call(t, http.StatusCreated, "POST", "/api/v1/work-items/"+wi1+"/thread", memberKey,
+		api.ThreadCommentRequest{Body: "human comment kept"}, &tc1)
+
+	var mem struct {
+		ID string `json:"id"`
+	}
+	e.call(t, http.StatusCreated, "POST", "/api/v1/memories", memberKey, map[string]any{
+		"project": "doomed", "type": "fact.note", "title": "kept memory",
+		"content": "memory content preserved across soft delete", "visibility": "project", "work_item_id": wi1,
+	}, &mem)
+	e.call(t, http.StatusCreated, "POST", "/api/v1/memories/"+mem.ID+"/thread", memberKey,
+		api.ThreadCommentRequest{Body: "memory thread kept"}, nil)
+
+	e.call(t, http.StatusCreated, "POST", "/api/v1/work-items/"+wi2+"/dependencies", e.key,
+		map[string]any{"blocking_wi_id": wi1, "kind": "related"}, nil)
+
+	now := core.Now()
+	e.sql(t, `INSERT INTO wi_notes(id, work_item_id, kind, title, body, machine_id, dedup, noted_at, created_at)
+		VALUES ('note_doomed', ?1, 'decision', 'kept note', 'details', 'm-del', 'd1', ?2, ?2)`, wi1, now)
+	e.sql(t, `INSERT INTO followups(id, project_id, fp, title, body, created_by, created_at, updated_at)
+		VALUES ('fu_doomed', ?1, 'fp1', 'kept followup', 'body', ?2, ?3, ?3)`, doomed.ID, memberID, now)
+	e.sql(t, `INSERT INTO followup_sources(followup_id, work_item_id, note_id, step, machine_id, created_by, created_at)
+		VALUES ('fu_doomed', ?1, 'note_doomed', 'build', 'm-del', ?2, ?3)`, wi1, memberID, now)
+	e.sql(t, `INSERT INTO run_summaries(id, work_item_id, project_id, capsule_id, session_fingerprint, outcome, lane_name, lane_source, session_ended_at, written_at, machine_id, summary, created_at, updated_at)
+		VALUES ('rs_doomed', ?1, ?2, 'cap1', 'fp1234', 'done', 'develop', 'builtin', ?3, ?3, 'm-del', '{"ok":true}', ?3, ?3)`, wi1, doomed.ID, now)
+	e.sql(t, `INSERT INTO wi_idempotency(project_id, key, work_item_id, created_at)
+		VALUES (?1, 'idem-doomed', ?2, ?3)`, doomed.ID, wi1, now)
+	e.sql(t, `INSERT INTO workflows(name, publisher_user_id, status, project_id, created_at)
+		VALUES ('wf-doomed', ?1, 'active', ?2, ?3)`, e.adminID, doomed.ID, now)
+	e.sql(t, `INSERT INTO workflow_versions(name, version, content_hash, contract, manifest, archive, size, published_at)
+		VALUES ('wf-doomed', 1, 'hash1', 1, '[]', X'00', 1, ?1)`, now)
+	e.sql(t, `INSERT INTO workflow_installs(project_id, name, version, installed_by, installed_at)
+		VALUES (?1, 'wf-doomed', 1, ?2, ?3)`, doomed.ID, e.adminID, now)
+
+	past := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)
+	e.sql(t, `INSERT INTO jira_users(user_id, name, since, broken) VALUES (?1, 'root', ?2, 0), (?3, 'writer', ?2, 0)`,
+		e.adminID, past, memberID)
+	e.sql(t, `INSERT INTO jira_projects(project_id, cloud_id, site_url, jira_id, jira_key, jira_name, type_id, type_name, since)
+		VALUES (?1, 'c1', 'https://jira.invalid', '100', 'DM', 'Doomed', '1', 'Task', ?2)`, doomed.ID, past)
+	e.sql(t, `INSERT INTO jira_issues(work_item_id, jira_id, issue_id, issue_key, url, seen)
+		VALUES (?1, 'c1/100', 'iss-1', 'DM-1', 'https://jira.invalid/browse/DM-1', '')`, wi1)
+	e.sql(t, `INSERT INTO jira_comments(comment_id, sent, retry_at, error) VALUES (?1, 0, '', '')`, tc1.ID)
+
+	e.sql(t, `INSERT INTO slack_questions(user_id, machine_id, question_id, work_item_id, text, options, ts, answer, state)
+		VALUES (?1, 'm-doomed', 'q-doomed', ?2, 'waiting question', '["yes","no"]', '123.456', '', 'waiting')`, memberID, wi1)
+	var sqID int64
+	if err := e.db.QueryRow(`SELECT id FROM slack_questions WHERE question_id='q-doomed'`).Scan(&sqID); err != nil {
+		t.Fatalf("slack question id: %v", err)
+	}
+
+	dueBefore, err := e.srv.Jira.Due(core.Now())
+	if err != nil || len(dueBefore) == 0 {
+		t.Fatalf("jira due before delete: %v %+v", err, dueBefore)
+	}
+	dueCommentsBefore, err := e.srv.Jira.DueComments(core.Now())
+	if err != nil || len(dueCommentsBefore) == 0 {
+		t.Fatalf("jira due comments before delete: %v %+v", err, dueCommentsBefore)
+	}
+
+	// Only projects.{status,deleted_at,updated_at} may change across soft delete & restore.
+	mask := map[string]map[string]bool{
+		"projects": {"status": true, "deleted_at": true, "updated_at": true},
+	}
+	baseline := snapshotDatabase(t, e.db.DB, mask)
+	requiredTables := []string{
+		"work_items", "wi_events", "wi_comments", "thread_comments", "wi_notes",
+		"wi_dependencies", "followups", "followup_sources", "run_summaries", "wi_idempotency",
+		"memories", "memory_fts", "project_members", "api_keys", "workflow_installs",
+		"workflows", "jira_projects", "jira_issues", "jira_comments", "slack_questions",
+	}
+	for _, tbl := range requiredTables {
+		if len(baseline[tbl]) == 0 {
+			t.Fatalf("fixture left table %s empty", tbl)
+		}
+	}
+
+	var delRes api.ProjectDeleteResult
+	code, raw := e.do(t, "POST", "/api/v1/projects/doomed/delete", e.key, nil, nil)
+	if code != http.StatusOK {
+		t.Fatalf("soft delete: %d %s", code, raw)
+	}
+	if err := json.Unmarshal(raw, &delRes); err != nil || delRes.DryRun || delRes.Name != "doomed" || delRes.WorkItems != 2 {
+		t.Fatalf("soft delete body: %s (err=%v)", raw, err)
+	}
+	assertSnapshotsEqual(t, "after soft delete", baseline, snapshotDatabase(t, e.db.DB, mask))
+
+	var wfProj sql.NullString
+	if err := e.db.QueryRow(`SELECT project_id FROM workflows WHERE name='wf-doomed'`).Scan(&wfProj); err != nil || !wfProj.Valid || wfProj.String != doomed.ID {
+		t.Fatalf("workflows.project_id after delete: %v %v", wfProj, err)
+	}
+	if got := gitRefs(t, repo1); got != refs1Before {
+		t.Fatalf("git refs after delete: %q, want %q", got, refs1Before)
+	}
+	if code, raw := e.do(t, "GET", "/api/v1/me", scopedKey.Plain, nil, nil); code != http.StatusUnauthorized {
+		t.Fatalf("scoped key while deleted: %d %s, want 401", code, raw)
+	}
+
+	if _, err := e.srv.Slack.SaveQuestions("m-doomed", memberID, []api.MachineQuestion{}); err != nil {
+		t.Fatalf("empty heartbeat SaveQuestions: %v", err)
+	}
+	who, err := e.srv.Slack.User(memberID)
+	if err != nil || who == nil {
+		t.Fatalf("slack user: %v %v", who, err)
+	}
+	if err := e.srv.sendSlackQuestions(t.Context(), e.srv.connectedSlack(), *who, time.Now()); err != nil {
+		t.Fatalf("sendSlackQuestions: %v", err)
+	}
+	if err := e.srv.Slack.DeleteQuestion(sqID); err != nil {
+		t.Fatalf("DeleteQuestion: %v", err)
+	}
+	var sqState string
+	if err := e.db.QueryRow(`SELECT state FROM slack_questions WHERE id=?1`, sqID).Scan(&sqState); err != nil || sqState != core.QuestionWaiting {
+		t.Fatalf("slack_questions state after cleanup & DeleteQuestion: %q err=%v, want waiting", sqState, err)
+	}
+	assertSnapshotsEqual(t, "after slack cleanup", baseline, snapshotDatabase(t, e.db.DB, mask))
+
+	e.srv.RemoveClosedRepos()
+	if got := gitRefs(t, repo1); got != refs1Before {
+		t.Fatalf("git refs after RemoveClosedRepos: %q, want %q", got, refs1Before)
+	}
+	assertSnapshotsEqual(t, "after RemoveClosedRepos", baseline, snapshotDatabase(t, e.db.DB, mask))
+
+	dueDeleted, err := e.srv.Jira.Due(core.Now())
+	if err != nil {
+		t.Fatalf("jira due while deleted: %v", err)
+	}
+	for _, item := range dueDeleted {
+		if item.Project == "doomed" {
+			t.Fatalf("jira Due returned soft-deleted project ticket: %+v", item)
+		}
+	}
+	dueCommentsDeleted, err := e.srv.Jira.DueComments(core.Now())
+	if err != nil {
+		t.Fatalf("jira due comments while deleted: %v", err)
+	}
+	for _, item := range dueCommentsDeleted {
+		if item.ID == tc1.ID {
+			t.Fatalf("jira DueComments returned soft-deleted project comment: %+v", item)
+		}
+	}
+
+	var restored struct {
+		ID        string `json:"id"`
+		Status    string `json:"status"`
+		DeletedAt string `json:"deleted_at"`
+	}
+	code, raw = e.do(t, "POST", "/api/v1/projects/doomed/restore", e.key, nil, &restored)
+	if code != http.StatusOK || restored.Status != api.ProjectStatusActive || restored.DeletedAt != "" {
+		t.Fatalf("admin restore: %d %s", code, raw)
+	}
+	assertSnapshotsEqual(t, "after restore", baseline, snapshotDatabase(t, e.db.DB, mask))
+
+	if err := e.db.QueryRow(`SELECT state FROM slack_questions WHERE id=?1`, sqID).Scan(&sqState); err != nil || sqState != core.QuestionWaiting {
+		t.Fatalf("slack_questions state after restore: %q err=%v, want waiting", sqState, err)
+	}
+	if got := gitRefs(t, repo1); got != refs1Before {
+		t.Fatalf("git refs after restore: %q, want %q", got, refs1Before)
+	}
+	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+wi1, memberKey, nil, nil); code != http.StatusOK {
+		t.Fatalf("work item after restore: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "GET", "/api/v1/memories/"+mem.ID, memberKey, nil, nil); code != http.StatusOK {
+		t.Fatalf("memory after restore: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "GET", "/api/v1/projects/doomed", scopedKey.Plain, nil, nil); code != http.StatusOK {
+		t.Fatalf("scoped key after restore: %d %s", code, raw)
+	}
+	dueAfter, err := e.srv.Jira.Due(core.Now())
+	if err != nil || len(dueAfter) == 0 {
+		t.Fatalf("jira Due after restore: %v %+v", err, dueAfter)
+	}
+	dueCommentsAfter, err := e.srv.Jira.DueComments(core.Now())
+	if err != nil || len(dueCommentsAfter) == 0 {
+		t.Fatalf("jira DueComments after restore: %v %+v", err, dueCommentsAfter)
+	}
+}
+
+func TestSoftDeletedProjectVisibility(t *testing.T) {
+	e := newSrvEnv(t)
+	doomed, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "doomed"}, e.adminID)
+	if err != nil {
+		t.Fatalf("create doomed: %v", err)
+	}
+	memberID, memberKey := memberUser(t, e, "member", "writer")
+	if err := e.admin.AddMember(doomed.ID, memberID, "writer"); err != nil {
+		t.Fatalf("add member: %v", err)
+	}
+	_, outsiderKey := memberUser(t, e, "outsider", "writer")
+	scopedAdmin, err := e.admin.CreateUser("scoped-admin", "sa@example.invalid", "admin", "human")
+	if err != nil {
+		t.Fatalf("scoped admin: %v", err)
+	}
+	alphaID := e.adminProjectID(t, "alpha")
+	scopedAdminKey, err := e.admin.CreateAPIKey(scopedAdmin.ID, "alpha-scoped-admin", alphaID)
+	if err != nil {
+		t.Fatalf("scoped admin key: %v", err)
+	}
+
+	doomedWI := deleteTerminalWI(t, e, "doomed", "doomed ticket")
+	alphaWI := deleteTerminalWI(t, e, "alpha", "alpha ticket")
+	now := time.Now().UTC()
+	nowStr := now.Format(time.RFC3339Nano)
+	fromStr := now.Add(-24 * time.Hour).Format(time.RFC3339)
+	toStr := now.Add(24 * time.Hour).Format(time.RFC3339)
+
+	e.sql(t, `INSERT INTO wi_notes(id, work_item_id, kind, title, body, machine_id, dedup, noted_at, created_at)
+		VALUES ('note_vis_d', ?1, 'decision', 'doomed note', 'body', 'm-vis', 'd1', ?2, ?2),
+		       ('note_vis_a', ?3, 'decision', 'alpha note', 'body', 'm-vis', 'd2', ?2, ?2)`, doomedWI, nowStr, alphaWI)
+	e.sql(t, `INSERT INTO run_summaries(id, work_item_id, project_id, capsule_id, session_fingerprint, outcome, lane_name, lane_source, session_ended_at, written_at, machine_id, summary, created_at, updated_at)
+		VALUES ('rs_vis_d', ?1, ?2, 'c1', 'f1', 'done', 'develop', 'builtin', ?3, ?3, 'm-vis', '{}', ?3, ?3),
+		       ('rs_vis_a', ?4, ?5, 'c2', 'f2', 'done', 'develop', 'builtin', ?3, ?3, 'm-vis', '{}', ?3, ?3)`,
+		doomedWI, doomed.ID, nowStr, alphaWI, alphaID)
+
+	if code, raw := e.do(t, "POST", "/api/v1/memories", memberKey, map[string]any{
+		"project": "doomed", "type": "fact.note", "title": "doomed mem",
+		"content": "uniquedoomedkw memory body", "visibility": "project",
+	}, nil); code != http.StatusCreated {
+		t.Fatalf("create doomed memory: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/memories", memberKey, map[string]any{
+		"project": "alpha", "type": "fact.note", "title": "alpha mem",
+		"content": "uniquedoomedkw alpha body", "visibility": "project",
+	}, nil); code != http.StatusCreated {
+		t.Fatalf("create alpha memory: %d %s", code, raw)
+	}
+
+	host := newMailHost(t, e, memberID, memberKey, "m-vis")
+	host.must(t, "PUT", "/api/v1/machines/agents", api.AgentsReport{Agents: []api.AgentRow{{
+		ID: "ag-doomed", Name: "Doomed Agent", Public: true, Projects: []string{"doomed"},
+		Harness: "claude", Model: "sonnet", LastActiveAt: nowStr,
+		StartedAt: nowStr, Starter: "user", Agent: "coder", Project: "doomed",
+	}}}, nil)
+
+	code, raw := e.do(t, "POST", "/api/v1/projects/doomed/delete", e.key, nil, nil)
+	if code != http.StatusOK {
+		t.Fatalf("soft delete doomed: %d %s", code, raw)
+	}
+
+	callers := []struct{ name, key string }{
+		{"admin", e.key},
+		{"member", memberKey},
+	}
+	for _, caller := range callers {
+		for _, path := range []string{"/api/v1/projects", "/api/v1/projects?include_deactivated=1"} {
+			var res api.ListResponse[api.Project]
+			c, b := e.do(t, "GET", path, caller.key, nil, &res)
+			if c != http.StatusOK {
+				t.Fatalf("%s %s: %d %s", caller.name, path, c, b)
+			}
+			for _, p := range res.Items {
+				if p.Name == "doomed" {
+					t.Errorf("%s %s leaked deleted project", caller.name, path)
+				}
+			}
+		}
+
+		for _, path := range []string{"/api/v1/work-items", "/api/v1/work-items/summary"} {
+			var res struct {
+				Items []struct{ ID, Project string } `json:"items"`
+			}
+			c, b := e.do(t, "GET", path, caller.key, nil, &res)
+			if c != http.StatusOK {
+				t.Fatalf("%s %s: %d %s", caller.name, path, c, b)
+			}
+			for _, it := range res.Items {
+				if it.ID == doomedWI || it.Project == "doomed" {
+					t.Errorf("%s %s leaked deleted project item %+v", caller.name, path, it)
+				}
+			}
+		}
+
+		var dwi api.DashboardWorkItems
+		c, b := e.do(t, "GET", "/api/v1/dashboard/work-items?from="+fromStr+"&to="+toStr, caller.key, nil, &dwi)
+		if c != http.StatusOK {
+			t.Fatalf("%s dashboard/work-items: %d %s", caller.name, c, b)
+		}
+		if slices.Contains(dwi.Projects, "doomed") {
+			t.Errorf("%s dashboard/work-items projects leaked doomed: %v", caller.name, dwi.Projects)
+		}
+		for _, it := range dwi.Items {
+			if it.Project == "doomed" || it.ID == doomedWI {
+				t.Errorf("%s dashboard/work-items items leaked doomed: %+v", caller.name, it)
+			}
+		}
+
+		var dl api.DashboardLinks
+		c, b = e.do(t, "GET", "/api/v1/dashboard/links?from="+fromStr+"&to="+toStr, caller.key, nil, &dl)
+		if c != http.StatusOK {
+			t.Fatalf("%s dashboard/links: %d %s", caller.name, c, b)
+		}
+		for _, st := range dl.Starts {
+			if st.Project == "doomed" {
+				t.Errorf("%s dashboard/links starts leaked doomed: %+v", caller.name, st)
+			}
+		}
+
+		var notes api.RunNotesList
+		c, b = e.do(t, "GET", "/api/v1/notes", caller.key, nil, &notes)
+		if c != http.StatusOK {
+			t.Fatalf("%s notes: %d %s", caller.name, c, b)
+		}
+		for _, n := range notes.Notes {
+			if n.WorkItemID == doomedWI {
+				t.Errorf("%s notes leaked doomed note: %+v", caller.name, n)
+			}
+		}
+
+		var rs struct {
+			Items []struct{ Project, WorkItemID string } `json:"items"`
+		}
+		c, b = e.do(t, "GET", "/api/v1/run-summaries?lane=develop", caller.key, nil, &rs)
+		if c != http.StatusOK {
+			t.Fatalf("%s run-summaries: %d %s", caller.name, c, b)
+		}
+		for _, r := range rs.Items {
+			if r.Project == "doomed" || r.WorkItemID == doomedWI {
+				t.Errorf("%s run-summaries leaked doomed: %+v", caller.name, r)
+			}
+		}
+
+		var agents api.AgentsList
+		c, b = e.do(t, "GET", "/api/v1/agents", caller.key, nil, &agents)
+		if c != http.StatusOK {
+			t.Fatalf("%s agents: %d %s", caller.name, c, b)
+		}
+		for _, a := range agents.Agents {
+			if slices.Contains(a.Projects, "doomed") {
+				t.Errorf("%s agents leaked doomed project: %+v", caller.name, a)
+			}
+		}
+		var agentsByProj api.AgentsList
+		c, b = e.do(t, "GET", "/api/v1/agents?project=doomed", caller.key, nil, &agentsByProj)
+		if c != http.StatusOK {
+			t.Fatalf("%s agents?project=doomed: %d %s", caller.name, c, b)
+		}
+		if len(agentsByProj.Agents) != 0 {
+			t.Errorf("%s agents?project=doomed returned %+v, want empty", caller.name, agentsByProj.Agents)
+		}
+
+		for _, path := range []string{"/api/v1/memories/search?q=uniquedoomedkw", "/api/v1/memories/search"} {
+			var mems struct {
+				Items []struct {
+					ProjectID string `json:"project_id"`
+				} `json:"items"`
+			}
+			c, b = e.do(t, "GET", path, caller.key, nil, &mems)
+			if c != http.StatusOK {
+				t.Fatalf("%s %s: %d %s", caller.name, path, c, b)
+			}
+			for _, m := range mems.Items {
+				if m.ProjectID == doomed.ID {
+					t.Errorf("%s %s leaked doomed memory", caller.name, path)
+				}
+			}
+		}
+
+		if c, b = e.do(t, "GET", "/api/v1/projects/doomed", caller.key, nil, nil); c != http.StatusNotFound {
+			t.Errorf("%s GET /projects/doomed: %d %s, want 404", caller.name, c, b)
+		}
+		if c, b = e.do(t, "GET", "/api/v1/projects/doomed/ready-queue", caller.key, nil, nil); c != http.StatusNotFound {
+			t.Errorf("%s GET /projects/doomed/ready-queue: %d %s, want 404", caller.name, c, b)
+		}
+
+		c, b = e.do(t, "GET", "/api/v1/work-items/"+doomedWI, caller.key, nil, nil)
+		if c != http.StatusGone {
+			t.Errorf("%s GET deleted WI: %d %s, want 410", caller.name, c, b)
+		}
+		var ae api.Error
+		if err := json.Unmarshal(b, &ae); err != nil || ae.Code != api.ErrCoreGone {
+			t.Errorf("%s GET deleted WI error: %s, want CORE-410", caller.name, b)
+		}
+		var extra struct {
+			Reason string `json:"reason"`
+		}
+		if err := json.Unmarshal(ae.Extra, &extra); err != nil || extra.Reason != "PROJECT_DELETED" {
+			t.Errorf("%s GET deleted WI extra: %s, want reason=PROJECT_DELETED", caller.name, ae.Extra)
+		}
+	}
+
+	if c, b := e.do(t, "GET", "/api/v1/work-items/"+doomedWI, outsiderKey, nil, nil); c != http.StatusNotFound {
+		t.Errorf("outsider GET deleted WI: %d %s, want 404", c, b)
+	}
+
+	var deletedList struct {
+		Items []struct {
+			Name      string `json:"name"`
+			DeletedAt string `json:"deleted_at"`
+		} `json:"items"`
+		Total int `json:"total"`
+	}
+	c, b := e.do(t, "GET", "/api/v1/projects?deleted=1", e.key, nil, &deletedList)
+	if c != http.StatusOK || deletedList.Total != 1 || len(deletedList.Items) != 1 ||
+		deletedList.Items[0].Name != "doomed" || deletedList.Items[0].DeletedAt == "" {
+		t.Fatalf("admin GET /projects?deleted=1: %d %s", c, b)
+	}
+	for _, tc := range []struct{ name, key string }{
+		{"member", memberKey},
+		{"scoped admin", scopedAdminKey.Plain},
+	} {
+		c, b := e.do(t, "GET", "/api/v1/projects?deleted=1", tc.key, nil, nil)
+		if c != http.StatusForbidden {
+			t.Errorf("%s GET /projects?deleted=1: %d %s, want 403", tc.name, c, b)
+		}
+		if code, _ := deleteEnvelope(t, b); code != api.ErrAuthForbidden {
+			t.Errorf("%s GET /projects?deleted=1 code=%q, want AUTH-403", tc.name, code)
+		}
+	}
+}
