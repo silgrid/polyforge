@@ -23,6 +23,23 @@ const laneFiles = (name: string, summary: string, body = '正文') => ({
   'steps/build.md': `说明 ${name}`,
 });
 
+const envKeys = ['HOME', 'XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'POLYFORGE_CONFIG_DIR'] as const;
+
+function isolateHome(home: string): () => void {
+  const saved = new Map<string, string | undefined>();
+  for (const key of envKeys) {
+    saved.set(key, process.env[key]);
+    delete process.env[key];
+  }
+  process.env.HOME = home;
+  return () => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+}
+
 test('real station scenario: built-in and custom workflows, detail, and deleting a custom one of a built-in name', async ({ page }) => {
   const outsideHome = homedir();
   const dir = await mkdtemp(join(tmpdir(), 'scene-ui-'));
@@ -45,6 +62,7 @@ test('real station scenario: built-in and custom workflows, detail, and deleting
   const service = createMailbox({ state: dir, bus, projectOf: () => scope, admitMail: async () => { throw Error('unexpected delivery'); } });
   const face = scenario({ bus, mailbox: { service, scope }, workflow: { factory, custom } });
   let station: ReturnType<typeof createStation> | undefined;
+  const restoreHome = isolateHome(home);
   try {
     expect(homedir()).toBe(home);
     expect(homedir()).not.toBe(outsideHome);
@@ -92,8 +110,12 @@ test('real station scenario: built-in and custom workflows, detail, and deleting
     await detail.getByRole('region', { name: '历史版本' }).locator('[data-version="official"]').getByRole('button', { name: '用这个版本' }).click();
     await expect(beta).toContainText('内置 beta');
   } finally {
-    await station?.close();
-    await rm(dir, { recursive: true, force: true });
+    try {
+      await station?.close();
+    } finally {
+      restoreHome();
+      await rm(dir, { recursive: true, force: true });
+    }
   }
   expect(homedir()).toBe(outsideHome);
 });

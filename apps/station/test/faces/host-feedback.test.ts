@@ -87,13 +87,12 @@ test('a secret is refused naming the item; a draft without a summary is refused'
 });
 
 test('a work item outside the scope and unknown fields are refused; only the two routes answer', T, async t => {
-  const removedChatField = ['chat', 'Text'].join('');
   const { served } = await fixture(t);
   assert.equal((await post(served, '/api/feedback/preview', { wi: 'team#7', profile: 'other' })).status, 403);
   assert.equal((await post(served, '/api/feedback/preview', { wi: 'team#7' })).status, 400);
   assert.equal((await post(served, '/api/feedback/preview', { include: ['mail'] })).status, 400);
   assert.equal((await post(served, '/api/feedback/preview', { secretPath: '/etc' })).status, 400);
-  assert.equal((await post(served, '/api/feedback/preview', { workspace: ws, [removedChatField]: 'user: hi' })).status, 400);
+  assert.equal((await post(served, '/api/feedback/preview', { workspace: ws, chatText: 'user: hi' })).status, 400);
   assert.equal((await post(served, '/api/feedback/issue', { draft: { summary: 'x' }, screenshot: 'aGk=' })).status, 400);
   assert.equal((await served.raw('/api/feedback/issue')).status, 405);
   assert.equal((await post(served, '/api/feedback/send', { draft: { summary: 'x' } })).status, 404);

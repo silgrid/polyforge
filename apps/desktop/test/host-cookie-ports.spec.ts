@@ -14,12 +14,30 @@ const fixturePort = Number(process.env.CLIENT_FIXTURE_PORT || 31866);
 const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
 type Host = Awaited<ReturnType<typeof host>>;
 
+const envKeys = ['HOME', 'XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'POLYFORGE_CONFIG_DIR'] as const;
+
+function isolateHome(home: string): () => void {
+  const saved = new Map<string, string | undefined>();
+  for (const key of envKeys) {
+    saved.set(key, process.env[key]);
+    delete process.env[key];
+  }
+  process.env.HOME = home;
+  return () => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+}
+
 async function host(port: number, password: string, outsideHome: string) {
   const root = await mkdtemp(join(tmpdir(), 'pf-cookie-ports-'));
   const home = join(root, 'home');
   await mkdir(join(root, 'work'));
   await mkdir(home);
   let served: ReturnType<typeof createStation> | undefined;
+  const restoreHome = isolateHome(home);
   try {
     expect(homedir()).toBe(home);
     expect(homedir()).not.toBe(outsideHome);
@@ -35,13 +53,21 @@ async function host(port: number, password: string, outsideHome: string) {
     served.server.listen(port, '127.0.0.1');
     await once(served.server, 'listening');
   } catch (error) {
-    await served?.close();
-    await rm(root, { recursive: true, force: true });
+    try {
+      await served?.close();
+    } finally {
+      restoreHome();
+      await rm(root, { recursive: true, force: true });
+    }
     throw error;
   }
   const close = async () => {
-    await served.close();
-    await rm(root, { recursive: true, force: true });
+    try {
+      await served.close();
+    } finally {
+      restoreHome();
+      await rm(root, { recursive: true, force: true });
+    }
   };
   return { origin, port, password, close };
 }
@@ -77,9 +103,18 @@ test('two hosts at one address on two ports: signing in to one keeps the other s
     await signIn(page, office);
     expect((await status(page, lab)).authenticated, 'and the other way round').toBe(true);
   } finally {
-    await context?.close();
-    for (const each of hosts.splice(0).reverse()) {
-      await each.close();
+    try {
+      await context?.close();
+    } finally {
+      let closeError: unknown;
+      for (const each of hosts.splice(0).reverse()) {
+        try {
+          await each.close();
+        } catch (error) {
+          closeError ??= error;
+        }
+      }
+      if (closeError !== undefined) throw closeError;
     }
   }
   expect(homedir()).toBe(outsideHome);
