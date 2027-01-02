@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { Agent, AgentChange, AgentDraft, AgentListeners, AgentsReply, AgentTimers, AgentVersions } from '@polyforge/contract';
+import { topics } from '@polyforge/events';
 import { createDraftStore, hostJson, useDraftStore } from '@polyforge/ui/kit/browser';
 import type { LibraryTag } from '@polyforge/ui/kit/browser';
 import { agentTexts } from './drafts.ts';
@@ -60,6 +61,6 @@ export function useAgents(client: AgentsClient | undefined): Read & {
   refresh(): void;
   latestDraft: (id: string) => AgentDraft | undefined;
 } {
-  const { reply, ...rest } = useDraftStore(client && storeOf(client), unread);
+  const { reply, ...rest } = useDraftStore(client && storeOf(client), unread, topics.library('agent'));
   return { ...reply, ...rest };
 }

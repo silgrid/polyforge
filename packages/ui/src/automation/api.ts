@@ -8,8 +8,10 @@ import type {
   AutomationsReply,
   AutomationVersions,
 } from '@polyforge/contract';
+import { topics } from '@polyforge/events';
+import { useTopic } from '@polyforge/ui/kit';
 import {
-  connectionLost,
+  createLibrarySync,
   hostJson,
   usePoll,
   usePolledRead,
@@ -24,8 +26,8 @@ export type AutomationChangeResult = AutomationsReply & {
   newVersion?: string;
 };
 
-export function readAutomations(signal?: AbortSignal): Promise<AutomationsReply> {
-  return hostJson(endpoint, { signal }) as Promise<AutomationsReply>;
+export function readAutomations(): Promise<AutomationsReply> {
+  return hostJson(endpoint, { timeoutMs: 25_000 }) as Promise<AutomationsReply>;
 }
 
 export function changeAutomation(input: AutomationChange): Promise<AutomationsReply> {
@@ -55,11 +57,10 @@ type StoreState = {
 };
 
 export function createAutomationStore(
-  read: (signal?: AbortSignal) => Promise<AutomationsReply> = readAutomations,
+  read: () => Promise<AutomationsReply> = readAutomations,
   write: (input: AutomationChange) => Promise<AutomationsReply> = changeAutomation,
 ) {
   let state: StoreState = { writingIds: new Set(), writeRevs: {} };
-  let turn = 0;
   const listeners = new Set<() => void>();
 
   function publish(next: StoreState) {
@@ -76,9 +77,13 @@ export function createAutomationStore(
     return next;
   }
 
-  function versionOf(reply: AutomationsReply | undefined, id?: string): string | undefined {
-    return id ? reply?.automations.find(row => row.id === id)?.version : undefined;
-  }
+  const sync = createLibrarySync<AutomationsReply>({
+    read,
+    versionOf: (reply, id) => (id ? reply?.automations.find(row => row.id === id)?.version : undefined),
+    current: () => state.reply,
+    onRead: reply => publish({ ...state, reply, error: undefined }),
+    onReadError: error => publish({ ...state, error: errorText(error) }),
+  });
 
   return {
     snapshot: () => state,
@@ -86,33 +91,27 @@ export function createAutomationStore(
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    async read(lost: () => void, signal?: AbortSignal): Promise<void> {
-      const mine = ++turn;
-      try {
-        const reply = await read(signal);
-        if (signal?.aborted || turn !== mine) return;
-        publish({ ...state, reply, error: undefined });
-      } catch (caught) {
-        if (signal?.aborted || turn !== mine) return;
-        if (connectionLost(caught)) lost();
-        publish({ ...state, error: errorText(caught) });
-      }
+    read(lost: () => void, quiet = false): Promise<void> {
+      return sync.read({ lost, quiet });
     },
     async change(input: AutomationChange): Promise<AutomationChangeResult> {
       const id = 'id' in input ? input.id : undefined;
-      turn += 1;
       if (id) publish({ ...state, writingIds: withWriting(id, true) });
+      let outcome!: AutomationChangeResult;
       try {
-        const reply = await write(input);
-        turn += 1;
-        const targetId = reply.saved ?? id;
-        const before = versionOf(state.reply, targetId);
-        const version = versionOf(reply, targetId);
-        const writeRevs = id
-          ? { ...state.writeRevs, [id]: (state.writeRevs[id] ?? 0) + 1 }
-          : state.writeRevs;
-        publish({ reply, error: undefined, writingIds: withWriting(id, false), writeRevs });
-        return { ...reply, ...(version && { version }), ...(version && version !== before && { newVersion: version }) };
+        await sync.write(
+          () => write(input),
+          (reply, baseline) => {
+            const targetId = reply.saved ?? id;
+            const { version, newVersion } = baseline(reply, targetId);
+            const writeRevs = id
+              ? { ...state.writeRevs, [id]: (state.writeRevs[id] ?? 0) + 1 }
+              : state.writeRevs;
+            publish({ reply, error: undefined, writingIds: withWriting(id, false), writeRevs });
+            outcome = { ...reply, ...(version && { version }), ...(newVersion && { newVersion }) };
+          },
+        );
+        return outcome;
       } catch (caught) {
         if (id) publish({ ...state, writingIds: withWriting(id, false) });
         throw caught;
@@ -121,8 +120,9 @@ export function createAutomationStore(
   };
 }
 
+const store = createAutomationStore();
+
 export function useAutomations(enabled = true) {
-  const [store] = useState(() => createAutomationStore());
   const state = useSyncExternalStore(store.subscribe, store.snapshot);
   const [revision, setRevision] = useState(0);
   const reload = useCallback(() => setRevision(count => count + 1), []);
@@ -134,19 +134,26 @@ export function useAutomations(enabled = true) {
     || drafts.some(row => row.trial?.status === 'running');
 
   usePoll(
-    async signal => {
+    async () => {
       if (!enabled) return;
-      await store.read(lost, signal);
+      await store.read(lost);
     },
     enabled ? (trialRunning ? 2_000 : 15_000) : undefined,
     [enabled, revision, trialRunning],
     enabled,
   );
 
-  const change = useCallback((input: AutomationChange) => store.change(input), [store]);
+  useTopic(
+    enabled ? topics.library('automation') : undefined,
+    () => store.read(lost, true),
+    [lost],
+    false,
+  );
+
+  const change = useCallback((input: AutomationChange) => store.change(input), []);
   const latestDraft = useCallback(
     (id: string) => store.snapshot().reply?.drafts.find(row => row.id === id),
-    [store],
+    [],
   );
 
   return {

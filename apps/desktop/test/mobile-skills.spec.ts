@@ -89,3 +89,68 @@ async function editAndPutBack(page: Page) {
 test('on a phone a skill is changed with the AI and by hand, compared and put back', async ({ page }) => editAndPutBack(page));
 
 test('the same at the usual width @phone-390-only', async ({ page }) => editAndPutBack(page));
+
+test('updates unsaved list and AI editing tags on a phone without squeezing the name @phone-390-only', async ({ page }) => {
+  await open(page);
+  await expect.poll(async () => {
+    const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
+    return streams.some(stream => Object.values(stream).some(({ topics }) => topics?.includes('library/skill')));
+  }, { timeout: 5_000 }).toBe(true);
+
+  const initialSkills = (await (await page.request.get('/api/settings/skills')).json()).skills as { id: string; text: string }[];
+  const originalText = initialSkills.find(item => item.id === 'ticket-talk')!.text;
+
+  expect((await page.request.post('/__fixture/skill-draft', {
+    data: { id: 'ticket-talk', create: true, editing: 'running' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/skill', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+
+  const savedWrap = list(page).locator('.library-row-wrap', { has: page.getByRole('button', { name: /^聊票/ }) });
+  const runningTag = savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true });
+  await expect(runningTag).toBeVisible();
+  await fits(page);
+  await shot(page, '手机-技能-AI正在编辑');
+  const [nameBox, rowBox, tagBox] = await Promise.all([
+    row(page, '聊票').locator('strong').boundingBox(),
+    row(page, '聊票').boundingBox(),
+    runningTag.boundingBox(),
+  ]);
+  expect(nameBox!.width).toBeGreaterThanOrEqual(28);
+  expect(tagBox!.x >= rowBox!.x + rowBox!.width - 1 || tagBox!.y >= rowBox!.y + rowBox!.height - 1).toBe(true);
+  expect(tagBox!.x + tagBox!.width).toBeLessThanOrEqual(390);
+
+  expect((await page.request.post('/__fixture/skill-draft', {
+    data: { id: 'ticket-talk', editing: 'awaiting' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/skill', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  const awaitingTag = savedWrap.getByRole('button', { name: '等你回答', exact: true });
+  await expect(awaitingTag).toBeVisible();
+  await awaitingTag.tap();
+  await expect(editor(page)).toBeVisible();
+  await head(page, '返回列表').tap();
+  await expect(editor(page)).toHaveCount(0);
+
+  expect((await page.request.post('/__fixture/skill-draft', {
+    data: { id: 'ticket-talk', text: `${originalText}\n手机修改。`, editing: 'running' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/skill', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  const unsavedRegion = list(page).getByRole('region', { name: '未保存' });
+  await expect(unsavedRegion.getByRole('button', { name: 'AI 正在编辑', exact: true })).toBeVisible();
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+  await fits(page);
+
+  expect((await page.request.post('/__fixture/skill-draft', {
+    data: { id: 'ticket-talk', text: originalText, editing: null },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/skill', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  await expect(unsavedRegion).toHaveCount(0);
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+});

@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import type { Skill, SkillDraft } from '@polyforge/contract';
-import { hasOnlineShare, isCustom, libraryTags, partitionLibrary, pickLibraryItem, shareAuthor, skillTypeRank, useShares } from '@polyforge/ui/kit/browser';
-import { Button, ConfirmActionDialog, ErrorDetail, LibraryList, LibraryTags, savedToast, ShareScopeTabs, SharedPage, toast, useAction, useConfirmAction, useInstalledFold, useShareTab } from '@polyforge/ui/kit/components';
+import { hasOnlineShare, isCustom, libraryTags, partitionLibrary, pickLibraryItem, savedEditingStates, shareAuthor, skillTypeRank, useShares } from '@polyforge/ui/kit/browser';
+import { Button, ConfirmActionDialog, ErrorDetail, LibraryEditingRow, LibraryEditingTag, LibraryList, LibraryTags, savedToast, ShareScopeTabs, SharedPage, toast, useAction, useConfirmAction, useInstalledFold, useShareTab } from '@polyforge/ui/kit/components';
 import type { DraftEditorHost } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import { skillTexts, useSkills } from '../skills.ts';
@@ -48,6 +48,11 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
   const visible = [...(words.length > 0 || !installedFolded ? installed : []), ...custom];
   const skill = pickLibraryItem({ selected, keyOf: row => row.id, all: skills, visible, installed: allInstalled });
   const unsaved = skillTexts.useUnsaved(drafts);
+  const savedEditing = savedEditingStates(drafts, unsaved);
+
+  useEffect(() => {
+    if (editing && !draft) setEditing(undefined);
+  }, [editing, draft]);
 
   const edit = (id?: string) => void opening.run(async () => {
     if (id && skillTexts.holds(id)) return setEditing(id);
@@ -82,11 +87,13 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
       shared: row.shared,
       shareRows: shares.rows,
     });
-    return <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === skill} onClick={() => setSelected(row.id)}>
-      <SkillFace name={row.name} own={isCustom(row)} />
-      <span className="agents-row-name"><strong>{row.name}</strong><LibraryTags tags={tags} /></span>
-      <small>{sub}</small>
-    </button>;
+    return <LibraryEditingRow key={row.id} editing={savedEditing.get(row.id)} onOpen={() => setEditing(row.id)}>
+      <button type="button" className="pf-list-row" aria-pressed={row === skill} onClick={() => setSelected(row.id)}>
+        <SkillFace name={row.name} own={isCustom(row)} />
+        <span className="agents-row-name"><strong>{row.name}</strong><LibraryTags tags={tags} /></span>
+        <small>{sub}</small>
+      </button>
+    </LibraryEditingRow>;
   }
 
   const deletingShared = Boolean(deleting.subject && hasOnlineShare('skill', deleting.subject.id, deleting.subject.shared, shares.rows, shares.error));
@@ -102,7 +109,11 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
   const draftRows = unsaved.length > 0 ? unsaved.map(row => {
     const label = skillDraftName(row, skills);
     return <div key={row.id} className="agents-draft" role="group" aria-label={label}>
-      <span className="agents-row-name"><strong>{label}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>
+      <span className="agents-row-name">
+        <strong>{label}</strong>
+        <span className="pf-tag">{row.fresh ? '新建' : '修改'}</span>
+        <LibraryEditingTag editing={row.editing} onOpen={() => setEditing(row.id)} />
+      </span>
       <Button size="small" onClick={() => setEditing(row.id)}>继续编辑</Button>
       <Button size="small" kind="danger-outline" onClick={() => dropping.ask(row)}>{skillDropLabel(row)}</Button>
     </div>;
@@ -154,7 +165,8 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
       onConfirm={({ id }) => change({ action: 'delete', id })} done={() => setSelected(undefined)} />
     <ConfirmActionDialog action={dropping} title={dropTitle} confirmLabel={dropping.subject ? skillDropLabel(dropping.subject) : ''}
       points={dropPoints}
-      onConfirm={({ id }) => change({ action: 'draft-drop', id })} />
+      onConfirm={({ id }) => change({ action: 'draft-drop', id })}
+      done={({ id }) => { if (editing === id) setEditing(undefined); }} />
     <ConfirmActionDialog action={restarting} title={`重新编辑「${restarting.subject ? skillDraftName(restarting.subject, skills) : ''}」？`} confirmLabel="重新编辑"
       points={['未保存的修改会删除，将从当前使用的版本重新开始。对话保留。']}
       onConfirm={async ({ id, writesDone }) => {

@@ -3,7 +3,9 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { AutomationChange, SystemNotice } from '@polyforge/contract';
 import { signIn } from './page-fixture.ts';
+import { shot } from './run-world.ts';
 import { ago, bell, routeNotices, row as noticeRow } from './system-notices-fixture.ts';
+import { diffCells, expectTwoColumnDiff } from './text-diff-assertions.ts';
 
 test.use({ viewport: { width: 1280, height: 840 } });
 
@@ -500,6 +502,37 @@ test('detail stabilizes /versions requests, blocks detail trial when draft diffe
   await expect(detail(page).getByRole('button', { name: '试跑', exact: true })).toBeDisabled();
 });
 
+test('a list read from before leaving the page does not wipe what is typed in a draft made after coming back', async ({ page }) => {
+  await openAutomations(page);
+  await expect(itemRow(page, '检查待审 PR')).toBeVisible();
+  await rail(page).getByRole('button', { name: '技能', exact: true }).click();
+  await expect(main(page)).toHaveCount(0);
+
+  let release: (() => void) | undefined;
+  await page.route('**/api/automations', async route => {
+    if (route.request().method() !== 'GET' || release) return route.fallback();
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await rail(page).getByRole('button', { name: '自动化', exact: true }).click();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await rail(page).getByRole('button', { name: '技能', exact: true }).click();
+  await expect(main(page)).toHaveCount(0);
+  await rail(page).getByRole('button', { name: '自动化', exact: true }).click();
+
+  await itemRow(page, '检查待审 PR').click();
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const name = main(page).getByRole('region', { name: '自动化编辑页' }).getByRole('textbox', { name: '名称', exact: true });
+  await name.fill('回来后新写的名字');
+  const late = page.waitForResponse(response => response.request().method() === 'GET'
+    && new URL(response.url()).pathname === '/api/automations');
+  release!();
+  await late;
+  await expect(name).toHaveValue('回来后新写的名字');
+});
+
 test('editor merges rapid schedule edits, keeps repeat mode, retains failed writes, and validates timeout', async ({ page }) => {
   await openAutomations(page);
   await itemRow(page, '检查待审 PR').click();
@@ -819,4 +852,163 @@ test('agent page configures listeners with topic picker/custom input, permission
 
   await agentList.getByRole('button', { name: /^联络员/ }).click();
   await expect(agentDetail.getByRole('switch', { name: /^监听/ })).toHaveCount(0);
+});
+
+test('updates unsaved list and AI editing tags from library/automation events with polling paused and preserves state', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install();
+  await openAutomations(page);
+  await expect.poll(async () => {
+    const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
+    return streams.some(stream => Object.values(stream).some(({ topics }) => topics?.includes('library/automation')));
+  }, { timeout: 5_000 }).toBe(true);
+
+  const initial = (await (await page.request.get('/api/automations')).json()).automations as { id: string; note: string }[];
+  const originalNote = initial.find(item => item.id === 'pr-review-watch')!.note;
+
+  const search = list(page).getByRole('searchbox', { name: '搜索自动化' });
+  await search.fill('检查');
+  expect(await list(page).locator('.pf-list-row').count()).toBeGreaterThanOrEqual(2);
+  await expect(list(page).locator('.pf-list-row').first()).not.toContainText('检查待审 PR');
+  await itemRow(page, '检查待审 PR').click();
+  await expect(itemRow(page, '检查待审 PR')).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).getByRole('heading', { level: 1, name: '检查待审 PR' })).toBeVisible();
+  const beforeScroll = await main(page).evaluate(el => {
+    el.scrollTop = 120;
+    return el.scrollTop;
+  });
+  expect(beforeScroll).toBeGreaterThan(0);
+
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+  let listReads = 0;
+  page.on('request', request => {
+    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/automations') listReads += 1;
+  });
+
+  expect((await page.request.post('/__fixture/automation-draft', {
+    data: { id: 'pr-review-watch', create: true, editing: 'running' },
+  })).ok()).toBe(true);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  expect(listReads).toBe(0);
+  await expect(list(page).locator('.library-editing-tag')).toHaveCount(0);
+
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/automation', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  await expect.poll(() => listReads).toBe(1);
+  await expect(group(page, '未保存')).toHaveCount(0);
+
+  const savedWrap = list(page).locator('.library-row-wrap', { has: page.getByRole('button', { name: /^检查待审 PR/ }) });
+  const runningTag = savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true });
+  await expect(runningTag).toBeVisible();
+  await expect(runningTag).toHaveAttribute('data-tone', 'blue');
+  await expect(itemRow(page, '检查待审 PR').locator('.library-editing-tag')).toHaveCount(0);
+  await expect(search).toHaveValue('检查');
+  await expect(itemRow(page, '检查待审 PR')).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).getByRole('heading', { level: 1, name: '检查待审 PR' })).toBeVisible();
+  const afterScroll = await main(page).evaluate(el => el.scrollTop);
+  expect(Math.abs(afterScroll - beforeScroll)).toBeLessThanOrEqual(1);
+  const [nameBox, rowBox, tagBox, listBox] = await Promise.all([
+    itemRow(page, '检查待审 PR').locator('strong').boundingBox(),
+    itemRow(page, '检查待审 PR').boundingBox(),
+    runningTag.boundingBox(),
+    list(page).boundingBox(),
+  ]);
+  expect(nameBox!.width).toBeGreaterThanOrEqual(48);
+  expect(tagBox!.x >= rowBox!.x + rowBox!.width - 1 || tagBox!.y >= rowBox!.y + rowBox!.height - 1).toBe(true);
+  expect(tagBox!.x + tagBox!.width).toBeLessThanOrEqual(listBox!.x + listBox!.width + 1);
+  await expect.poll(() => savedWrap.evaluate(el => {
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = 'var(--nav-active)';
+    document.body.append(probe);
+    const expected = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return {
+      matchesWrap: getComputedStyle(el).backgroundColor === expected,
+      rowBg: getComputedStyle(el.querySelector('.pf-list-row')!).backgroundColor,
+    };
+  })).toEqual({ matchesWrap: true, rowBg: 'rgba(0, 0, 0, 0)' });
+
+  await search.fill('');
+  await expect(itemRow(page, '检查待审 PR')).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).getByRole('heading', { level: 1, name: '检查待审 PR' })).toBeVisible();
+
+  expect((await page.request.post('/__fixture/automation-draft', {
+    data: { id: 'pr-review-watch', editing: 'awaiting' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/automation', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  const awaitingTag = savedWrap.getByRole('button', { name: '等你回答', exact: true });
+  await expect(awaitingTag).toBeVisible();
+  await expect(awaitingTag).toHaveAttribute('data-tone', 'amber');
+  await shot(page, '电脑-自动化-等你回答');
+
+  await awaitingTag.click();
+  const editor = main(page).getByRole('region', { name: '自动化编辑页' });
+  await expect(editor).toBeVisible();
+  await editor.getByRole('button', { name: '返回列表', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+
+  expect((await page.request.post('/__fixture/automation-draft', {
+    data: { id: 'pr-review-watch', note: '每 5 分钟检查待审 PR（AI 已改）', editing: 'running' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/automation', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  const draftGroup = group(page, '未保存').getByRole('group', { name: '检查待审 PR' });
+  await expect(draftGroup).toBeVisible();
+  await expect(draftGroup.getByRole('button', { name: 'AI 正在编辑', exact: true })).toBeVisible();
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+
+  expect((await page.request.post('/__fixture/automation-draft', {
+    data: { id: 'pr-review-watch', note: originalNote, editing: null },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/automation', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  await expect(group(page, '未保存')).toHaveCount(0);
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(editor).toBeVisible();
+  await editor.getByRole('button', { name: '放弃修改', exact: true }).click();
+  await page.getByRole('dialog', { name: '放弃修改「检查待审 PR」？' })
+    .getByRole('button', { name: '放弃修改', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+
+  expect((await page.request.post('/__fixture/automation-draft', {
+    data: { id: 'pr-review-watch', create: true, editing: 'running' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/automation', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  await expect(savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true })).toBeVisible();
+  await expect(editor).toHaveCount(0);
+});
+
+test('shows automation version history comparison in a two-column red-green diff dialog', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openAutomations(page);
+  await itemRow(page, '检查待审 PR').click();
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const editor = main(page).getByRole('region', { name: '自动化编辑页' });
+  await editor.getByRole('textbox', { name: '说明' }).fill('每 5 分钟检查 GitHub 待我评审的 PR（新版）');
+  const scriptBox = editor.getByRole('textbox', { name: '脚本' });
+  const currentScript = await scriptBox.inputValue();
+  await scriptBox.fill(currentScript.replace("'github.review'", "'github.review.v2'"));
+  await scriptBox.blur();
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^新版本/ }).click();
+  await expect(editor).toHaveCount(0);
+
+  const historyCard = detail(page).getByRole('region', { name: '历史版本', exact: true });
+  await historyCard.getByRole('listitem', { name: '2026-12-31 10:00', exact: true })
+    .getByRole('button', { name: '与当前对比', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(diffCells(dialog, 'remove').filter({ hasText: 'github.review' })).toHaveCount(1);
+  await expect(diffCells(dialog, 'add').filter({ hasText: 'github.review.v2' })).toHaveCount(1);
+  await expect(dialog.locator('.agents-diff-fold').first()).toContainText('其余');
+  await expectTwoColumnDiff(page, dialog);
+  await shot(page, '电脑-自动化-历史对照');
 });

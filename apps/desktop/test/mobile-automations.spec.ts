@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
+import { shot } from './run-world.ts';
 
 const main = (page: Page) => page.getByRole('main', { name: '自动化', exact: true });
 const list = (page: Page) => main(page).getByRole('navigation', { name: '自动化列表' });
@@ -124,4 +125,83 @@ test('phone switches between list and detail and handles the enable confirmation
   await expect(list(page)).toBeVisible();
   await expect(list(page)).toContainText('草稿自动任务');
   await expect(list(page).getByRole('button', { name: '删除草稿', exact: true })).toBeVisible();
+});
+
+test('updates unsaved list and AI editing tags from library/automation on a phone with polling paused @phone-390-only', async ({ page }) => {
+  await page.clock.install();
+  await openMobileAutomations(page);
+  await expect.poll(async () => {
+    const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
+    return streams.some(stream => Object.values(stream).some(({ topics }) => topics?.includes('library/automation')));
+  }, { timeout: 5_000 }).toBe(true);
+
+  const initial = (await (await page.request.get('/api/automations')).json()).automations as { id: string; note: string }[];
+  const originalNote = initial.find(item => item.id === 'pr-review-watch')!.note;
+
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+  let listReads = 0;
+  page.on('request', request => {
+    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/automations') listReads += 1;
+  });
+
+  expect((await page.request.post('/__fixture/automation-draft', {
+    data: { id: 'pr-review-watch', create: true, editing: 'running' },
+  })).ok()).toBe(true);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  expect(listReads).toBe(0);
+  await expect(list(page).locator('.library-editing-tag')).toHaveCount(0);
+
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/automation', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  await expect.poll(() => listReads).toBe(1);
+
+  const rowButton = list(page).getByRole('button', { name: /^检查待审 PR/ });
+  const savedWrap = list(page).locator('.library-row-wrap', { has: page.getByRole('button', { name: /^检查待审 PR/ }) });
+  const runningTag = savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true });
+  await expect(runningTag).toBeVisible();
+  await shot(page, '手机-自动化-AI正在编辑');
+  const [nameBox, rowBox, tagBox] = await Promise.all([
+    rowButton.locator('strong').boundingBox(),
+    rowButton.boundingBox(),
+    runningTag.boundingBox(),
+  ]);
+  expect(nameBox!.width).toBeGreaterThanOrEqual(48);
+  expect(tagBox!.x >= rowBox!.x + rowBox!.width - 1 || tagBox!.y >= rowBox!.y + rowBox!.height - 1).toBe(true);
+  expect(tagBox!.x + tagBox!.width).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+
+  expect((await page.request.post('/__fixture/automation-draft', {
+    data: { id: 'pr-review-watch', editing: 'awaiting' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/automation', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  const awaitingTag = savedWrap.getByRole('button', { name: '等你回答', exact: true });
+  await expect(awaitingTag).toBeVisible();
+  await awaitingTag.click();
+  const editor = main(page).getByRole('region', { name: '自动化编辑页' });
+  await expect(editor).toBeVisible();
+  await editor.getByRole('button', { name: '返回列表', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+
+  expect((await page.request.post('/__fixture/automation-draft', {
+    data: { id: 'pr-review-watch', note: '手机修改说明', editing: 'running' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/automation', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  const unsavedRegion = list(page).getByRole('region', { name: '未保存' });
+  await expect(unsavedRegion.getByRole('button', { name: 'AI 正在编辑', exact: true })).toBeVisible();
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+
+  expect((await page.request.post('/__fixture/automation-draft', {
+    data: { id: 'pr-review-watch', note: originalNote, editing: null },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/automation', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  await expect(unsavedRegion).toHaveCount(0);
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
 });
