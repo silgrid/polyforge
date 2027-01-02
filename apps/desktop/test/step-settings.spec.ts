@@ -361,6 +361,9 @@ test('未开联网步骤的设置标出不可用模型与原因、禁选不可�
   await page.keyboard.press('Escape');
 
   await agyRow.getByRole('button', { name: '选择 Harness' }).click();
+  const agyOwnHarness = page.getByRole('listbox').getByRole('option', { name: /Antigravity/ });
+  await expect(agyOwnHarness).toBeDisabled();
+  await expect(agyOwnHarness).toContainText(agyReason);
   await page.getByRole('option', { name: /^Pi/ }).click();
   await agyRow.getByRole('button', { name: '选择模型' }).click();
   await page.getByRole('option', { name: /^Spare/ }).click();
@@ -418,6 +421,12 @@ test('开启 network:open 的步骤设置不标不可用，可选中并排到首
 
   await claudeRow.getByRole('button', { name: '选择 Harness' }).click();
   await expect(page.getByRole('listbox').getByRole('option', { name: /^Antigravity/ })).toBeEnabled();
+  await page.keyboard.press('Escape');
+
+  await agyRow.getByRole('button', { name: '选择 Harness' }).click();
+  const agyOpenOwnHarness = page.getByRole('listbox').getByRole('option', { name: /^Antigravity/ });
+  await expect(agyOpenOwnHarness).toBeEnabled();
+  await expect(agyOpenOwnHarness).not.toContainText(agyReason);
   await page.keyboard.press('Escape');
 
   await agyRow.getByRole('button', { name: /^调整候选顺序/ }).press('ArrowUp');

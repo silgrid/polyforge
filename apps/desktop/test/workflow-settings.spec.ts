@@ -1208,6 +1208,9 @@ test('workflow project step marks unusable Antigravity, blocks new picks, and al
 
   const movedAgyRow = build.locator('.pf-settings-candidates > li').nth(2);
   await movedAgyRow.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  const ownAgyHarness = page.getByRole('listbox').getByRole('option', { name: /Antigravity/ });
+  await expect(ownAgyHarness).toBeDisabled();
+  await expect(ownAgyHarness).toContainText(agyShortReason);
   await page.getByRole('option', { name: /^Pi/ }).click();
   await movedAgyRow.getByRole('button', { name: '选择模型', exact: true }).click();
   await page.getByRole('option', { name: /^Spare Model/ }).click();
@@ -1262,10 +1265,94 @@ test('workflow project step allows Antigravity when step access opens network', 
   await expect(add.getByRole('checkbox', { name: /^Gemini 4 Neon High/ })).toBeEnabled();
   await add.getByRole('button', { name: '撤销修改' }).click();
 
+  await agyRow.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  const openAgyHarness = page.getByRole('listbox').getByRole('option', { name: /^Antigravity/ });
+  await expect(openAgyHarness).toBeEnabled();
+  await expect(openAgyHarness).not.toContainText(agyShortReason);
+  await page.keyboard.press('Escape');
+
   await agyRow.getByRole('button', { name: /^调整候选顺序/ }).press('ArrowUp');
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0]).toEqual({
     settings: { workflows: { develop: { step: { research: { models: ['antigravity:gemini-4-neon-low', 'claude:m1', 'pi:fixture/swift'] } } } } },
     expected_rev: '2',
   });
+});
+
+test('workflow project step refuses copying an unusable host default chain on 单独设置 without sending PUT', async ({ page }) => {
+  for (const hostChain of [
+    ['antigravity:gemini-4-neon-low', 'pi:fixture/swift'],
+    ['claude:m1', 'antigravity:gemini-4-neon-low'],
+  ]) {
+    const puts = settingsPuts(page);
+    await openOwn(page, {
+      lanes: stepAccessLanes,
+      harnessCatalogs: agyStepCatalogs,
+      tiers: [{ id: 'default', name: 'default', candidates: hostChain }],
+    });
+    const build = step(page, 'build');
+    if (hostChain[0]!.startsWith('antigravity:')) await expect(build.locator('[data-follow]')).toContainText(agyShortReason);
+    await build.getByRole('button', { name: '单独设置', exact: true }).click();
+    await expect(build.getByRole('alert')).toHaveText(agyStepRefusal);
+    expect(puts).toEqual([]);
+    await build.getByRole('button', { name: '添加模型', exact: true }).click();
+    const add = build.getByRole('group', { name: '添加模型', exact: true });
+    await add.getByRole('checkbox', { name: /^Fast Model/ }).check();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => puts.length).toBe(1);
+    expect(puts[0]).toEqual({
+      settings: { workflows: { develop: { step: { build: { models: ['pi:fixture/swift'] } } } } },
+      expected_rev: '2',
+    });
+    await expect(build.getByRole('alert')).toHaveCount(0);
+  }
+
+  const validPuts = settingsPuts(page);
+  await openOwn(page, {
+    lanes: stepAccessLanes,
+    harnessCatalogs: agyStepCatalogs,
+    tiers: [{ id: 'default', name: 'default', candidates: ['claude:m1', 'pi:fixture/swift'] }],
+  });
+  const validBuild = step(page, 'build');
+  await validBuild.getByRole('button', { name: '单独设置', exact: true }).click();
+  await expect.poll(() => validPuts.length).toBe(1);
+  expect(validPuts[0]).toEqual({
+    settings: { workflows: { develop: { step: { build: { models: ['claude:m1', 'pi:fixture/swift'] } } } } },
+    expected_rev: '2',
+  });
+  await expect(validBuild.getByRole('alert')).toHaveCount(0);
+});
+
+test('workflow project step keeps unusable reason readable without clipping or overflow at 690px and 390px desktop widths', async ({ page }) => {
+  const build = await openStepWithAccess(page, 'build');
+  const agyRow = build.locator('.pf-settings-candidates > li[data-unavailable="true"]');
+  await expect(agyRow).toContainText(agyShortReason);
+  for (const width of [690, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const metrics = await agyRow.evaluate(node => {
+      const candidate = node.querySelector<HTMLElement>('.pf-settings-candidate')!;
+      const note = candidate.querySelector<HTMLElement>('.pf-settings-muted')!;
+      const rowRect = candidate.getBoundingClientRect();
+      const noteRect = note.getBoundingClientRect();
+      const style = getComputedStyle(note);
+      return {
+        rowClientWidth: candidate.clientWidth,
+        rowScrollWidth: candidate.scrollWidth,
+        noteClientWidth: note.clientWidth,
+        noteScrollWidth: note.scrollWidth,
+        noteHeight: noteRect.height,
+        noteRight: noteRect.right,
+        rowRight: rowRect.right,
+        overflowX: style.overflowX,
+        textOverflow: style.textOverflow,
+      };
+    });
+    expect(metrics.noteClientWidth, `width ${width}`).toBeGreaterThanOrEqual(150);
+    expect(metrics.noteScrollWidth, `width ${width}`).toBeLessThanOrEqual(metrics.noteClientWidth + 1);
+    expect(metrics.noteHeight, `width ${width}`).toBeLessThan(120);
+    expect(metrics.rowScrollWidth, `width ${width}`).toBeLessThanOrEqual(metrics.rowClientWidth + 1);
+    expect(metrics.noteRight, `width ${width}`).toBeLessThanOrEqual(metrics.rowRight + 1);
+    expect(metrics.overflowX, `width ${width}`).not.toBe('hidden');
+    expect(metrics.textOverflow, `width ${width}`).not.toBe('ellipsis');
+  }
 });

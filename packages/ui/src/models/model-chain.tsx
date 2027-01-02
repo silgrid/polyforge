@@ -104,7 +104,7 @@ function RowControls({ candidate, index, candidates, catalogs, accept, unavailab
   const available = (harness: Harness) => harnessModels(harness).filter(model =>
     accepted(model) && usable(model) && (!occupied.has(candidateModel(model.id)) || candidateModel(model.id) === currentBase));
   function blockedReason(harness: Harness) {
-    if (harness === savedHarness) return undefined;
+    if (harness === savedHarness) return unavailable?.(candidate);
     if (catalogs === undefined) return '模型目录未读取';
     const all = harnessModels(harness), allowed = all.filter(accepted);
     if (!all.length) return '没有可选模型';
