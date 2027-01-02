@@ -175,6 +175,7 @@ test('createAutomationStore keeps what was typed in a new draft when a read from
   try {
     readGate.resolve({ automations: [], drafts: [] });
     await reading;
+    assert.deepEqual(store.snapshot().reply?.drafts, [draft]);
     assert.equal(automationDraftStore.view(draft).name, '刚写的新任务');
   } finally {
     automationDraftStore.clear(draft.id);
