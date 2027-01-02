@@ -120,6 +120,133 @@ function sharePageGuard(
   return undefined;
 }
 
+function SharedList({
+  kind,
+  label,
+  hubs,
+  rows,
+  inHub,
+  filtered,
+  localItems,
+  shown,
+  query,
+  activeFilter,
+  allRead,
+  onQuery,
+  onHubFilter,
+  onSelect,
+}: {
+  kind: ShareKind;
+  label: string;
+  hubs: readonly ShareHubStatus[];
+  rows: readonly ShareRow[];
+  inHub: readonly ShareRow[];
+  filtered: readonly ShareRow[];
+  localItems: readonly ShareLocalItem[];
+  shown?: ShareRow;
+  query: string;
+  activeFilter: string;
+  allRead: boolean;
+  onQuery: (value: string) => void;
+  onHubFilter: (value: string) => void;
+  onSelect: (key: string) => void;
+}) {
+  return <nav className="agents-list" aria-label={`AIHub 公开的${label}`}>
+    <div className="list-toolbar">
+      <ListSearch label={`搜索公开的${label}`} value={query} onChange={onQuery} icon={shareSearchIcon} />
+      {hubs.length > 1 && <select className="pf-inline-select share-hub-filter" aria-label="按 AIHub 筛选"
+        value={activeFilter} onChange={event => onHubFilter(event.target.value)}>
+        <option value="all">全部 AIHub</option>
+        {hubs.map(hub => <option key={hub.hub} value={hub.hub}>{hub.hub}</option>)}
+      </select>}
+    </div>
+    {filtered.length > 0 ? <section aria-label="AIHub 公开列表">
+      <h2>公开的{label}</h2>
+      {filtered.map(row => {
+        const key = shareRowKey(row);
+        const installed = installedAs(kind, row, localItems);
+        const news = installed && hasNews(kind, installed.origin, rows, installed.shared);
+        const meta = `${row.user_name} · ${dateMinute(row.shared_at)} · ${row.version}${hubs.length > 1 ? ` · ${row.hub}` : ''}`;
+        return <button key={key} type="button" className="pf-list-row" aria-pressed={row === shown}
+          onClick={() => onSelect(key)}>
+          <span className="agents-face" data-face={(row.name || '?')[0]} aria-hidden="true" />
+          <span className="agents-row-name">
+            <strong>{row.name}</strong>
+            {row.mine && <span className="pf-tag" data-tone="green">我公开的</span>}
+            {installed && <span className="pf-tag" data-tone="green">已安装</span>}
+            {news && <span className="pf-tag" data-tone="blue">有更新</span>}
+          </span>
+          <small>{row.note}<span className="share-list-meta">{meta}</span></small>
+        </button>;
+      })}
+    </section> : (inHub.length > 0 || allRead) && <p className="agents-empty">
+      {inHub.length ? `没有匹配的公开${label}。` : `此 AIHub 暂无公开的${label}。`}
+    </p>}
+  </nav>;
+}
+
+function SharedDetail<K extends ShareKind>({
+  shown,
+  installedShown,
+  localTarget,
+  installing,
+  waitingNotice,
+  renamedText,
+  conflictText,
+  contentRead,
+  renderContent,
+  onBack,
+  onGoLocal,
+  onStartInstall,
+  onWithdraw,
+}: {
+  shown: ShareRow;
+  installedShown?: ShareLocalItem;
+  localTarget?: ShareLocalItem;
+  installing: ReturnType<typeof useAction>;
+  waitingNotice: boolean;
+  renamedText?: string;
+  conflictText?: string;
+  contentRead: { current?: { data?: { content: unknown }; failure?: string }; refresh: () => void };
+  renderContent: (content: ShareContentByKind[K], row: ShareRow) => ReactNode;
+  onBack: () => void;
+  onGoLocal: (id: string) => void;
+  onStartInstall: (row: ShareRow) => void;
+  onWithdraw: (row: ShareRow) => void;
+}) {
+  return <section className="agents-detail pf-inline-scope" aria-label="AIHub 内容预览">
+    <header className="agents-detail-head">
+      <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />}
+        onClick={onBack} />
+      <span className="agents-face" data-face={(shown.name || '?')[0]} aria-hidden="true" />
+      <div className="agents-who">
+        <div className="agents-row-name">
+          <h1>{shown.name}</h1>
+          <span className="pf-tag">{shown.hub}</span>
+          <span className="pf-tag">版本 {shown.version}</span>
+          {shown.mine && <span className="pf-tag" data-tone="green">我公开的</span>}
+          {installedShown && <span className="pf-tag" data-tone="green">已安装</span>}
+        </div>
+        <p className="agents-note">{shown.user_name}公开于 {dateMinute(shown.shared_at)}{shown.note ? ` · ${shown.note}` : ''}</p>
+      </div>
+      <div className="agents-actions">
+        {localTarget ? <Button onClick={() => onGoLocal(localTarget.id)}>去此主机查看</Button>
+          : <Button kind="primary" busy={installing.busy} disabled={waitingNotice} onClick={() => onStartInstall(shown)}>安装</Button>}
+        {installedShown && <Button disabled>已安装</Button>}
+        {shown.removable && <Button kind="danger-outline" onClick={() => onWithdraw(shown)}>取消公开</Button>}
+      </div>
+    </header>
+    {installing.error && <ErrorDetail className="desktop-form-error" detail={installing.detail}>{installing.error}</ErrorDetail>}
+    {renamedText && <p className="share-info-note">{renamedText}</p>}
+    {conflictText && <p className="share-info-note">{conflictText}</p>}
+    {contentRead.current?.failure ? <div className="agents-error">
+      <ErrorDetail className="desktop-form-error">{contentRead.current.failure}</ErrorDetail>
+      <Button size="small" onClick={contentRead.refresh}>重试</Button>
+    </div> : !contentRead.current?.data ? <p className="agents-empty" role="status">正在读取内容…</p>
+      : renderContent(contentRead.current.data.content as ShareContentByKind[K], shown)}
+  </section>;
+}
+
 export function SharedPage<K extends ShareKind>({
   kind,
   shares,
@@ -229,69 +356,13 @@ export function SharedPage<K extends ShareKind>({
       <Button size="small" onClick={reload}>重试</Button>
     </div>}
     <div className="agents-layout share-layout" data-detail={shown && selectedKey === shownKey ? '' : undefined}>
-      <nav className="agents-list" aria-label={`AIHub 公开的${label}`}>
-        <div className="list-toolbar">
-          <ListSearch label={`搜索公开的${label}`} value={query} onChange={setQuery} icon={shareSearchIcon} />
-          {hubs.length > 1 && <select className="pf-inline-select share-hub-filter" aria-label="按 AIHub 筛选"
-            value={activeFilter} onChange={event => setHubFilter(event.target.value)}>
-            <option value="all">全部 AIHub</option>
-            {hubs.map(hub => <option key={hub.hub} value={hub.hub}>{hub.hub}</option>)}
-          </select>}
-        </div>
-        {filtered.length > 0 ? <section aria-label="AIHub 公开列表">
-          <h2>公开的{label}</h2>
-          {filtered.map(row => {
-            const key = shareRowKey(row);
-            const installed = installedAs(kind, row, localItems);
-            const news = installed && hasNews(kind, installed.origin, rows, installed.shared);
-            const meta = `${row.user_name} · ${dateMinute(row.shared_at)} · ${row.version}${hubs.length > 1 ? ` · ${row.hub}` : ''}`;
-            return <button key={key} type="button" className="pf-list-row" aria-pressed={row === shown}
-              onClick={() => setSelectedKey(key)}>
-              <span className="agents-face" data-face={(row.name || '?')[0]} aria-hidden="true" />
-              <span className="agents-row-name">
-                <strong>{row.name}</strong>
-                {row.mine && <span className="pf-tag" data-tone="green">我公开的</span>}
-                {installed && <span className="pf-tag" data-tone="green">已安装</span>}
-                {news && <span className="pf-tag" data-tone="blue">有更新</span>}
-              </span>
-              <small>{row.note}<span className="share-list-meta">{meta}</span></small>
-            </button>;
-          })}
-        </section> : (inHub.length > 0 || allRead) && <p className="agents-empty">
-          {inHub.length ? `没有匹配的公开${label}。` : `此 AIHub 暂无公开的${label}。`}
-        </p>}
-      </nav>
-      {shown && <section className="agents-detail pf-inline-scope" aria-label="AIHub 内容预览">
-        <header className="agents-detail-head">
-          <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />}
-            onClick={() => setSelectedKey(undefined)} />
-          <span className="agents-face" data-face={(shown.name || '?')[0]} aria-hidden="true" />
-          <div className="agents-who">
-            <div className="agents-row-name">
-              <h1>{shown.name}</h1>
-              <span className="pf-tag">{shown.hub}</span>
-              <span className="pf-tag">版本 {shown.version}</span>
-              {shown.mine && <span className="pf-tag" data-tone="green">我公开的</span>}
-              {installedShown && <span className="pf-tag" data-tone="green">已安装</span>}
-            </div>
-            <p className="agents-note">{shown.user_name}公开于 {dateMinute(shown.shared_at)}{shown.note ? ` · ${shown.note}` : ''}</p>
-          </div>
-          <div className="agents-actions">
-            {localTarget ? <Button onClick={() => onGoLocal(localTarget.id)}>去此主机查看</Button>
-              : <Button kind="primary" busy={installing.busy} disabled={waitingNotice} onClick={() => startInstall(shown)}>安装</Button>}
-            {installedShown && <Button disabled>已安装</Button>}
-            {shown.removable && <Button kind="danger-outline" onClick={() => setWithdrawing(shown)}>取消公开</Button>}
-          </div>
-        </header>
-        {installing.error && <ErrorDetail className="desktop-form-error" detail={installing.detail}>{installing.error}</ErrorDetail>}
-        {renamedText && <p className="share-info-note">{renamedText}</p>}
-        {conflictText && <p className="share-info-note">{conflictText}</p>}
-        {contentRead.current?.failure ? <div className="agents-error">
-          <ErrorDetail className="desktop-form-error">{contentRead.current.failure}</ErrorDetail>
-          <Button size="small" onClick={contentRead.refresh}>重试</Button>
-        </div> : !contentRead.current?.data ? <p className="agents-empty" role="status">正在读取内容…</p>
-          : renderContent(contentRead.current.data.content as ShareContentByKind[K], shown)}
-      </section>}
+      <SharedList kind={kind} label={label} hubs={hubs} rows={rows} inHub={inHub} filtered={filtered}
+        localItems={localItems} shown={shown} query={query} activeFilter={activeFilter} allRead={allRead}
+        onQuery={setQuery} onHubFilter={setHubFilter} onSelect={setSelectedKey} />
+      {shown && <SharedDetail shown={shown} installedShown={installedShown} localTarget={localTarget}
+        installing={installing} waitingNotice={waitingNotice} renamedText={renamedText} conflictText={conflictText}
+        contentRead={contentRead} renderContent={renderContent} onBack={() => setSelectedKey(undefined)}
+        onGoLocal={onGoLocal} onStartInstall={startInstall} onWithdraw={setWithdrawing} />}
     </div>
     <ShareActionDialogs kind={kind} confirming={confirming} renaming={renaming} withdrawing={withdrawing}
       takenKeys={takenKeys} onInstall={doInstall} onNeedRename={setRenaming}
