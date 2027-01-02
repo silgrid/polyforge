@@ -1,7 +1,0 @@
-{
-  "commit": "2cc824cc8ea2cdd2d27ba4d4b21fbcd08de7c98b",
-  "describe": "v0.3.0-dev.20261229.5-333-g2cc824cc8",
-  "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestDaemonFaceVerbExitCodeGoldens,TestDaemonRequestsCarryTheResolvedProfile,TestDaemonVerbJSONPassthrough,TestPF27SubmitAnalysisCheck,TestSubmitAdoptBindsTheLaneThenSubmits,TestSubmitAdoptLineForAChainWithoutARecord,TestSubmitAdoptRefusalStopsBeforeBinding,TestSubmitAdoptRefusedInAStep,TestSubmitAdoptRefusedInATask,TestSubmitAdoptSkipsThePrechecksAndAnExistingBinding,TestSubmitGuidanceByVia,TestSubmitHumanOutputStatesPlacement,TestSubmitHumanOutputUnknownSilent,TestSubmitHumanOutputWarnsMissingClones,TestVerbSubmitModels,TestVerbSubmitPrecheckRefusesTerminal,TestW18SubmitAcceptanceCheckReadsTheRoutedMapping,TestW291SharedCwdRoutesByProject,TestW291SharedCwdWithoutProjectIsRefused,TestW30SubmitNamesDeactivatedProject,TestW350UnreadableIndexFailsBusinessClosed,TestW460SubmitAcceptanceCheck,TestW47SubmitAnalysisCheckSparesProgressTicket,TestW516ShippedLanesAcceptance,TestW516SubmitFollowsTheLaneAcceptance,TestW72AnalysisWriteAllowedOnlyInAnalysisTask",
-  "recorded_at": "2026-12-30T21:13:29.150Z"
-}

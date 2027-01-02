@@ -1,7 +1,0 @@
-{
-  "commit": "8fdb4a5fe3943953b083385bd52f3f5a139941fa",
-  "describe": "v0.3.0-dev.20261228.2-136-g8fdb4a5fe",
-  "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestDaemonFaceVerbExitCodeGoldens,TestHostDrainAndEventCursors,TestRetiredWatchFacesAreGone,TestDispatchAndActorBoundaries",
-  "recorded_at": "2026-12-28T06:58:49.537Z"
-}
