@@ -170,6 +170,6 @@ test('watchTurn accepts ACP and starts a model wait when a tool ends into silenc
   assert.equal(watch.progress().ageSec, 12);
   t.mock.timers.tick(1);
   assert.equal(watch.progress().ageSec, 13);
-  assert.deepEqual(events, ['step.ended:model_hung']);
+  assert.deepEqual(events, ['step.stalled:model_hung']);
   watch.close();
 });

@@ -103,7 +103,8 @@ test('a background command outlives the tool limit while the model works in the 
   for (let i = 0; i < 5; i++) { tick(900); watched.feed(words('.')); }
   assert.deepEqual(seen, []);
   tick(1000);
-  assert.deepEqual(seen, ['step.ended:model_hung']);
+  assert.deepEqual(seen, ['step.stalled:model_hung']);
+  watched.close();
 });
 
 test('a command in the foreground gets the tool limit, a silent model the silence limit', t => {
@@ -112,7 +113,8 @@ test('a command in the foreground gets the tool limit, a silent model the silenc
   tick(2999);
   assert.deepEqual(seen, []);
   tick(1);
-  assert.deepEqual(seen, ['step.ended:tool_hung']);
+  assert.deepEqual(seen, ['step.stalled:tool_hung']);
+  watched.close();
 });
 
 test('a sub-agent that keeps working keeps the waiting turn alive', t => {
@@ -123,7 +125,8 @@ test('a sub-agent that keeps working keeps the waiting turn alive', t => {
   assert.deepEqual(seen, []);
   watched.feed(agentTurn('turn/completed'));
   tick(1000);
-  assert.deepEqual(seen, ['step.ended:model_hung']);
+  assert.deepEqual(seen, ['step.stalled:model_hung']);
+  watched.close();
 });
 
 test('a rate limit Codex keeps retrying is reported after an hour', t => {

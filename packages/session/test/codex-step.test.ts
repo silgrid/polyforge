@@ -25,9 +25,13 @@ async function setup(t: TestContext, limits: TurnLimits = {}) {
   await copyFile(new URL('./fixtures/codex-app-server.mjs', import.meta.url), binary);
   const codex = createCodexAdapter(() => binary, state, () => true);
   const ended: unknown[] = [];
+  const stalled: unknown[] = [];
   const service = sessions({ state, workspace: root, adapters: { pi: codex, claude: codex, codex },
     limits: { stallWindowMs: -1, stepTimeoutMs: 0, ...limits },
-    publish(_topic, kind, data) { if (kind === 'step.ended') ended.push(data.cause); } });
+    publish(_topic, kind, data) {
+      if (kind === 'step.ended') ended.push(data.cause);
+      if (kind === 'step.stalled') stalled.push(data.cause);
+    } });
   t.after(async () => {
     for (const id of [...service.hosts.keys()]) await service.stop(principal, { id });
     if (home === undefined) delete process.env.HOME; else process.env.HOME = home;
@@ -42,7 +46,7 @@ async function setup(t: TestContext, limits: TurnLimits = {}) {
   const until = async (done: () => boolean, what: string) => {
     for (const deadline = Date.now() + 10_000; !done(); await pause(5)) if (Date.now() > deadline) assert.fail(`no ${what}`);
   };
-  return { own, state, service, ended, start, say, received, heard, replies, until };
+  return { own, state, service, ended, stalled, start, say, received, heard, replies, until };
 }
 
 test('a step runs in the host\'s own directory: nothing of the user\'s but the sign-in, which is a link', T, async t => {
@@ -93,15 +97,22 @@ test('a step is told of a command that ended while the model said its last words
   assert.deepEqual([more, h.ended], [[], ['ended_without_result']]);
 });
 
-test('a background command past the tool limit does not end a step at work in a later turn; one it waits for does', T, async t => {
+test('a background command past the tool limit does not stall a step at work in a later turn; one it waits for reports stalled', T, async t => {
   const h = await setup(t, { toolWindowMs: 400, silenceWindowMs: 5000 });
   const id = await h.start();
   await h.say(id, 'background 20000');
   await h.say(id, 'think 900');
   assert.deepEqual(h.ended, []);
+  assert.deepEqual(h.stalled, []);
   assert.equal(h.service.hosts.get(id)!.backgroundRunning, true);
-  await assert.rejects(h.say(id, 'foreground 20000'), /tool_hung|stuck|stopped/i);
-  assert.deepEqual(h.ended, ['tool_hung']);
+  const running = h.say(id, 'foreground 20000');
+  void running.catch(() => {});
+  await h.until(() => h.stalled.length > 0 || h.ended.length > 0, 'tool_hung stall');
+  assert.deepEqual(h.stalled, ['tool_hung']);
+  assert.deepEqual(h.ended, []);
+  assert.equal(h.service.hosts.has(id), true);
+  await h.service.stop(principal, { id });
+  await assert.rejects(running, /stopped/i);
 });
 
 test('a step out of its allowance waits until it comes back and goes on; one with nothing to wait for ends with the cause', T, async t => {
