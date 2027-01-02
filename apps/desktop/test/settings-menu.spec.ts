@@ -183,7 +183,7 @@ test('every object\'s page has no way back, one title and no scrolling as a whol
     ['Harness', 'Pi', ['安装与登录', '模型', '默认值', '子代理', '环境变量', 'MCP', 'AGENTS.md']],
     ['Harness', 'Claude Code', ['安装与登录', '模型', '默认值', '子代理', '环境变量', 'MCP', 'AGENTS.md']],
     ['Harness', 'Antigravity', []],
-    ['AIHub', 'team', ['项目', '连接', '用户', '高级', '执行池']], ['AIHub', 'delta', ['概况', '记忆', '成员']],
+    ['AIHub', 'team', ['项目', '连接', '用户', '高级', '执行池']], ['AIHub', 'delta', ['概况', '记忆', '成员', '维护']],
     ['工作空间', 'work', ['项目', '基本信息', '维护']],
   ];
   const long: string[] = [];

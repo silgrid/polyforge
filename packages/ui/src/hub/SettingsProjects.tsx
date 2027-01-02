@@ -218,17 +218,18 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
   data: ProjectDetail; read: Read<ProjectDetail>; refresh: ReactNode; onWrite: (input: ProjectWrite) => Promise<void>;
   navigate: Navigate; target: SettingsTarget; props: SettingsProps; revision: number;
 }) {
-  const [tab, setTab] = usePageTab('project', projectTabs, target);
   const settingsState = useProjectSettings(data.profile, data.project.name, revision);
   const { project, members, issue } = data;
   const maintainers = members.filter(member => member.role === 'maintainer').length;
   const move = useMoveProject(props);
   const canManage = project.canManage && !issue;
   const canLifecycle = (project.canManage || project.canDelete) && !issue;
+  const tabs = projectTabs.map(item => ({ ...item, hidden: item.id === 'upkeep' && !canLifecycle }));
+  const [tab, setTab] = usePageTab('project', tabs, target);
   const readOnly = !project.canManage && !issue;
   const maxRunning = project.maxRunning;
   return <ObjectPage className="pf-project-page" title={project.name} badge={project.status === 'deactivated' ? { label: '已停用', tone: 'amber' } : undefined}
-    actions={refresh} tabs={projectTabs} tab={tab} onTab={setTab}>
+    actions={refresh} tabs={tabs} tab={tab} onTab={setTab}>
     {issue && <Issue issue={issue} profile={data.profile} navigate={navigate} />}
     {read.error && <ErrorDetail className="pf-settings-error" detail={read.error.detail}>{read.error.message}</ErrorDetail>}
     {settingsState.record?.problems && <SettingsProblem problems={settingsState.record.problems} file={settingsState.record.file} state={settingsState} />}
@@ -257,8 +258,6 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
         <RepoSection data={data} onWrite={onWrite} />
         {tab === 'overview' && <ProjectJira key={revision} profile={data.profile} project={project.name} canManage={canManage}
           onOpenConnection={() => navigate('cells', { cell: data.profile, section: 'config' })} />}
-        {canLifecycle && <ProjectLifecycle profile={data.profile} project={project} canManage={canManage} onWrite={onWrite}
-          onDeleted={() => navigate('cells', { cell: target.cell ?? data.profile })} />}
       </ScopeGroup>
     </TabPanel>
     <TabPanel id="members"><ScopeGroup scope="shared" readOnly={readOnly}>
@@ -282,6 +281,10 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
       </SettingsCard>
     </ScopeGroup></TabPanel>
     <TabPanel id="memory"><ScopeGroup scope="host"><ProjectSettingsTab tab="memory" state={settingsState} /></ScopeGroup></TabPanel>
+    <TabPanel id="upkeep">{canLifecycle && <ScopeGroup scope="shared">
+      <ProjectLifecycle profile={data.profile} project={project} canManage={canManage} onWrite={onWrite}
+        onDeleted={() => navigate('cells', { cell: target.cell ?? data.profile })} />
+    </ScopeGroup>}</TabPanel>
   </ObjectPage>;
 }
 

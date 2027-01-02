@@ -17,6 +17,7 @@ export const projectTabs = [
   { id: 'overview', label: '概况', sections: ['overview'] },
   { id: 'memory', label: '记忆', sections: ['memory'] },
   { id: 'members', label: '成员', sections: ['members'] },
+  { id: 'upkeep', label: '维护', sections: ['upkeep'] },
 ] as const satisfies readonly PageTab<string>[];
 
 export function SettingsProblem({ problems: { unknown, invalid, rest }, file, state }: {
