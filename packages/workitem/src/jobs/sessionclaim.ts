@@ -232,6 +232,15 @@ export class SessionClaims {
     return c;
   }
 
+  async #dropEnded(c: SessionClaim): Promise<never> {
+    this.#recs.delete(c.work_item_id);
+    await this.#save();
+    throw new PfError(
+      ERROR_CODES.ErrDaemonConflict,
+      `${c.slug || c.work_item_id}: AIHub no longer holds this session claim (a maintainer ended it, or another host holds the work item now); this host dropped it — see pf watch ${c.slug || c.work_item_id} --once`,
+    );
+  }
+
   async #endedElsewhere(c: SessionClaim, err: unknown): Promise<never> {
     let matches = true;
     try {
@@ -239,14 +248,7 @@ export class SessionClaims {
     } catch {
       matches = true;
     }
-    if (!matches) {
-      this.#recs.delete(c.work_item_id);
-      await this.#save();
-      throw new PfError(
-        ERROR_CODES.ErrDaemonConflict,
-        `${c.slug || c.work_item_id}: AIHub no longer holds this session claim (a maintainer ended it, or another host holds the work item now); this host dropped it — see pf watch ${c.slug || c.work_item_id} --once`,
-      );
-    }
+    if (!matches) await this.#dropEnded(c);
     throw err;
   }
 
@@ -316,12 +318,19 @@ export class SessionClaims {
     return this.#turn(wi, async () => {
       const c = this.#need(wi);
       if (c.state === ClaimHeld) return c;
-      if (c.state !== ClaimPaused) throw new PfError(ERROR_CODES.ErrDaemonConflict, `${c.slug || wi} is ${c.state}: only a paused session claim resumes`);
-      try {
-        await this.#o.hub.sessionAttach(wi, { work_item_id: wi, session_id: c.session_id, machine_id: this.#o.machineID() });
-      } catch (err) {
-        if (refused(err)) await this.#endedElsewhere(c, err);
-        throw err;
+      if (c.state !== ClaimPaused) {
+        throw new PfError(ERROR_CODES.ErrDaemonConflict, `${c.slug || wi} is ${c.state}: only a paused session claim resumes`);
+      }
+      const verified = await this.#o.hub.sessionVerify(wi, c.session_id);
+      if (!verified.matches) await this.#dropEnded(c);
+      if (verified.status !== wistatus.StatusRunning) {
+        try {
+          await this.#o.hub.patchWorkItem(wi, { clean_pause: false });
+          await this.#o.hub.sessionAttach(wi, { work_item_id: wi, session_id: c.session_id, machine_id: this.#o.machineID() });
+        } catch (err) {
+          if (refused(err)) await this.#endedElsewhere(c, err);
+          throw err;
+        }
       }
       c.state = ClaimHeld;
       await this.#save();

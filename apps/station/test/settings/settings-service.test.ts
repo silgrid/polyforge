@@ -204,14 +204,14 @@ test('finds the host default chain, lane steps and workflow agents that name eac
   await writeFile(join(station.root, 'custom-workflows/mine/AGENT.md'), '---\nmodels: [pi:fixture/calm]\n---\n');
   assert.deepEqual(await service.modelReferences('fixture', ['calm']), new Map([
     ['calm', [
-      { kind: 'workflow', label: 'Workflow develop · 启动智能体' },
+      { kind: 'workflow', label: '项目 docs · Workflow develop · 启动智能体' },
       { kind: 'workflow', label: 'Workflow mine · 启动智能体' },
     ]]]));
   assert.deepEqual(trace().splice(0), ['|GET /status']);
   assert.deepEqual(await service.modelReferences('fixture', ['swift', 'swift:high', 'other']), new Map([
     ['swift', [
       { kind: 'chain', label: '主机默认回退链' },
-      { kind: 'workflow', label: 'Workflow develop · 步骤 build' },
+      { kind: 'workflow', label: '项目 docs · Workflow develop · 步骤 build' },
     ]], ['swift:high', []], ['other', []]]));
   assert.deepEqual(trace(), ['|GET /status']);
   assert.deepEqual(await service.modelReferences('gateway-fixture', ['swift']), new Map([['swift', []]]));
@@ -222,6 +222,64 @@ test('finds the host default chain, lane steps and workflow agents that name eac
   assert.deepEqual(await service.modelReferences('fixture', ['other']), new Map([['other', []]]));
   const unconfigured = createSettingsService({ pf: offlinePf(), cwd, state: cwd, selectPi: () => undefined });
   assert.equal(await unconfigured.modelReferences('fixture', ['swift']), undefined);
+});
+
+test('scans all registered workspaces including disabled ones and outside any workspace, disambiguating same-named projects by hub', async context => {
+  const { cwd, station, configDir } = await setup(context);
+  const wsA = join(cwd, 'wsA');
+  const wsB = join(cwd, 'wsB');
+  const wsC = join(cwd, 'wsC');
+  const outside = join(cwd, 'outside');
+  await Promise.all([wsA, wsB, wsC, outside].map(dir => mkdir(dir, { recursive: true })));
+  const configPath = join(configDir, 'config.toml');
+  const writeConfig = (wsBDisabled: boolean) => writeFile(configPath, `[host]
+[hub.default]
+server = "https://hub.example.test"
+api_key = "fixture-key"
+[hub.second]
+server = "https://hub-2.example.test"
+api_key = "fixture-key-2"
+[workspace."${wsA}"]
+name = "wsA"
+[workspace."${wsA}".project.alpha]
+hub = "default"
+[workspace."${wsA}".project.shared]
+hub = "default"
+[workspace."${wsB}"]
+name = "wsB"
+${wsBDisabled ? 'disabled = true\n' : ''}[workspace."${wsB}".project.beta]
+hub = "default"
+[workspace."${wsC}"]
+name = "wsC"
+[workspace."${wsC}".project.shared]
+hub = "second"
+`);
+  await writeConfig(false);
+  writeProjectSettings(configPath, 'default', 'beta', {
+    workflows: { develop: { step: { build: { models: ['pi:fixture/other-ws'] } } } },
+  });
+  writeProjectSettings(configPath, 'default', 'shared', {
+    workflows: { develop: { agent: { models: ['pi:fixture/dup'] } } },
+  });
+  writeProjectSettings(configPath, 'second', 'shared', {
+    workflows: { develop: { step: { build: { models: ['pi:fixture/dup'] } } } },
+  });
+  const inWsA = createSettingsService({ pf: station.pf, cwd: wsA, state: cwd, selectPi: () => undefined });
+  assert.deepEqual(await inWsA.modelReferences('fixture', ['other-ws']), new Map([
+    ['other-ws', [{ kind: 'workflow', label: '项目 beta · Workflow develop · 步骤 build' }]],
+  ]));
+  await writeConfig(true);
+  assert.deepEqual(await inWsA.modelReferences('fixture', ['other-ws']), new Map([
+    ['other-ws', [{ kind: 'workflow', label: '项目 beta · Workflow develop · 步骤 build' }]],
+  ]));
+  const outsideService = createSettingsService({ pf: station.pf, cwd: outside, state: cwd, selectPi: () => undefined });
+  assert.deepEqual(await outsideService.modelReferences('fixture', ['other-ws', 'dup']), new Map([
+    ['other-ws', [{ kind: 'workflow', label: '项目 beta · Workflow develop · 步骤 build' }]],
+    ['dup', [
+      { kind: 'workflow', label: '项目 default/shared · Workflow develop · 启动智能体' },
+      { kind: 'workflow', label: '项目 second/shared · Workflow develop · 步骤 build' },
+    ]],
+  ]));
 });
 
 test('refuses a host timeout that keeps the same duration with its own message', async context => {

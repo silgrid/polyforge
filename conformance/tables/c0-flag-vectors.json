@@ -3442,7 +3442,9 @@
       "err": null,
       "help": false,
       "output": "",
-      "rest": [],
+      "rest": [
+        "-x"
+      ],
       "values": {
         "after": "0",
         "attr": "",
@@ -3457,11 +3459,9 @@
         "on": "true",
         "quoted": "a \"b\"\tc",
         "s": "",
-        "x": "true"
+        "x": "false"
       },
-      "visited": [
-        "x"
-      ]
+      "visited": []
     },
     {
       "set": "pf verb",
@@ -3548,7 +3548,8 @@
       "help": false,
       "output": "",
       "rest": [
-        "a"
+        "a",
+        "-x"
       ],
       "values": {
         "after": "0",
@@ -3564,11 +3565,9 @@
         "on": "true",
         "quoted": "a \"b\"\tc",
         "s": "",
-        "x": "true"
+        "x": "false"
       },
-      "visited": [
-        "x"
-      ]
+      "visited": []
     },
     {
       "set": "pf verb",
@@ -3584,6 +3583,7 @@
       "output": "",
       "rest": [
         "a",
+        "-x",
         "b"
       ],
       "values": {
@@ -3600,11 +3600,9 @@
         "on": "true",
         "quoted": "a \"b\"\tc",
         "s": "",
-        "x": "true"
+        "x": "false"
       },
-      "visited": [
-        "x"
-      ]
+      "visited": []
     },
     {
       "set": "pf verb",
@@ -3929,7 +3927,9 @@
       "err": null,
       "help": false,
       "output": "",
-      "rest": [],
+      "rest": [
+        "--json"
+      ],
       "values": {
         "after": "0",
         "attr": "",
@@ -3937,7 +3937,7 @@
         "data-dir": "/var/lib/polyforge/aihub",
         "every": "60",
         "goal": "",
-        "json": "true",
+        "json": "false",
         "label": "",
         "limit": "50",
         "n": "0",
@@ -3946,9 +3946,7 @@
         "s": "",
         "x": "false"
       },
-      "visited": [
-        "json"
-      ]
+      "visited": []
     },
     {
       "set": "pf verb",
