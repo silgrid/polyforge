@@ -27,6 +27,7 @@ import {
   ShareScopeTabs,
   toast,
   useAction,
+  useClosed,
   useConfirmAction,
   useInstalledFold,
   useShareTab,
@@ -268,9 +269,11 @@ function useAutomationSelection(options: {
 }) {
   const { automations, loaded, shares, wide, asked, onAsked, reload, onResetView } = options;
   const { state: pageState, store: pageStore } = usePageState();
+  const closed = useClosed();
   const [installedFolded, setInstalledFolded] = useInstalledFold('automationsInstalledFolded');
   const [selected, setSelected] = useState<string>();
   const [askedId, setAskedId] = useState<string>();
+  const [askedSeq, setAskedSeq] = useState(0);
   const [pendingList, setPendingList] = useState(false);
   const [query, setQuery] = useState('');
 
@@ -281,6 +284,7 @@ function useAutomationSelection(options: {
     if (asked.id !== undefined) {
       setPendingList(false);
       setAskedId(asked.id);
+      setAskedSeq(asked.seq);
       setSelected(asked.id);
     } else if (asked.list) {
       setAskedId(undefined);
@@ -301,19 +305,24 @@ function useAutomationSelection(options: {
       if (firstUnseen) setSelected(firstUnseen.id);
     }
     setPendingList(false);
-  }, [pendingList, loaded, wide, groups.allInstalled, groups.custom, seenFailed, setInstalledFolded]);
+  }, [pendingList, loaded, wide, groups.allInstalled, groups.custom, seenFailed]);
 
   const askedTarget = askedId ? automations.find(row => row.id === askedId) : undefined;
   const missingAsked = loaded && askedId && !askedTarget ? askedId : undefined;
   useEffect(() => {
-    if (askedTarget?.origin) setInstalledFolded(false);
-  }, [askedTarget?.id, Boolean(askedTarget?.origin)]);
+    if (askedSeq > 0 && askedTarget?.origin) setInstalledFolded(false);
+  }, [askedSeq, askedTarget?.id, Boolean(askedTarget?.origin)]);
 
   const markSeenFailure = useCallback((id: string, seenAt: number) => {
-    const current = pageStore.snapshot().automationFailedSeen;
-    const rows = automationStore.snapshot().reply?.automations ?? [];
-    pageStore.update({ automationFailedSeen: nextSeenFailed(current, rows, id, seenAt) });
-  }, [pageStore]);
+    const existing = pageStore.snapshot().automationFailedSeen?.[id];
+    if (existing !== undefined && existing >= seenAt) return;
+    void pageStore.reload().then(() => {
+      if (closed.current) return;
+      const current = pageStore.snapshot().automationFailedSeen;
+      const rows = automationStore.snapshot().reply?.automations ?? [];
+      pageStore.update({ automationFailedSeen: nextSeenFailed(current, rows, id, seenAt) });
+    });
+  }, [pageStore, closed]);
 
   const selectRow = (id: string) => {
     setPendingList(false);

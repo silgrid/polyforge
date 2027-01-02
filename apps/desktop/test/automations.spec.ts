@@ -1155,9 +1155,162 @@ test('marks a repeated failure seen only after the open detail actually displays
   await expect(autoButton.locator('.shell-rail-dot')).toBeVisible();
 
   releaseDetail!();
+  const runsCard = detail(page).getByRole('region', { name: '运行记录', exact: true });
+  await expect(runsCard.locator('summary').first()).toContainText('退出码 2');
   await expect(autoButton).toHaveAccessibleName('自动化');
   await expect(autoButton.locator('.shell-rail-dot')).toHaveCount(0);
   await expect.poll(async () => (await readClientState(page)).automationFailedSeen).toEqual({ 'repeat-fail': secondAt });
+});
+
+test('merges seen failures across two open windows without disconnecting', async ({ page, context }) => {
+  const installedOk = sampleRow('win-inst-ok', '安装正常任务', {
+    origin: {
+      hub: 'team',
+      user: 'usr_chen',
+      by: '陈嘉',
+      item: 'win-inst-ok',
+      version: '2026-12-30',
+      hash: 'sha-wok-1',
+      at: '2026-12-30 09:00',
+    },
+  });
+  const failA = sampleRow('win-fail-a', '双窗失败甲');
+  const failB = sampleRow('win-fail-b', '双窗失败乙');
+  await openAutomations(page, { automations: { rows: [installedOk, failA, failB] } });
+  await waitAutomationStream(page);
+  await expect(detail(page).getByRole('heading', { level: 1, name: '安装正常任务' })).toBeVisible();
+
+  const second = await context.newPage();
+  try {
+    await second.goto('/');
+    await expect(rail(second).getByRole('button', { name: '自动化', exact: true })).toBeVisible();
+    await rail(second).getByRole('button', { name: /^自动化/ }).click();
+    await expect(detail(second).getByRole('heading', { level: 1, name: '安装正常任务' })).toBeVisible();
+
+    const tA = Date.now();
+    const tB = tA + 20;
+    expect((await page.request.post('/__fixture/automation-run', {
+      data: { id: 'win-fail-a', runId: 'run-wa-1', create: true, status: 'failed', startedAt: tA },
+    })).ok()).toBe(true);
+    expect((await page.request.post('/__fixture/automation-run', {
+      data: { id: 'win-fail-b', runId: 'run-wb-1', create: true, status: 'failed', startedAt: tB },
+    })).ok()).toBe(true);
+
+    await expect(rail(page).getByRole('button', { name: '自动化，2 个失败', exact: true })).toBeVisible();
+    await expect(rail(second).getByRole('button', { name: '自动化，2 个失败', exact: true })).toBeVisible();
+
+    await itemRow(page, '双窗失败甲').click();
+    await expect(detail(page).getByRole('heading', { level: 1, name: '双窗失败甲' })).toBeVisible();
+    await expect.poll(async () => (await readClientState(page)).automationFailedSeen).toEqual({ 'win-fail-a': tA });
+
+    await itemRow(second, '双窗失败乙').click();
+    await expect(detail(second).getByRole('heading', { level: 1, name: '双窗失败乙' })).toBeVisible();
+    await expect(rail(second).getByRole('button', { name: '自动化', exact: true })).toBeVisible();
+    await expect(rail(second).locator('.shell-rail-dot')).toHaveCount(0);
+    await expect.poll(async () => (await readClientState(page)).automationFailedSeen).toEqual({
+      'win-fail-a': tA,
+      'win-fail-b': tB,
+    });
+  } finally {
+    await second.close();
+  }
+});
+
+test('unfolds installed group again on a second direct jump and when the target loads later', async ({ page }) => {
+  const firstAt = Date.now() - 30_000;
+  const reopenNotice: SystemNotice = {
+    id: 'automation-failed:reopen-inst:1735689600000',
+    at: ago(0.2),
+    read: false,
+    title: '自动化「二次直达任务」运行失败',
+    reason: '自动化任务「二次直达任务」连续失败 3 次',
+    place: { automation: 'reopen-inst' },
+  };
+  const installed = sampleRow('reopen-inst', '二次直达任务', {
+    origin: {
+      hub: 'team',
+      user: 'usr_zhou',
+      by: '周遥',
+      item: 'reopen-inst',
+      version: '2026-12-30',
+      hash: 'sha-reopen-1',
+      at: '2026-12-30 10:00',
+    },
+  }, [{ id: 'run-re-1', startedAt: firstAt, endedAt: firstAt + 500, durationMs: 500, status: 'failed', reason: '退出码 1' }]);
+
+  await routeNotices(page, [reopenNotice]);
+  expect((await page.request.post('/__fixture/reset', {
+    data: {
+      automations: { rows: [installed] },
+      clientState: { automationsInstalledFolded: true },
+    },
+  })).ok()).toBe(true);
+  await signIn(page);
+  await waitAutomationStream(page);
+
+  const autoButton = rail(page).getByRole('button', { name: /^自动化/ });
+  await expect(autoButton).toHaveAccessibleName('自动化，1 个失败');
+  await autoButton.click();
+  const foldButton = group(page, '已安装').locator('.library-fold');
+  await expect(detail(page).getByRole('heading', { level: 1, name: '二次直达任务' })).toBeVisible();
+  await expect(foldButton).toHaveAttribute('aria-expanded', 'true');
+
+  await foldButton.click();
+  await expect(foldButton).toHaveAttribute('aria-expanded', 'false');
+
+  await bell(page).click();
+  await noticeRow(page, '自动化「二次直达任务」运行失败').click();
+  await expect(foldButton).toHaveAttribute('aria-expanded', 'true');
+
+  const lateNotice: SystemNotice = {
+    id: 'automation-failed:late-inst:1735689600000',
+    at: ago(0.1),
+    read: false,
+    title: '自动化「延迟加载任务」运行失败',
+    reason: '自动化任务「延迟加载任务」连续失败 3 次',
+    place: { automation: 'late-inst' },
+  };
+  const lateInstalled = sampleRow('late-inst', '延迟加载任务', {
+    origin: {
+      hub: 'team',
+      user: 'usr_zhou',
+      by: '周遥',
+      item: 'late-inst',
+      version: '2026-12-30',
+      hash: 'sha-late-1',
+      at: '2026-12-30 10:00',
+    },
+  });
+  await routeNotices(page, [lateNotice]);
+  expect((await page.request.post('/__fixture/reset', {
+    data: {
+      automations: { rows: [lateInstalled] },
+      clientState: { automationsInstalledFolded: true },
+    },
+  })).ok()).toBe(true);
+
+  let holdList = true;
+  let releaseList: (() => void) | undefined;
+  await page.route('**/api/automations', async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    if (holdList) {
+      return route.fulfill({ json: { automations: [], drafts: [] } });
+    }
+    if (!releaseList) {
+      await new Promise<void>(resolve => { releaseList = resolve; });
+    }
+    return route.fallback();
+  });
+
+  await signIn(page);
+  holdList = false;
+  await bell(page).click();
+  await noticeRow(page, '自动化「延迟加载任务」运行失败').click();
+  await expect(main(page)).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => Boolean(releaseList)).toBe(true);
+  releaseList!();
+  await expect(detail(page).getByRole('heading', { level: 1, name: '延迟加载任务' })).toBeVisible();
+  await expect(group(page, '已安装').locator('.library-fold')).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('clears search, puts failed items first in each group, and lands on the first unseen failure without jumping on wide screens', async ({ page }) => {
@@ -1252,6 +1405,7 @@ test('syncs seen failures from another client on reconnect while keeping unsaved
 });
 
 test('shows running count across rail states, clears on disable, ignores trials and disabled failures, and does not poll while idle', async ({ page }) => {
+  await page.clock.install();
   const runningRow = sampleRow('live-runner', '持续运行任务', {
     schedule: { kind: 'continuous' },
     enabled: true,
@@ -1297,7 +1451,10 @@ test('shows running count across rail states, clears on disable, ignores trials 
   page.on('request', request => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/automations') idleReads += 1;
   });
-  await page.waitForTimeout(1_200);
+  for (let step = 0; step < 6; step += 1) {
+    await page.clock.runFor(5_000);
+    expect((await page.request.post('/__fixture/heartbeat')).ok()).toBe(true);
+  }
   expect(idleReads).toBe(0);
 
   expect((await page.request.post('/api/automations', { data: { action: 'trial', id: 'trial-fail-auto' } })).ok()).toBe(true);

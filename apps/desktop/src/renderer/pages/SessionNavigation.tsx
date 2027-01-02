@@ -148,6 +148,18 @@ function AbilityLinks({ state }: { state: ReturnType<typeof useDesktop> }) {
   </>;
 }
 
+function AbilitiesSection({ state, open, pages }: {
+  state: ReturnType<typeof useDesktop>; open: boolean; pages: ReactNode;
+}) {
+  const badge = !open && <AutomationBadge badge={automationRailBadge(state.automations.status)} />;
+  return <section className="shell-fold-section shell-polyforge-card" aria-label="能力">
+    {!state.phone && <div className="shell-projects-heading"><button type="button" className="shell-button shell-section-toggle"
+      aria-expanded={open} onClick={() => state.clientStore.update({ abilitiesFolded: open })}>
+      <Icon name={open ? 'chevron' : 'arrow'} /><span>能力</span>{badge}</button></div>}
+    {(state.phone || open) && <div className="shell-rail-links">{pages}</div>}
+  </section>;
+}
+
 export function SessionNavigation({ state, hostUpdate, updateMark }: {
   state: ReturnType<typeof useDesktop>; hostUpdate?: ReactNode; updateMark?: string;
 }) {
@@ -337,13 +349,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: {
         {topLinks.map(link => <PageLink key={link.name} icon={link.icon} label={link.label}
           name={link.name !== link.label ? link.name : undefined} current={link.current} onOpen={link.onOpen} />)}
       </div>
-      <section className="shell-fold-section shell-polyforge-card" aria-label="能力">
-        {!phone && <div className="shell-projects-heading"><button type="button" className="shell-button shell-section-toggle"
-          aria-expanded={abilitiesOpen} onClick={() => clientStore.update({ abilitiesFolded: abilitiesOpen })}>
-          <Icon name={abilitiesOpen ? 'chevron' : 'arrow'} /><span>能力</span>
-          {!abilitiesOpen && <AutomationBadge badge={automationRailBadge(state.automations.status)} />}</button></div>}
-        {(phone || abilitiesOpen) && <div className="shell-rail-links">{abilityPages}</div>}
-      </section>
+      <AbilitiesSection state={state} open={abilitiesOpen} pages={abilityPages} />
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
           onClick={() => setWorkspacesExpanded(!workspacesExpanded)}><Icon name={workspacesOpen ? 'chevron' : 'arrow'} /><span>工作空间</span></button>
