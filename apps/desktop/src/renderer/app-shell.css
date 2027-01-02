@@ -346,11 +346,18 @@
 .shell-polyforge-card { flex: none; margin-bottom: 6px; padding-bottom: 6px; border-bottom: var(--hair) solid var(--line); }
 .shell-polyforge-card .shell-rail-links { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
 .shell-polyforge-card .shell-rail-links .shell-button { padding-inline-start: 15px; }
-.app-shell[data-phone] :is(.shell-rail-top-links, .shell-polyforge-card) { margin-bottom: 0; padding-block: 2px; }
-.shell-card-title { padding: 4px 6px 0; }
-.app-shell[data-phone] .shell-rail-links { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
-.app-shell[data-phone] .shell-polyforge-card .shell-rail-links { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.app-shell[data-phone] .shell-rail-links .shell-button { flex-direction: column; justify-content: center; gap: 2px; min-height: 44px; padding: 4px 0; line-height: 1.2; white-space: nowrap; }
+.app-shell[data-phone] :is(.shell-rail-top-links, .shell-polyforge-card) { margin-bottom: 0; padding-block: 0; }
+.app-shell[data-phone] .shell-rail-links { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
+.app-shell[data-phone] .shell-rail .shell-rail-links .shell-button {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 3px;
+  min-height: 36px;
+  padding: 4px 2px;
+  font-size: min(calc(12px * var(--pf-ui-scale, 1)), 13.5px);
+  line-height: 1.2;
+  white-space: nowrap;
+}
 :is(.shell-workspace, .shell-directory-section .shell-directory, .shell-deleted-section .shell-directory) > .shell-directory-head > .shell-directory-toggle {
   padding-inline-start: 15px; }
 .shell-workspace > .shell-directory-rows { margin-inline-start: 17px; }
@@ -591,6 +598,8 @@
   .shell-rail .shell-button { min-height: 36px; }
   .shell-rail .shell-icon-button { width: 44px; }
   .shell-rail :is(.shell-projects-heading, .shell-general-group > .shell-directory-head) > .shell-button { min-height: 32px; }
+  .app-shell[data-phone] .shell-rail .shell-agents-group > .shell-directory-head > .shell-directory-toggle { min-height: 32px; }
+  .app-shell[data-phone] .shell-pins-line { margin-block: 2px; }
   :is(.shell-rail, .pf-settings, .run-conv-tools) :is(.shell-group-popover, .agent-menu) .shell-button { min-height: 44px; }
   .shell-rail :is(.shell-session-row, .shell-workspace .shell-directory-toggle) { padding-block: 2px; }
   .shell-rail .shell-session-item { --row-pad-y: 2px; }
@@ -651,6 +660,7 @@
 
 @media (max-width: 700px) and (pointer: coarse) {
   .rail-agent-row { min-height: 36px; padding-block: 2px; }
+  .app-shell[data-phone] .shell-rail .rail-agent-row { min-height: 28px; padding-block: 2px; }
   .rail-agent-sheet .shell-session-row { padding: 6px 8px; }
   .rail-agent-sheet .shell-group-popover .shell-button { min-height: 44px; }
   .rail-agent-more { min-height: var(--phone-button, 36px); padding-inline: 10px; }
