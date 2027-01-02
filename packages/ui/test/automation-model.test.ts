@@ -25,7 +25,7 @@ import {
   nextSeenFailed,
   orderAutomationsFailedFirst,
   unseenFailedAutomations,
-} from '../src/automation/status.ts';
+} from '../src/automation/status/index.ts';
 import { budgetText } from '../src/kit/format.ts';
 
 function loadTsx<T>(relPath: string): T {

@@ -45,8 +45,8 @@ import {
 import type { AutomationSaved } from './AutomationEditor.tsx';
 import type { ActiveListenerInfo } from './AutomationEvents.tsx';
 import { automationTags, filterAutomations, scheduleDetailText, scheduleSummary } from './model.ts';
-import { nextSeenFailed, orderAutomationsFailedFirst, unseenFailedAutomations } from './status.ts';
-import type { AutomationAsk } from './status.ts';
+import { nextSeenFailed, orderAutomationsFailedFirst, unseenFailedAutomations } from './status/index.ts';
+import type { AutomationAsk } from './status/index.ts';
 import { automationStore } from './store.ts';
 import './automations-page.css';
 
