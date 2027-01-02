@@ -7,11 +7,32 @@ import {
   type LanePipeline,
   type LaneStep,
 } from '@polyforge/contract';
+import {
+  estimateTextWidth,
+  makeLabelBox,
+  placeBackLabel,
+  placeForwardLabel,
+  rectsOverlap,
+  segmentIntersectsRect,
+  type DagDirection,
+  type DagLabel,
+  type DagNodeSize,
+  type DagPoint,
+  type DagRect,
+  type LabelAvoidance,
+  type Segment,
+} from './dag-geometry.ts';
 
-export type DagDirection = 'LR' | 'TB';
-export type DagPoint = { x: number; y: number };
-export type DagRect = { x: number; y: number; width: number; height: number };
-export type DagNodeSize = { width: number; height: number };
+export {
+  estimateTextWidth,
+  rectsOverlap,
+  segmentIntersectsRect,
+  type DagDirection,
+  type DagLabel,
+  type DagNodeSize,
+  type DagPoint,
+  type DagRect,
+};
 
 export type DagNode = DagRect & {
   id: string;
@@ -29,14 +50,6 @@ export type DagGroup = DagRect & {
   steps: string[];
   progress: string;
   concurrent: string[];
-};
-
-export type DagLabel = {
-  text: string;
-  x: number;
-  y: number;
-  box: DagRect;
-  anchor: 'middle' | 'start' | 'end';
 };
 
 export type DagForwardEdge = {
@@ -76,92 +89,12 @@ export type DagLayoutInput = {
   ranksep?: number;
 };
 
-type Segment = { a: DagPoint; b: DagPoint };
-
-export function rectsOverlap(a: DagRect, b: DagRect, margin = 0): boolean {
-  return a.x - margin < b.x + b.width
-    && a.x + a.width + margin > b.x
-    && a.y - margin < b.y + b.height
-    && a.y + a.height + margin > b.y;
-}
-
-export function segmentIntersectsRect(a: DagPoint, b: DagPoint, rect: DagRect, margin = 0): boolean {
-  const minX = rect.x - margin;
-  const maxX = rect.x + rect.width + margin;
-  const minY = rect.y - margin;
-  const maxY = rect.y + rect.height + margin;
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  let t0 = 0;
-  let t1 = 1;
-  const checks: [number, number][] = [
-    [-dx, a.x - minX],
-    [dx, maxX - a.x],
-    [-dy, a.y - minY],
-    [dy, maxY - a.y],
-  ];
-  for (const [p, q] of checks) {
-    if (p === 0) {
-      if (q < 0) return false;
-      continue;
-    }
-    const r = q / p;
-    if (p < 0) {
-      if (r > t1) return false;
-      if (r > t0) t0 = r;
-    } else {
-      if (r < t0) return false;
-      if (r < t1) t1 = r;
-    }
-  }
-  return t0 <= t1;
-}
-
-export function estimateTextWidth(text: string, fontSize = 11): number {
-  let width = 0;
-  for (const ch of text) {
-    width += ch.charCodeAt(0) > 255 ? fontSize * 1.15 : fontSize * 0.68;
-  }
-  return Math.ceil(width + 10);
-}
-
 function defaultNodeSize(step: LaneStep): DagNodeSize {
   const titleW = estimateTextWidth(step.id || '未命名', 13) + 18;
   return { width: Math.max(116, Math.min(220, titleW)), height: 54 };
 }
 
-function makeLabelBox(text: string, cx: number, cy: number): DagLabel {
-  const width = estimateTextWidth(text, 11);
-  const height = 18;
-  return {
-    text,
-    x: cx,
-    y: cy,
-    anchor: 'middle',
-    box: { x: cx - width / 2, y: cy - height / 2, width, height },
-  };
-}
-
-function isClear(
-  box: DagRect,
-  obstacles: readonly DagRect[],
-  segments: readonly Segment[],
-  placed: readonly DagRect[],
-  margin: number,
-): boolean {
-  for (const obs of obstacles) {
-    if (rectsOverlap(box, obs, margin)) return false;
-  }
-  for (const other of placed) {
-    if (rectsOverlap(box, other, margin)) return false;
-  }
-  for (const seg of segments) {
-    if (segmentIntersectsRect(seg.a, seg.b, box, margin)) return false;
-  }
-  return true;
-}
-
-function collectSegments(edges: readonly DagForwardEdge[], backs: readonly DagBackTrunk[]): Segment[] {
+function collectSegments(edges: readonly DagForwardEdge[], backs: readonly Omit<DagBackTrunk, 'label'>[]): Segment[] {
   const segments: Segment[] = [];
   for (const edge of edges) {
     for (let i = 0; i < edge.points.length - 1; i++) {
@@ -179,79 +112,6 @@ function collectSegments(edges: readonly DagForwardEdge[], backs: readonly DagBa
     }
   }
   return segments;
-}
-
-function placeForwardLabel(
-  text: string,
-  points: readonly DagPoint[],
-  obstacles: readonly DagRect[],
-  segments: readonly Segment[],
-  placed: readonly DagRect[],
-): DagLabel {
-  const boxW = estimateTextWidth(text, 11);
-  const boxH = 18;
-  const spans: { a: DagPoint; b: DagPoint; len: number }[] = [];
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i]!;
-    const b = points[i + 1]!;
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (len > 1) spans.push({ a, b, len });
-  }
-  spans.sort((x, y) => y.len - x.len);
-  const fractions = [0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85];
-  const extras = [6, 12, 20, 30, 44, 62, 84];
-  for (const margin of [4, 2.5]) {
-    for (const extra of extras) {
-      for (const span of spans) {
-        const dx = (span.b.x - span.a.x) / span.len;
-        const dy = (span.b.y - span.a.y) / span.len;
-        const nx = -dy;
-        const ny = dx;
-        const dist = (Math.abs(nx) * boxW + Math.abs(ny) * boxH) / 2 + extra;
-        for (const t of fractions) {
-          const mx = span.a.x + (span.b.x - span.a.x) * t;
-          const my = span.a.y + (span.b.y - span.a.y) * t;
-          for (const sign of [-1, 1]) {
-            const candidate = makeLabelBox(text, mx + nx * dist * sign, my + ny * dist * sign);
-            if (isClear(candidate.box, obstacles, segments, placed, margin)) return candidate;
-          }
-        }
-      }
-    }
-  }
-  const mid = points[Math.floor(points.length / 2)] ?? { x: 0, y: 0 };
-  return makeLabelBox(text, mid.x, mid.y - boxH - 8);
-}
-
-function placeBackLabel(
-  text: string,
-  side: DagBackTrunk['side'],
-  trunkPoints: readonly DagPoint[],
-  obstacles: readonly DagRect[],
-  segments: readonly Segment[],
-  placed: readonly DagRect[],
-): DagLabel {
-  const boxW = estimateTextWidth(text, 11);
-  const boxH = 18;
-  const p1 = trunkPoints[1] ?? trunkPoints[0]!;
-  const p2 = trunkPoints[2] ?? trunkPoints[trunkPoints.length - 1]!;
-  const fractions = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9];
-  const extras = [6, 12, 20, 32, 46, 64];
-  for (const margin of [4, 2.5]) {
-    for (const extra of extras) {
-      for (const t of fractions) {
-        const mx = p1.x + (p2.x - p1.x) * t;
-        const my = p1.y + (p2.y - p1.y) * t;
-        const cx = side === 'left' ? mx - boxW / 2 - extra : side === 'right' ? mx + boxW / 2 + extra : mx;
-        const cy = side === 'top' ? my - boxH / 2 - extra : side === 'bottom' ? my + boxH / 2 + extra : my;
-        const candidate = makeLabelBox(text, cx, cy);
-        if (isClear(candidate.box, obstacles, segments, placed, margin)) return candidate;
-      }
-    }
-  }
-  const mx = (p1.x + p2.x) / 2;
-  const my = (p1.y + p2.y) / 2;
-  return makeLabelBox(text, mx, side === 'top' ? my - boxH - 8 : my + boxH + 8);
 }
 
 function pickSpurCoord(
@@ -361,6 +221,38 @@ function buildBackTrunks(
   return trunks;
 }
 
+function buildGroups(pipeList: readonly LanePipeline[], nodeById: ReadonlyMap<string, DagNode>): DagGroup[] {
+  return pipeList.map((pipeline, index) => {
+    const members = pipeline.steps.map(id => nodeById.get(id)).filter((n): n is DagNode => Boolean(n));
+    const hasStack = members.some(n => n.concurrent);
+    const label = pipeline.label ?? '流水线段：每个单元各走一遍';
+    const labelW = estimateTextWidth(label, 11);
+    const padX = 16;
+    const padTop = 30;
+    const padBottom = hasStack ? 22 : 16;
+    const minX = Math.min(...members.map(n => n.x)) - padX;
+    const maxX = Math.max(...members.map(n => n.x + n.width + (n.concurrent ? 6 : 0))) + padX;
+    const minY = Math.min(...members.map(n => n.y)) - padTop;
+    const maxY = Math.max(...members.map(n => n.y + n.height + (n.concurrent ? 6 : 0))) + padBottom;
+    const width = Math.max(maxX - minX, labelW + 24);
+    const gx = minX - (width - (maxX - minX)) / 2;
+    const labelPos = { x: gx + width / 2, y: minY + 15 };
+    return {
+      index,
+      label,
+      labelPos,
+      labelBox: { x: labelPos.x - labelW / 2, y: labelPos.y - 9, width: labelW, height: 18 },
+      steps: [...pipeline.steps],
+      progress: pipeline.progress,
+      concurrent: [...(pipeline.concurrent ?? [])],
+      x: gx,
+      y: minY,
+      width,
+      height: maxY - minY,
+    };
+  });
+}
+
 function normalizeLayout(layout: DagLayout, pad = 16): DagLayout {
   const xs: number[] = [];
   const ys: number[] = [];
@@ -425,6 +317,36 @@ function normalizeLayout(layout: DagLayout, pad = 16): DagLayout {
   };
 }
 
+function attachLabels(
+  nodes: readonly DagNode[],
+  groups: readonly DagGroup[],
+  rawEdges: readonly DagForwardEdge[],
+  rawBacks: readonly Omit<DagBackTrunk, 'label'>[],
+): { edges: DagForwardEdge[]; backs: DagBackTrunk[] } {
+  const placed: DagRect[] = [];
+  const ctx: LabelAvoidance = {
+    obstacles: [
+      ...nodes.map(n => n.concurrent ? { x: n.x, y: n.y, width: n.width + 6, height: n.height + 6 } : n),
+      ...groups.map(group => group.labelBox),
+    ],
+    segments: collectSegments(rawEdges, rawBacks),
+    placed,
+  };
+  const edges = rawEdges.map(edge => {
+    if (!edge.when) return edge;
+    const label = placeForwardLabel(edge.when, edge.points, ctx);
+    placed.push(label.box);
+    return { ...edge, label };
+  });
+  const backs = rawBacks.map(back => {
+    const text = `${back.froms.join('、')} → ${back.to}`;
+    const label = placeBackLabel(text, back.side, back.trunkPoints, ctx);
+    placed.push(label.box);
+    return { ...back, label };
+  });
+  return { edges, backs };
+}
+
 export function layoutLaneDag({ steps, pipelines, direction, nodeSize, nodesep, ranksep }: DagLayoutInput): DagLayout {
   if (steps.length === 0) {
     return { direction, width: 160, height: 80, nodes: [], groups: [], edges: [], backs: [] };
@@ -446,10 +368,7 @@ export function layoutLaneDag({ steps, pipelines, direction, nodeSize, nodesep, 
     marginy: 16,
   });
   g.setDefaultEdgeLabel(() => ({}));
-
-  pipeList.forEach((_, index) => {
-    g.setNode(`__pipe_${index}`, {});
-  });
+  pipeList.forEach((_, index) => g.setNode(`__pipe_${index}`, {}));
 
   const sizes = new Map<string, DagNodeSize>();
   for (const step of steps) {
@@ -463,20 +382,18 @@ export function layoutLaneDag({ steps, pipelines, direction, nodeSize, nodesep, 
     if (pIdx !== undefined) g.setParent(step.id, `__pipe_${pIdx}`);
   }
 
-  const edgeLabels: (string | undefined)[] = edgesRaw.map(edge => {
+  const edgeLabels = edgesRaw.map(edge => {
     const fromPipe = pipeIndexOf.get(edge.from);
     const toPipe = pipeIndexOf.get(edge.to);
-    if (fromPipe !== undefined && fromPipe !== toPipe) return edge.when ?? '全部单元完成';
-    return edge.when;
+    return fromPipe !== undefined && fromPipe !== toPipe ? (edge.when ?? '全部单元完成') : edge.when;
   });
-
   edgesRaw.forEach((edge, idx) => {
     const labelText = edgeLabels[idx];
-    if (labelText) {
-      g.setEdge(edge.from, edge.to, { width: estimateTextWidth(labelText, 11) + 20, height: 32, labelpos: 'c' });
-    } else {
-      g.setEdge(edge.from, edge.to, {});
-    }
+    g.setEdge(
+      edge.from,
+      edge.to,
+      labelText ? { width: estimateTextWidth(labelText, 11) + 20, height: 32, labelpos: 'c' } : {},
+    );
   });
 
   dagre.layout(g, {});
@@ -498,38 +415,8 @@ export function layoutLaneDag({ steps, pipelines, direction, nodeSize, nodesep, 
       height: size.height,
     };
   });
-
   const nodeById = new Map(nodes.map(node => [node.id, node]));
-  const groups: DagGroup[] = pipeList.map((pipeline, index) => {
-    const members = pipeline.steps.map(id => nodeById.get(id)).filter((n): n is DagNode => Boolean(n));
-    const hasStack = members.some(n => n.concurrent);
-    const label = pipeline.label ?? '流水线段：每个单元各走一遍';
-    const labelW = estimateTextWidth(label, 11);
-    const padX = 16;
-    const padTop = 30;
-    const padBottom = hasStack ? 22 : 16;
-    const minX = Math.min(...members.map(n => n.x)) - padX;
-    const maxX = Math.max(...members.map(n => n.x + n.width + (n.concurrent ? 6 : 0))) + padX;
-    const minY = Math.min(...members.map(n => n.y)) - padTop;
-    const maxY = Math.max(...members.map(n => n.y + n.height + (n.concurrent ? 6 : 0))) + padBottom;
-    const width = Math.max(maxX - minX, labelW + 24);
-    const gx = minX - (width - (maxX - minX)) / 2;
-    const labelPos = { x: gx + width / 2, y: minY + 15 };
-    return {
-      index,
-      label,
-      labelPos,
-      labelBox: { x: labelPos.x - labelW / 2, y: labelPos.y - 9, width: labelW, height: 18 },
-      steps: [...pipeline.steps],
-      progress: pipeline.progress,
-      concurrent: [...(pipeline.concurrent ?? [])],
-      x: gx,
-      y: minY,
-      width,
-      height: maxY - minY,
-    };
-  });
-
+  const groups = buildGroups(pipeList, nodeById);
   const rawEdges: DagForwardEdge[] = edgesRaw.map((edge, idx) => {
     const laid = g.edge(edge.from, edge.to) as { points?: DagPoint[] } | undefined;
     const src = nodeById.get(edge.from)!;
@@ -545,31 +432,9 @@ export function layoutLaneDag({ steps, pipelines, direction, nodeSize, nodesep, 
       conditional: conditionalSet.has(edge.to),
     };
   });
-
   const rawBacks = buildBackTrunks(steps, nodes, groups, direction);
-  const allSegments = collectSegments(
-    rawEdges,
-    rawBacks.map(b => ({ ...b, label: makeLabelBox('', 0, 0) })),
-  );
-  const obstacles: DagRect[] = [
-    ...nodes.map(n => n.concurrent ? { x: n.x, y: n.y, width: n.width + 6, height: n.height + 6 } : n),
-    ...groups.map(group => group.labelBox),
-  ];
-  const placedLabels: DagRect[] = [];
-
-  const edges: DagForwardEdge[] = rawEdges.map(edge => {
-    if (!edge.when) return edge;
-    const label = placeForwardLabel(edge.when, edge.points, obstacles, allSegments, placedLabels);
-    placedLabels.push(label.box);
-    return { ...edge, label };
-  });
-
-  const backs: DagBackTrunk[] = rawBacks.map(back => {
-    const text = `${back.froms.join('、')} → ${back.to}`;
-    const label = placeBackLabel(text, back.side, back.trunkPoints, obstacles, allSegments, placedLabels);
-    placedLabels.push(label.box);
-    return { ...back, label };
-  });
-
+  const { edges, backs } = attachLabels(nodes, groups, rawEdges, rawBacks);
   return normalizeLayout({ direction, width: 0, height: 0, nodes, groups, edges, backs });
 }
+
+export { makeLabelBox };
