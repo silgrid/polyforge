@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { TICKET_LANE_FIELDS, type LanePipeline, type LaneStep } from '@polyforge/contract';
-import { parseHeader } from '@polyforge/workflow/model';
+import { parseHeader } from '../src/workflow/model.ts';
 import {
   layoutLaneDag,
   rectsOverlap,
