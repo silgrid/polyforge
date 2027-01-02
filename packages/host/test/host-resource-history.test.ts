@@ -1,6 +1,7 @@
 // carries: packages/host/src/host-resource-history.ts packages/host/src/host-resources.ts packages/contract/src/resources.ts
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { renameSync, writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -84,42 +85,43 @@ test('the sampler uses whole-machine proc/stat and diskstats, ignoring cgroup in
   let readSectors = 100;
   let writeSectors = 200;
   let cgroupUsage = 0;
-  const atomicWrite = async (target: string, text: string) => {
+  const atomicWrite = (target: string, text: string) => {
     const tmp = `${target}.next`;
-    await writeFile(tmp, text);
-    await rename(tmp, target);
+    writeFileSync(tmp, text);
+    renameSync(tmp, target);
   };
-  const writeSnapshot = async () => {
-    await atomicWrite(join(root, 'proc', 'stat'), `cpu  ${ticks} 0 0 90000 0 0 0 0 0 0\ncpu0 1 0 0 1 0 0 0 0 0 0\n`);
-    await new Promise(resolve => setTimeout(resolve, 40));
-    await atomicWrite(join(root, 'proc', 'diskstats'),
+  const writeSnapshot = () => {
+    atomicWrite(join(root, 'proc', 'stat'), `cpu  ${ticks} 0 0 90000 0 0 0 0 0 0\ncpu0 1 0 0 1 0 0 0 0 0 0\n`);
+    atomicWrite(join(root, 'proc', 'diskstats'),
       ` 259 0 nvme0n1 1 0 ${readSectors} 2 3 0 ${writeSectors} 4 0 5 6\n` +
       ` 259 1 nvme0n1p1 1 0 ${readSectors * 10} 2 3 0 ${writeSectors * 10} 4 0 5 6\n` +
       ` 7 0 loop0 1 0 ${readSectors * 20} 2 3 0 ${writeSectors * 20} 4 0 5 6\n`);
-    await atomicWrite(join(root, 'cgroup', 'cpu.stat'), `usage_usec ${cgroupUsage}\n`);
-    await atomicWrite(join(root, 'cgroup', 'io.stat'), `8:0 rbytes=${cgroupUsage} wbytes=${cgroupUsage}\n`);
+    atomicWrite(join(root, 'cgroup', 'cpu.stat'), `usage_usec ${cgroupUsage}\n`);
+    atomicWrite(join(root, 'cgroup', 'io.stat'), `8:0 rbytes=${cgroupUsage} wbytes=${cgroupUsage}\n`);
   };
-  await writeSnapshot();
+  writeSnapshot();
 
   let clock = start;
+  let calls = 0;
   const sampler = startResourceSampler(
     { cgroup: join(root, 'cgroup'), proc: join(root, 'proc'), sys: join(root, 'sys') },
-    { intervalMs: 25, now: () => (clock += 5_000) },
+    {
+      intervalMs: 25,
+      now: () => {
+        if (++calls === 3) {
+          ticks += 500;
+          readSectors += 100;
+          writeSectors += 250;
+          cgroupUsage += 99_000_000;
+          writeSnapshot();
+        }
+        return (clock += 5_000);
+      },
+    },
   );
-  const waitStep = async (before: number) => {
-    for (let poll = 0; poll < 1000 && sampler.history.size().fine === before; poll++) {
-      await new Promise(resolve => setTimeout(resolve, 1));
-    }
-  };
-  await waitStep(0);
-  const afterFirst = sampler.history.size().fine;
-  ticks += 500;
-  readSectors += 100;
-  writeSectors += 250;
-  cgroupUsage += 99_000_000;
-  await writeSnapshot();
-  await waitStep(afterFirst);
-  await waitStep(sampler.history.size().fine);
+  for (let poll = 0; poll < 1000 && sampler.history.size().fine < 2; poll++) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
   sampler.stop();
 
   const count = sampler.history.size().fine;

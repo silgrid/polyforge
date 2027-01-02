@@ -47,7 +47,7 @@ test('a replan without a reason is refused before the run is looked up', async t
 test('a slow pause stays quiet and a plain stop or a failed pause wakes the butler', async t => {
   const root = mkdtempSync(join(tmpdir(), 'parity-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const h = await open(stage(root));
+  const h = await open(await stage(root));
   try {
     await h.turn('run.opened', () => h.step('build'));
     h.guard.onProgress(async run => {
@@ -71,7 +71,7 @@ test('a slow pause stays quiet and a plain stop or a failed pause wakes the butl
   }
 });
 
-describe('a ticket goes as it did before the engine moved', { concurrency: true, timeout: 180_000 }, () => {
+describe('a ticket goes as it did before the engine moved', { concurrency: 2, timeout: 180_000 }, () => {
   for (const name of names) test(name, async () => {
     const before = JSON.parse(readFileSync(join(dir, `${name}.json`), 'utf8')) as Row[];
     for (const channel of plays[name]!.filled) assert.ok(before.some(([at]) => at === channel), `the sample has no ${channel}`);
