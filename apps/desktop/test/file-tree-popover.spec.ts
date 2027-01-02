@@ -151,6 +151,15 @@ test('a manually collapsed session folder stays collapsed across close and reope
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: '切换会话', exact: true }).click();
+  await page.getByRole('button', { name: '切换会话', exact: true }).click();
+  await anchor(page).click();
+  await expect(popover(page).getByRole('button', { name: 'work', exact: true })).toHaveAttribute('aria-expanded', 'true');
+
+  await popover(page).getByRole('button', { name: 'work', exact: true }).click();
+  await expect(popover(page).getByRole('button', { name: 'work', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: '切换会话', exact: true }).click();
   await anchor(page).click();
   await expect(popover(page).getByRole('button', { name: 'side', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');

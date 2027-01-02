@@ -1,33 +1,29 @@
-// carries: packages/ui/src/files/FileEditor.tsx, packages/ui/src/files/file-edit.ts, packages/ui/src/files/file-edit.css, packages/ui/src/files/file-view.css, packages/ui/src/files/FileView.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/kit/code-highlight.ts
+// carries: packages/ui/src/files/FileEditor.tsx, packages/ui/src/files/file-edit.ts, packages/ui/src/files/file-edit.css, packages/ui/src/files/file-view.css, packages/ui/src/files/FileView.tsx, packages/ui/src/files/FileTreePopover.tsx, apps/desktop/src/renderer/useDesktopFiles.ts, apps/desktop/src/renderer/pages/DesktopFiles.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/kit/code-highlight.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { editableHost, gutterEdges, version } from './file-edit-fixture.ts';
 import type { HostFile } from './file-edit-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
-const explorer = (page: Page) => page.getByRole('complementary', { name: '文件', exact: true });
-const view = (page: Page) => explorer(page).locator('.file-view');
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const fileButton = (page: Page) => rail(page).locator('.shell-projects-heading').getByRole('button', { name: '文件', exact: true });
+const popover = (page: Page) => page.getByRole('dialog', { name: '文件', exact: true });
+const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
+const view = (page: Page) => selected(page).locator('.file-view');
 const editor = (page: Page, name: string) => view(page).getByRole('textbox', { name: `编辑 ${name}`, exact: true });
 const layer = (page: Page) => view(page).locator('.file-editor-layer');
 const unsaved = (page: Page) => view(page).getByRole('img', { name: '未保存' });
 const saveButton = (page: Page) => view(page).getByRole('button', { name: /^(保存|正在保存…)$/ });
 
 const literal = (text: string) => text.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
-const tab = (page: Page, name: string) => explorer(page).getByRole('tab', { name: new RegExp(`^${literal(name)}( 未保存)?$`) });
+const tab = (page: Page, name: string) => selected(page).locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: new RegExp(`^${literal(name)}( 未保存)?$`) });
 
 async function open(page: Page, name: string) {
-  const treeTab = explorer(page).getByRole('tab', { name: '文件', exact: true });
-  if (await treeTab.count()) await treeTab.click();
-  await explorer(page).getByRole('navigation', { name: '项目文件树' }).getByRole('button', { name, exact: true }).click();
+  if (!(await popover(page).isVisible())) await fileButton(page).click();
+  await popover(page).getByRole('navigation', { name: '项目文件树' }).getByRole('button', { name, exact: true }).click();
   await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
-}
-
-async function widestPanel(page: Page) {
-  const box = (await page.getByRole('separator', { name: '调整右栏宽度', exact: true }).boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(0, box.y + box.height / 2, { steps: 4 });
-  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  await expect(popover(page)).toHaveCount(0);
 }
 
 function hostFiles(): Record<string, HostFile> {
@@ -45,21 +41,17 @@ function hostFiles(): Record<string, HostFile> {
   };
 }
 
-for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns' : 'one column'}`, () => {
+test.describe('1280px pane file editor', () => {
   let files: Record<string, HostFile>;
   let saves: Awaited<ReturnType<typeof editableHost>>;
   test.use({ viewport: { width: 1280, height: 900 } });
   test.describe.configure({ timeout: 30_000 });
   test.beforeEach(async ({ page, request }) => {
-    expect((await request.post('/__fixture/reset', { data: split ? {} : { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
+    expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
     files = hostFiles();
     saves = await editableHost(page, files);
     await signIn(page);
-    await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
-    await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).click();
-    if (split) await widestPanel(page);
-    if (split) await expect(explorer(page)).toHaveAttribute('data-layout', 'split');
-    else await expect(explorer(page)).not.toHaveAttribute('data-layout');
+    await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
   });
 
   test('the file view scrolls to keep the caret in sight, down and sideways, never under the line numbers', async ({ page }) => {
@@ -93,8 +85,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await page.keyboard.press('Home');
     await expect.poll(async () => { const { text, gutter } = await gutterEdges(view(page), 201); return text >= gutter; }).toBe(true);
   });
-
-  if (split) return;
 
   test('a code file opens as a highlighted editor; Ctrl+S saves against the version read; reopened it has the new text', async ({ page }, info) => {
     await open(page, 'app.ts');
@@ -131,7 +121,7 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await expect(saveButton(page)).toBeDisabled();
     await expect(input).toBeFocused();
 
-    await explorer(page).getByRole('button', { name: '关闭 app.ts', exact: true }).click();
+    await selected(page).getByRole('button', { name: '关闭 app.ts', exact: true }).click();
     await open(page, 'app.ts');
     await expect(editor(page, 'app.ts')).toHaveValue(after);
     await page.screenshot({ path: info.outputPath('fileedit-1280-saved.png'), animations: 'disabled' });
@@ -187,7 +177,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await page.keyboard.type('x;');
     await expect(input).toHaveValue('export function answer() {\n  return 42;\n  x;\n}\n');
     await page.keyboard.press('Escape');
-    await expect(explorer(page)).toBeVisible();
     await expect(input).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(input).not.toBeFocused();
@@ -220,7 +209,7 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await expect(unsaved(page)).toBeVisible();
     expect(saves.at(-1)?.status).toBe(412);
     expect(files['notes.md'].text).toBe('# 发布清单\n\n- 别处的改动\n');
-    await page.screenshot({ path: info.outputPath(`fileedit-1280-${split ? 'split' : 'single'}-conflict.png`), animations: 'disabled' });
+    await page.screenshot({ path: info.outputPath('fileedit-1280-conflict.png'), animations: 'disabled' });
     await conflict.getByRole('button', { name: '仍然覆盖', exact: true }).click();
     await expect(conflict).toHaveCount(0);
     await expect(unsaved(page)).toHaveCount(0);
@@ -241,6 +230,40 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await expect(editor(page, 'notes.md')).toHaveValue('# 另一个人的版本\n');
     await expect(unsaved(page)).toHaveCount(0);
     expect(files['notes.md'].text).toBe('# 另一个人的版本\n');
+  });
+
+  test('save failure or disconnect keeps the unsaved mark on the tab and blocks save-and-close until a retry succeeds', async ({ page }) => {
+    await open(page, 'a.txt');
+    await editor(page, 'a.txt').focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('changed');
+    await expect(tab(page, 'a.txt').getByRole('img', { name: '未保存' })).toBeVisible();
+
+    let mode: 'fail' | 'abort' | undefined = 'fail';
+    await page.route(/\/api\/sessions\/[^/?]+\/file-text\?/, route => {
+      if (mode === 'abort') return route.abort('failed');
+      if (mode === 'fail') return route.fulfill({ status: 500, json: { error: 'disk error' } });
+      return route.fallback();
+    });
+
+    await saveButton(page).click();
+    await expect(view(page).locator('.file-view-save-failure')).toContainText('HTTP 500');
+    await expect(tab(page, 'a.txt').getByRole('img', { name: '未保存' })).toBeVisible();
+
+    mode = 'abort';
+    await selected(page).getByRole('button', { name: '关闭 a.txt', exact: true }).click();
+    const ask = page.getByRole('dialog', { name: '关闭 a.txt？' });
+    await ask.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(tab(page, 'a.txt')).toBeVisible();
+    await expect(tab(page, 'a.txt').getByRole('img', { name: '未保存' })).toBeVisible();
+    await expect(view(page).locator('.file-view-save-failure')).toContainText('无法连接主机');
+
+    mode = undefined;
+    await saveButton(page).click();
+    await expect(view(page).locator('.file-view-save-failure')).toHaveCount(0);
+    await expect(tab(page, 'a.txt').getByRole('img', { name: '未保存' })).toHaveCount(0);
+    expect(files['a.txt'].text).toBe('alpha\nchanged');
   });
 
   test('a file the editor cannot write whole says why and stays read-only', async ({ page }) => {
@@ -266,11 +289,11 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await page.keyboard.press('Control+End');
     await page.keyboard.type('x');
     await expect(tab(page, 'a.txt').getByRole('img', { name: '未保存' })).toBeVisible();
-    const close = explorer(page).getByRole('button', { name: '关闭 a.txt', exact: true });
+    const close = selected(page).getByRole('button', { name: '关闭 a.txt', exact: true });
     const ask = page.getByRole('dialog', { name: '关闭 a.txt？' });
     await close.click();
     await expect(ask).toContainText('a.txt 有未保存的改动');
-    await page.screenshot({ path: info.outputPath(`fileedit-1280-${split ? 'split' : 'single'}-close-ask.png`), animations: 'disabled' });
+    await page.screenshot({ path: info.outputPath('fileedit-1280-close-ask.png'), animations: 'disabled' });
     await ask.getByRole('button', { name: '取消', exact: true }).click();
     await expect(ask).toHaveCount(0);
     await expect(editor(page, 'a.txt')).toHaveValue('alpha\nx');
@@ -305,10 +328,11 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await editor(page, 'b.txt').focus();
     await page.keyboard.type('2');
     await expect(tab(page, 'b.txt').getByRole('img', { name: '未保存' })).toBeVisible();
-    await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Claude 历史' }).click();
-    await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'seed-claude');
+    await rail(page).getByRole('button', { name: 'Claude 历史' }).click();
+    await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
     await expect(tab(page, 'b.txt').getByRole('img', { name: '未保存' })).toBeVisible();
     await expect(page.locator('.desktop-toast')).toHaveCount(0);
+    await tab(page, 'b.txt').click();
     await expect(editor(page, 'b.txt')).toHaveValue('beta\n12');
     expect(files['b.txt'].text).toBe('beta\n1');
   });

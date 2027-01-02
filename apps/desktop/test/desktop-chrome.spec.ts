@@ -445,7 +445,7 @@ test('in a folded rail, clicking an agent inside 工作空间 flyout opens its s
   await signIn(page);
   await rail(page).getByRole('button', { name: '收起侧栏', exact: true }).click();
   const strip = rail(page).locator('.shell-fold-strip');
-  const expected = ['大盘', '工单入口', '记忆', '能力', '工作空间', '对话'];
+  const expected = ['大盘', '工单入口', '记忆', '能力', '工作空间', '文件', '对话'];
   await expect(strip.getByRole('button')).toHaveCount(expected.length);
   for (const [at, name] of expected.entries()) await expect(strip.getByRole('button').nth(at)).toHaveAccessibleName(name);
 

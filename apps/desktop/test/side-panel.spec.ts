@@ -13,10 +13,10 @@ const panel = (page: Page, name: string) => page.getByRole('complementary', { na
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const height = (page: Page, selector: string) => page.locator(selector).first().evaluate(element => element.getBoundingClientRect().height);
 const headers = {
-  jobs: '.jobs-pane > header', files: '.shell-files-panel header.side-tabs-head', messages: '.team-messages > header',
+  jobs: '.jobs-pane > header', messages: '.team-messages > header',
 } as const;
-const toolLabels = { jobs: '运行中的工作流', files: '文件', messages: '团队消息' } as const;
-const panelLabels = { jobs: '运行中的工作流', files: '文件', messages: '团队消息' } as const;
+const toolLabels = { jobs: '运行中的工作流', messages: '团队消息' } as const;
+const panelLabels = { jobs: '运行中的工作流', messages: '团队消息' } as const;
 
 async function signIn(page: Page) {
   await enter(page);
@@ -30,21 +30,22 @@ test.beforeEach(async ({ page, request }) => {
   await routeFiles(page);
 });
 
-test('the session tab bar and every side panel header share one 32px height', async ({ page }) => {
+test('the session tab bar and every side panel header share one 32px height, and desktop top tools omit 文件', async ({ page, request }) => {
   await signIn(page);
+  await expect(tool(page, '文件')).toHaveCount(0);
   expect(await height(page, '.shell-topbar')).toBe(42);
   expect(await height(page, '.pane-tabbar')).toBe(32);
-  for (const which of ['jobs', 'files', 'messages'] as const) {
+  for (const which of ['jobs', 'messages'] as const) {
     if (await tool(page, toolLabels[which]).getAttribute('aria-expanded') !== 'true') await tool(page, toolLabels[which]).click();
     await expect(panel(page, panelLabels[which])).toBeVisible();
     expect(await height(page, headers[which]), which).toBe(32);
     const [bar, head] = await Promise.all(['.pane-tabbar', headers[which]].map(selector =>
       page.locator(selector).first().evaluate(element => element.getBoundingClientRect().bottom)));
     expect(head, which).toBe(bar);
-    if (which !== 'files') continue;
-    expect(await height(page, '.file-ide-tree-head')).toBe(32);
-    expect(await page.locator('.file-ide-tree-head').evaluate(element => element.getBoundingClientRect().bottom)).toBe(bar);
   }
+  expect((await request.post('/__fixture/reset', { data: { clientState: { conversationPanel: 'files' } } })).ok()).toBe(true);
+  await page.reload();
+  await expect(page.locator('#workstation-panels')).toBeHidden();
 });
 
 test.describe('on a touch screen', () => {
@@ -54,9 +55,8 @@ test.describe('on a touch screen', () => {
     expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
     expect(await height(page, '.pane-tabbar')).toBe(42);
     expect(await height(page, headers.jobs)).toBe(42);
-    await tool(page, '文件').click();
-    expect(await height(page, headers.files)).toBe(42);
-    expect(await height(page, '.file-ide-tree-head')).toBe(42);
+    await tool(page, '团队消息').click();
+    expect(await height(page, headers.messages)).toBe(42);
   });
 });
 
@@ -73,10 +73,9 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
   await expect(jobs.getByRole('heading', { level: 2, name: /^运行中的工作流/ })).toBeVisible();
   await expect(jobs.getByRole('tab')).toHaveCount(0);
 
-  await tool(page, '文件').click();
+  await tool(page, '团队消息').click();
   await expect(jobs).toBeHidden();
-  await expect(panel(page, '文件').getByRole('navigation', { name: '项目文件树' })).toBeVisible();
-  await expect(panel(page, '文件').getByRole('tablist', { name: '文件标签' }).getByRole('tab')).toHaveCount(0);
+  await expect(panel(page, '团队消息')).toBeVisible();
 
   const termButton = rail(page).locator('.shell-rail-footer').getByRole('button', { name: '终端', exact: true });
   await termButton.click();
@@ -94,9 +93,9 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
   await tool(page, '运行中的工作流').click();
   await expect(shell).toBeVisible();
   await expect(jobs).toBeVisible();
-  await tool(page, '文件').click();
+  await tool(page, '团队消息').click();
   await expect(shell).toBeVisible();
-  await expect(panel(page, '文件')).toBeVisible();
+  await expect(panel(page, '团队消息')).toBeVisible();
   await expect(shell.locator('.xterm-rows')).toContainText('echo kept');
   await shell.getByRole('button', { name: '收起终端（进程继续运行）', exact: true }).click();
   await expect(shell).toBeHidden();

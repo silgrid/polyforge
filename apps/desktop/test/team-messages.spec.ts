@@ -312,7 +312,7 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   await page.screenshot({ path: testInfo.outputPath('client-team-messages-1440x980.png') });
 
   await reply(page, '周遥').fill('周遥的草稿');
-  await page.getByRole('button', { name: '文件', exact: true }).click();
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true }).click();
   await expect(panel(page)).toBeHidden();
   await toggle(page).click();
   await expect(reply(page, '周遥')).toHaveValue('周遥的草稿');

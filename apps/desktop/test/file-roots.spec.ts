@@ -1,4 +1,4 @@
-// carries: packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-edit.ts, packages/ui/src/files/file-explorer.css, packages/ui/src/kit/client-state.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx
+// carries: packages/ui/src/files/FileTree.tsx, packages/ui/src/files/FileTreePopover.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-edit.ts, packages/ui/src/files/file-explorer.css, packages/ui/src/kit/client-state.ts, apps/desktop/src/renderer/useDesktopFiles.ts, apps/desktop/src/renderer/pages/DesktopFiles.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { directory, file, listing, preview, routeFiles } from './file-explorer-fixture.ts';
@@ -24,22 +24,34 @@ const directories = (): Record<string, Tree> => ({
 });
 const guide = '# 发布前检查\n\n每次发布前，按顺序过一遍。\n\n- [x] 整套门禁通过\n- [x] 升级说明写好\n- [ ] 手机上看一眼\n\n## 回退\n\n发布失败时，切回上一版：\n\n```sh\npf host rollback\n```\n';
 
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const fileButton = (page: Page) => rail(page).locator('.shell-projects-heading').getByRole('button', { name: '文件', exact: true });
+const popover = (page: Page) => page.getByRole('dialog', { name: '文件', exact: true });
+const popRows = (page: Page) => popover(page).locator('.file-explorer-row');
+const popRow = (page: Page, path: string) => popover(page).locator(`.file-explorer-row[title="${path}"]`);
+const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
+const paneFileTab = (page: Page, name: string) => selected(page).locator('.pane-tab[data-kind="file"]').getByRole('tab', { name, exact: true });
+const paneView = (page: Page) => selected(page).locator('.file-view');
+const paneEditor = (page: Page, name: string) => paneView(page).getByRole('textbox', { name: `编辑 ${name}`, exact: true });
+const paneButton = (page: Page, name: string) => paneView(page).getByRole('button', { name, exact: true });
+const draft = (page: Page) => selected(page).locator('.session-composer textarea');
+
 const explorer = (page: Page) => page.getByRole('complementary', { name: '文件', exact: true });
-const rows = (page: Page) => explorer(page).locator('.file-explorer-row');
 const row = (page: Page, path: string) => explorer(page).locator(`.file-explorer-row[title="${path}"]`);
-const tab = (page: Page, name: string) => explorer(page).getByRole('tab', { name, exact: true });
-const draft = (page: Page) => page.locator('.session-composer textarea');
-const editor = (page: Page, name: string) => explorer(page).getByRole('textbox', { name: `编辑 ${name}`, exact: true });
 const button = (page: Page, name: string) => explorer(page).getByRole('button', { name, exact: true });
 const filesTool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true });
 
+async function openTree(page: Page) {
+  if (!(await popover(page).isVisible())) await fileButton(page).click();
+  await expect(popover(page)).toBeVisible();
+}
+
 async function openSession(page: Page, name: string, group?: string) {
-  const rail = page.getByRole('complementary', { name: '会话导航' });
   const menu = page.getByRole('button', { name: '会话导航', exact: true });
   if (await menu.isVisible()) await menu.click();
-  const workspace = rail.getByRole('button', { name: new RegExp(`^${group} 未配置项目`) });
+  const workspace = rail(page).getByRole('button', { name: new RegExp(`^${group} 未配置项目`) });
   if (group && await workspace.getAttribute('aria-expanded') !== 'true') await workspace.click();
-  await rail.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  await rail(page).getByRole('button', { name: new RegExp(`^${name}`) }).click();
 }
 
 const sessions = [{ id: 'one', name: '写发布说明', cwd: osp }, { id: 'two', name: '改文件浏览器', cwd }, { id: 'talk', name: '随便聊聊', cwd: '/fixture' }];
@@ -83,60 +95,70 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 test('without a session every workspace is listed, and read only once unfolded', async ({ page }) => {
   const { requests } = await start(page);
-  await filesTool(page).click();
-  await expect(rows(page)).toHaveText(['osp-ws', 'gmi-ws', 'polyforge']);
+  await openTree(page);
+  await expect(popRows(page)).toHaveText(['osp-ws', 'gmi-ws', 'polyforge']);
   expect(requests).toEqual([]);
-  await row(page, gmi).click();
-  await row(page, `${gmi}/README.md`).click();
-  await expect(explorer(page).locator('.file-view-path')).toHaveText('gmi-ws/README.md');
-  await expect(explorer(page).locator('.file-view-path')).toHaveAttribute('title', `${gmi}/README.md`);
-  await expect(button(page, '下载')).toBeVisible();
-  await expect(button(page, '插入草稿')).toHaveCount(0);
+  await popRow(page, gmi).click();
+  await popRow(page, `${gmi}/README.md`).click();
+  await page.keyboard.press('Escape');
+  await expect(paneView(page).locator('.file-view-path')).toHaveText('gmi-ws/README.md');
+  await expect(paneView(page).locator('.file-view-path')).toHaveAttribute('title', `${gmi}/README.md`);
+  await expect(paneButton(page, '下载')).toBeVisible();
+  await expect(paneButton(page, '插入草稿')).toHaveCount(0);
   expect([...new Set(requests.map(request => request.id))]).toEqual([placeId(gmi)]);
 });
 
 test('the session\'s workspace comes first, unfolded down to its directory; the open files stay over a switch and twins are told apart', async ({ page }) => {
-  await start(page, { clientState: { rightSidebarWidth: 660, fileTreeWidth: 230 } });
+  await start(page);
   await openSession(page, '写发布说明', 'osp-ws');
-  await filesTool(page).click();
-  await expect(rows(page).first()).toHaveText('osp-ws');
-  await expect(row(page, osp)).toHaveAttribute('aria-expanded', 'true');
-  await expect(row(page, osp)).toHaveAttribute('aria-description', '当前会话的目录');
-  await expect(row(page, gmi)).toHaveAttribute('aria-expanded', 'false');
-  await expect(row(page, pf)).toHaveAttribute('aria-expanded', 'false');
-  await row(page, `${osp}/docs`).click();
-  await row(page, `${osp}/docs/README.md`).click();
-  await button(page, '插入草稿').click();
-  await expect(draft(page)).toHaveValue('@docs/README.md ');
-  await row(page, gmi).click();
-  await row(page, `${gmi}/docs`).click();
-  await row(page, `${gmi}/docs/README.md`).click();
-  await expect(tab(page, 'README.md · osp-ws')).toBeVisible();
-  await expect(tab(page, 'README.md · gmi-ws')).toHaveAttribute('aria-selected', 'true');
-  await button(page, '插入草稿').click();
+  await openTree(page);
+  await expect(popRows(page).first()).toHaveText('osp-ws');
+  await expect(popRow(page, osp)).toHaveAttribute('aria-expanded', 'true');
+  await expect(popRow(page, osp)).toHaveAttribute('aria-description', '当前会话的目录');
+  await expect(popRow(page, gmi)).toHaveAttribute('aria-expanded', 'false');
+  await expect(popRow(page, pf)).toHaveAttribute('aria-expanded', 'false');
+  await popRow(page, `${osp}/docs`).click();
+  await popRow(page, `${osp}/docs/README.md`).click();
+  await page.keyboard.press('Escape');
+  await paneButton(page, '插入草稿').click();
+
+  await openTree(page);
+  await popRow(page, gmi).click();
+  await popRow(page, `${gmi}/docs`).click();
+  await popRow(page, `${gmi}/docs/README.md`).click();
+  await page.keyboard.press('Escape');
+  await expect(paneFileTab(page, 'README.md · osp-ws')).toBeVisible();
+  await expect(paneFileTab(page, 'README.md · gmi-ws')).toHaveAttribute('aria-selected', 'true');
+  await paneButton(page, '插入草稿').click();
+  await selected(page).getByRole('tab', { name: '写发布说明', exact: true }).click();
   await expect(draft(page)).toHaveValue(`@docs/README.md @${gmi}/docs/README.md `);
-  await tab(page, 'README.md · osp-ws').click();
+  await paneFileTab(page, 'README.md · osp-ws').click();
   await shot(page, 'desktop');
 
   await openSession(page, '改文件浏览器', 'polyforge');
-  await expect(rows(page).first()).toHaveText('polyforge');
-  await expect(row(page, cwd)).toHaveAttribute('aria-expanded', 'true');
-  await expect(row(page, cwd)).toHaveAttribute('aria-description', '当前会话的目录');
-  await expect(row(page, osp)).toHaveAttribute('aria-expanded', 'false');
-  await expect(row(page, gmi)).toHaveAttribute('aria-expanded', 'true');
-  await expect(explorer(page).getByRole('tab')).toHaveCount(2);
+  await openTree(page);
+  await expect(popRows(page).first()).toHaveText('polyforge');
+  await expect(popRow(page, cwd)).toHaveAttribute('aria-expanded', 'true');
+  await expect(popRow(page, cwd)).toHaveAttribute('aria-description', '当前会话的目录');
+  await expect(popRow(page, osp)).toHaveAttribute('aria-expanded', 'false');
+  await expect(popRow(page, gmi)).toHaveAttribute('aria-expanded', 'true');
+  await expect(selected(page).locator('.pane-tab[data-kind="file"]')).toHaveCount(2);
   await shot(page, 'desktop-capsule');
-  await row(page, `${pf}/capsules`).click();
-  await expect(row(page, cwd)).toHaveCount(0);
+  await popRow(page, `${pf}/capsules`).click();
+  await expect(popRow(page, cwd)).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   await openSession(page, '随便聊聊');
-  await expect(rows(page).first()).toHaveText('会话目录');
-  await expect(row(page, '/fixture/notes.md')).toBeVisible();
-  await expect(explorer(page).getByRole('tab')).toHaveCount(2);
+  await openTree(page);
+  await expect(popRows(page).first()).toHaveText('会话目录');
+  await expect(popRow(page, '/fixture/notes.md')).toBeVisible();
+  await expect(selected(page).locator('.pane-tab[data-kind="file"]')).toHaveCount(2);
   await shot(page, 'desktop-talk');
+  await page.keyboard.press('Escape');
 
   await openSession(page, '改文件浏览器', 'polyforge');
-  await expect(row(page, cwd)).toHaveAttribute('aria-expanded', 'true');
+  await openTree(page);
+  await expect(popRow(page, cwd)).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('an unsaved edit stays in its tab over a session switch, saves to its own workspace, and outlives the workspace', async ({ page, baseURL }) => {
@@ -144,44 +166,54 @@ test('an unsaved edit stays in its tab over a session switch, saves to its own w
   const saved = await catchSaves(page);
   const shared = `${gmi}/tools/shared.toml`;
   await openSession(page, '写发布说明', 'osp-ws');
-  await filesTool(page).click();
-  await row(page, gmi).click();
-  await row(page, `${gmi}/tools`).click();
-  await row(page, shared).click();
-  await editor(page, 'shared.toml').fill('b\n');
+  await openTree(page);
+  await popRow(page, gmi).click();
+  await popRow(page, `${gmi}/tools`).click();
+  await popRow(page, shared).click();
+  await page.keyboard.press('Escape');
+  await paneEditor(page, 'shared.toml').fill('b\n');
   await openSession(page, '改文件浏览器', 'polyforge');
   await expect(page.locator('.desktop-toast')).toHaveCount(0);
-  await expect(editor(page, 'shared.toml')).toHaveValue('b\n');
-  await button(page, '保存').click();
+  await selected(page).locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: /^shared\.toml/ }).click();
+  await expect(paneEditor(page, 'shared.toml')).toHaveValue('b\n');
+  await paneButton(page, '保存').click();
   await expect.poll(() => saved).toEqual([`${placeId(gmi)} tools/shared.toml b\n`]);
-  await row(page, `${gmi}/README.md`).click();
-  await expect(tab(page, 'README.md')).toHaveAttribute('aria-selected', 'true');
+  await openTree(page);
+  await popRow(page, `${gmi}/README.md`).click();
+  await page.keyboard.press('Escape');
+  await expect(paneFileTab(page, 'README.md')).toHaveAttribute('aria-selected', 'true');
 
   await expect.poll(async () => {
     const { state } = await (await page.request.get('/api/client-state')).json();
-    return [state.fileTrees, state.fileTabs];
-  }).toEqual([[gmi, `${gmi}/tools`], { paths: [shared, `${gmi}/README.md`], active: `${gmi}/README.md` }]);
+    return [state.fileTrees, state.paneLayout?.tree?.tabs?.filter((id: string) => id.startsWith('file:')), state.paneLayout?.tree?.active];
+  }).toEqual([[gmi, `${gmi}/tools`], [`file:${shared}`, `file:${gmi}/README.md`], `file:${gmi}/README.md`]);
   await page.reload();
-  await expect(row(page, `${gmi}/README.md`)).toHaveAttribute('aria-current', 'true');
-  await tab(page, 'shared.toml').click();
-  await expect(row(page, shared)).toHaveAttribute('aria-current', 'true');
+  await expect(paneFileTab(page, 'README.md')).toHaveAttribute('aria-selected', 'true');
+  await openTree(page);
+  await expect(popRow(page, `${gmi}/README.md`)).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('Escape');
+  await paneFileTab(page, 'shared.toml').click();
+  await openTree(page);
+  await expect(popRow(page, shared)).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('Escape');
 
-  await editor(page, 'shared.toml').fill('c\n');
+  await paneEditor(page, 'shared.toml').fill('c\n');
   expect((await page.request.post('/api/workspaces/deregister', { headers: { origin: new URL(baseURL!).origin }, data: { path: gmi } })).ok()).toBe(true);
-  await button(page, '刷新文件').click();
-  await expect(row(page, gmi)).toHaveCount(0);
-  const panel = explorer(page).locator('.file-explorer-panel');
-  await expect(panel.getByRole('alert')).toHaveText(gone);
-  await expect(editor(page, 'shared.toml')).toHaveValue('c\n');
-  await expect(button(page, '下载')).toHaveCount(0);
-  await button(page, '保存').click();
-  await expect(panel.getByRole('alert')).toHaveText([gone, gone]);
-  await expect(editor(page, 'shared.toml')).toHaveValue('c\n');
+  await openTree(page);
+  await popover(page).getByRole('button', { name: '刷新文件', exact: true }).click();
+  await expect(popRow(page, gmi)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(paneView(page).getByRole('alert')).toHaveText(gone);
+  await expect(paneEditor(page, 'shared.toml')).toHaveValue('c\n');
+  await expect(paneButton(page, '下载')).toHaveCount(0);
+  await paneButton(page, '保存').click();
+  await expect(paneView(page).getByRole('alert')).toHaveText([gone, gone]);
+  await expect(paneEditor(page, 'shared.toml')).toHaveValue('c\n');
   expect(saved).toHaveLength(1);
-  await tab(page, 'README.md').click();
-  await expect(panel.getByRole('alert')).toHaveText(gone);
-  await expect(panel.locator('.file-view-body')).toHaveText(gone);
-  await expect(editor(page, 'README.md')).toHaveCount(0);
+  await paneFileTab(page, 'README.md').click();
+  await expect(paneView(page).getByRole('alert')).toHaveText(gone);
+  await expect(paneView(page).locator('.file-view-body')).toHaveText(gone);
+  await expect(paneEditor(page, 'README.md')).toHaveCount(0);
 });
 
 test('a workspace inside another is listed twice, but its files are one, belong to it, and its root cannot be renamed or deleted', async ({ page }) => {
@@ -193,17 +225,17 @@ test('a workspace inside another is listed twice, but its files are one, belong 
     trees[placeId('/w/outer/inner')][''].push(name);
     return route.fulfill({ status: 201, json: { path: name, kind: 'file' } });
   });
-  await filesTool(page).click();
-  await expect(rows(page)).toHaveText(['outer', 'inner']);
-  const [outer, inner] = [0, 1].map(index => explorer(page).locator('.file-explorer-tree > ul > li').nth(index).locator('.file-explorer-row'));
-  await row(page, '/w/outer').click();
+  await openTree(page);
+  await expect(popRows(page)).toHaveText(['outer', 'inner']);
+  const [outer, inner] = [0, 1].map(index => popover(page).locator('.file-explorer-tree > ul > li').nth(index).locator('.file-explorer-row'));
+  await popRow(page, '/w/outer').click();
   await expect(outer).toHaveText(['outer', 'inner', 'top.md']);
   await outer.nth(1).click();
   await expect(outer).toHaveText(['outer', 'inner', 'deep.md', 'top.md']);
   await expect(inner).toHaveText(['inner', 'deep.md']);
   await outer.nth(2).click();
-  await expect(explorer(page).locator('.file-view-path')).toHaveText('inner/deep.md');
-  await expect(explorer(page).getByRole('tab', { name: 'deep.md' })).toHaveCount(1);
+  await expect(paneView(page).locator('.file-view-path')).toHaveText('inner/deep.md');
+  await expect(selected(page).locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: 'deep.md' })).toHaveCount(1);
   for (const root of [inner.first(), outer.nth(1)]) {
     await root.click({ button: 'right' });
     await expect(page.getByRole('menuitem')).toHaveText(['新建文件', '新建文件夹', '复制路径', '在终端打开']);
@@ -211,7 +243,7 @@ test('a workspace inside another is listed twice, but its files are one, belong 
   }
   await outer.nth(1).click({ button: 'right' });
   await page.getByRole('menuitem', { name: '新建文件', exact: true }).click();
-  const name = explorer(page).getByRole('textbox', { name: '新文件的名称' });
+  const name = popover(page).getByRole('textbox', { name: '新文件的名称' });
   await expect(name).toHaveCount(1);
   await name.fill('new.md');
   await name.press('Enter');
@@ -223,16 +255,18 @@ test('an edit in a deleted chat\'s directory saves through another chat in the s
   await start(page, { rows: [sessions[2], { id: 'talk-2', name: '接着聊', cwd: '/fixture' }] });
   const saved = await catchSaves(page);
   await openSession(page, '随便聊聊');
-  await filesTool(page).click();
-  await row(page, '/fixture/notes.md').click();
-  await expect(explorer(page).locator('.file-view-path')).toHaveText('会话目录/notes.md');
-  await button(page, '源码').click();
-  await editor(page, 'notes.md').fill('改过\n');
+  await openTree(page);
+  await popRow(page, '/fixture/notes.md').click();
+  await page.keyboard.press('Escape');
+  await expect(paneView(page).locator('.file-view-path')).toHaveText('会话目录/notes.md');
+  await paneButton(page, '源码').click();
+  await paneEditor(page, 'notes.md').fill('改过\n');
   expect((await page.request.post('/api/sessions/talk/delete', { data: {} })).ok()).toBe(true);
-  await expect(page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^随便聊聊/ })).toHaveCount(0, { timeout: 20_000 });
+  await expect(rail(page).getByRole('button', { name: /^随便聊聊/ })).toHaveCount(0, { timeout: 20_000 });
   await openSession(page, '接着聊');
-  await expect(editor(page, 'notes.md')).toHaveValue('改过\n');
-  await button(page, '保存').click();
+  await selected(page).locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: /^notes\.md/ }).click();
+  await expect(paneEditor(page, 'notes.md')).toHaveValue('改过\n');
+  await paneButton(page, '保存').click();
   await expect.poll(() => saved).toEqual(['talk-2 notes.md 改过\n']);
 });
 
@@ -240,27 +274,29 @@ test('only the current session\'s own directory is called 「会话目录」; an
   const { trees } = await start(page, { rows: [...sessions, { id: 'old', name: '旧的对话', cwd: '/fixture/old' }] });
   trees.talk[''] = [['old'], 'n.txt'];
   trees.old = { '': ['n.txt'] };
-  const shown = explorer(page).locator('.file-view-path');
+  const shown = paneView(page).locator('.file-view-path');
   await openSession(page, '随便聊聊');
-  await filesTool(page).click();
-  await row(page, '/fixture/n.txt').click();
+  await openTree(page);
+  await popRow(page, '/fixture/n.txt').click();
   await expect(shown).toHaveText('会话目录/n.txt');
-  await row(page, '/fixture/old').click();
-  await row(page, '/fixture/old/n.txt').click();
+  await popRow(page, '/fixture/old').click();
+  await popRow(page, '/fixture/old/n.txt').click();
+  await page.keyboard.press('Escape');
   await expect(shown).toHaveText('/fixture/old/n.txt');
-  await tab(page, 'n.txt · fixture').click();
+  await paneFileTab(page, 'n.txt · fixture').click();
   await openSession(page, '写发布说明', 'osp-ws');
+  await paneFileTab(page, 'n.txt · fixture').click();
   await expect(shown).toHaveText('/fixture/n.txt');
 });
 
 test('the place of the tree says why the workspaces cannot be listed, and that there are none', async ({ page }) => {
   await page.route('**/api/workspaces', route => route.fulfill({ status: 503, json: { error: '读不到工作空间的登记。' } }));
   await start(page, { workspaces: [], rows: [] });
-  await filesTool(page).click();
-  const tree = explorer(page).getByRole('navigation', { name: '项目文件树' });
+  await openTree(page);
+  const tree = popover(page).getByRole('navigation', { name: '项目文件树' });
   await expect(tree).toContainText('读不到工作空间的登记。');
   await page.unroute('**/api/workspaces');
-  await button(page, '刷新文件').click();
+  await popover(page).getByRole('button', { name: '刷新文件', exact: true }).click();
   await expect(tree).toHaveText('此主机暂无工作空间。');
 });
 
