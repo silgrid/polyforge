@@ -66,7 +66,7 @@ export type ClientState = ShellPreferences & {
   agentsInstalledFolded?: boolean;
   workflowsInstalledFolded?: boolean;
   automationsInstalledFolded?: boolean;
-  automationFailedSeen?: Readonly<Record<string, string>>;
+  automationFailedSeen?: Readonly<Record<string, number>>;
   fileTrees: readonly string[];
   fileTabs: FileTabs;
 };
@@ -80,14 +80,31 @@ const panelChoices = new Set<unknown>(['jobs', 'queue', 'messages', 'files', 'de
 const strings = (value: unknown): string[] | undefined =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
 
-function seenMap(value: unknown): Record<string, string> | undefined {
+function seenMap(value: unknown): Record<string, number> | undefined {
   if (!isRecord(value)) return undefined;
-  const result: Record<string, string> = {};
+  const result: Record<string, number> = {};
   for (const [key, item] of Object.entries(value)) {
-    if (key.trim() && typeof item === 'string' && item.trim()) result[key] = item;
+    if (key.trim() && typeof item === 'number' && Number.isFinite(item) && item > 0) result[key] = item;
   }
   return Object.keys(result).length ? result : undefined;
 }
+
+function mergeSeen(
+  remote: Readonly<Record<string, number>> | undefined,
+  local: Readonly<Record<string, number>> | undefined,
+): Record<string, number> | undefined {
+  const merged: Record<string, number> = { ...remote };
+  for (const [id, at] of Object.entries(local ?? {})) {
+    if ((merged[id] ?? 0) < at) merged[id] = at;
+  }
+  return Object.keys(merged).length ? merged : undefined;
+}
+
+const sameSeen = (
+  a?: Readonly<Record<string, number>>,
+  b?: Readonly<Record<string, number>>,
+) => a === b || (Boolean(a && b) && Object.keys(a!).length === Object.keys(b!).length
+  && Object.keys(a!).every(key => a![key] === b![key]));
 
 export function decodeClientState(raw: unknown): Partial<ClientState> {
   const saved = record(raw);
@@ -149,7 +166,6 @@ type Request = (input: string, init: RequestInit) => Promise<Response>;
 export class ClientStateStore {
   #values = defaultClientState;
   #dirty = new Set<keyof ClientState>();
-  #pendingSeen = new Map<string, string>();
   #synced = false;
   #generation = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -175,15 +191,16 @@ export class ClientStateStore {
       next ??= { ...this.#values };
       Object.assign(next, { [key]: patch[key] });
       this.#dirty.add(key);
-      if (key === 'automationFailedSeen') this.#trackSeen(this.#values.automationFailedSeen, patch.automationFailedSeen);
     }
     if (!next) return;
     this.#values = next;
     for (const listener of this.#listeners) listener();
-    if (this.#synced) {
-      clearTimeout(this.#timer);
-      this.#timer = setTimeout(() => void this.flush(), saveDelayMs);
-    }
+    if (this.#synced) this.#scheduleFlush();
+  }
+
+  #scheduleFlush() {
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => void this.flush(), saveDelayMs);
   }
 
   async #read(): Promise<Partial<ClientState> | undefined> {
@@ -202,9 +219,13 @@ export class ClientStateStore {
     clearTimeout(this.#timer);
     const saved = await this.#read();
     if (generation !== this.#generation || !saved) return false;
-    if (!this.#dirty.has('automationFailedSeen')) this.#pendingSeen.clear();
     const next: ClientState = { ...defaultClientState, ...saved };
     for (const key of this.#dirty) Object.assign(next, { [key]: this.#values[key] });
+    const mergedSeen = mergeSeen(saved.automationFailedSeen, this.#values.automationFailedSeen);
+    if (mergedSeen) next.automationFailedSeen = mergedSeen;
+    else delete next.automationFailedSeen;
+    if (!sameSeen(saved.automationFailedSeen, mergedSeen)) this.#dirty.add('automationFailedSeen');
+    else this.#dirty.delete('automationFailedSeen');
     this.#values = next;
     this.#synced = true;
     for (const listener of this.#listeners) listener();
@@ -217,16 +238,14 @@ export class ClientStateStore {
     const generation = this.#generation;
     const saved = await this.#read();
     if (generation !== this.#generation || !this.#synced || !saved) return false;
-    const merged: Record<string, string> = { ...saved.automationFailedSeen };
-    for (const [id, runId] of this.#pendingSeen) merged[id] = runId;
-    const nextSeen = Object.keys(merged).length ? merged : undefined;
-    if (same(this.#values.automationFailedSeen, nextSeen)) return true;
-    this.#values = { ...this.#values, automationFailedSeen: nextSeen };
-    for (const listener of this.#listeners) listener();
-    if (this.#pendingSeen.size) {
+    const merged = mergeSeen(saved.automationFailedSeen, this.#values.automationFailedSeen);
+    if (!sameSeen(this.#values.automationFailedSeen, merged)) {
+      this.#values = { ...this.#values, automationFailedSeen: merged };
+      for (const listener of this.#listeners) listener();
+    }
+    if (!sameSeen(saved.automationFailedSeen, merged)) {
       this.#dirty.add('automationFailedSeen');
-      clearTimeout(this.#timer);
-      this.#timer = setTimeout(() => void this.flush(), saveDelayMs);
+      this.#scheduleFlush();
     }
     return true;
   }
@@ -276,39 +295,16 @@ export class ClientStateStore {
     } catch { return 0; }
   }
 
-  #trackSeen(
-    previous: Readonly<Record<string, string>> | undefined,
-    next: Readonly<Record<string, string>> | undefined,
-  ) {
-    const prev = previous ?? {};
-    const cur = next ?? {};
-    for (const [id, runId] of Object.entries(cur)) {
-      if (prev[id] !== runId) this.#pendingSeen.set(id, runId);
-    }
-    for (const id of this.#pendingSeen.keys()) {
-      if (!cur[id]) this.#pendingSeen.delete(id);
-    }
-  }
-
   #send(leaving: boolean): Promise<number | undefined> {
     clearTimeout(this.#timer);
     this.#timer = undefined;
     if (!this.#synced || !this.#dirty.size) return this.#writes.then(() => undefined);
     const keys = [...this.#dirty];
-    const sentSeen = this.#dirty.has('automationFailedSeen') ? new Map(this.#pendingSeen) : undefined;
     this.#dirty.clear();
     const body = JSON.stringify(Object.fromEntries(keys.map(key => [key, this.#values[key] ?? null])));
     const send = async () => {
       const status = await this.#patch(body, leaving);
-      if ((status >= 200 && status < 300) || status === 400 || status === 413) {
-        if (sentSeen) {
-          for (const [id, runId] of sentSeen) {
-            if (this.#pendingSeen.get(id) === runId) this.#pendingSeen.delete(id);
-          }
-        }
-      } else {
-        for (const key of keys) this.#dirty.add(key);
-      }
+      if (!((status >= 200 && status < 300) || status === 400 || status === 413)) for (const key of keys) this.#dirty.add(key);
       return status;
     };
     // In order, so an earlier value cannot overtake a later one; a page being hidden cannot wait.

@@ -1,10 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import type { Automation, AutomationsReply } from '@polyforge/contract';
-import { topics } from '@polyforge/events';
-import { useTopic } from '@polyforge/ui/kit';
-import { connectionRecoveries, hostJson, subscribeConnection } from '@polyforge/ui/kit/browser';
-
-const endpoint = '/api/automations';
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import type { Automation } from '@polyforge/contract';
+import { connectionRecoveries, subscribeConnection } from '@polyforge/ui/kit/browser';
+import { automationStore, useAutomationTopic } from './store.ts';
 
 export type AutomationStatusRow = Pick<Automation, 'id' | 'enabled' | 'running' | 'lastRun'>;
 
@@ -34,14 +31,18 @@ export function isAutomationFailed(
 
 export function unseenFailedAutomations<T extends AutomationStatusRow>(
   rows: readonly T[],
-  seen?: Readonly<Record<string, string>>,
+  seen?: Readonly<Record<string, number>>,
 ): T[] {
-  return rows.filter(row => isAutomationFailed(row) && Boolean(row.lastRun?.id) && seen?.[row.id] !== row.lastRun?.id);
+  return rows.filter(row => {
+    if (!isAutomationFailed(row) || row.lastRun === undefined) return false;
+    const seenAt = seen?.[row.id];
+    return seenAt === undefined || row.lastRun.startedAt > seenAt;
+  });
 }
 
 export function automationRailSummary(
   rows: readonly AutomationStatusRow[],
-  seen?: Readonly<Record<string, string>>,
+  seen?: Readonly<Record<string, number>>,
 ): AutomationRailSummary {
   const failedIds = unseenFailedAutomations(rows, seen).map(row => row.id);
   let runningCount = 0;
@@ -66,19 +67,21 @@ export function automationRailLabel(summary: AutomationRailSummary): string | un
 }
 
 export function nextSeenFailed(
-  current: Readonly<Record<string, string>> | undefined,
+  current: Readonly<Record<string, number>> | undefined,
   rows: readonly AutomationStatusRow[],
   seenId: string,
-  seenRunId: string,
-): Record<string, string> {
-  const next: Record<string, string> = {};
+  seenAt: number,
+): Record<string, number> {
+  const next: Record<string, number> = {};
   if (current) {
     for (const row of rows) {
       const seen = current[row.id];
-      if (seen && isAutomationFailed(row) && seen === row.lastRun?.id) next[row.id] = seen;
+      if (seen !== undefined && isAutomationFailed(row) && row.lastRun && seen >= row.lastRun.startedAt) {
+        next[row.id] = seen;
+      }
     }
   }
-  next[seenId] = seenRunId;
+  next[seenId] = Math.max(next[seenId] ?? 0, seenAt);
   return next;
 }
 
@@ -107,45 +110,33 @@ export function automationAskFor(
 }
 
 const emptyRows: readonly AutomationStatusRow[] = [];
-let statusRows: readonly AutomationStatusRow[] = emptyRows;
-let statusKey: string | undefined;
-const statusListeners = new Set<() => void>();
-
-function subscribeStatus(listener: () => void) {
-  statusListeners.add(listener);
-  return () => {
-    statusListeners.delete(listener);
-  };
-}
-
-export function automationStatusSnapshot(): readonly AutomationStatusRow[] {
-  return statusRows;
-}
-
-export function syncAutomationStatus(rows: readonly AutomationStatusRow[]) {
-  statusRows = rows;
-  for (const listener of statusListeners) listener();
-}
 
 export function useAutomationStatus(
   connectionKey: string | undefined,
   refreshRevision: number,
-  seenFailed?: Readonly<Record<string, string>>,
+  seenFailed?: Readonly<Record<string, number>>,
   onRecover?: () => void,
 ): AutomationRailSummary {
-  const rows = useSyncExternalStore(subscribeStatus, automationStatusSnapshot);
+  const state = useSyncExternalStore(automationStore.subscribe, automationStore.snapshot);
   const recoveries = useSyncExternalStore(subscribeConnection, connectionRecoveries);
+  const lastKey = useRef(connectionKey);
   const lastRecoveries = useRef(recoveries);
   const recoverRef = useRef(onRecover);
   useLayoutEffect(() => {
     recoverRef.current = onRecover;
   });
 
+  useAutomationTopic(Boolean(connectionKey));
+
   useEffect(() => {
-    if (statusKey === connectionKey) return;
-    statusKey = connectionKey;
-    syncAutomationStatus(emptyRows);
-  }, [connectionKey]);
+    if (lastKey.current !== connectionKey) {
+      lastKey.current = connectionKey;
+      automationStore.reset();
+    }
+    if (connectionKey && document.visibilityState === 'visible') {
+      void automationStore.read(undefined, true);
+    }
+  }, [connectionKey, refreshRevision, recoveries]);
 
   useEffect(() => {
     if (recoveries === lastRecoveries.current) return;
@@ -153,17 +144,6 @@ export function useAutomationStatus(
     if (connectionKey) recoverRef.current?.();
   }, [connectionKey, recoveries]);
 
-  const read = useCallback(async (signal: AbortSignal) => {
-    const reply = await hostJson(endpoint, { timeoutMs: 25_000, signal }) as AutomationsReply;
-    if (!signal.aborted) syncAutomationStatus(reply.automations);
-  }, []);
-
-  useTopic(
-    connectionKey ? topics.automations : undefined,
-    read,
-    [connectionKey, refreshRevision, recoveries],
-  );
-
-  const activeRows = connectionKey && statusKey === connectionKey ? rows : emptyRows;
-  return useMemo(() => automationRailSummary(activeRows, seenFailed), [activeRows, seenFailed]);
+  const rows = connectionKey && lastKey.current === connectionKey ? state.reply?.automations ?? emptyRows : emptyRows;
+  return useMemo(() => automationRailSummary(rows, seenFailed), [rows, seenFailed]);
 }
