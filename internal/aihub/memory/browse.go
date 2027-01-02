@@ -104,10 +104,10 @@ func (s *Store) Browse(projects []string, sort, after, memType, writerKind strin
 const browseSelect = `SELECT m.rowid, m.id, m.project_id, m.owner_user_id, u.display_name, m.work_item_id, m.type,
 		m.title, m.visibility, m.content_sha, m.content_len, m.tags, m.related, m.status, m.created_at, m.updated_at,
 		m.writer_kind, m.writer_details
-		FROM memories m JOIN users u ON u.id = m.owner_user_id`
+		FROM memories m JOIN users u ON u.id = m.owner_user_id JOIN projects p ON p.id = m.project_id`
 
 func browseFilter(projects []string, memType, writerKind string, tags []string) (string, []any) {
-	where := " WHERE m.status='active' AND m.content IS NOT NULL"
+	where := " WHERE m.status='active' AND m.content IS NOT NULL AND p.deleted_at IS NULL"
 	args := []any{}
 	if len(projects) > 0 {
 		ph := make([]string, len(projects))

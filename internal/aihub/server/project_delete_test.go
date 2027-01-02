@@ -73,6 +73,7 @@ func deleteEnvelope(t *testing.T, raw []byte) (code, detail string) {
 
 func TestDeleteProjectAuthMatrix(t *testing.T) {
 	e := deleteFixture(t)
+	doomedID := e.adminProjectID(t, "doomed")
 	writer, err := e.admin.CreateUser("writer", "writer@example.com", "writer", "human")
 	if err != nil {
 		t.Fatalf("writer user: %v", err)
@@ -81,13 +82,35 @@ func TestDeleteProjectAuthMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatalf("writer key: %v", err)
 	}
-	code, body := e.do(t, "DELETE", "/api/v1/projects/doomed", writerKey.Plain, nil, nil)
-	if code != http.StatusForbidden {
-		t.Fatalf("writer delete: %d %s, want 403", code, body)
+	maint, err := e.admin.CreateUser("maint", "maint@example.com", "writer", "human")
+	if err != nil {
+		t.Fatalf("maint user: %v", err)
 	}
-	if c, _ := deleteEnvelope(t, body); c != api.ErrAuthForbidden {
-		t.Fatalf("writer delete envelope: %s", body)
+	if err := e.admin.AddMember(doomedID, maint.ID, "maintainer"); err != nil {
+		t.Fatalf("add maint: %v", err)
 	}
+	maintKey, err := e.admin.CreateAPIKey(maint.ID, "maint key", "")
+	if err != nil {
+		t.Fatalf("maint key: %v", err)
+	}
+	for _, methodPath := range [][2]string{
+		{"DELETE", "/api/v1/projects/doomed"},
+		{"POST", "/api/v1/projects/doomed/delete"},
+	} {
+		for _, caller := range []struct{ name, key string }{
+			{"writer", writerKey.Plain},
+			{"maintainer", maintKey.Plain},
+		} {
+			code, body := e.do(t, methodPath[0], methodPath[1], caller.key, nil, nil)
+			if code != http.StatusForbidden {
+				t.Fatalf("%s %s %s: %d %s, want 403", caller.name, methodPath[0], methodPath[1], code, body)
+			}
+			if c, _ := deleteEnvelope(t, body); c != api.ErrAuthForbidden {
+				t.Fatalf("%s %s %s envelope: %s", caller.name, methodPath[0], methodPath[1], body)
+			}
+		}
+	}
+
 	admin2, err := e.admin.CreateUser("scoped admin", "scoped@example.com", "admin", "human")
 	if err != nil {
 		t.Fatalf("scoped admin user: %v", err)
@@ -100,7 +123,7 @@ func TestDeleteProjectAuthMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatalf("scoped key: %v", err)
 	}
-	code, body = e.do(t, "DELETE", "/api/v1/projects/doomed", scopedKey.Plain, nil, nil)
+	code, body := e.do(t, "POST", "/api/v1/projects/doomed/delete", scopedKey.Plain, nil, nil)
 	if code != http.StatusForbidden {
 		t.Fatalf("scoped-admin delete: %d %s, want 403", code, body)
 	}
@@ -110,46 +133,89 @@ func TestDeleteProjectAuthMatrix(t *testing.T) {
 	if code, _ := e.do(t, "GET", "/api/v1/projects/doomed", e.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("a 403 deleted the project: GET %d", code)
 	}
+
+	// Maintainer can deactivate and restore a non-deleted project.
+	if code, body := e.do(t, "POST", "/api/v1/projects/doomed/deactivate", maintKey.Plain, nil, nil); code != http.StatusOK {
+		t.Fatalf("maintainer deactivate: %d %s", code, body)
+	}
+	if code, body := e.do(t, "POST", "/api/v1/projects/doomed/restore", maintKey.Plain, nil, nil); code != http.StatusOK {
+		t.Fatalf("maintainer restore deactivated: %d %s", code, body)
+	}
+
+	// Unrevoked project-scoped key does not block soft delete; key returns 401 while deleted and 200 after restore.
 	targetKey, err := e.admin.CreateAPIKey(admin2.ID, "scoped to target", "doomed")
 	if err != nil {
 		t.Fatalf("target-scoped key: %v", err)
 	}
-	code, body = e.do(t, "DELETE", "/api/v1/projects/doomed", targetKey.Plain, nil, nil)
+	code, body = e.do(t, "POST", "/api/v1/projects/doomed/delete", e.key, nil, nil)
+	if code != http.StatusOK {
+		t.Fatalf("soft delete with unrevoked scoped key: %d %s, want 200", code, body)
+	}
+	if code, body = e.do(t, "GET", "/api/v1/me", targetKey.Plain, nil, nil); code != http.StatusUnauthorized {
+		t.Fatalf("scoped key while deleted: %d %s, want 401", code, body)
+	}
+	if code, body = e.do(t, "POST", "/api/v1/projects/doomed/restore", maintKey.Plain, nil, nil); code != http.StatusForbidden {
+		t.Fatalf("maintainer restore deleted: %d %s, want 403", code, body)
+	} else if c, _ := deleteEnvelope(t, body); c != api.ErrAuthForbidden {
+		t.Fatalf("maintainer restore deleted envelope: %s", body)
+	}
+
+	// Creating a project with a deleted project's name returns CORE-409 PROJECT_DELETED.
+	code, body = e.do(t, "POST", "/api/v1/projects", e.key, map[string]any{"name": "doomed"}, nil)
 	if code != http.StatusConflict {
-		t.Fatalf("target-scoped delete: %d %s, want 409", code, body)
+		t.Fatalf("create with deleted name: %d %s, want 409", code, body)
 	}
-	c, detail := deleteEnvelope(t, body)
-	if c != api.ErrCoreConflict {
-		t.Fatalf("target-scoped delete envelope: %s", body)
+	var createErr api.Error
+	var createExtra struct {
+		Reason string `json:"reason"`
 	}
-	if !strings.Contains(detail, targetKey.Token.ID) {
-		t.Fatalf("CORE-409 detail %q does not list the caller's own key id", detail)
+	if err := json.Unmarshal(body, &createErr); err != nil || createErr.Code != api.ErrCoreConflict ||
+		json.Unmarshal(createErr.Extra, &createExtra) != nil || createExtra.Reason != "PROJECT_DELETED" {
+		t.Fatalf("create with deleted name envelope: %s", body)
 	}
-	if code, _ := e.do(t, "GET", "/api/v1/projects/doomed", e.key, nil, nil); code != http.StatusOK {
-		t.Fatalf("the 409 deleted the project: GET %d", code)
+
+	// Admin restore succeeds and reactivates the scoped key.
+	if code, body = e.do(t, "POST", "/api/v1/projects/doomed/restore", e.key, nil, nil); code != http.StatusOK {
+		t.Fatalf("admin restore deleted: %d %s, want 200", code, body)
+	}
+	if code, body = e.do(t, "GET", "/api/v1/projects/doomed", targetKey.Plain, nil, nil); code != http.StatusOK {
+		t.Fatalf("scoped key after restore: %d %s, want 200", code, body)
 	}
 }
 
 func TestDeleteProjectTypedRefusals(t *testing.T) {
 	e := deleteFixture(t)
-	code, body := e.do(t, "DELETE", "/api/v1/projects/never-existed", e.key, nil, nil)
-	if code != http.StatusNotFound {
-		t.Fatalf("unknown delete: %d %s, want 404", code, body)
-	}
-	if c, _ := deleteEnvelope(t, body); c != api.ErrCoreNotFound {
-		t.Fatalf("unknown delete envelope: %s", body)
+	for _, mp := range [][2]string{
+		{"DELETE", "/api/v1/projects/never-existed"},
+		{"POST", "/api/v1/projects/never-existed/delete"},
+	} {
+		code, body := e.do(t, mp[0], mp[1], e.key, nil, nil)
+		if code != http.StatusNotFound {
+			t.Fatalf("unknown %s %s: %d %s, want 404", mp[0], mp[1], code, body)
+		}
+		if c, _ := deleteEnvelope(t, body); c != api.ErrCoreNotFound {
+			t.Fatalf("unknown %s %s envelope: %s", mp[0], mp[1], body)
+		}
 	}
 	queuedID, slug := deleteQueuedWI(t, e, "doomed", "queued blocks the delete")
-	code, body = e.do(t, "DELETE", "/api/v1/projects/doomed", e.key, nil, nil)
-	if code != http.StatusConflict {
-		t.Fatalf("non-terminal delete: %d %s, want 409", code, body)
-	}
-	c, detail := deleteEnvelope(t, body)
-	if c != api.ErrCoreConflict {
-		t.Fatalf("non-terminal delete envelope: %s", body)
-	}
-	if !strings.Contains(detail, slug) {
-		t.Fatalf("CORE-409 detail %q does not list the offending slug %q", detail, slug)
+	for _, mp := range [][2]string{
+		{"DELETE", "/api/v1/projects/doomed"},
+		{"POST", "/api/v1/projects/doomed/delete"},
+	} {
+		code, body := e.do(t, mp[0], mp[1], e.key, nil, nil)
+		if code != http.StatusConflict {
+			t.Fatalf("non-terminal %s %s: %d %s, want 409", mp[0], mp[1], code, body)
+		}
+		var ae api.Error
+		var extra struct {
+			Reason    string   `json:"reason"`
+			WorkItems []string `json:"work_items"`
+		}
+		if err := json.Unmarshal(body, &ae); err != nil || ae.Code != api.ErrCoreConflict ||
+			json.Unmarshal(ae.Extra, &extra) != nil || extra.Reason != "NON_TERMINAL_WORK_ITEMS" ||
+			len(extra.WorkItems) != 1 || extra.WorkItems[0] != slug {
+			t.Fatalf("non-terminal %s %s envelope: %s, want NON_TERMINAL_WORK_ITEMS with %s", mp[0], mp[1], body, slug)
+		}
 	}
 	if code, _ := e.do(t, "GET", "/api/v1/projects/doomed", e.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("the 409 deleted the project: GET %d", code)
@@ -161,19 +227,24 @@ func TestDeleteProjectTypedRefusals(t *testing.T) {
 
 func TestDeleteProjectDryRunAndCascade(t *testing.T) {
 	e := deleteFixture(t)
-	wi := deleteTerminalWI(t, e, "doomed", "cascade terminal ticket")
+	wi := deleteTerminalWI(t, e, "doomed", "soft delete terminal ticket")
 	repo := filepath.Join(e.dataDir, "git", wi+".git")
 	if _, err := os.Stat(repo); err != nil {
 		t.Fatalf("the claim did not create the bare repo %s: %v", repo, err)
 	}
 
-	var res api.ProjectDeleteResult
-	code, body := e.do(t, "DELETE", "/api/v1/projects/doomed?dry_run=1", e.key, nil, &res)
-	if code != http.StatusOK {
-		t.Fatalf("dry run: %d %s, want 200", code, body)
-	}
-	if !res.DryRun || res.Name != "doomed" || res.WorkItems != 1 {
-		t.Fatalf("dry-run body: %s", body)
+	for _, mp := range [][2]string{
+		{"DELETE", "/api/v1/projects/doomed?dry_run=1"},
+		{"POST", "/api/v1/projects/doomed/delete?dry_run=1"},
+	} {
+		var res api.ProjectDeleteResult
+		code, body := e.do(t, mp[0], mp[1], e.key, nil, &res)
+		if code != http.StatusOK {
+			t.Fatalf("dry run %s %s: %d %s, want 200", mp[0], mp[1], code, body)
+		}
+		if !res.DryRun || res.Name != "doomed" || res.WorkItems != 1 {
+			t.Fatalf("dry-run body: %s", body)
+		}
 	}
 	if code, _ := e.do(t, "GET", "/api/v1/projects/doomed", e.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("the dry run deleted the project: GET %d", code)
@@ -185,7 +256,8 @@ func TestDeleteProjectDryRunAndCascade(t *testing.T) {
 		t.Fatalf("the dry run wrote %d audit rows", n)
 	}
 
-	code, body = e.do(t, "DELETE", "/api/v1/projects/doomed", e.key, nil, &res)
+	var res api.ProjectDeleteResult
+	code, body := e.do(t, "DELETE", "/api/v1/projects/doomed", e.key, nil, &res)
 	if code != http.StatusOK {
 		t.Fatalf("delete: %d %s, want 200", code, body)
 	}
@@ -193,37 +265,111 @@ func TestDeleteProjectDryRunAndCascade(t *testing.T) {
 		t.Fatalf("delete body: %s", body)
 	}
 	if code, _ := e.do(t, "GET", "/api/v1/projects/doomed", e.key, nil, nil); code != http.StatusNotFound {
-		t.Fatalf("the delete left the project: GET %d", code)
+		t.Fatalf("the delete left the project visible: GET %d", code)
 	}
-	if _, err := os.Stat(repo); !os.IsNotExist(err) {
-		t.Fatalf("the delete left the bare repo %s (stat err %v)", repo, err)
+	if _, err := os.Stat(repo); err != nil {
+		t.Fatalf("soft delete removed the bare repo %s: %v", repo, err)
 	}
-	if n := deleteCount(t, e, `SELECT COUNT(*) FROM admin_audit`); n != 1 {
-		t.Fatalf("admin_audit rows after one delete: %d, want 1", n)
+	if n := deleteCount(t, e, `SELECT COUNT(*) FROM admin_audit`); n != 0 {
+		t.Fatalf("admin_audit rows after soft delete: %d, want 0", n)
 	}
 	if code, _ := e.do(t, "GET", "/api/v1/projects/alpha", e.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("the delete touched the sibling project: GET %d", code)
 	}
 }
 
-func TestDeleteProjectCrashReplay(t *testing.T) {
+func TestDeleteProjectClosedReposConcurrentAndRetention(t *testing.T) {
 	e := deleteFixture(t)
-	wi := deleteTerminalWI(t, e, "doomed", "replay terminal ticket")
-	repo := filepath.Join(e.dataDir, "git", wi+".git")
-	if _, err := os.Stat(repo); err != nil {
-		t.Fatalf("the claim did not create the bare repo: %v", err)
+	doomedWI := deleteTerminalWI(t, e, "doomed", "doomed closed 15 days ago")
+	alphaWI := deleteTerminalWI(t, e, "alpha", "alpha closed 15 days ago")
+	old := time.Now().UTC().AddDate(0, 0, -15).Format(time.RFC3339Nano)
+	for _, id := range []string{doomedWI, alphaWI} {
+		if _, err := e.db.Exec(`UPDATE work_items SET closed_at=? WHERE id=?`, old, id); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, _, err := e.admin.DeleteProject("doomed", "usr_root", false); err != nil {
-		t.Fatalf("core delete: %v", err)
+	doomedRepo := filepath.Join(e.dataDir, "git", doomedWI+".git")
+	alphaRepo := filepath.Join(e.dataDir, "git", alphaWI+".git")
+	for _, path := range []string{doomedRepo, alphaRepo} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("fixture repo %s missing: %v", path, err)
+		}
 	}
-	if _, err := os.Stat(repo); err != nil {
-		t.Fatalf("the fixture lost the bare repo before the replay: %v", err)
+
+	deletedOnce := false
+	e.srv.beforeRemoveClosedRepo = func(id string) {
+		if deletedOnce {
+			return
+		}
+		deletedOnce = true
+		code, body := e.do(t, "POST", "/api/v1/projects/doomed/delete", e.key, nil, nil)
+		if code != http.StatusOK {
+			t.Errorf("concurrent soft delete: %d %s", code, body)
+		}
 	}
-	e.srv.ReplayDeletedRepos()
-	if _, err := os.Stat(repo); !os.IsNotExist(err) {
-		t.Fatalf("the replay left the bare repo %s (stat err %v)", repo, err)
+	e.srv.RemoveClosedRepos()
+	e.srv.beforeRemoveClosedRepo = nil
+
+	if _, err := os.Stat(doomedRepo); err != nil {
+		t.Fatalf("concurrent RemoveClosedRepos deleted soft-deleted project's repo: %v", err)
 	}
-	e.srv.ReplayDeletedRepos()
+	if _, err := os.Stat(alphaRepo); !os.IsNotExist(err) {
+		t.Fatalf("RemoveClosedRepos kept active project's 15-day closed repo (err=%v)", err)
+	}
+
+	// Second pass after soft delete still preserves doomedRepo, and restore leaves it intact.
+	e.srv.RemoveClosedRepos()
+	if _, err := os.Stat(doomedRepo); err != nil {
+		t.Fatalf("subsequent RemoveClosedRepos deleted soft-deleted project's repo: %v", err)
+	}
+	if code, body := e.do(t, "POST", "/api/v1/projects/doomed/restore", e.key, nil, nil); code != http.StatusOK {
+		t.Fatalf("restore doomed: %d %s", code, body)
+	}
+	if _, err := os.Stat(doomedRepo); err != nil {
+		t.Fatalf("doomed repo missing after restore: %v", err)
+	}
+}
+
+func TestDeleteProjectJiraSkipAndResume(t *testing.T) {
+	e := deleteFixture(t)
+	doomedID := e.adminProjectID(t, "doomed")
+	wi := deleteTerminalWI(t, e, "doomed", "jira synced ticket")
+	var tc api.ThreadComment
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi+"/thread", e.key,
+		api.ThreadCommentRequest{Body: "jira comment"}, &tc); code != http.StatusCreated {
+		t.Fatalf("thread comment: %d %s", code, raw)
+	}
+	past := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)
+	e.sql(t, `INSERT INTO jira_users(user_id, name, since, broken) VALUES (?1, 'root', ?2, 0)`, e.adminID, past)
+	e.sql(t, `INSERT INTO jira_projects(project_id, cloud_id, site_url, jira_id, jira_key, jira_name, type_id, type_name, since)
+		VALUES (?1, 'c1', 'https://jira.invalid', '100', 'DM', 'Doomed', '1', 'Task', ?2)`, doomedID, past)
+	e.sql(t, `INSERT INTO jira_issues(work_item_id, jira_id, issue_id, issue_key, url, seen)
+		VALUES (?1, 'c1/100', 'iss-1', 'DM-1', 'https://jira.invalid/browse/DM-1', '')`, wi)
+
+	if due, err := e.srv.Jira.Due(core.Now()); err != nil || len(due) != 1 {
+		t.Fatalf("Due before delete: %v %+v", err, due)
+	}
+	if dueC, err := e.srv.Jira.DueComments(core.Now()); err != nil || len(dueC) != 1 || dueC[0].ID != tc.ID {
+		t.Fatalf("DueComments before delete: %v %+v", err, dueC)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/projects/doomed/delete", e.key, nil, nil); code != http.StatusOK {
+		t.Fatalf("soft delete: %d %s", code, raw)
+	}
+	if due, err := e.srv.Jira.Due(core.Now()); err != nil || len(due) != 0 {
+		t.Fatalf("Due while deleted: %v %+v, want empty", err, due)
+	}
+	if dueC, err := e.srv.Jira.DueComments(core.Now()); err != nil || len(dueC) != 0 {
+		t.Fatalf("DueComments while deleted: %v %+v, want empty", err, dueC)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/projects/doomed/restore", e.key, nil, nil); code != http.StatusOK {
+		t.Fatalf("restore: %d %s", code, raw)
+	}
+	if due, err := e.srv.Jira.Due(core.Now()); err != nil || len(due) != 1 {
+		t.Fatalf("Due after restore: %v %+v", err, due)
+	}
+	if dueC, err := e.srv.Jira.DueComments(core.Now()); err != nil || len(dueC) != 1 || dueC[0].ID != tc.ID {
+		t.Fatalf("DueComments after restore: %v %+v", err, dueC)
+	}
 }
 
 func TestClosedTicketRepos(t *testing.T) {

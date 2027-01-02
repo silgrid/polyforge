@@ -44,7 +44,7 @@ func machineName(id string) string { return strings.TrimPrefix(id, "m-") }
 
 func sharedProjectsSQL(projects, a, b string) string {
 	return `SELECT sj.value FROM json_each(` + projects + `) sj
-		JOIN projects sp ON sp.id=sj.value AND sp.status='active'
+		JOIN projects sp ON sp.id=sj.value AND sp.status='active' AND sp.deleted_at IS NULL
 		JOIN project_members sa ON sa.project_id=sj.value AND sa.user_id=` + a + `
 		JOIN project_members sb ON sb.project_id=sj.value AND sb.user_id=` + b
 }
@@ -111,7 +111,7 @@ func (m *MessageManager) ReportAgents(machineID, operatorID string, req api.Agen
 			return nil, err
 		}
 		if _, err := tx.Exec(`INSERT INTO agents(id, machine_id, project_ids, name, auto_name, public, harness, model, last_active_at)
-			VALUES (?1, ?2, (SELECT json_group_array(id) FROM projects WHERE id IN (SELECT value FROM json_each(?3)) OR name IN (SELECT value FROM json_each(?3))),
+			VALUES (?1, ?2, (SELECT json_group_array(id) FROM projects WHERE deleted_at IS NULL AND (id IN (SELECT value FROM json_each(?3)) OR name IN (SELECT value FROM json_each(?3)))),
 				?4, ?5, ?6, ?7, ?8, ?9)
 			ON CONFLICT(id) DO UPDATE SET machine_id=excluded.machine_id, project_ids=excluded.project_ids, name=excluded.name,
 				auto_name=excluded.auto_name, public=excluded.public, harness=excluded.harness, model=excluded.model,
@@ -121,7 +121,7 @@ func (m *MessageManager) ReportAgents(machineID, operatorID string, req api.Agen
 		}
 		if started[i] != "" {
 			if _, err := tx.Exec(`INSERT INTO agent_starts(agent_id, started_at, starter, agent, project_id, recorded_at)
-				VALUES (?1, ?2, ?3, ?4, (SELECT id FROM projects WHERE ?5<>'' AND (id=?5 OR name=?5) LIMIT 1), ?6)
+				VALUES (?1, ?2, ?3, ?4, (SELECT id FROM projects WHERE deleted_at IS NULL AND ?5<>'' AND (id=?5 OR name=?5) LIMIT 1), ?6)
 				ON CONFLICT(agent_id) DO NOTHING`,
 				a.ID, started[i], a.Starter, a.Agent, a.Project, recordedAt); err != nil {
 				return nil, err
@@ -173,12 +173,12 @@ func (m *MessageManager) ListAgents(userID string, f AgentFilter) (*api.AgentsLi
 				FROM agents
 			UNION ALL
 			SELECT 'butler:' || w.id, p.name || '#' || w.seq, `+butlerOnSQL+` IN (SELECT value FROM json_each(?12)), json_array(w.project_id), w.session_machine, '', '', w.updated_at, ''
-				FROM work_items w JOIN projects p ON p.id=w.project_id WHERE w.status IN ('running','wrapping') AND w.bundle_name IS NOT 'session'
+				FROM work_items w JOIN projects p ON p.id=w.project_id WHERE p.deleted_at IS NULL AND w.status IN ('running','wrapping') AND w.bundle_name IS NOT 'session'
 		), seen AS (
 			SELECT dir.*, `+agentNameSQL("dir.address")+` AS name, CASE WHEN dir.machine_id GLOB 'm-*' THEN substr(dir.machine_id,3) ELSE dir.machine_id END AS machine_name,
 				u.id AS user_id, u.display_name AS user_name,
 				(SELECT json_group_array(name) FROM (SELECT vp.name FROM projects vp
-					WHERE vp.id IN (SELECT value FROM json_each(dir.project_ids))
+					WHERE vp.deleted_at IS NULL AND vp.id IN (SELECT value FROM json_each(dir.project_ids))
 						AND (u.id=?1 OR vp.id IN (`+sharedProjectsSQL("dir.project_ids", "?1", "u.id")+`))
 						AND (?11='' OR vp.id=?11)
 					ORDER BY vp.name)) AS projects
@@ -187,7 +187,7 @@ func (m *MessageManager) ListAgents(userID string, f AgentFilter) (*api.AgentsLi
 		SELECT address, name, work_item, public, projects, user_id, user_name, machine_id, machine_name, harness, model, last_active_at, closed_at
 		FROM seen
 		WHERE ((user_id=?1 AND ?11='') OR ((user_id=?1 OR public=1 OR ?5<>'') AND projects<>'[]'))
-			AND (?2='' OR (SELECT name FROM projects WHERE id=?2 OR name=?2) IN (SELECT value FROM json_each(projects)))
+			AND (?2='' OR (SELECT name FROM projects WHERE deleted_at IS NULL AND (id=?2 OR name=?2)) IN (SELECT value FROM json_each(projects)))
 			AND (?3='' OR machine_id=?3) AND machine_id<>?4
 			AND (?5='' OR work_item=?5 OR address='butler:' || ?5)
 			AND (?6='' OR instr(lower(name || char(10) || machine_name || char(10) || user_name || char(10) || projects), lower(?6))>0)

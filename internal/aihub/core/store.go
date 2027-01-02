@@ -224,7 +224,8 @@ CREATE TABLE IF NOT EXISTS projects (
   -- the project settings JSON object and its compare-and-swap revision
   -- (the window SQL adds them to an existing database)
   settings     TEXT NOT NULL DEFAULT '{}',
-  settings_rev INTEGER NOT NULL DEFAULT 0
+  settings_rev INTEGER NOT NULL DEFAULT 0,
+  deleted_at   TEXT
 );
 
 CREATE TABLE IF NOT EXISTS project_members (

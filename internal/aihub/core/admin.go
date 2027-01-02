@@ -213,7 +213,7 @@ func (m *AdminManager) CreateAPIKey(userID, name, projectScope string) (*IssuedK
 	}
 	if projectScope != "" {
 		var scopeID string
-		if err := m.db.QueryRow(`SELECT id FROM projects WHERE id=?1 OR name=?1`, projectScope).Scan(&scopeID); err != nil {
+		if err := m.db.QueryRow(`SELECT id FROM projects WHERE (id=?1 OR name=?1) AND deleted_at IS NULL`, projectScope).Scan(&scopeID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil, Fail(api.ErrCoreNotFound, "", "project %q", projectScope)
 			}
@@ -801,6 +801,10 @@ func (m *AdminManager) CreateProject(req CreateProjectRequest, creatorID string)
 		VALUES (?1,?2,?3,'active',?4,?5,?5)`,
 		id, req.Name, req.Description, string(repos), now); err != nil {
 		if isUniqueViolation(err) {
+			var deletedAt sql.NullString
+			if qerr := tx.QueryRow(`SELECT deleted_at FROM projects WHERE name=?1`, req.Name).Scan(&deletedAt); qerr == nil && deletedAt.Valid {
+				return nil, Fail(api.ErrCoreConflict, "PROJECT_DELETED", "project %q is a deleted project; an admin can restore it", req.Name)
+			}
 			return nil, Fail(api.ErrCoreConflict, "", "project %q already exists", req.Name)
 		}
 		return nil, err
@@ -815,16 +819,28 @@ func (m *AdminManager) CreateProject(req CreateProjectRequest, creatorID string)
 }
 
 func (m *AdminManager) GetProject(idOrName string) (*api.Project, error) {
+	return m.getProject(idOrName, false)
+}
+
+func (m *AdminManager) getProject(idOrName string, includeDeleted bool) (*api.Project, error) {
 	var p api.Project
 	var repos, settings string
-	err := m.db.QueryRow(`SELECT id, name, description, status, repos, created_at, updated_at, max_running, settings, settings_rev
-		FROM projects WHERE id=?1 OR name=?1`, idOrName).
-		Scan(&p.ID, &p.Name, &p.Description, &p.Status, &repos, &p.CreatedAt, &p.UpdatedAt, &p.MaxRunning, &settings, &p.SettingsRev)
+	var deletedAt sql.NullString
+	q := `SELECT id, name, description, status, repos, created_at, updated_at, max_running, settings, settings_rev, deleted_at
+		FROM projects WHERE (id=?1 OR name=?1)`
+	if !includeDeleted {
+		q += ` AND deleted_at IS NULL`
+	}
+	err := m.db.QueryRow(q, idOrName).
+		Scan(&p.ID, &p.Name, &p.Description, &p.Status, &repos, &p.CreatedAt, &p.UpdatedAt, &p.MaxRunning, &settings, &p.SettingsRev, &deletedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if deletedAt.Valid {
+		p.DeletedAt = deletedAt.String
 	}
 	p.Settings = json.RawMessage(settings)
 	_ = json.Unmarshal([]byte(repos), &p.Repos)
@@ -886,9 +902,9 @@ func (m *AdminManager) ListProjects(includeDeactivated bool, readable []string) 
 	if readable != nil && len(readable) == 0 {
 		return []api.Project{}, 0, nil
 	}
-	scope, args := "1=1", []any{}
+	scope, args := "deleted_at IS NULL", []any{}
 	if readable != nil {
-		scope = "id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(readable)), ",") + ")"
+		scope += " AND id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(readable)), ",") + ")"
 		for _, id := range readable {
 			args = append(args, id)
 		}
@@ -930,6 +946,50 @@ func (m *AdminManager) ListProjects(includeDeactivated bool, readable []string) 
 	return out, total, nil
 }
 
+func (m *AdminManager) ListDeletedProjects(readable []string) ([]api.Project, int, error) {
+	if readable != nil && len(readable) == 0 {
+		return []api.Project{}, 0, nil
+	}
+	scope, args := "deleted_at IS NOT NULL", []any{}
+	if readable != nil {
+		scope += " AND id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(readable)), ",") + ")"
+		for _, id := range readable {
+			args = append(args, id)
+		}
+	}
+	var total int
+	if err := m.db.QueryRow(`SELECT COUNT(*) FROM projects WHERE `+scope, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := m.db.Query(`SELECT id FROM projects WHERE `+scope+` ORDER BY deleted_at DESC, name LIMIT ?`,
+		append(args, listProjectsCap)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, 0, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	out := []api.Project{}
+	for _, id := range ids {
+		p, err := m.getProject(id, true)
+		if err != nil {
+			return nil, 0, err
+		}
+		p.Settings = nil
+		out = append(out, *p)
+	}
+	return out, total, nil
+}
+
 func (m *AdminManager) AddMember(projectID, userID, role string) error {
 	switch role {
 	case "viewer", "writer", "maintainer":
@@ -958,7 +1018,7 @@ func (m *AdminManager) PatchProject(idOrName string, req ProjectPatchRequest) (*
 	}
 	defer tx.Rollback()
 	var projectID string
-	err = tx.QueryRow(`SELECT id FROM projects WHERE id=?1 OR name=?1`, idOrName).Scan(&projectID)
+	err = tx.QueryRow(`SELECT id FROM projects WHERE (id=?1 OR name=?1) AND deleted_at IS NULL`, idOrName).Scan(&projectID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
 	}
@@ -1045,7 +1105,7 @@ func (m *AdminManager) PutProjectSettings(idOrName string, req ProjectSettingsRe
 		return nil, err
 	}
 	var projectID string
-	err = m.db.QueryRow(`SELECT id FROM projects WHERE id=?1 OR name=?1`, idOrName).Scan(&projectID)
+	err = m.db.QueryRow(`SELECT id FROM projects WHERE (id=?1 OR name=?1) AND deleted_at IS NULL`, idOrName).Scan(&projectID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
 	}
@@ -1101,6 +1161,44 @@ func countMaintainers(tx *sql.Tx, projectID string) (int, error) {
 	return n, err
 }
 
+func nonTerminalWorkItems(tx *sql.Tx, projectID, name, action string) error {
+	var slugs []string
+	rows, err := tx.Query(`SELECT seq FROM work_items WHERE project_id=?1
+		AND status NOT IN ('done','failed','canceled') ORDER BY seq`, projectID)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var seq int
+		if err := rows.Scan(&seq); err != nil {
+			rows.Close()
+			return err
+		}
+		slugs = append(slugs, fmt.Sprintf("%s#%d", name, seq))
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if len(slugs) == 0 {
+		return nil
+	}
+	extra, err := json.Marshal(struct {
+		Reason    string   `json:"reason"`
+		WorkItems []string `json:"work_items"`
+	}{Reason: "NON_TERMINAL_WORK_ITEMS", WorkItems: slugs})
+	if err != nil {
+		return err
+	}
+	return &api.Error{
+		Code: api.ErrCoreConflict,
+		Detail: fmt.Sprintf("project %s cannot be %s while it has non-terminal work items (wrap, fail or cancel them first, or wait for them to finish): %s",
+			name, action, strings.Join(slugs, ", ")),
+		Extra: extra,
+	}
+}
+
 func (m *AdminManager) DeactivateProject(idOrName string) (*api.Project, error) {
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -1108,7 +1206,7 @@ func (m *AdminManager) DeactivateProject(idOrName string) (*api.Project, error) 
 	}
 	defer tx.Rollback()
 	var projectID, name, status string
-	err = tx.QueryRow(`SELECT id, name, status FROM projects WHERE id=?1 OR name=?1`, idOrName).
+	err = tx.QueryRow(`SELECT id, name, status FROM projects WHERE (id=?1 OR name=?1) AND deleted_at IS NULL`, idOrName).
 		Scan(&projectID, &name, &status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
@@ -1120,37 +1218,8 @@ func (m *AdminManager) DeactivateProject(idOrName string) (*api.Project, error) 
 		return nil, Fail(api.ErrCoreConflict, "ALREADY_DEACTIVATED",
 			"project %s is already deactivated", name)
 	}
-	var slugs []string
-	rows, err := tx.Query(`SELECT seq FROM work_items WHERE project_id=?1
-		AND status NOT IN ('done','failed','canceled') ORDER BY seq`, projectID)
-	if err != nil {
+	if err := nonTerminalWorkItems(tx, projectID, name, "deactivated"); err != nil {
 		return nil, err
-	}
-	for rows.Next() {
-		var seq int
-		if err := rows.Scan(&seq); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		slugs = append(slugs, fmt.Sprintf("%s#%d", name, seq))
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-	if len(slugs) > 0 {
-		extra, merr := json.Marshal(struct {
-			Reason    string   `json:"reason"`
-			WorkItems []string `json:"work_items"`
-		}{Reason: "NON_TERMINAL_WORK_ITEMS", WorkItems: slugs})
-		if merr != nil {
-			return nil, merr
-		}
-		return nil, &api.Error{Code: api.ErrCoreConflict,
-			Detail: fmt.Sprintf("project %s cannot be deactivated while it has non-terminal work items (wrap, fail or cancel them first, or wait for them to finish): %s",
-				name, strings.Join(slugs, ", ")),
-			Extra: extra}
 	}
 	if _, err := tx.Exec(`UPDATE projects SET status='deactivated', updated_at=?2 WHERE id=?1`,
 		projectID, Now()); err != nil {
@@ -1163,25 +1232,37 @@ func (m *AdminManager) DeactivateProject(idOrName string) (*api.Project, error) 
 }
 
 func (m *AdminManager) RestoreProject(idOrName string) (*api.Project, error) {
+	return m.restoreProject(idOrName, false)
+}
+
+func (m *AdminManager) RestoreProjectAsAdmin(idOrName string) (*api.Project, error) {
+	return m.restoreProject(idOrName, true)
+}
+
+func (m *AdminManager) restoreProject(idOrName string, allowDeleted bool) (*api.Project, error) {
 	tx, err := m.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 	var projectID, name, status string
-	err = tx.QueryRow(`SELECT id, name, status FROM projects WHERE id=?1 OR name=?1`, idOrName).
-		Scan(&projectID, &name, &status)
+	var deletedAt sql.NullString
+	err = tx.QueryRow(`SELECT id, name, status, deleted_at FROM projects WHERE id=?1 OR name=?1`, idOrName).
+		Scan(&projectID, &name, &status, &deletedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if status != api.ProjectStatusDeactivated {
+	if deletedAt.Valid && !allowDeleted {
+		return nil, Fail(api.ErrAuthForbidden, "", "restoring a deleted project requires admin")
+	}
+	if status != api.ProjectStatusDeactivated && !deletedAt.Valid {
 		return nil, Fail(api.ErrCoreConflict, "NOT_DEACTIVATED",
 			"project %s is not deactivated", name)
 	}
-	if _, err := tx.Exec(`UPDATE projects SET status='active', updated_at=?2 WHERE id=?1`,
+	if _, err := tx.Exec(`UPDATE projects SET status='active', deleted_at=NULL, updated_at=?2 WHERE id=?1`,
 		projectID, Now()); err != nil {
 		return nil, err
 	}
@@ -1191,154 +1272,45 @@ func (m *AdminManager) RestoreProject(idOrName string) (*api.Project, error) {
 	return m.GetProject(projectID)
 }
 
-// The bare repos are removed after the commit: admin_audit.wi_ids is what the startup replay finishes a killed delete
-// from.
-func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*api.ProjectDeleteResult, []string, error) {
+func (m *AdminManager) DeleteProject(idOrName string, dryRun bool) (*api.ProjectDeleteResult, error) {
 	tx, err := m.db.Begin()
-	if err != nil {
-		return nil, nil, err
-	}
-	defer tx.Rollback()
-	var projectID, name string
-	err = tx.QueryRow(`SELECT id, name FROM projects WHERE id=?1 OR name=?1`, idOrName).Scan(&projectID, &name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	var slugs []string
-	rows, err := tx.Query(`SELECT seq FROM work_items WHERE project_id=?1
-		AND status NOT IN ('done','failed','canceled') ORDER BY seq`, projectID)
-	if err != nil {
-		return nil, nil, err
-	}
-	for rows.Next() {
-		var seq int
-		if err := rows.Scan(&seq); err != nil {
-			rows.Close()
-			return nil, nil, err
-		}
-		slugs = append(slugs, fmt.Sprintf("%s#%d", name, seq))
-	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, err
-	}
-	if len(slugs) > 0 {
-		return nil, nil, Fail(api.ErrCoreConflict, "",
-			"project %s has non-terminal work items (move them to wrapped|failed|canceled first): %s",
-			name, strings.Join(slugs, ", "))
-	}
-	var keyIDs []string
-	rows, err = tx.Query(`SELECT id FROM api_keys WHERE project_id=?1 AND revoked_at IS NULL ORDER BY id`, projectID)
-	if err != nil {
-		return nil, nil, err
-	}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, nil, err
-		}
-		keyIDs = append(keyIDs, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, err
-	}
-	if len(keyIDs) > 0 {
-		return nil, nil, Fail(api.ErrCoreConflict, "",
-			"project %s has unrevoked project-scoped api keys (revoke them first): %s",
-			name, strings.Join(keyIDs, ", "))
-	}
-	wiIDs := []string{}
-	rows, err = tx.Query(`SELECT id FROM work_items WHERE project_id=?1`, projectID)
-	if err != nil {
-		return nil, nil, err
-	}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, nil, err
-		}
-		wiIDs = append(wiIDs, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, err
-	}
-	res := &api.ProjectDeleteResult{ID: projectID, Name: name, WorkItems: len(wiIDs), DryRun: dryRun}
-	if dryRun {
-		return res, wiIDs, nil
-	}
-	// Children before parents. work_items go in ONE statement: SQLite checks the parent_id self-references at statement
-	// end.
-	for _, stmt := range []string{
-		`DELETE FROM memory_fts WHERE mem_id IN (SELECT id FROM memories WHERE project_id=?1)`,
-		`DELETE FROM memories WHERE project_id=?1`,
-		`DELETE FROM wi_events WHERE work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
-		`DELETE FROM wi_comments WHERE work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
-		`DELETE FROM wi_notes WHERE work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
-		`DELETE FROM wi_dependencies WHERE blocking_wi_id IN (SELECT id FROM work_items WHERE project_id=?1)
-			OR blocked_wi_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
-		`DELETE FROM followup_sources WHERE followup_id IN (SELECT id FROM followups WHERE project_id=?1)
-			OR work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
-		`DELETE FROM followups WHERE project_id=?1`,
-		`DELETE FROM run_summaries WHERE project_id=?1`,
-		`DELETE FROM wi_idempotency WHERE project_id=?1`,
-		`DELETE FROM work_items WHERE project_id=?1`,
-		`DELETE FROM project_members WHERE project_id=?1`,
-		`DELETE FROM workflow_installs WHERE project_id=?1`,
-		`UPDATE workflows SET project_id=NULL WHERE project_id=?1`,
-		`DELETE FROM api_keys WHERE project_id=?1 AND revoked_at IS NOT NULL`,
-		`DELETE FROM projects WHERE id=?1`,
-	} {
-		if _, err := tx.Exec(stmt, projectID); err != nil {
-			return nil, nil, err
-		}
-	}
-	blob, err := json.Marshal(wiIDs)
-	if err != nil {
-		return nil, nil, err
-	}
-	if _, err := tx.Exec(`INSERT INTO admin_audit(actor, created_at, project_id, project_name, wi_ids)
-		VALUES (?1,?2,?3,?4,?5)`, actorID, Now(), projectID, name, string(blob)); err != nil {
-		return nil, nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, nil, err
-	}
-	return res, wiIDs, nil
-}
-
-func (m *AdminManager) DeletedWorkItemIDs() ([]string, error) {
-	rows, err := m.db.Query(`SELECT wi_ids FROM admin_audit`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	seen := map[string]bool{}
-	out := []string{}
-	for rows.Next() {
-		var blob string
-		if err := rows.Scan(&blob); err != nil {
-			return nil, err
-		}
-		var ids []string
-		if err := json.Unmarshal([]byte(blob), &ids); err != nil {
-			return nil, fmt.Errorf("admin_audit: decode wi_ids %q: %v", blob, err)
-		}
-		for _, id := range ids {
-			if !seen[id] {
-				seen[id] = true
-				out = append(out, id)
-			}
-		}
+	defer tx.Rollback()
+	var projectID, name string
+	err = tx.QueryRow(`SELECT id, name FROM projects WHERE (id=?1 OR name=?1) AND deleted_at IS NULL`, idOrName).Scan(&projectID, &name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
 	}
-	return out, rows.Err()
+	if err != nil {
+		return nil, err
+	}
+	if err := nonTerminalWorkItems(tx, projectID, name, "deleted"); err != nil {
+		return nil, err
+	}
+	var wiCount int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM work_items WHERE project_id=?1`, projectID).Scan(&wiCount); err != nil {
+		return nil, err
+	}
+	res := &api.ProjectDeleteResult{ID: projectID, Name: name, WorkItems: wiCount, DryRun: dryRun}
+	if dryRun {
+		return res, nil
+	}
+	now := Now()
+	if _, err := tx.Exec(`UPDATE projects SET status='deactivated', deleted_at=?2, updated_at=?2 WHERE id=?1 AND deleted_at IS NULL`,
+		projectID, now); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
 func (m *AdminManager) WorkItemIDsClosedBefore(t time.Time) ([]string, error) {
-	rows, err := m.db.Query(`SELECT id FROM work_items WHERE closed_at < ?1`, t.UTC().Format(time.RFC3339Nano))
+	rows, err := m.db.Query(`SELECT w.id FROM work_items w JOIN projects p ON p.id = w.project_id
+		WHERE w.closed_at < ?1 AND p.deleted_at IS NULL`, t.UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return nil, err
 	}
@@ -1352,6 +1324,16 @@ func (m *AdminManager) WorkItemIDsClosedBefore(t time.Time) ([]string, error) {
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+func (m *AdminManager) WorkItemProjectDeleted(wiID string) (bool, error) {
+	var deleted bool
+	err := m.db.QueryRow(`SELECT p.deleted_at IS NOT NULL FROM work_items w JOIN projects p ON p.id = w.project_id WHERE w.id=?1`, wiID).
+		Scan(&deleted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return deleted, err
 }
 
 func sanitizeFilename(s string) string {

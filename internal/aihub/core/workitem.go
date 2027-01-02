@@ -1403,7 +1403,7 @@ func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
 	if f.ReadableProjects != nil && len(f.ReadableProjects) == 0 {
 		return []WIView{}, "", nil
 	}
-	q := wiSelectCols + wiFrom + ` WHERE 1=1`
+	q := wiSelectCols + wiFrom + ` WHERE p.deleted_at IS NULL`
 	var args []any
 	if f.Project != "" {
 		q += ` AND (p.name=? OR p.id=?)`
@@ -1597,7 +1597,7 @@ func (m *WIManager) Owners(ids []string) (map[string]WIOwner, error) {
 		}
 		rows, err := m.db.Query(`SELECT w.id, w.project_id, p.name, w.seq, w.reporter, COALESCE(w.assignee,'')
 			FROM work_items w JOIN projects p ON p.id = w.project_id
-			WHERE w.id IN (`+strings.Join(placeholders, ",")+`)`, args...)
+			WHERE w.id IN (`+strings.Join(placeholders, ",")+`) AND p.deleted_at IS NULL`, args...)
 		if err != nil {
 			return nil, err
 		}

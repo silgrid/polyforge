@@ -358,9 +358,9 @@ func TestThreadGoesWithItsTarget(t *testing.T) {
 	if code, raw := e.do(t, "DELETE", "/api/v1/projects/alpha", e.key, nil, nil); code != 200 {
 		t.Fatalf("delete the project: %d %s", code, raw)
 	}
-	for _, table := range []string{"thread_comments", "wi_comments", "memories", "work_items"} {
-		if n := deleteCount(t, e.srvEnv, `SELECT COUNT(*) FROM `+table); n != 0 {
-			t.Errorf("%d rows of %s outlive the project", n, table)
+	for table, want := range map[string]int{"thread_comments": 6, "wi_comments": 1, "memories": 2, "work_items": 1} {
+		if n := deleteCount(t, e.srvEnv, `SELECT COUNT(*) FROM `+table); n != want {
+			t.Errorf("%d rows of %s after soft delete, want %d", n, table, want)
 		}
 	}
 }

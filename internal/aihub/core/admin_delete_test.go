@@ -2,6 +2,7 @@ package core
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -60,13 +61,20 @@ func TestDeleteProjectNonTerminalBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bundle-less create: %v", err)
 	}
-	_, _, err = env.Admin.DeleteProject("doomed", env.UserID, false)
+	_, err = env.Admin.DeleteProject("doomed", false)
 	if !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("delete doomed: %v, want CORE-409", err)
 	}
 	var ae *api.Error
 	if !errors.As(err, &ae) || ae.Detail == "" {
 		t.Fatalf("delete doomed: no detail")
+	}
+	var extra struct {
+		Reason    string   `json:"reason"`
+		WorkItems []string `json:"work_items"`
+	}
+	if err := json.Unmarshal(ae.Extra, &extra); err != nil || extra.Reason != "NON_TERMINAL_WORK_ITEMS" || len(extra.WorkItems) != 5 {
+		t.Fatalf("CORE-409 extra = %s (err=%v), want NON_TERMINAL_WORK_ITEMS with 5 slugs", ae.Extra, err)
 	}
 	for _, seq := range []int{1, 2, 3, 4, 5} {
 		if want := "doomed#" + strconv.Itoa(seq); !strings.Contains(ae.Detail, want) {
@@ -158,63 +166,73 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 		}
 	}
 
-	res, wiIDs, err := env.Admin.DeleteProject("doomed", env.UserID, false)
+	res, err := env.Admin.DeleteProject("doomed", false)
 	if err != nil {
 		t.Fatalf("delete doomed: %v", err)
 	}
 	if res.DryRun || res.Name != "doomed" || res.ID != doomedID || res.WorkItems != 3 {
 		t.Fatalf("delete result: %+v, want {doomed 3 no-dry}", *res)
 	}
-	if len(wiIDs) != 3 {
-		t.Fatalf("delete wi ids: %v", wiIDs)
-	}
 	for _, check := range []struct {
 		name, q string
 		args    []any
+		want    int
 	}{
-		{"the project row (incl. its repos JSON)", `SELECT COUNT(*) FROM projects WHERE id=? OR name='doomed'`, []any{doomedID}},
-		{"work_items rows", `SELECT COUNT(*) FROM work_items WHERE project_id=?`, []any{doomedID}},
-		{"wi_events rows", `SELECT COUNT(*) FROM wi_events WHERE work_item_id IN (?,?,?)`, []any{parent, less.ID, child.ID}},
-		{"wi_dependencies edges", `SELECT COUNT(*) FROM wi_dependencies WHERE blocking_wi_id=? OR blocked_wi_id=?`, []any{parent, child.ID}},
-		{"memories rows", `SELECT COUNT(*) FROM memories WHERE project_id=?`, []any{doomedID}},
-		{"memory_fts rows", `SELECT COUNT(*) FROM memory_fts WHERE mem_id=?`, []any{memID}},
-		{"project_members rows", `SELECT COUNT(*) FROM project_members WHERE project_id=?`, []any{doomedID}},
-		{"the revoked scoped api_keys row", `SELECT COUNT(*) FROM api_keys WHERE id=?`, []any{revoked.Token.ID}},
+		{"the project row (soft-deleted)", `SELECT COUNT(*) FROM projects WHERE id=? AND status='deactivated' AND deleted_at IS NOT NULL`, []any{doomedID}, 1},
+		{"work_items rows", `SELECT COUNT(*) FROM work_items WHERE project_id=?`, []any{doomedID}, 3},
+		{"wi_dependencies edges", `SELECT COUNT(*) FROM wi_dependencies WHERE blocking_wi_id=? OR blocked_wi_id=?`, []any{parent, child.ID}, 1},
+		{"memories rows", `SELECT COUNT(*) FROM memories WHERE project_id=?`, []any{doomedID}, 1},
+		{"memory_fts rows", `SELECT COUNT(*) FROM memory_fts WHERE mem_id=?`, []any{memID}, 1},
+		{"project_members rows", `SELECT COUNT(*) FROM project_members WHERE project_id=?`, []any{doomedID}, 2},
+		{"the revoked scoped api_keys row", `SELECT COUNT(*) FROM api_keys WHERE id=?`, []any{revoked.Token.ID}, 1},
 	} {
-		if n := countOf(t, env, check.q, check.args...); n != 0 {
-			t.Fatalf("the cascade left %s: %d remain", check.name, n)
+		if n := countOf(t, env, check.q, check.args...); n != check.want {
+			t.Fatalf("soft delete changed %s: got %d, want %d", check.name, n, check.want)
 		}
+	}
+	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_events WHERE work_item_id IN (?,?,?)`, parent, less.ID, child.ID); n < 1 {
+		t.Fatalf("soft delete removed wi_events: %d remain", n)
 	}
 	if err := env.DB.QueryRow(`PRAGMA foreign_key_check`).Scan(new(int)); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("foreign_key_check is not clean: %v", err)
 	}
-	if n := countOf(t, env, `SELECT COUNT(*) FROM admin_audit`); n != 1 {
-		t.Fatalf("admin_audit rows after one delete: %d, want 1", n)
+	if n := countOf(t, env, `SELECT COUNT(*) FROM admin_audit`); n != 0 {
+		t.Fatalf("admin_audit rows after soft delete: %d, want 0", n)
 	}
-	var actor, projID, projName, blob string
-	if err := env.DB.QueryRow(`SELECT actor, project_id, project_name, wi_ids FROM admin_audit`).Scan(&actor, &projID, &projName, &blob); err != nil {
-		t.Fatalf("read audit row: %v", err)
+	if _, err := env.Admin.GetProject("doomed"); !IsCode(err, api.ErrCoreNotFound) {
+		t.Fatalf("GetProject deleted: %v, want CORE-404", err)
 	}
-	if actor != env.UserID || projID != doomedID || projName != "doomed" {
-		t.Fatalf("audit row: actor=%s proj=%s/%s, want %s %s/doomed", actor, projID, projName, env.UserID, doomedID)
+	listed, total, err := env.Admin.ListProjects(true, nil)
+	if err != nil || total != 1 || len(listed) != 1 || listed[0].Name != "alpha" {
+		t.Fatalf("ListProjects after soft delete: %v total=%d items=%+v", err, total, listed)
 	}
-	for _, id := range []string{parent, less.ID, child.ID} {
-		if !strings.Contains(blob, `"`+id+`"`) {
-			t.Fatalf("audit wi_ids %q does not carry the deleted id %q", blob, id)
+	deleted, delTotal, err := env.Admin.ListDeletedProjects(nil)
+	if err != nil || delTotal != 1 || len(deleted) != 1 || deleted[0].Name != "doomed" || deleted[0].DeletedAt == "" {
+		t.Fatalf("ListDeletedProjects: %v total=%d items=%+v", err, delTotal, deleted)
+	}
+	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "doomed"}, env.UserID); !IsCode(err, api.ErrCoreConflict) || !strings.Contains(err.Error(), "deleted") {
+		t.Fatalf("CreateProject with deleted name: %v, want CORE-409 PROJECT_DELETED", err)
+	} else {
+		var ae *api.Error
+		var extra struct {
+			Reason string `json:"reason"`
+		}
+		if !errors.As(err, &ae) || json.Unmarshal(ae.Extra, &extra) != nil || extra.Reason != "PROJECT_DELETED" {
+			t.Fatalf("CreateProject deleted extra = %s, want PROJECT_DELETED", ae.Extra)
 		}
 	}
-	ids, err := env.Admin.DeletedWorkItemIDs()
-	if err != nil {
-		t.Fatalf("DeletedWorkItemIDs: %v", err)
+	if _, err := env.Admin.RestoreProject("doomed"); !IsCode(err, api.ErrAuthForbidden) {
+		t.Fatalf("RestoreProject on deleted project: %v, want AUTH-403", err)
 	}
-	if len(ids) != 3 {
-		t.Fatalf("DeletedWorkItemIDs: %v, want the 3 deleted ids", ids)
+	restored, err := env.Admin.RestoreProjectAsAdmin("doomed")
+	if err != nil || restored.Status != api.ProjectStatusActive || restored.DeletedAt != "" {
+		t.Fatalf("RestoreProjectAsAdmin: %v %+v", err, restored)
 	}
 	if n := countOf(t, env, `SELECT COUNT(*) FROM projects WHERE name='alpha'`); n != 1 {
-		t.Fatalf("the cascade deleted the sibling project: %d remain", n)
+		t.Fatalf("soft delete touched the sibling project: %d remain", n)
 	}
 	if n := countOf(t, env, `SELECT COUNT(*) FROM api_keys WHERE id=? AND revoked_at IS NULL`, unscoped.Token.ID); n != 1 {
-		t.Fatalf("the cascade touched the unscoped admin key: %d remain, want 1", n)
+		t.Fatalf("soft delete touched the unscoped admin key: %d remain, want 1", n)
 	}
 }
 
@@ -235,14 +253,14 @@ func TestDeleteProjectCascadesComments(t *testing.T) {
 	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_comments WHERE work_item_id=?`, wi); n != 2 {
 		t.Fatalf("pre-delete comments: %d, want 2", n)
 	}
-	if _, _, err := env.Admin.DeleteProject("doomed", env.UserID, false); err != nil {
+	if _, err := env.Admin.DeleteProject("doomed", false); err != nil {
 		t.Fatalf("delete a project whose ticket carries comments: %v", err)
 	}
-	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_comments WHERE work_item_id=?`, wi); n != 0 {
-		t.Fatalf("the cascade left the deleted ticket's comments: %d remain", n)
+	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_comments WHERE work_item_id=?`, wi); n != 2 {
+		t.Fatalf("soft delete lost the ticket's comments: %d remain, want 2", n)
 	}
 	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_comments WHERE work_item_id=?`, keeper); n != 1 {
-		t.Fatalf("the cascade touched the sibling project's comments: %d remain, want 1", n)
+		t.Fatalf("soft delete touched the sibling project's comments: %d remain, want 1", n)
 	}
 	if err := env.DB.QueryRow(`PRAGMA foreign_key_check`).Scan(new(int)); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("foreign_key_check is not clean: %v", err)
@@ -263,12 +281,12 @@ func TestDeleteProjectWithButlerFiledTickets(t *testing.T) {
 		}
 	}
 	for _, dryRun := range []bool{true, false} {
-		if _, _, err := env.Admin.DeleteProject("doomed", env.UserID, dryRun); err != nil {
+		if _, err := env.Admin.DeleteProject("doomed", dryRun); err != nil {
 			t.Fatalf("delete doomed (dry run %v): %v", dryRun, err)
 		}
 	}
-	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_idempotency WHERE project_id=?`, doomedID); n != 0 {
-		t.Fatalf("the cascade left %d of the project's create records", n)
+	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_idempotency WHERE project_id=?`, doomedID); n != 1 {
+		t.Fatalf("soft delete lost the project's create records: %d remain, want 1", n)
 	}
 	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_idempotency WHERE project_id=?`, env.Project); n != 1 {
 		t.Fatalf("the sibling project's create records: %d remain, want 1", n)

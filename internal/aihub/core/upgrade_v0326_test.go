@@ -10,8 +10,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-const sqlVer0326 = "v0.3.26"
-
 func v0326Counts(t *testing.T, db *sql.DB) [4]int {
 	t.Helper()
 	var out [4]int

@@ -51,11 +51,12 @@ func jiraBroken(name string) string {
 // jiraUnsent is every comment c that is still to go to its work item's issue i, written by a.
 const jiraUnsent = ` FROM thread_comments c JOIN users a ON a.id=c.author
 	JOIN work_items w ON w.id=c.work_item_id
+	JOIN projects p ON p.id=w.project_id
 	JOIN jira_issues i ON i.work_item_id=w.id AND i.issue_id<>''
 	JOIN jira_projects j ON j.project_id=w.project_id AND i.jira_id=j.cloud_id||'/'||j.jira_id
 	JOIN jira_users u ON u.user_id=c.author AND c.created_at>u.since
 	LEFT JOIN jira_comments s ON s.comment_id=c.id
-	WHERE COALESCE(s.sent,0)=0 `
+	WHERE COALESCE(s.sent,0)=0 AND p.deleted_at IS NULL `
 
 // jiraCommentError is why the oldest comment that failed is not in Jira, "" when none did.
 func (db *DB) jiraCommentError(wiID string) (string, error) {
@@ -168,7 +169,7 @@ func (m *JiraManager) Due(now string) ([]JiraTicket, error) {
 		JOIN users r ON r.id=w.reporter
 		JOIN jira_users u ON u.user_id=w.reporter AND u.broken=0
 		LEFT JOIN jira_issues i ON i.work_item_id=w.id
-		WHERE `+jiraSynced+` AND COALESCE(i.retry_at,'') <= ?1 AND (COALESCE(i.seen,'') <> w.updated_at OR i.error <> '')
+		WHERE `+jiraSynced+` AND p.deleted_at IS NULL AND COALESCE(i.retry_at,'') <= ?1 AND (COALESCE(i.seen,'') <> w.updated_at OR i.error <> '')
 		ORDER BY w.created_at, w.seq`, now)
 	if err != nil {
 		return nil, err
