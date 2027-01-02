@@ -90,9 +90,9 @@ export async function replay({ world, check }, n, path, runtime) {
       const tickets = Object.fromEntries(setup.tickets.map(wi => [wi, {
         dir: join(setup.root, wi), checks: [], messages: [], comments: [],
       }]));
-      const client = ticketClient(hub, runtime.runner, tickets);
-      setup.user = client.project(fixture.repo);
-      for (const wi of setup.tickets) client.create(wi, setup.lane);
+      const client = ticketClient(hub, tickets);
+      setup.user = await client.project(fixture.repo);
+      for (const wi of setup.tickets) await client.create(wi, setup.lane);
       await runtime.run({ setup, hub, client, repo: fixture.repo, env: fixture.env, events, tickets, world, path });
       for (const wi of setup.tickets) {
         const item = JSON.parse(await client.getWorkItemRaw(wi));
