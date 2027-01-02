@@ -36,15 +36,18 @@ function Fixture() {
   const [opened, setOpened] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<readonly string[]>(['/fixture/work']);
   return <div style={{ display: 'flex', height: '100vh' }}>
-    <aside style={{ width: 220, padding: 16, borderRight: '1px solid var(--line)' }}>
+    <aside style={{ width: 220, padding: 16, display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-start', borderRight: '1px solid var(--line)' }}>
       <button type="button" className="shell-button shell-icon-button" aria-label="文件" aria-haspopup="dialog"
-        aria-expanded={Boolean(anchor)} onClick={event => setAnchor(current => current ? null : event.currentTarget)}>
+        aria-expanded={Boolean(anchor)} onClick={event => {
+          const target = event.currentTarget;
+          setAnchor(current => current ? null : target);
+        }}>
         <Icon name="folder" />
       </button>
     </aside>
-    <main style={{ flex: 1, padding: 24 }}>
-      <button type="button">外部区域</button>
+    <main style={{ flex: 1, padding: 24, display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-start', gap: 12 }}>
       <output aria-label="已打开文件">{opened.join(',')}</output>
+      <button type="button">外部区域</button>
     </main>
     {anchor && Popover && <Popover anchor={anchor} places={places} roots={places} session={{ id: 'ws-work', cwd: '/fixture/work' }}
       activePath={activePath} expanded={expanded} onExpandedChange={setExpanded} downloading={downloading}
