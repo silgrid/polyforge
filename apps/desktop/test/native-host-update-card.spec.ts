@@ -2,9 +2,10 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { ink } from './finger-target.ts';
+import { expectCenteredCardHeading } from './host-update-fixture.ts';
 
 const root = process.cwd();
 const entry = resolve(root, 'test/native-host-update-card-runtime-fixture.tsx');
@@ -99,75 +100,6 @@ const control = (page: Page, method: string, ...args: unknown[]) => page.evaluat
   return f[name as string]!(...(params as unknown[]));
 }, [method, args] as const);
 
-async function expectCenteredHeading(view: Locator, label: string) {
-  const result = await view.evaluate(node => {
-    const style = getComputedStyle(node);
-    const rect = node.getBoundingClientRect();
-    const innerLeft = rect.left + node.clientLeft + parseFloat(style.paddingLeft);
-    const innerRight = rect.left + node.clientLeft + node.clientWidth - parseFloat(style.paddingRight);
-    const inner = { left: innerLeft, right: innerRight, center: (innerLeft + innerRight) / 2 };
-    const inkLines = (part: Element) => {
-      const range = document.createRange();
-      const texts = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
-      const rects: DOMRect[] = [];
-      while (texts.nextNode()) {
-        range.selectNodeContents(texts.currentNode);
-        rects.push(...[...range.getClientRects()].filter(({ width }) => width > 0));
-      }
-      const grouped = new Map<number, { left: number; right: number }>();
-      for (const box of rects) {
-        const key = Math.round(box.top);
-        const cur = grouped.get(key);
-        if (cur) {
-          cur.left = Math.min(cur.left, box.left);
-          cur.right = Math.max(cur.right, box.right);
-        } else {
-          grouped.set(key, { left: box.left, right: box.right });
-        }
-      }
-      return [...grouped.values()].map(line => ({ ...line, center: (line.left + line.right) / 2 }));
-    };
-    const h2 = node.querySelector('h2')!;
-    const h2Rect = h2.getBoundingClientRect();
-    const copy = [...node.querySelectorAll('.native-host-update-summary, .native-host-update-warning')].map(part => ({
-      className: part.className,
-      top: part.getBoundingClientRect().top,
-      lines: inkLines(part),
-    }));
-    return {
-      inner,
-      h2: {
-        left: h2Rect.left,
-        right: h2Rect.right,
-        bottom: h2Rect.bottom,
-        overflow: h2.scrollWidth > h2.clientWidth + 0.5,
-        lines: inkLines(h2),
-      },
-      copy,
-    };
-  });
-  const { inner, h2, copy } = result;
-  expect(Math.abs(h2.left - inner.left), `${label} h2 left`).toBeLessThanOrEqual(1);
-  expect(Math.abs(h2.right - inner.right), `${label} h2 right`).toBeLessThanOrEqual(1);
-  expect(h2.overflow, `${label} h2 overflow`).toBe(false);
-  expect(h2.lines.length, `${label} h2 lines`).toBeGreaterThan(0);
-  for (const line of h2.lines) {
-    expect(Math.abs(line.center - inner.center), `${label} h2 center`).toBeLessThanOrEqual(1);
-    expect(line.left, `${label} h2 ink left`).toBeGreaterThanOrEqual(inner.left - 0.5);
-    expect(line.right, `${label} h2 ink right`).toBeLessThanOrEqual(inner.right + 0.5);
-  }
-  expect(copy.length, `${label} copy count`).toBeGreaterThan(0);
-  for (const part of copy) {
-    expect(h2.bottom, `${label} h2 above ${part.className}`).toBeLessThan(part.top);
-    const first = part.lines[0]!;
-    expect(Math.abs(first.left - inner.left), `${label} ${part.className} left`).toBeLessThanOrEqual(1);
-    if (first.right < inner.right - 4) {
-      expect(Math.abs(first.center - inner.center), `${label} ${part.className} not centered`).toBeGreaterThan(1);
-    }
-  }
-  return result;
-}
-
 test('the candidate card is compact, shows the version, and leaves no empty status line', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 480 });
   await setup(page, { check: { ok: true, prepared } });
@@ -184,7 +116,7 @@ test('the candidate card is compact, shows the version, and leaves no empty stat
   await expect(view.locator('.native-host-update-status')).toHaveCount(0);
   await expect(view.getByRole('button', { name: '稍后' })).toBeVisible();
   await expect(view.getByRole('button', { name: '更新' })).toBeVisible();
-  const { inner } = await expectCenteredHeading(view, 'candidate');
+  const { inner } = await expectCenteredCardHeading(view, 'candidate', { requireWarning: true });
   const starts = await Promise.all([version, restart].map(async part => (await ink(part)).left));
   for (const left of [...starts, (await view.getByRole('button', { name: '稍后' }).boundingBox())!.x]) {
     expect(left).toBeCloseTo(inner.left, 0);
@@ -263,13 +195,13 @@ test('the running card shows step, verification wording and bar, then the commit
   await expect(view).toBeVisible();
   await expect(view.locator('h2')).toHaveText('更新中');
   await expect(view.locator('.native-host-update-summary')).toHaveText('正在确认新版本运行正常…');
-  await expectCenteredHeading(view, 'running');
+  await expectCenteredCardHeading(view, 'running');
   await expect(view.getByRole('progressbar', { name: '主机更新进度' })).toHaveAttribute('aria-valuenow', String(10 / 11));
   await expect(view.locator('.native-host-update-status')).toHaveCount(0);
   await page.clock.fastForward(2000);
   await expect(view.locator('h2')).toHaveText('主机更新');
   await expect(view.locator('.native-host-update-summary')).toHaveText('主机已更新。');
-  await expectCenteredHeading(view, 'terminal');
+  await expectCenteredCardHeading(view, 'terminal');
   await expect(view.getByRole('progressbar')).toHaveCount(0);
   await view.getByRole('button', { name: '关闭' }).click();
   await expect(view).toHaveCount(0);
@@ -445,10 +377,10 @@ test('a long heading wraps across the full card with every line centered and no 
   await view.locator('h2').evaluate((node, text) => { node.textContent = text; }, longTitle);
   for (const width of [224, 360]) {
     await page.locator('#root > div').evaluate((box, px) => { (box as HTMLElement).style.width = `${px}px`; }, width);
-    const { h2 } = await expectCenteredHeading(view, `long-title-${width}`);
-    expect(h2.lines.length, `wraps at ${width}`).toBeGreaterThanOrEqual(2);
+    const { heading } = await expectCenteredCardHeading(view, `long-title-${width}`, { requireWarning: true });
+    expect(heading.lines.length, `wraps at ${width}`).toBeGreaterThanOrEqual(2);
     const later = (await view.getByRole('button', { name: '稍后' }).boundingBox())!;
-    expect(h2.bottom, `heading above actions at ${width}`).toBeLessThan(later.y);
+    expect(heading.bottom, `heading above actions at ${width}`).toBeLessThan(later.y);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
 });

@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/host-update-http.ts, apps/desktop/src/renderer/host-version.ts, apps/desktop/src/renderer/refresh-ask.tsx, apps/desktop/src/renderer/refresh-check.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { candidate, expectAtRailFoot, expectMark, fakeHostUpdate, followUpdate, interrupted, navButton, offer, openHostPage, replaceableHost, restartHost, summary, updating } from './host-update-fixture.ts';
+import { candidate, expectAtRailFoot, expectCenteredCardHeading, expectMark, fakeHostUpdate, followUpdate, interrupted, navButton, offer, openHostPage, progress, replaceableHost, restartHost, summary, updating } from './host-update-fixture.ts';
 import { advanceClock, installFakeClock } from './page-requests.ts';
 import { fromDrawer, phoneReset, realHeight } from './phone-fixture.ts';
 
@@ -12,74 +12,7 @@ const shot = async (page: Page, name: string) => {
 };
 
 const closeDrawer = (page: Page) => page.getByRole('button', { name: '关闭会话导航', exact: true }).click({ position: { x: page.viewportSize()!.width - 10, y: 300 } });
-
-async function expectCenteredCardHeading(page: Page, state: string, hasWarning = false) {
-  const { inner, h2, copy, firstButtonTop } = await page.locator('.native-host-update-card').evaluate(node => {
-    const style = getComputedStyle(node);
-    const rect = node.getBoundingClientRect();
-    const innerLeft = rect.left + node.clientLeft + parseFloat(style.paddingLeft);
-    const innerRight = rect.left + node.clientLeft + node.clientWidth - parseFloat(style.paddingRight);
-    const inkLines = (part: Element) => {
-      const range = document.createRange();
-      const texts = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
-      const rects: DOMRect[] = [];
-      while (texts.nextNode()) {
-        range.selectNodeContents(texts.currentNode);
-        rects.push(...[...range.getClientRects()].filter(({ width }) => width > 0));
-      }
-      const grouped = new Map<number, { left: number; right: number }>();
-      for (const box of rects) {
-        const key = Math.round(box.top);
-        const cur = grouped.get(key);
-        if (cur) {
-          cur.left = Math.min(cur.left, box.left);
-          cur.right = Math.max(cur.right, box.right);
-        } else {
-          grouped.set(key, { left: box.left, right: box.right });
-        }
-      }
-      return [...grouped.values()].map(line => ({ ...line, center: (line.left + line.right) / 2 }));
-    };
-    const h2Node = node.querySelector('h2')!;
-    const h2Rect = h2Node.getBoundingClientRect();
-    const button = node.querySelector('button');
-    return {
-      inner: { left: innerLeft, right: innerRight, center: (innerLeft + innerRight) / 2 },
-      h2: {
-        left: h2Rect.left,
-        right: h2Rect.right,
-        bottom: h2Rect.bottom,
-        overflow: h2Node.scrollWidth > h2Node.clientWidth + 0.5,
-        lines: inkLines(h2Node),
-      },
-      copy: [...node.querySelectorAll('.native-host-update-summary, .native-host-update-warning')].map(part => ({
-        className: part.className,
-        top: part.getBoundingClientRect().top,
-        lines: inkLines(part),
-      })),
-      firstButtonTop: button ? button.getBoundingClientRect().top : null,
-    };
-  });
-  expect(Math.abs(h2.left - inner.left), `${state} h2 left`).toBeLessThanOrEqual(1);
-  expect(Math.abs(h2.right - inner.right), `${state} h2 right`).toBeLessThanOrEqual(1);
-  expect(h2.overflow, `${state} h2 overflow`).toBe(false);
-  expect(h2.lines.length, `${state} h2 lines`).toBeGreaterThan(0);
-  for (const line of h2.lines) {
-    expect(Math.abs(line.center - inner.center), `${state} h2 center`).toBeLessThanOrEqual(1);
-    expect(line.left, `${state} h2 ink left`).toBeGreaterThanOrEqual(inner.left - 0.5);
-    expect(line.right, `${state} h2 ink right`).toBeLessThanOrEqual(inner.right + 0.5);
-  }
-  expect(copy.length, `${state} copy count`).toBe(hasWarning ? 2 : 1);
-  for (const part of copy) {
-    expect(h2.bottom, `${state} h2 above ${part.className}`).toBeLessThan(part.top);
-    const first = part.lines[0]!;
-    expect(Math.abs(first.left - inner.left), `${state} ${part.className} left`).toBeLessThanOrEqual(1);
-    if (first.right < inner.right - 4) {
-      expect(Math.abs(first.center - inner.center), `${state} ${part.className} not centered`).toBeGreaterThan(1);
-    }
-  }
-  if (firstButtonTop !== null) expect(h2.bottom, `${state} h2 above buttons`).toBeLessThan(firstButtonTop);
-}
+const card = (page: Page) => page.locator('.native-host-update-card');
 
 test.beforeEach(async ({ page }, info) => { await realHeight(page, info); });
 
@@ -103,18 +36,18 @@ test('the card is in the drawer only, over its foot, and a dot on the closed dra
   await expect(offer(page)).toBeVisible(slow);
   await expect(navButton(page).locator('.host-update-dot')).toHaveCount(0);
   await expectAtRailFoot(page);
-  await expectCenteredCardHeading(page, 'offer', true);
+  await expectCenteredCardHeading(card(page), 'offer', { requireWarning: true });
   await shot(page, 'offer');
   await offer(page).getByRole('button', { name: '更新', exact: true }).tap();
   await expect(summary(page)).toHaveText('正在下载 45%', slow);
   await expectAtRailFoot(page);
-  await expectCenteredCardHeading(page, 'downloading');
+  await expectCenteredCardHeading(card(page), 'downloading');
   await shot(page, 'downloading');
   host.progress = interrupted();
   await advanceClock(page, 2_100);
   await expect(summary(page)).toHaveText('更新中断，请在电脑上续跑。', slow);
   await expectAtRailFoot(page);
-  await expectCenteredCardHeading(page, 'interrupted');
+  await expectCenteredCardHeading(card(page), 'interrupted');
   await shot(page, 'interrupted');
   await page.reload();
   await expectMark(navButton(page), '主机更新中断', true);
@@ -159,4 +92,47 @@ test('newer host: the phone keeps an unsent message, and the closed drawer\'s bu
   await ask.getByRole('button', { name: '仍要刷新', exact: true }).tap();
   await expect.poll(() => host.loads, slow).toBe(loads + 2);
   await expect(box).toHaveValue('', slow);
+});
+
+test('the update card centers its heading across the drawer while keeping copy left-aligned @phone-390-only', async ({ page }) => {
+  expect(page.viewportSize()).toEqual({ width: 390, height: 844 });
+  await installFakeClock(page);
+  const host = await fakeHostUpdate(page, { candidate });
+  await openHostPage(page, phoneReset);
+  await navButton(page).tap();
+  await expect(offer(page)).toBeVisible(slow);
+  await expect(offer(page).locator('h2')).toHaveText('主机可更新');
+  await expectCenteredCardHeading(offer(page), 'phone-390 offer', { requireWarning: true });
+
+  const longTitle = '主机可更新并且有一个非常长需要自动换行并且跨满整张卡片宽度的标题文本';
+  await offer(page).locator('h2').evaluate((node, text) => { node.textContent = text; }, longTitle);
+  const wrapped = await expectCenteredCardHeading(offer(page), 'phone-390 long-title', { requireWarning: true });
+  expect(wrapped.heading.lines.length, 'phone-390 long title wraps').toBeGreaterThanOrEqual(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  await offer(page).getByRole('button', { name: '更新', exact: true }).tap();
+  await expect(summary(page)).toHaveText('正在下载 45%', slow);
+  await expect(updating(page).locator('h2')).toHaveText('更新中');
+  await expectCenteredCardHeading(updating(page), 'phone-390 progress');
+
+  await fromDrawer(page, 'Pi 历史', true);
+  await page.getByRole('textbox', { name: '消息', exact: true }).fill('还没发的草稿');
+  host.progress = progress('committed');
+  await advanceClock(page, 2_100);
+  await expectMark(navButton(page), '主机已更新，请手动刷新');
+  await navButton(page).tap();
+  await expect(updating(page).locator('h2')).toHaveText('主机更新');
+  await expect(updating(page)).toContainText('主机已更新。');
+  await expect(updating(page)).toContainText('手动刷新');
+  await expect(updating(page).getByRole('button')).toHaveText(['手动刷新', '关闭']);
+  await expectCenteredCardHeading(updating(page), 'phone-390 committed', { requireStatus: true });
+
+  host.progress = interrupted();
+  await page.reload();
+  await expectMark(navButton(page), '主机更新中断', true);
+  await navButton(page).tap();
+  await expect(updating(page).locator('h2')).toHaveText('主机更新');
+  await expect(summary(page)).toHaveText('更新中断，请在电脑上续跑。', slow);
+  await expect(updating(page).getByRole('button')).toHaveText(['关闭']);
+  await expectCenteredCardHeading(updating(page), 'phone-390 interrupted');
 });

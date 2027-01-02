@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/pages/SessionNavigation.tsx
 import { expect, test, type Page } from '@playwright/test';
-import { at, candidate, expectAtRailFoot, expectMark, fakeHostUpdate, interrupted, navButton, offer, openHostPage, progress, summary, unfold } from './host-update-fixture.ts';
+import { at, candidate, expectAtRailFoot, expectCenteredCardHeading, expectMark, fakeHostUpdate, interrupted, navButton, offer, openHostPage, progress, summary, unfold } from './host-update-fixture.ts';
 
 const shots = process.env.HOST_UPDATE_CARD_SHOTS;
 const slow = { timeout: 20_000 };
@@ -112,73 +112,16 @@ test('the buttons stand beside the words where there is room, and fill a line of
     await expect(card(page).getByRole('button')).toHaveText(names);
     for (const wide of [225, 320, 420]) {
       await page.locator('.app-shell').evaluate((shell, width) => (shell as HTMLElement).style.setProperty('--shell-rail-width', `${width}px`), wide);
-      const said = `${state} at ${wide}`, { heading, words, copy, bar, buttons, inner } = await card(page).evaluate(node => {
-        const box = (part: Element) => {
-          const { left, right, top, bottom } = part.getBoundingClientRect();
-          return { left, right, top, bottom };
-        };
-        const inkLines = (part: Element) => {
-          const range = document.createRange();
-          const texts = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
-          const rects: DOMRect[] = [];
-          while (texts.nextNode()) {
-            range.selectNodeContents(texts.currentNode);
-            rects.push(...[...range.getClientRects()].filter(({ width }) => width > 0));
-          }
-          const grouped = new Map<number, { left: number; right: number }>();
-          for (const rect of rects) {
-            const key = Math.round(rect.top);
-            const cur = grouped.get(key);
-            if (cur) {
-              cur.left = Math.min(cur.left, rect.left);
-              cur.right = Math.max(cur.right, rect.right);
-            } else {
-              grouped.set(key, { left: rect.left, right: rect.right });
-            }
-          }
-          return [...grouped.values()].map(line => ({ ...line, center: (line.left + line.right) / 2 }));
-        };
-        const style = getComputedStyle(node);
-        const rect = node.getBoundingClientRect();
-        const innerLeft = rect.left + node.clientLeft + parseFloat(style.paddingLeft);
-        const innerRight = rect.left + node.clientLeft + node.clientWidth - parseFloat(style.paddingRight);
-        const h2 = node.querySelector('h2')!;
-        const h2Box = box(h2);
-        return {
-          heading: { ...h2Box, overflow: h2.scrollWidth > h2.clientWidth + 0.5, lines: inkLines(h2) },
-          words: [...node.querySelectorAll('p, [role="progressbar"]')].map(box),
-          copy: [...node.querySelectorAll('.native-host-update-summary, .native-host-update-warning')].map(part => ({
-            className: part.className,
-            lines: inkLines(part),
-          })),
-          bar: [...node.querySelectorAll('[role="progressbar"]')].map(box)[0],
-          buttons: [...node.querySelectorAll('button')].map(box),
-          inner: { left: innerLeft, right: innerRight, center: (innerLeft + innerRight) / 2 },
-        };
+      const said = `${state} at ${wide}`;
+      const { words, bar, buttons, inner } = await expectCenteredCardHeading(card(page), said, {
+        requireWarning: state === 'offer',
+        requireStatus: state === 'blocked',
       });
       const text = {
         right: Math.max(...words.map(({ right }) => right)),
         top: Math.min(...words.map(({ top }) => top)),
         bottom: Math.max(...words.map(({ bottom }) => bottom)),
       };
-      expect(heading.left, `${said} h2 left`).toBeCloseTo(inner.left, 0);
-      expect(heading.right, `${said} h2 right`).toBeCloseTo(inner.right, 0);
-      expect(heading.overflow, `${said} h2 overflow`).toBe(false);
-      expect(heading.bottom, `${said} h2 above words`).toBeLessThan(text.top);
-      expect(heading.lines.length, `${said} h2 lines`).toBeGreaterThan(0);
-      for (const line of heading.lines) {
-        expect(Math.abs(line.center - inner.center), `${said} h2 center`).toBeLessThanOrEqual(1);
-        expect(line.left, `${said} h2 ink left`).toBeGreaterThanOrEqual(inner.left - 0.5);
-        expect(line.right, `${said} h2 ink right`).toBeLessThanOrEqual(inner.right + 0.5);
-      }
-      expect(copy.length, `${said} copy count`).toBeGreaterThan(0);
-      for (const part of copy) {
-        const first = part.lines[0]!;
-        expect(Math.abs(first.left - inner.left), `${said} ${part.className} left`).toBeLessThanOrEqual(1);
-        if (first.right < inner.right - 4) {
-          expect(Math.abs(first.center - inner.center), `${said} ${part.className} not centered`).toBeGreaterThan(1);
-        }
-      }
       if (!buttons.length) {
         await expect(card(page).getByRole('progressbar'), said).toBeVisible();
         expect(bar!.left, said).toBeCloseTo(inner.left, 0);
@@ -186,7 +129,6 @@ test('the buttons stand beside the words where there is room, and fill a line of
         continue;
       }
       const [first, last] = [buttons[0]!, buttons.at(-1)!];
-      expect(heading.bottom, `${said} h2 above buttons`).toBeLessThan(first.top);
       expect(last.right, said).toBeCloseTo(inner.right, 0);
       expect(new Set(buttons.map(({ top }) => top)).size, said).toBe(1);
       if (wide > 225) {
