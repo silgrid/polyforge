@@ -60,7 +60,7 @@ export function cardFactsFor(
     ...(run.failWhy ? { failWhy: run.failWhy } : {}),
     ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),
     ...(run.finishReason ? { finishReason: run.finishReason } : {}),
-    ...(run.gated ? { gated: true } : {}),
+    ...(run.gated ? { gated: run.gated } : {}),
     ...(run.quota ? { quota: run.quota } : {}),
     ...(run.butler ? { butler: run.butler } : {}),
   };

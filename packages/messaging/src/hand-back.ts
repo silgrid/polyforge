@@ -69,7 +69,7 @@ const report = (words: string, why?: string) => why ? `${why}${words && `\n\n停
  *  letter is answered once. */
 export function createHandBack({ mailbox, session, letters, log, takesOver }: {
   mailbox(): Pick<ReturnType<typeof createMailbox>,
-    'local' | 'lettersIn' | 'repliedBy' | 'halt' | 'goOn' | 'flush' | 'passOn' | 'taken' | 'takeBack' | 'unsent' | 'letter'>;
+    'local' | 'lettersIn' | 'repliedBy' | 'halt' | 'goOn' | 'flush' | 'passOn' | 'taken' | 'takeBack'>;
   session(id: string): SessionNow | undefined;
   letters(): Pick<Progress, 'failed' | 'over'>; log(line: string): void;
   /** Whether the next model of its agent takes over from a session that failed; none does while it is `stopping`. */
@@ -98,15 +98,9 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
 
   const forMateOf = (tasks: readonly Message[]) => tasks.some(task => task.forMate) ? true as const : undefined;
   async function reply(id: string, { id: asked }: Message, text: string, read?: true, forMate?: true) {
-    const result = await mailbox().local({ kind: 'agent', address: boxOf(id) }).reply(asked, {
-      text, inputId: `result:${asked}`, ...(read && { read }), ...(forMate && { forMate }),
+    return mailbox().local({ kind: 'agent', address: boxOf(id) }).reply(asked, {
+      text, inputId: `result:${asked}`, notifyUnsent: true, ...(read && { read }), ...(forMate && { forMate }),
     });
-    if (result.state === 'failed') {
-      const letter = mailbox().letter(result.id)!;
-      mailbox().unsent({ id: result.id, from: boxOf(id), to: letter.to, at: letter.at, text: letter.text,
-        ...(letter.toName && { toName: letter.toName }) }, result.reason!);
-    }
-    return result;
   }
 
   async function settle(id: string, words: string, read?: true): Promise<number | undefined> {

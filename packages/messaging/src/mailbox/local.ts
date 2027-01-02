@@ -233,7 +233,7 @@ export function createLocal({
       return { id, ...standing(target, id), from: actor.address, to: target };
     }
     if (target.startsWith('session:')) {
-      await flushSending(target, id);
+      await (input.notifyUnsent ? flush(target) : flushSending(target, id));
     } else if (!target.startsWith('butler:') && store.setStatus(target, id, 'delivered')) {
       publishStatus(target, id, 'delivered');
     }
