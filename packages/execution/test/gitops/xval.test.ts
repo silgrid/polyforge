@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { GitignoreContent, MaxBlobBytes, MaxTaskBlobBytes } from '../../src/gitops/layout.ts';
 import { gitOut, mkHub, mustRun, renderPreReceiveHook, tempDir } from './helpers.ts';
 import { CarrierAlerts, clone, commitPush, fetchTaskRef, type Opts } from '../../src/gitops/index.ts';
+
+const defaultMaxBlob = 16 * 1024 * 1024;
+const defaultMaxTaskBlob = 100 * 1024 * 1024;
+const gitignoreRules = '/repos/\n/artifacts/release-*/\n/artifacts/downloads/\n';
 
 const pinned = {
   GIT_AUTHOR_NAME: 'pf-test',
@@ -16,25 +18,60 @@ const pinned = {
   GIT_COMMITTER_DATE: '2026-12-04T00:00:00Z',
 };
 
-interface Answer {
-  sha: string;
-  pushed: boolean;
-  err: string;
-}
+const wantV1 = '49a2b70453a32585baa31bede3b5e73a87e1b1b0';
+const wantV2 = '5606ad69708a0f40c393dadabab5e91f2bedd9ae';
+const wantCarrier = '5f56e38553bb832124a897a85c0b6ea9ed99e82d';
+const wantShallow = '34eb989ce47290a211c4bf84a3c9d42ae5f94949\n';
 
-async function stepCommitPush(o: Opts, message: string): Promise<Answer> {
-  const r = await commitPush(null, o, message);
-  return { sha: r.sha, pushed: r.pushed, err: r.err?.message ?? '' };
-}
+const wantHubObjects = [
+  '1eb5891c0a98c912bdf0e2aa2c0839503556ac0c tree 73',
+  '2557d85696ab8135c5e955d71bd1a5825f69de2a tree 42',
+  '34eb989ce47290a211c4bf84a3c9d42ae5f94949 commit 155',
+  '49a2b70453a32585baa31bede3b5e73a87e1b1b0 commit 172',
+  '5606ad69708a0f40c393dadabab5e91f2bedd9ae commit 220',
+  '59cae28ac9eead4921c3aa9909e0ef5272399c37 blob 8',
+  '5dd7e73ec3a500c8b44bd88636a7f643e887fd4b tree 114',
+  '5f56e38553bb832124a897a85c0b6ea9ed99e82d commit 210',
+  '60969fe0615940eebed8fcd18226e039dedcef40 blob 52',
+  '971df834aad2c46dba00d879adc1b5733821a40b tree 41',
+  '98176a023c5e9d2868f1ce7993deaac9344a72ca tree 114',
+  'aaa96ced2d9a1c8e72c56b253a0e2fe78393feb7 tree 37',
+  'b77fd56a02bc63ef2f42ca7d133e3266d47a61cf blob 20',
+  'bb368f48dd623c3ff382a0cb5603d786088ee9ee tree 73',
+  'c12348c705e0279055a5d4257ca34ac8b570ac69 blob 10',
+  'c33108ec5a3d67734642a2504349b1db4371a7bd blob 240',
+  'c7581b1c2593224698a77d034d9e1ced3da93643 tree 79',
+  'ce013625030ba8dba906f756967f9e9ca394464a blob 6',
+  'd908ae007e12e4d761af88c4597995a1f350d15b commit 208',
+  'da81108d393f8d9890c2be5c3c1ad68dce5e41ee tree 42',
+  'df40d9676aa7f91cc56d0ca74fc31864b25c9169 blob 8',
+  'f5acaa7b64d88b636697f0eeffe9b2b94c9a9861 blob 11',
+];
 
-async function stepClone(o: Opts): Promise<string> {
-  try {
-    await clone(null, o);
-    return '';
-  } catch (err) {
-    return (err as Error).message;
-  }
-}
+const wantCapsuleTree = [
+  '100644 blob 60969fe0615940eebed8fcd18226e039dedcef40      52\t.gitignore',
+  '100644 blob c12348c705e0279055a5d4257ca34ac8b570ac69      10\tartifacts/handoff.md',
+  '100644 blob c33108ec5a3d67734642a2504349b1db4371a7bd     240\tartifacts/oversize.json',
+  '100644 blob df40d9676aa7f91cc56d0ca74fc31864b25c9169       8\truntime-state/execution.json',
+  '',
+].join('\n');
+
+const wantManifest =
+  JSON.stringify(
+    {
+      limit: defaultMaxBlob,
+      files: [
+        {
+          path: 'artifacts/trace.bin',
+          size: defaultMaxBlob + 1,
+          sha256: 'a74b58f88fb5aec9422f46d00a6c017940900dae979637dbe171e1170772b4c9',
+          modified: '2025-12-04T00:00:00Z',
+        },
+      ],
+    },
+    null,
+    2,
+  ) + '\n';
 
 function gitPinned(...args: string[]): string {
   return mustRun('env', ...Object.entries(pinned).map(([k, v]) => `${k}=${v}`), 'git', ...args);
@@ -43,9 +80,9 @@ function gitPinned(...args: string[]): string {
 test('hub fixture matches EnsureBare config, HEAD, and pre-receive hook', { timeout: 60_000 }, (t) => {
   const root = tempDir(t);
   const cases = [
-    { wi: 'wi_default', limits: {}, wantBlob: MaxBlobBytes, wantTaskBlob: MaxTaskBlobBytes },
+    { wi: 'wi_default', limits: {}, wantBlob: defaultMaxBlob, wantTaskBlob: defaultMaxTaskBlob },
     { wi: 'wi_small', limits: { maxBlob: 1 << 20, maxTaskBlob: 1 << 20 }, wantBlob: 1 << 20, wantTaskBlob: 1 << 20 },
-    { wi: 'wi_equal', limits: { maxBlob: 16 << 20, maxTaskBlob: 16 << 20 }, wantBlob: 16 << 20, wantTaskBlob: 16 << 20 },
+    { wi: 'wi_equal', limits: { maxBlob: defaultMaxBlob, maxTaskBlob: defaultMaxBlob }, wantBlob: defaultMaxBlob, wantTaskBlob: defaultMaxBlob },
   ];
   for (const c of cases) {
     const hub = mkHub(path.join(root, c.wi), c.wi, c.limits);
@@ -87,14 +124,15 @@ test('capsule chain publish, oversize exclusion, shallow carrier push, and resto
     carrierAlerts: new CarrierAlerts(),
   };
 
-  assert.equal(await stepClone(o), '');
-  fs.writeFileSync(path.join(o.capsuleDir, '.gitignore'), GitignoreContent);
+  await clone(null, o);
+  const initialExclude = fs.readFileSync(path.join(o.gitDir, 'info', 'exclude'), 'utf8');
+
+  fs.writeFileSync(path.join(o.capsuleDir, '.gitignore'), gitignoreRules);
   fs.mkdirSync(path.join(o.capsuleDir, 'runtime-state'), { recursive: true });
   fs.writeFileSync(path.join(o.capsuleDir, 'runtime-state', 'execution.json'), '{"v":1}\n');
   fs.mkdirSync(path.join(o.capsuleDir, 'artifacts'), { recursive: true });
-  const bigBytes = Buffer.alloc(MaxBlobBytes + 1, 7);
   const bigPath = path.join(o.capsuleDir, 'artifacts', 'trace.bin');
-  fs.writeFileSync(bigPath, bigBytes);
+  fs.writeFileSync(bigPath, Buffer.alloc(defaultMaxBlob + 1, 7));
   fs.utimesSync(bigPath, 1764806400, 1764806400);
 
   const origin = path.join(base, 'origin', 'demo');
@@ -102,128 +140,65 @@ test('capsule chain publish, oversize exclusion, shallow carrier push, and resto
   fs.writeFileSync(path.join(origin, 'hello.txt'), 'hello\n');
   gitPinned('-C', origin, 'add', '-A');
   gitPinned('-C', origin, 'commit', '-q', '-m', 'init');
-  const originInitSha = gitOut('-C', origin, 'rev-parse', 'HEAD').trim();
 
   const repo = path.join(o.capsuleDir, 'repos', 'demo');
   gitPinned('clone', '-q', origin, repo);
   fs.writeFileSync(path.join(repo, 'work.txt'), 'agent work\n');
   gitPinned('-C', repo, 'add', '-A');
   gitPinned('-C', repo, 'commit', '-q', '-m', 'repo work');
-  const repoCommit1 = gitOut('-C', repo, 'rev-parse', 'HEAD').trim();
 
-  const v1 = await stepCommitPush(o, 'observe: execution v1');
-  assert.equal(v1.err, '');
-  assert.equal(v1.pushed, true);
-  assert.match(v1.sha, /^[0-9a-f]{40}$/);
+  const v1 = await commitPush(null, o, 'observe: execution v1');
+  assert.deepEqual({ sha: v1.sha, pushed: v1.pushed, err: v1.err?.message ?? '' }, { sha: wantV1, pushed: true, err: '' });
 
   fs.writeFileSync(path.join(o.capsuleDir, 'runtime-state', 'execution.json'), '{"v":2}\n');
   fs.writeFileSync(path.join(o.capsuleDir, 'artifacts', 'handoff.md'), '# handoff\n');
   fs.writeFileSync(path.join(repo, 'work.txt'), 'agent work, round 2\n');
   gitPinned('-C', repo, 'commit', '-q', '-a', '-m', 'repo work 2');
-  const repoCommit2 = gitOut('-C', repo, 'rev-parse', 'HEAD').trim();
 
-  const v2 = await stepCommitPush(o, 'observe: execution v2');
-  assert.equal(v2.err, '');
-  assert.equal(v2.pushed, true);
-  assert.match(v2.sha, /^[0-9a-f]{40}$/);
-  assert.notEqual(v2.sha, v1.sha);
+  const v2 = await commitPush(null, o, 'observe: execution v2');
+  assert.deepEqual({ sha: v2.sha, pushed: v2.pushed, err: v2.err?.message ?? '' }, { sha: wantV2, pushed: true, err: '' });
 
-  const clean = await stepCommitPush(o, 'observe: execution v3');
-  assert.deepEqual(clean, { sha: v2.sha, pushed: true, err: '' });
+  const clean = await commitPush(null, o, 'observe: execution v3');
+  assert.deepEqual({ sha: clean.sha, pushed: clean.pushed, err: clean.err?.message ?? '' }, { sha: wantV2, pushed: true, err: '' });
 
-  const head = mustRun('git', '--git-dir', o.gitDir, 'rev-parse', 'HEAD').trim();
-  assert.equal(head, v2.sha);
+  assert.equal(mustRun('git', '--git-dir', o.gitDir, 'rev-parse', 'HEAD').trim(), wantV2);
 
   const restored = path.join(base, 'restored', 'demo');
   gitPinned('clone', '-q', origin, restored);
   const carrier = await fetchTaskRef(null, o, restored, 'demo');
-  assert.equal(carrier, repoCommit2);
+  assert.equal(carrier, wantCarrier);
   assert.equal(gitOut('-C', restored, 'show', `${carrier}:hello.txt`), 'hello\n');
   assert.equal(gitOut('-C', restored, 'show', `${carrier}:work.txt`), 'agent work, round 2\n');
 
-  const hubRefs = gitOut('--git-dir', hub, 'for-each-ref', '--format=%(refname) %(objectname)');
-  assert.equal(hubRefs, `refs/heads/main ${v2.sha}\nrefs/pf-task/demo ${repoCommit2}\n`);
+  assert.equal(
+    gitOut('--git-dir', hub, 'for-each-ref', '--format=%(refname) %(objectname)'),
+    `refs/heads/main ${wantV2}\nrefs/pf-task/demo ${wantCarrier}\n`,
+  );
 
-  const objectLines = gitOut('--git-dir', hub, 'cat-file', '--batch-all-objects', '--batch-check')
+  const hubObjects = gitOut('--git-dir', hub, 'cat-file', '--batch-all-objects', '--batch-check')
     .trim()
     .split('\n')
-    .filter((line) => line !== '');
-  const counts = { commit: 0, tree: 0, blob: 0 };
-  const commitShas = new Set<string>();
-  for (const line of objectLines) {
-    const [sha, type, sizeStr] = line.split(' ');
-    const size = Number(sizeStr);
-    if (type === 'commit') {
-      counts.commit++;
-      commitShas.add(sha!);
-    } else if (type === 'tree') {
-      counts.tree++;
-    } else if (type === 'blob') {
-      counts.blob++;
-      assert.ok(size <= MaxBlobBytes, `oversize blob ${sha} (${size}) reached hub`);
-    } else {
-      assert.fail(`unexpected object type ${type}`);
-    }
-  }
-  assert.deepEqual(counts, { commit: 5, tree: 9, blob: 8 });
-  assert.deepEqual(commitShas, new Set([originInitSha, repoCommit1, repoCommit2, v1.sha, v2.sha]));
+    .sort();
+  assert.deepEqual(hubObjects, wantHubObjects);
 
-  assert.equal(fs.readFileSync(path.join(hub, 'shallow'), 'utf8'), `${originInitSha}\n`);
-
-  const expectedManifest =
-    JSON.stringify(
-      {
-        limit: MaxBlobBytes,
-        files: [
-          {
-            path: 'artifacts/trace.bin',
-            size: MaxBlobBytes + 1,
-            sha256: createHash('sha256').update(bigBytes).digest('hex'),
-            modified: '2025-12-04T00:00:00Z',
-          },
-        ],
-      },
-      null,
-      2,
-    ) + '\n';
-  assert.equal(fs.readFileSync(path.join(o.capsuleDir, 'artifacts', 'oversize.json'), 'utf8'), expectedManifest);
-
-  const expectedFiles: Record<string, string> = {
-    '.gitignore': GitignoreContent,
-    'artifacts/handoff.md': '# handoff\n',
-    'artifacts/oversize.json': expectedManifest,
-    'runtime-state/execution.json': '{"v":2}\n',
-  };
-  const treeLines = gitOut('--git-dir', o.gitDir, 'ls-tree', '-r', '-l', 'HEAD')
-    .trim()
-    .split('\n');
-  assert.equal(treeLines.length, 4);
-  const treePaths = treeLines.map((line) => {
-    assert.match(line, /^100644 blob [0-9a-f]{40}\s+\d+\t/);
-    assert.doesNotMatch(line, /^160000 /);
-    return line.split('\t')[1]!;
-  });
-  assert.deepEqual(treePaths, Object.keys(expectedFiles));
-  for (const [rel, want] of Object.entries(expectedFiles)) {
-    assert.equal(gitOut('--git-dir', hub, 'show', `main:${rel}`), want, rel);
-  }
-  assert.equal(gitOut('--git-dir', hub, 'show', `${v1.sha}:runtime-state/execution.json`), '{"v":1}\n');
-
-  const capsuleLog = gitOut('--git-dir', o.gitDir, 'log', '--format=%H %P %an %ae %ad %cd %s', '--date=raw', 'HEAD');
+  assert.equal(fs.readFileSync(path.join(hub, 'shallow'), 'utf8'), wantShallow);
+  assert.equal(gitOut('--git-dir', o.gitDir, 'ls-tree', '-r', '-l', 'HEAD'), wantCapsuleTree);
   assert.equal(
-    capsuleLog,
-    `${v2.sha} ${v1.sha} pf-test pf-test@invalid 1796342400 +0000 1796342400 +0000 observe: execution v2\n` +
-      `${v1.sha}  pf-test pf-test@invalid 1796342400 +0000 1796342400 +0000 observe: execution v1\n`,
+    gitOut('--git-dir', o.gitDir, 'log', '--format=%H %P %an %ae %ad %cd %s', '--date=raw', 'HEAD'),
+    `${wantV2} ${wantV1} pf-test pf-test@invalid 1796342400 +0000 1796342400 +0000 observe: execution v2\n` +
+      `${wantV1}  pf-test pf-test@invalid 1796342400 +0000 1796342400 +0000 observe: execution v1\n`,
   );
 
-  const infoExclude = fs.readFileSync(path.join(o.gitDir, 'info', 'exclude'), 'utf8');
-  assert.ok(
-    infoExclude.endsWith(
-      '\n.*.tmp\n' +
-        "# pf-oversize:begin (daemon-owned: files over the capsule chain's blob limit, rebuilt before every commit)\n" +
-        '/artifacts/trace.bin\n' +
-        '# pf-oversize:end\n',
-    ),
-    infoExclude,
+  assert.equal(
+    fs.readFileSync(path.join(o.gitDir, 'info', 'exclude'), 'utf8'),
+    initialExclude +
+      '.*.tmp\n' +
+      "# pf-oversize:begin (daemon-owned: files over the capsule chain's blob limit, rebuilt before every commit)\n" +
+      '/artifacts/trace.bin\n' +
+      '# pf-oversize:end\n',
   );
+  assert.equal(fs.readFileSync(path.join(o.capsuleDir, 'artifacts', 'oversize.json'), 'utf8'), wantManifest);
+  assert.equal(gitOut('--git-dir', hub, 'show', 'main:.gitignore'), gitignoreRules);
+  assert.equal(gitOut('--git-dir', hub, 'show', 'main:artifacts/handoff.md'), '# handoff\n');
+  assert.equal(gitOut('--git-dir', hub, 'show', 'main:runtime-state/execution.json'), '{"v":2}\n');
 });
