@@ -1,7 +1,8 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import type { LaneHeader, LanePin } from '@polyforge/contract';
 import { createBus } from '@polyforge/events';
 import {
@@ -30,19 +31,19 @@ const header: LaneHeader = {
   ],
 };
 
-export function git(cwd: string, ...args: string[]) {
-  return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args],
-    { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+export async function git(cwd: string, ...args: string[]) {
+  return (await promisify(execFile)('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args],
+    { cwd, encoding: 'utf8' })).stdout.trim();
 }
 function save(root: string, path: string, content: string) {
   const file = join(root, path);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, content);
 }
-function commit(dir: string, path: string, content: string) {
+async function commit(dir: string, path: string, content: string) {
   save(dir, path, content);
-  git(dir, 'add', '.');
-  git(dir, 'commit', '-qm', path);
+  await git(dir, 'add', '.');
+  await git(dir, 'commit', '-qm', path);
   return git(dir, 'rev-parse', 'HEAD');
 }
 async function until(ready: () => boolean, what: string) {
@@ -51,8 +52,8 @@ async function until(ready: () => boolean, what: string) {
     await new Promise(resolve => setTimeout(resolve, 5));
   }
 }
-
-export function stage(root: string, kept?: { harness: [string, 'pi' | 'claude'][]; attrs: Record<string, unknown>; forge: { published: string; merged: string } }) {
+export async function stage(root: string,
+  kept?: { harness: [string, 'pi' | 'claude'][]; attrs: Record<string, unknown>; forge: { published: string; merged: string } }) {
   const rows: Row[] = [];
   const note = (channel: Channel, name: string, value?: unknown) => {
     rows.push([channel, name, value === undefined ? null : JSON.parse(JSON.stringify(value))]);
@@ -61,10 +62,10 @@ export function stage(root: string, kept?: { harness: [string, 'pi' | 'claude'][
   if (!kept) {
     mkdirSync(remote);
     mkdirSync(capsuleRemote, { recursive: true });
-    git(remote, 'init', '-q', '-b', 'main');
-    commit(remote, 'one', 'first\n');
-    git(capsuleRemote, 'init', '-q', '--bare', '-b', 'main');
-    git(capsuleRemote, 'config', 'receive.shallowUpdate', 'true');
+    await git(remote, 'init', '-q', '-b', 'main');
+    await commit(remote, 'one', 'first\n');
+    await git(capsuleRemote, 'init', '-q', '--bare', '-b', 'main');
+    await git(capsuleRemote, 'config', 'receive.shallowUpdate', 'true');
   }
   save(root, 'workspace/AGENTS.md', 'Workspace rule.\n');
   const files: Record<string, string> = { 'LANE.md': formatLane(header, 'How this workflow runs.') };
@@ -72,7 +73,6 @@ export function stage(root: string, kept?: { harness: [string, 'pi' | 'claude'][
   for (const [path, body] of Object.entries(files)) save(root, `custom-workflows/parity/${path}`, body);
   const pin: LanePin = { source: 'workspace', name: 'parity', version: 0, hash: contentHash(files) };
   const { lanes } = workflow({ factory: join(root, 'factory'), custom: join(root, 'custom-workflows') });
-
   const attrs = kept?.attrs ?? {}, forge = kept?.forge ?? { published: '', merged: '' };
   const leases: (Reply | Promise<Reply> | Error)[] = [];
   const renewals: Error[] = [];
@@ -82,7 +82,7 @@ export function stage(root: string, kept?: { harness: [string, 'pi' | 'claude'][
   return { root, rows, note, remote, capsules, pin, lanes, attrs, forge, leases, renewals, harness, unavailable,
     opens(kind: 'pi' | 'claude') { const id = `s${++last}`; harness.set(id, kind); return id; } };
 }
-type Stage = ReturnType<typeof stage>;
+type Stage = Awaited<ReturnType<typeof stage>>;
 
 export async function host(on: Stage) {
   let dead = false;
@@ -202,8 +202,8 @@ export async function host(on: Stage) {
       async publish({ head, base, title }) { note('forge', 'publish', { head, base, title }); on.forge.published = head; return 'pr-1'; },
       async merge({ repo, head }) {
         note('forge', 'merge', head);
-        git(repo.dir, 'push', '-q', 'origin', `${head}:refs/heads/landed`);
-        git(on.remote, 'merge', '-q', '--ff-only', 'landed');
+        await git(repo.dir, 'push', '-q', 'origin', `${head}:refs/heads/landed`);
+        await git(on.remote, 'merge', '-q', '--ff-only', 'landed');
         on.forge.merged = head;
         return { commit: head };
       },
@@ -288,13 +288,13 @@ export const verdict = (word: string) => `---\nverdict: ${word}\n---\nReviewed.`
 export async function open(on: Stage) {
   const h = await host(on);
   await h.tools.call(owner, '/run/start', { wi });
-  for (const [key, value] of [['user.name', 'Test'], ['user.email', 'test@example.invalid']]) git(h.repo, 'config', key, value);
+  for (const [key, value] of [['user.name', 'Test'], ['user.email', 'test@example.invalid']]) await git(h.repo, 'config', key, value);
   h.look();
   await h.begin();
   return h;
 }
 export const builds = async (h: Host, content = 'work\n') => {
-  commit(h.repo, 'two', content);
+  await commit(h.repo, 'two', content);
   await h.handoff('build', 'done', 'Built it.');
 };
 
@@ -433,7 +433,7 @@ export const plays: Record<string, { filled: Channel[]; play(on: Stage): Promise
     });
     await h.turn('landing.lost', async () => {
       await h.run('/run/sync');
-      commit(on.remote, 'elsewhere', 'moved\n');
+      await commit(on.remote, 'elsewhere', 'moved\n');
       await h.run('/run/merge');
       await h.run('/run/sync');
       await h.step('verify', { resume: true });
@@ -495,7 +495,7 @@ function settle(rows: Row[], root: string): Row[] {
 
 export async function perform(name: string): Promise<Row[]> {
   const root = mkdtempSync(join(tmpdir(), 'parity-'));
-  const on = stage(root);
+  const on = await stage(root);
   let h: Host | undefined;
   try {
     h = await plays[name]!.play(on);
