@@ -141,10 +141,16 @@ test('aihub client: lease journal handles fresh, empty, whitespace, null, corrup
     ]);
     assert.equal(Object.hasOwn(JSON.parse(readFileSync(fresh.path, 'utf8'))[1], 'cycle'), false);
     await fresh.journal.remove('req_2');
+    const keptEntry = [{ request_id: 'req_1', kind: 'landing', key: 'polyforge@main', work_item: 'wi_1', cycle: 'c2' }];
+    assert.deepEqual(await fresh.journal.entries(), keptEntry);
     await fresh.journal.remove('unknown');
+    assert.deepEqual(await fresh.journal.entries(), keptEntry);
+    assert.deepEqual(JSON.parse(readFileSync(fresh.path, 'utf8')), keptEntry);
     await assert.rejects(fresh.journal.add({ request_id: '  ', kind: 'landing', key: 'k', work_item: 'wi' }));
+    assert.deepEqual(await fresh.journal.entries(), keptEntry);
     await assert.rejects(fresh.journal.add({ request_id: '', kind: 'landing', key: 'k', work_item: 'wi' }));
-    assert.equal((await fresh.journal.entries()).length, 1);
+    assert.deepEqual(await fresh.journal.entries(), keptEntry);
+    assert.deepEqual(JSON.parse(readFileSync(fresh.path, 'utf8')), keptEntry);
     await fresh.journal.remove('req_1');
     assert.equal(readFileSync(fresh.path, 'utf8'), '[]\n');
     assert.deepEqual(await fresh.journal.entries(), []);
