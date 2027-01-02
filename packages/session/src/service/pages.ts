@@ -497,43 +497,54 @@ export function createPages(options: SessionOptions, store: SessionStore,
   async function eraseStretch(_principal: Principal, item: Session, removeWorktrees: boolean): Promise<() => Promise<void>> {
     const { id } = item;
     requireWorkflowHostSession(_principal, item);
-    await stopFor(id, '删除');
-    if (removeWorktrees && item.harness === 'pi') {
-      const roots = worktreeRoots();
-      for (const { agentId } of await piSessionWorktrees(id, roots)) {
-        try { await removePiSubagentWorktree(id, agentId, roots); }
-        catch (error) {
-          if (error instanceof PfError) throw refused(409, `会话未删除：${error.detail}`, { ok: false, outcome: 'refused' });
-          throw error;
+    refuseChanging(id, '删除');
+    const wasArchived = item.archived === true;
+    if (!wasArchived) store.update(item, { archived: true });
+    try {
+      await stopFor(id, '删除');
+      if (removeWorktrees && item.harness === 'pi') {
+        const roots = worktreeRoots();
+        for (const { agentId } of await piSessionWorktrees(id, roots)) {
+          try { await removePiSubagentWorktree(id, agentId, roots); }
+          catch (error) {
+            if (error instanceof PfError) throw refused(409, `会话未删除：${error.detail}`, { ok: false, outcome: 'refused' });
+            throw error;
+          }
         }
       }
-    }
-    const transcript = item.harness === 'claude' ? (await claudeTranscript(id, claudeConfigDir()).catch(() => undefined))?.path : undefined;
-    const thread = item.harness === 'codex' ? (await codexThread(store.runtimeDir(id)))?.threadId : undefined;
-    if (store.sessions.get(id) !== item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
-    if (sessionBusy(id)) throw refused(409, '会话又开始运行，未删除，请重试。', { ok: false, outcome: 'refused' });
-    if (transcript) {
-      try { unlinkSync(transcript); }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw refused(500, '无法删除 Claude Code 的会话文件，会话未删除。', { ok: false, outcome: 'refused' });
+      const transcript = item.harness === 'claude'
+        ? (await claudeTranscript(id, claudeConfigDir()).catch(() => undefined))?.path
+        : undefined;
+      const thread = item.harness === 'codex' ? (await codexThread(store.runtimeDir(id)))?.threadId : undefined;
+      if (store.sessions.get(id) !== item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
+      if (sessionBusy(id)) throw refused(409, '会话又开始运行，未删除，请重试。', { ok: false, outcome: 'refused' });
+      if (transcript) {
+        try { unlinkSync(transcript); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            throw refused(500, '无法删除 Claude Code 的会话文件，会话未删除。', { ok: false, outcome: 'refused' });
+          }
+        }
       }
+      return async () => {
+        const at = Date.now();
+        if (item.handedTo && postOf(item) === id) agents.post(item.agent!.id, placeOf(item.cwd), item.handedTo);
+        for (const row of store.sessions.values()) {
+          if (row.handedTo !== id) continue;
+          recordTurnLink(options.state, row.id, id, at);
+          store.update(row, { handedTo: item.handedTo });
+        }
+        if (item.handedTo) recordTurnLink(options.state, id, item.handedTo, at);
+        drop(id);
+        if (item.harness === 'pi') await removePiBackground(id, options.home).catch(() => undefined);
+        // Codex keeps a thread that a fork still reads from.
+        const binary = thread && await codexBinary();
+        if (binary) await deleteCodexThread(binary, thread).catch(() => undefined);
+      };
+    } catch (error) {
+      if (!wasArchived && store.sessions.get(id) === item) store.update(item, { archived: undefined });
+      throw error;
     }
-    store.update(item, { archived: true });
-    return async () => {
-      const at = Date.now();
-      if (item.handedTo && postOf(item) === id) agents.post(item.agent!.id, placeOf(item.cwd), item.handedTo);
-      for (const row of store.sessions.values()) {
-        if (row.handedTo !== id) continue;
-        recordTurnLink(options.state, row.id, id, at);
-        store.update(row, { handedTo: item.handedTo });
-      }
-      if (item.handedTo) recordTurnLink(options.state, id, item.handedTo, at);
-      drop(id);
-      if (item.harness === 'pi') await removePiBackground(id, options.home).catch(() => undefined);
-      // Codex keeps a thread that a fork still reads from.
-      const binary = thread && await codexBinary();
-      if (binary) await deleteCodexThread(binary, thread).catch(() => undefined);
-    };
   }
 
   const background = createBackground({ store, hostFor, hostOf, worktreeRoots });
@@ -557,7 +568,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
   /** One found too long when 长期值守 is switched on may be at rest already. */
   async function changeAgent(principal: Principal, input: Record<string, unknown>) {
     if (triggers.handle(input)) return readAgents();
-    const before = onDuty(), reply = await agentDrafts.change(principal, input);
+    const before = onDuty();
+    const reply = await agentDrafts.change(principal, input);
     if (input.action === 'delete' && typeof input.id === 'string') triggers.remove(input.id);
     for (const id of onDuty()) if (!before.has(id)) auto.idle(id);
     options.onChange?.();
@@ -567,7 +579,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const liaison = () => present(postOf({ agent: { id: liaisonAgent, name: '', prompt: '' }, cwd: workspaceRoot() }));
   function reader(id: string): Session | undefined {
     const session = store.sessions.get(store.heir(id));
-    if (!session || session.kind || session.dispatch || session.archived || isInternalSession(session) || session.agent?.id === liaisonAgent) return undefined;
+    if (!session || session.kind || session.dispatch || session.archived) return undefined;
+    if (isInternalSession(session) || session.agent?.id === liaisonAgent) return undefined;
     return registry?.disabledAt(session.cwd) || registry?.deletedAt(session.cwd) ? undefined : session;
   }
 

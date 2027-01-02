@@ -599,6 +599,9 @@ export function createTurns(
   function admitWith(input: Delivery, internal: boolean): AdmitResult | Promise<AdmitResult> {
     const item = store.sessions.get(input.id);
     if (!item) return { outcome: 'refused', reason: 'session-not-found', detail: 'Session not found.', status: 404 };
+    if (!internal && item.archived && !item.butler) {
+      return { outcome: 'refused', reason: 'session-archived', detail: '会话已归档。', status: 409 };
+    }
     const host = live.get(input.id);
     if (!host) return { outcome: 'refused', reason: 'not-running', detail: 'Session is not running.', status: 409 };
     const source = input.source ?? 'user';
@@ -613,8 +616,11 @@ export function createTurns(
     if (userInterjection) {
       return host.deliver(input.text, input.mode!, input.images ?? [], input.sendId).then(() => {
         const current = rounds.get(input.id);
-        const turn: Turn = current?.turn ?? { id: input.id, token: 'interjection', source, ...(input.sendId ? { sendId: input.sendId } : {}),
-          done: Promise.resolve(), submitted: Promise.resolve() };
+        const turn: Turn = current?.turn ?? {
+          id: input.id, token: 'interjection', source,
+          ...(input.sendId ? { sendId: input.sendId } : {}),
+          done: Promise.resolve(), submitted: Promise.resolve(),
+        };
         return { outcome: 'accepted' as const, turn };
       }, error => ({ outcome: 'refused' as const, ...admissionDetail(error) }));
     }
@@ -622,7 +628,8 @@ export function createTurns(
     const preface = lifecycle && (async () => {
       let prepared: SessionPreface | undefined;
       try { prepared = await lifecycle.prepare!(); } catch {}
-      return [source === 'workflow-system' && !item.butler ? undefined : prepared?.handbooks, prepared?.handover].filter(Boolean).join('\n\n');
+      const handbooks = source === 'workflow-system' && !item.butler ? undefined : prepared?.handbooks;
+      return [handbooks, prepared?.handover].filter(Boolean).join('\n\n');
     });
     const reservation = host.reserve({ ...input, ...(preface ? { preface } : {}), source });
     if (reservation.outcome === 'deferred') return reservation;
@@ -636,7 +643,8 @@ export function createTurns(
     void done.promise.catch(() => {});
     const turn: Turn = { id: input.id, token: reservation.token, source, ...(input.sendId ? { sendId: input.sendId } : {}),
       ...(input.dispatch ? { dispatch: input.dispatch } : {}), done: done.promise, submitted: Promise.resolve() };
-    const held = takeHold(input.id), stopped = held && rounds.get(input.id);
+    const held = takeHold(input.id);
+    const stopped = held && rounds.get(input.id);
     if (stopped) done.promise.then(stopped.resolve, stopped.reject);
     const round: Round = { turn, text: input.text, internal, resolve: done.resolve, reject: done.reject, finished: false };
     rounds.set(input.id, round);
@@ -800,12 +808,18 @@ export function createTurns(
     prefaces.delete(id);
     waiting.delete(id);
     paused.delete(id);
+    const pending = waiters.get(id);
     waiters.delete(id);
     restedAt.delete(id);
     clearWatchStops(id);
     options.onEnd?.(id);
     forgetSeen(id);
     store.remove(id);
+    if (!pending?.length) return;
+    const ordered = [...pending].sort((a, b) => sourceRank[a.source] - sourceRank[b.source] || a.seq - b.seq);
+    for (const waiter of ordered) {
+      try { waiter.listener(); } catch {}
+    }
   }
 
   return {
