@@ -1,5 +1,6 @@
 // carries: packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/kit/session-markdown.css, packages/ui/src/kit/code-highlight.ts, packages/ui/src/kit/code-highlight.css
 import { expect, test } from '@playwright/test';
+import { letterText } from '@polyforge/contract';
 import { signIn } from './page-fixture.ts';
 
 test('a reply\'s fenced code is coloured by its language and keeps its text', async ({ page, request }) => {
@@ -84,4 +85,109 @@ test('a reply\'s Markdown reads as pi-web\'s: a code card with its language and 
   const [table, column] = await Promise.all([markdown.locator('.session-markdown-table').boundingBox(), markdown.boundingBox()]);
   expect(Math.abs(table!.width - column!.width)).toBeLessThanOrEqual(1);
   expect(await type('th')).toEqual(['13px', '600']);
+});
+
+test('bold and italic closing after Chinese punctuation render without leftover asterisks, while English and code stay unchanged', async ({
+  page,
+  request,
+}) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  const cjk = [
+    '**还没改。**工作流',
+    '',
+    '**「引号」**后面',
+    '',
+    '这是**（括号）**后面',
+    '',
+    '- **规模：**估 860 行',
+    '',
+    '**请看 `a.ts`。**然后',
+    '',
+    '*斜体。*后面',
+  ].join('\n');
+  const unchanged = [
+    '**bold.**next',
+    '',
+    '2 ** 3 ** 4',
+    '',
+    '行内 `**代码。**字` 结束',
+    '',
+    '```text',
+    '**代码块。**字',
+    '```',
+    '',
+    '**未闭合。',
+  ].join('\n');
+  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({
+    json: {
+      sessionId: 'seed-pi',
+      context: {
+        messages: [
+          { role: 'user', content: '中文标点加粗' },
+          { role: 'assistant', content: cjk },
+          { role: 'user', content: '反例' },
+          { role: 'assistant', content: unchanged },
+        ],
+        entryIds: ['u1', 'a1', 'u2', 'a2'],
+        hasMore: false,
+      },
+    },
+  }));
+  await signIn(page);
+  await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  const thread = page.getByRole('region', { name: '会话历史' });
+  const answers = thread.locator('.session-markdown');
+  await expect(answers).toHaveCount(2);
+
+  const positive = answers.first();
+  await expect(positive.locator('strong')).toHaveText(['还没改。', '「引号」', '（括号）', '规模：', '请看 a.ts。']);
+  await expect(positive.locator('strong code')).toHaveText(['a.ts']);
+  await expect(positive.locator('em')).toHaveText(['斜体。']);
+  await expect(positive.locator('li')).toHaveText(['规模：估 860 行']);
+  expect(await positive.innerText()).not.toContain('*');
+
+  const negative = answers.last();
+  await expect(negative.locator('strong')).toHaveCount(0);
+  await expect(negative.locator('em')).toHaveCount(0);
+  await expect(negative.locator('p')).toHaveText(['**bold.**next', '2 ** 3 ** 4', '行内 **代码。**字 结束', '**未闭合。']);
+  await expect(negative.locator('p code')).toHaveText('**代码。**字');
+  await expect(negative.locator('pre code')).toHaveText('**代码块。**字\n');
+});
+
+test('streaming replies and as-written letters render bold and italic closing after Chinese punctuation', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  const letterBody = '**还没改。**工作流\n- **规模：**估 860 行\n*斜体。*后面';
+  const incoming = letterText(
+    { id: 'm-cjk', from: 'session:s-2', source: 'agent', sender: { own: true, name: '部署' } },
+    letterBody,
+  );
+  const emitted = await request.post('/__fixture/emit', {
+    data: { id: 'seed-pi', history: { role: 'user', content: [{ type: 'text', text: incoming }] } },
+  });
+  expect(emitted.ok()).toBe(true);
+
+  await signIn(page);
+  await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  const thread = page.getByRole('region', { name: '会话历史' });
+  const written = thread.locator('.session-markdown[data-as-written]');
+  await expect(written.locator('strong')).toHaveText(['还没改。', '规模：']);
+  await expect(written.locator('em')).toHaveText(['斜体。']);
+  expect(await written.innerText()).not.toContain('*');
+
+  await page.getByLabel('消息', { exact: true }).fill('继续');
+  await page.getByLabel('消息', { exact: true }).press('Enter');
+  const streaming = thread.locator('article[data-streaming] .session-markdown');
+  await expect(streaming).toContainText('流式');
+
+  const delta = '\n\n**还没改。**工作流，*斜体。*后面，**未闭合。';
+  const streamed = await request.post('/__fixture/emit', {
+    data: {
+      id: 'seed-pi',
+      event: { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta } },
+    },
+  });
+  expect(streamed.ok()).toBe(true);
+  await expect(streaming.locator('strong')).toHaveText(['还没改。']);
+  await expect(streaming.locator('em')).toHaveText(['斜体。']);
+  await expect(streaming).toContainText('还没改。工作流，斜体。后面，**未闭合。');
 });
