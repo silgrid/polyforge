@@ -6,9 +6,11 @@ export type RunTarget = { hub: string; project: string; wi: string };
 
 export async function readRun(project: string, hub: string, wi: string, signal?: AbortSignal): Promise<RunSnapshot | undefined> {
   try {
-    const { run, ledger, members, about } = await hostJson(`/api/polyforge/runs/${encodeURIComponent(wi)}?${new URLSearchParams({ hub, project })}`, { signal }) as
-      Pick<RunSnapshot, 'run' | 'ledger' | 'members' | 'about'>;
-    return { run, ledger, members, about, header: run.lane.header as LaneHeader };
+    const { run, ledger, members, about, pipelines } = await hostJson(
+      `/api/polyforge/runs/${encodeURIComponent(wi)}?${new URLSearchParams({ hub, project })}`,
+      { signal },
+    ) as Pick<RunSnapshot, 'run' | 'ledger' | 'members' | 'about' | 'pipelines'>;
+    return { run, ledger, members, about, ...(pipelines ? { pipelines } : {}), header: run.lane.header as LaneHeader };
   } catch (error) {
     if (error instanceof HostError && errorText(error).startsWith('Run not open')) return undefined;
     throw error;

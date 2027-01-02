@@ -1,32 +1,23 @@
-import { sessionLane, terminalWorkItemStatuses, workedBySession, workflowLabel, workItemDisplayStatuses } from '@polyforge/contract';
+import { defaultWorkflow, errorText, runningTask, sessionLane, taskElapsed, terminalWorkItemStatuses, validWorkItem, workedBySession,
+  workflowLabel, workItemDisplayStatuses, workListing, workRow } from '@polyforge/contract';
+import type { LaneEntry, ProjectSettings, TicketBrief, WorkListing, WorkRow, WorkspaceIndex } from '@polyforge/contract';
 import { itemChatDraft, plainType, types, workType } from './work-item-meta.ts';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { FeedbackContext } from '@polyforge/ui/kit/browser';
-import { defaultWorkflow, errorText } from '@polyforge/contract';
+import { cellLabel, connectionLost, continueMarkdownLists, dateMinute, FeedbackContext, formatDuration, HostError, isLaneBuiltin,
+  laneLibraryGroups, laneOptionLabel, useAfterOutage, usePhone, writeRefused } from '@polyforge/ui/kit/browser';
 import { JiraIssue, Note, WorkAutoRecords, WorkBody, WorkRunNotes } from './WorkDetails.tsx';
-import { runningTask, taskElapsed, validWorkItem, workListing, workRow } from '@polyforge/contract';
-import type { TicketBrief, WorkListing, WorkRow } from '@polyforge/contract';
-import { dateMinute, formatDuration, isLaneBuiltin, laneLibraryGroups, laneOptionLabel } from '@polyforge/ui/kit/browser';
-import { CheckboxSelect, ChoiceSelect, CommentThread, ListSearch } from '@polyforge/ui/kit/components';
-import { ListEnd, usePagedRead } from '@polyforge/ui/kit/components';
-import { FailureReason } from '@polyforge/ui/kit/components';
+import { BackIcon, Button, CheckboxSelect, ChoiceSelect, CloseIcon, CommentThread, Dialog, EmptyState, ErrorDetail, FailureReason, Field,
+  ListEnd, ListSearch, NextIcon, ScopePicker, ScopeState, toast, useClosed, usePagedRead, useScope, useSessionOpening,
+  WorkRefs } from '@polyforge/ui/kit/components';
+import type { DataScope, Scope, ScopeOption, ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import { topics } from '@polyforge/events';
 import { useTopic } from '@polyforge/ui/kit';
-import { ScopePicker, ScopeState, useScope, useSessionOpening } from '@polyforge/ui/kit/components';
-import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from '@polyforge/ui/kit/components';
-import { BackIcon, CloseIcon, NextIcon } from '@polyforge/ui/kit/components';
-import { cellLabel, usePhone } from '@polyforge/ui/kit/browser';
-import { WorkRefs } from '@polyforge/ui/kit/components';
-import type { DataScope, Scope, ScopeOption, ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import { holds, notFoundText, useTicketFinder, type TicketFocus, type WorkItemFocus } from './find/index.ts';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
-import type { LaneEntry, ProjectSettings, WorkspaceIndex } from '@polyforge/contract';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, WorkStatus } from './labels.tsx';
 import { api, request } from './WorkItemParts.tsx';
-import { connectionLost, HostError, useAfterOutage, writeRefused } from '@polyforge/ui/kit/browser';
-import { continueMarkdownLists } from '@polyforge/ui/kit/browser';
 import './work-items-view.css';
 
 type ConnectionAction = { label: string; run: () => void };
@@ -491,6 +482,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       onFilter(statusLabels);
       onType('');
       if (range.option && range.option.key !== JSON.stringify([item.profile, item.project])) range.selectOption('');
+      setLinked({ row: item });
       setSelected(rowKey(item));
       retry();
     }} />}
@@ -503,7 +495,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
     {rows.length > 0 && partials.map(partial => <div className="work-notice" key={partial.unavailable}>
       <div className="work-notice-text"><p role="alert">{partial.unavailable}</p><FailureReason failure={partial.failure} /></div>
     </div>)}
-    {listing?.unavailable !== undefined && !rows.length ? <>
+    {!selection && listing?.unavailable !== undefined && !rows.length ? <>
       <ScopePicker scope={range} className="work-unavailable-scope" />
       <EmptyState tone="alert" actions={listing.failure && <FailureReason failure={listing.failure} />}>
         {listing.unavailable || `${label}列表暂不可用。`}
@@ -532,7 +524,11 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
                 <small>{rowMeta(row, task, index?.cells).filter(Boolean).join(' · ')}</small></span>
               <WorkStatus value={rowStatus(row, task)} />
             </button>
-          </li>)}</ul> : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note> : !listing ? <Note kind="loading">正在读取{label}…</Note>
+          </li>)}</ul>
+            : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note>
+            : !listing ? <Note kind="loading">正在读取{label}…</Note>
+            : listing.unavailable !== undefined && !rows.length
+              ? <Note kind="error" failure={listing.failure}>{listing.unavailable || `${label}列表暂不可用。`}</Note>
             : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}`
               : <>暂无{label}<small className="work-note-hint">{task ? '这里显示一次性任务的状态与报告。' : '这里显示工单的进度与交付。'}</small></>}</Note>}
           {listing && (visible.length > 0 || paged.end !== 'done') &&
@@ -592,6 +588,10 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
         {!blocked && status.kind !== 'ready' && <ScopePicker scope={range} />}
         <div ref={setActions} className="work-head-actions" />
       </div>
+      {!blocked && status.kind !== 'ready' && focus && 'problem' in focus && <div className="work-notice">
+        <p role="alert">{focus.problem}</p>
+        <button type="button" className="shell-button work-link" onClick={() => setFocus(undefined)}>关闭</button>
+      </div>}
       {blocked ? <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>
         {blocked}
       </EmptyState> : status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />

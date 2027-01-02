@@ -1,6 +1,6 @@
 import { laneOps, ownerInbox, OwnerLocalAddress, pageRuns, RunsScope, TICKET_LANE_FIELDS, type LaneEntry, type Operation, type RunMembers, type WorkflowRun } from '@polyforge/contract';
 import { answerOwnerLetter, butlerHandbookParts, ensureLaneSession, laneSessionPort, listLaneSessions, ticketOnly } from '@polyforge/execution';
-import { LaneError, workflow } from '@polyforge/workflow/host';
+import { LaneError, readPipelineProgress, workflow } from '@polyforge/workflow/host';
 import { pageKey } from './http.ts';
 import { HttpError, json, readJson, refused, writeError, type Data } from '../http.ts';
 import { continueRun, openRun } from '../engine/runs.ts';
@@ -42,7 +42,14 @@ export function executionPages(services: StationServices, { lanes, settled }: {
         quota: cell.quotaOf?.(run),
         waits: run.session ? services.waitsFor(run.session).length : 0,
       };
-      json(call.res, 200, { run, ledger: guard.ledger(run.wi), members, ...(!hub && { about: named(services.runs().find(run.wi)) }) });
+      const pipelines = readPipelineProgress(guard.dir(run.wi), run.lane.header.pipelines);
+      json(call.res, 200, {
+        run,
+        ledger: guard.ledger(run.wi),
+        members,
+        ...(pipelines ? { pipelines } : {}),
+        ...(!hub && { about: named(services.runs().find(run.wi)) }),
+      });
     },
     'GET /api/polyforge/runs/{wi}/script': call => {
       const answer = scriptProgressAnswer({

@@ -201,8 +201,6 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		log.Fatalf("aihub: listen: %v", err)
 	}
 
-	srv.ReplayDeletedRepos()
-
 	tasksCtx, stopTasks := context.WithCancel(context.Background())
 	defer stopTasks()
 	var tasks sync.WaitGroup

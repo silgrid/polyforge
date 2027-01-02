@@ -16,6 +16,7 @@ import type { SettingsPage, SettingsTarget } from '../kit/settings/types.ts';
 import { Empty, failureDetail, Icon, ObjectPage, ReadState, StatusBadge, TabPanel, usePageTab } from '../kit/settings/ui.tsx';
 import { HelpTip, ScrollList, SettingBlock, SettingsCard, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
 import { ProjectJira } from './ProjectJira.tsx';
+import { DeletedProjectsSection, ProjectLifecycle } from './ProjectLifecycle.tsx';
 import { ProjectHandbook, projectTabs, ProjectSettingsTab, SettingsProblem } from './ProjectSettings.tsx';
 import { useProjectSettings } from '../kit/project-settings.ts';
 import './settings-projects.css';
@@ -102,6 +103,11 @@ export function ProjectPage({ props, projects, profile, target, navigate, revisi
 
   async function onWrite(input: ProjectWrite) {
     const { detail: next } = await writeProject(input);
+    if (input.action === 'delete') {
+      await loadList(true);
+      props.onRefreshWorkspaces?.();
+      return;
+    }
     if (next) setDetail({ loading: false, data: next });
     else void load();
     void loadList(true);
@@ -161,28 +167,37 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
   </SettingRow>;
   const problem = placeProblem(props.workspaces, profile);
   const block = cell.createBlock && cell.createBlock !== cell.issue?.error ? cell.createBlock : undefined;
-  return <SettingsCard className="pf-projects">
-    {cell.issue && <SettingBlock><Issue issue={cell.issue} profile={profile} navigate={navigate} /></SettingBlock>}
-    {problem && <SettingBlock><p className="pf-settings-error" role="note">{problem}</p></SettingBlock>}
-    {cell.projects && cell.projects.length > 0 && <div className="pf-set-row pf-projects-head"><span>项目</span><span>工作空间</span></div>}
-    {used.length > 0 && <ScrollList tall={!all}>{used.map(line)}</ScrollList>}
-    {rest.length > 0 && <div className="pf-set-row">
-      <button type="button" className="pf-set-link" aria-expanded={all} onClick={() => { setAll(!all); setTerm(''); }}>{all ? '收起' : `其余 ${rest.length} 个`}</button>
-      {all && rest.length > 6 && <input type="search" className="pf-set-input pf-projects-search" aria-label="搜索项目" placeholder="搜索" value={term}
-        onChange={event => setTerm(event.target.value)} />}
-    </div>}
-    {all && rest.length > 0 && <ScrollList>{rest.filter(row => row.name.includes(term.trim())).map(line)}</ScrollList>}
-    {cell.projects?.length === 0 && <SettingBlock><Empty>暂无项目</Empty></SettingBlock>}
-    <AddRow label="新建项目" groupLabel={`在 ${cellName(cell)} 新建项目`} disabled={!cell.canCreate}
-      values={{ name: '', description: '' }} onSave={create}>
-      <span ref={form} style={{ position: 'absolute' }} />
-      <GroupField name="name" label="项目名" layout="bare" mono maxLength={40} placeholder="项目名，建好后不能改"
-        validate={value => newProjectName.test(value) ? undefined : '只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。'} />
-      <GroupField name="description" label="描述" layout="bare" maxLength={500} placeholder="描述（可空）"
-        validate={value => value.length > 500 ? '描述最多 500 个字符。' : undefined} />
-    </AddRow>
-    {!cell.canCreate && block && <SettingBlock><p className="pf-settings-muted" role="note">{block}</p></SettingBlock>}
-  </SettingsCard>;
+  return <>
+    <SettingsCard className="pf-projects">
+      {cell.issue && <SettingBlock><Issue issue={cell.issue} profile={profile} navigate={navigate} /></SettingBlock>}
+      {problem && <SettingBlock><p className="pf-settings-error" role="note">{problem}</p></SettingBlock>}
+      {cell.projects && cell.projects.length > 0 && <div className="pf-set-row pf-projects-head"><span>项目</span><span>工作空间</span></div>}
+      {used.length > 0 && <ScrollList tall={!all}>{used.map(line)}</ScrollList>}
+      {rest.length > 0 && <div className="pf-set-row">
+        <button type="button" className="pf-set-link" aria-expanded={all} onClick={() => { setAll(!all); setTerm(''); }}>{all ? '收起' : `其余 ${rest.length} 个`}</button>
+        {all && rest.length > 6 && <input type="search" className="pf-set-input pf-projects-search" aria-label="搜索项目" placeholder="搜索" value={term}
+          onChange={event => setTerm(event.target.value)} />}
+      </div>}
+      {all && rest.length > 0 && <ScrollList>{rest.filter(row => row.name.includes(term.trim())).map(line)}</ScrollList>}
+      {cell.projects?.length === 0 && <SettingBlock><Empty>暂无项目</Empty></SettingBlock>}
+      <AddRow label="新建项目" groupLabel={`在 ${cellName(cell)} 新建项目`} disabled={!cell.canCreate}
+        values={{ name: '', description: '' }} onSave={create}>
+        <span ref={form} style={{ position: 'absolute' }} />
+        <GroupField name="name" label="项目名" layout="bare" mono maxLength={40} placeholder="项目名，建好后不能改"
+          validate={value => newProjectName.test(value) ? undefined : '只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。'} />
+        <GroupField name="description" label="描述" layout="bare" maxLength={500} placeholder="描述（可空）"
+          validate={value => value.length > 500 ? '描述最多 500 个字符。' : undefined} />
+      </AddRow>
+      {!cell.canCreate && block && <SettingBlock><p className="pf-settings-muted" role="note">{block}</p></SettingBlock>}
+    </SettingsCard>
+    {(cell.deletedIssue || (cell.deletedProjects && cell.deletedProjects.length > 0)) && <DeletedProjectsSection
+      projects={cell.deletedProjects} issue={cell.deletedIssue}
+      onRestore={async name => {
+        await writeProject({ action: 'restore', profile, project: name });
+        await loadList(true);
+        props.onRefreshWorkspaces?.();
+      }} />}
+  </>;
 }
 
 const scopes = { host: ['仅此主机', '其他主机各设各的'], shared: ['项目共用', '改了对所有成员和主机生效'] } as const;
@@ -209,6 +224,7 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
   const maintainers = members.filter(member => member.role === 'maintainer').length;
   const move = useMoveProject(props);
   const canManage = project.canManage && !issue;
+  const canLifecycle = (project.canManage || project.canDelete) && !issue;
   const readOnly = !project.canManage && !issue;
   const maxRunning = project.maxRunning;
   return <ObjectPage className="pf-project-page" title={project.name} badge={project.status === 'deactivated' ? { label: '已停用', tone: 'amber' } : undefined}
@@ -241,6 +257,8 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
         <RepoSection data={data} onWrite={onWrite} />
         {tab === 'overview' && <ProjectJira key={revision} profile={data.profile} project={project.name} canManage={canManage}
           onOpenConnection={() => navigate('cells', { cell: data.profile, section: 'config' })} />}
+        {canLifecycle && <ProjectLifecycle profile={data.profile} project={project} canManage={canManage} onWrite={onWrite}
+          onDeleted={() => navigate('cells', { cell: target.cell ?? data.profile })} />}
       </ScopeGroup>
     </TabPanel>
     <TabPanel id="members"><ScopeGroup scope="shared" readOnly={readOnly}>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { deriveCardStatus } from '@polyforge/contract';
+import { deriveCardStatus, gatedReason } from '@polyforge/contract';
 import { localRunFacts, project, type Change, type LedgerEntry, type Run } from '../../src/index.ts';
 const lane = { project: 'p', slug: 'p#1', header: { lane: 'demo', max_rework: 0, steps: [{ id: 'build', run: 'session' }] } };
 function history(...changes: Change[]): { run: Run; ledger: LedgerEntry[] } {
@@ -25,10 +25,24 @@ test('a question wins over leave-waiting but a finished run wins over the questi
   assert.deepEqual([state(history(started()), {}, { hasQuestion: true }), state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), {}, { hasQuestion: true })?.status],
     [{ status: 'awaiting_answer', group: 'waiting' }, 'wrapping']);
 });
-test('a step whose test command waits for the whole gate says so on its running card', () => {
+test('a step whose test command waits for an exclusive check says so on its running card', () => {
   const h = history(started());
-  const facts = localRunFacts(h.run, h.ledger, { claimed: true, projectMapped: true, gated: true });
-  assert.deepEqual(deriveCardStatus({ run: facts }), { status: 'running', group: 'running', reason: '等待全套门禁完成' });
+  const reason = gatedReason({ who: 'polyforge#973 verify', wi: 'wi_973' }, 'held');
+  const facts = localRunFacts(h.run, h.ledger, { claimed: true, projectMapped: true, gated: reason });
+  assert.deepEqual(deriveCardStatus({ run: facts }), { status: 'running', group: 'running', reason });
+});
+test('gatedReason formats held and waiting exclusive reasons for tickets, ops commands and unknown holders', () => {
+  assert.equal(gatedReason({ who: 'polyforge#973 verify', wi: 'wi_973' }, 'held'), '排队等机器：polyforge#973 的检查正独占');
+  assert.equal(gatedReason({ who: 'polyforge#973 verify', wi: 'wi_973' }), '排队等机器：polyforge#973 的检查正独占');
+  assert.equal(gatedReason({ who: 'polyforge#973 verify', wi: 'wi_973' }, 'waiting'), '排队等机器：polyforge#973 的检查也在排队等独占');
+  assert.equal(gatedReason({ who: 'pf ops exclusive' }, 'held'), '排队等机器：pf ops exclusive 正独占');
+  assert.equal(gatedReason({ who: 'pf ops exclusive' }, 'waiting'), '排队等机器：pf ops exclusive 也在排队等独占');
+  assert.equal(gatedReason(undefined, 'held'), '排队等机器：有独占检查在跑');
+  assert.equal(gatedReason({ who: '' }, 'held'), '排队等机器：有独占检查在跑');
+  assert.equal(gatedReason({ who: '   ' }, 'held'), '排队等机器：有独占检查在跑');
+  assert.equal(gatedReason(undefined, 'waiting'), '排队等机器：有独占检查在排队');
+  assert.equal(gatedReason({ who: '' }, 'waiting'), '排队等机器：有独占检查在排队');
+  assert.equal(gatedReason({ who: '   ' }, 'waiting'), '排队等机器：有独占检查在排队');
 });
 test('a step or butler that waits for its allowance keeps its card running, with when it goes on; the owner\'s pause drops it', () => {
   const quota = { step: 'butler', until: '2026-12-27T16:05:00.000Z' };
@@ -120,4 +134,40 @@ test('localRunFacts reports frozen workflow name, version, step rank, total step
     { kind: 'decision', action: 'rework', target: 'build', why: 'fix' },
   );
   assert.deepEqual([rewound.step, rewound.stepIndex, rewound.stepCount], ['build', 1, 3]);
+});
+
+test('localRunFacts excludes conditional branch steps from main-path stepCount and omits stepIndex on them', () => {
+  const developShaped = {
+    project: 'p', slug: 'p#10',
+    header: {
+      lane: 'develop',
+      max_rework: 2,
+      steps: [
+        { id: 'build', run: 'session' },
+        { id: 'review', run: 'session', next: [{ to: 'sync', when: '全部审过' }] },
+        { id: 'sync', run: 'tool:sync' },
+        { id: 'verify', run: 'scripts/verify.ts', next: [{ to: 'publish', when: '全部通过' }, { to: 'diagnose', when: '没过' }] },
+        { id: 'diagnose', run: 'session', next: [{ to: 'publish', when: '补跑通过' }] },
+        { id: 'publish', run: 'tool:publish' },
+        { id: 'merge', run: 'tool:merge' },
+      ],
+    },
+  };
+  const opened: LedgerEntry = { seq: 1, at: '2026-01-01T00:00:00Z', change: { kind: 'run.opened', lane: developShaped, settings: {} } };
+  const play = (...changes: Change[]) => {
+    const ledger: LedgerEntry[] = [opened];
+    let run = project('wi_10', undefined, opened);
+    changes.forEach((change, index) => {
+      const entry = { seq: index + 2, at: '2026-01-01T00:00:01Z', change };
+      run = project('wi_10', run, entry);
+      ledger.push(entry);
+    });
+    return localRunFacts(run!, ledger, { claimed: true, projectMapped: true });
+  };
+  const atPublish = play({ kind: 'tool.started', tool: 'publish', step: 'publish' });
+  assert.deepEqual([atPublish.step, atPublish.stepIndex, atPublish.stepCount], ['publish', 5, 6]);
+  const atDiagnose = play({ kind: 'step.started', step: 'diagnose', session: 's_diag' });
+  assert.deepEqual([atDiagnose.step, atDiagnose.stepIndex, atDiagnose.stepCount], ['diagnose', undefined, 6]);
+  const atMerge = play({ kind: 'tool.started', tool: 'merge', step: 'merge' });
+  assert.deepEqual([atMerge.step, atMerge.stepIndex, atMerge.stepCount], ['merge', 6, 6]);
 });

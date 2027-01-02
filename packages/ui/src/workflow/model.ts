@@ -3,6 +3,7 @@ import {
   type LaneActionMeta, type LaneAgent, type LaneFiles, type LaneHeader, type LaneOwe, type LaneRead, type LaneStep,
 } from '@polyforge/contract';
 import { oweKey, parseAgent, parseHeader, splitHead } from '@polyforge/workflow/model';
+export { parseHeader };
 import { budgetText } from '../kit/format.ts';
 import { HttpError } from '../kit/requests/index.ts';
 export function versionText(value: string | undefined) {

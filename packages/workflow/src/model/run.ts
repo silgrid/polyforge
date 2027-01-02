@@ -1,4 +1,7 @@
-import { frozenWorkflowVersion, pinVersion, stepUsesSession, type FrozenWorkflowLane, type LaneActionMeta } from '@polyforge/contract';
+import {
+  frozenWorkflowVersion, mainPathSteps, pinVersion, stepUsesSession,
+  type FrozenWorkflowLane, type LaneActionMeta, type LaneNext, type LanePipeline,
+} from '@polyforge/contract';
 
 export { pinVersion };
 
@@ -8,7 +11,16 @@ export interface LaneSnapshot {
     lane: string;
     max_rework?: number;
     exclusive?: boolean;
-    steps: readonly { id: string; run: string; script?: string; budget?: string; brief?: string; interrupt?: string }[];
+    pipelines?: readonly LanePipeline[];
+    steps: readonly {
+      id: string;
+      run: string;
+      script?: string;
+      budget?: string;
+      brief?: string;
+      interrupt?: string;
+      next?: readonly LaneNext[];
+    }[];
   };
   [key: string]: unknown;
 }
@@ -235,8 +247,9 @@ export function frozenWorkflowFacts(run: Pick<Run, 'step' | 'lane'>): {
 } {
   const lane = run.lane as LaneSnapshot & FrozenWorkflowLane;
   const workflowVersion = frozenWorkflowVersion(lane);
-  const stepCount = lane.header.steps.length;
-  const at = run.step ? lane.header.steps.findIndex(step => step.id === run.step) : -1;
+  const main = mainPathSteps(lane.header.steps);
+  const stepCount = main.length;
+  const at = run.step ? main.findIndex(step => step.id === run.step) : -1;
   return {
     workflow: lane.header.lane,
     ...(workflowVersion ? { workflowVersion } : {}),

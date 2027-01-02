@@ -35,11 +35,14 @@ export function commands(options: RunOptions, { dir: dirOf, stamp: markOf, place
   const { guard, hub } = options;
   const pending = new Map<string, Pending>();
   const keyOf = (runId: string, id: string) => `${hub}/${runId}/${id}`;
+  const running = (owner: string) => [...pending.values()].some(entry => entry.owner === owner);
 
   function release(key: string) {
+    const entry = pending.get(key);
     pending.delete(key);
     guard.slots.release('heavy', key);
     guard.slots.gate.release(key);
+    if (entry && !running(entry.owner)) options.onStepCommand?.(entry.owner, false);
   }
 
   function cleanup(owner: string) {
@@ -59,7 +62,9 @@ export function commands(options: RunOptions, { dir: dirOf, stamp: markOf, place
     const row: Pending['row'] = {
       id, log, cwd, argv, label, unit, expect, repo, ...stamp(run), version: undefined, started: '',
     };
+    const was = running(owner);
     pending.set(key, { owner, row });
+    if (!was) options.onStepCommand?.(owner, true);
     const late = new AbortController();
     const timer = wait ? setTimeout(() => late.abort(), wait) : undefined;
     const turn = signal ? AbortSignal.any([signal, late.signal]) : late.signal;
@@ -112,7 +117,7 @@ export function commands(options: RunOptions, { dir: dirOf, stamp: markOf, place
     return end(run, owner, input);
   }
 
-  return { command, begin, end, cleanup };
+  return { command, begin, end, cleanup, running };
 }
 
 export type Commands = ReturnType<typeof commands>;

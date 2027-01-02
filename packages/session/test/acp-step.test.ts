@@ -113,16 +113,22 @@ test('two ACP sub-rounds in one dispatch settle once, echo history once and keep
   assert.deepEqual(usersAfter.map(row => row.kind === 'message' && row.message.requestId), ['brief-1', 'next-1', 'resumed-1']);
 });
 
-test('a stuck ACP tool ends the supervised step once with tool_hung', opts, async t => {
+test('a stuck ACP tool reports step.stalled with tool_hung while keeping the session alive', opts, async t => {
   const h = await setup(t, { limits: { toolWindowMs: 100, silenceWindowMs: 600_000, stepTimeoutMs: 0, stallWindowMs: -1 } });
   const id = await h.start();
-  await assert.rejects(h.service.turn(principal, { id, text: 'tool-hang', dispatch: 'wi/demo/fix', source: 'workflow-system' }),
-    /tool_hung|stuck/i);
-  assert.equal(h.kind('step.ended').length, 1);
-  assert.equal(h.kind('step.ended')[0]!.cause, 'tool_hung');
+  const running = h.service.turn(principal, { id, text: 'tool-hang', dispatch: 'wi/demo/fix', source: 'workflow-system' });
+  void running.catch(() => {});
+  await waitFor(() => h.kind('step.stalled').length > 0 || h.kind('step.ended').length > 0, 'tool_hung stall');
+  assert.equal(h.kind('step.stalled').length, 1);
+  assert.equal(h.kind('step.stalled')[0]!.cause, 'tool_hung');
+  assert.equal(h.kind('step.ended').length, 0);
+  assert.equal(h.service.hosts.has(id), true);
+  assert.equal(h.service.hosts.get(id)?.status().running, true);
   const log = await h.entries();
   assert.deepEqual(methods(log), ['initialize', 'session/new', 'session/prompt']);
   assert.ok(log.some(entry => entry.kind === 'send' && entry.message?.params?.update?.sessionUpdate === 'tool_call'));
+  await h.service.stop(principal, { id });
+  await assert.rejects(running, /stopped/i);
 });
 
 test('ACP disconnect and write failure end the step once without a success echo', opts, async t => {
@@ -202,15 +208,21 @@ test('cancelling an active ACP step sends session/cancel and releases a silent a
   assert.notEqual(h.service.hosts.get(id)?.status().running, true);
 });
 
-test('a tool ending into model silence is supervised as model_hung on the same step clock', opts, async t => {
+test('a tool ending into model silence reports step.stalled with model_hung while keeping the session alive', opts, async t => {
   const h = await setup(t, { limits: { silenceWindowMs: 120, toolWindowMs: 60_000, stepTimeoutMs: 0, stallWindowMs: -1 } });
   const id = await h.start();
-  await assert.rejects(h.service.turn(principal, { id, text: 'tool-silent', dispatch: 'wi/demo/fix', source: 'workflow-system' }),
-    /model_hung|stuck|stopped/i);
-  assert.equal(h.kind('step.ended').length, 1);
-  assert.equal(h.kind('step.ended')[0]!.cause, 'model_hung');
+  const running = h.service.turn(principal, { id, text: 'tool-silent', dispatch: 'wi/demo/fix', source: 'workflow-system' });
+  void running.catch(() => {});
+  await waitFor(() => h.kind('step.stalled').length > 0 || h.kind('step.ended').length > 0, 'model_hung stall');
+  assert.equal(h.kind('step.stalled').length, 1);
+  assert.equal(h.kind('step.stalled')[0]!.cause, 'model_hung');
+  assert.equal(h.kind('step.ended').length, 0);
+  assert.equal(h.service.hosts.has(id), true);
+  assert.equal(h.service.hosts.get(id)?.status().running, true);
   const log = await h.entries();
   assert.ok(log.some(entry => entry.kind === 'send' && entry.message?.params?.update?.sessionUpdate === 'tool_call_update' &&
     entry.message.params.update.status === 'completed'));
+  await h.service.stop(principal, { id });
+  await assert.rejects(running, /stopped/i);
   assert.notEqual(h.service.hosts.get(id)?.status().running, true);
 });

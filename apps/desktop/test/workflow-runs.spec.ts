@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { letterText } from '@polyforge/contract';
-import { ask, asks, cardOf, change, composer, conversation, filterOf, lanes, openPane, openWorkflow, pane, panelTitle, queueWorld, stepCell, stepFlyout, thread, tool, toQueue, toRunning, withRuns, world, writes } from './run-world.ts';
+import { ask, asks, cardOf, change, composer, conversation, dagDevelopHeader, filterOf, lanes, openPane, openWorkflow, pane, panelTitle, queueWorld, stepCell, stepFlyout, steps, thread, tool, toQueue, toRunning, withRuns, world, writes } from './run-world.ts';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 60_000 });
@@ -245,6 +245,69 @@ test('打开一次做完的：看得到结果，刷新卡片后还停在它上�
   await expect(result).toHaveText('失败连续 5 次没能拉起');
 });
 
+test('没工单的运行设了跳过步骤时，从一开始就显示「跳过」，没设跳过的仍是「未开始」', async ({ page }) => {
+  const threeSteps = {
+    format: 1, lane: 'note', summary: '写周报', description: '收集材料，写一份周报', ticket: 'none',
+    steps: [
+      { id: 'write', run: 'session', budget: '30m' },
+      { id: 'check', run: 'session', budget: '15m' },
+      { id: 'send', run: 'session', budget: '10m' },
+    ],
+  };
+  await openPane(page, withRuns(
+    world(ticket),
+    {
+      wi: 'run_11', title: '跳过核对的周报', header: threeSteps,
+      settings: { step: { check: { skip: true } } },
+      changes: [{ kind: 'step.started', session: 'step-write-11', step: 'write' }],
+    },
+    {
+      wi: 'run_12', title: '全部都跑的周报', header: threeSteps,
+      changes: [{ kind: 'step.started', session: 'step-write-12', step: 'write' }],
+    },
+  ));
+  await cardOf(page, 'note · run_11').click();
+  await expect(stepCell(page, 'check').locator('small')).toHaveText('跳过');
+  await expect(stepCell(page, 'check')).toHaveAccessibleName('check，已跳过，看这一步的会话');
+  await expect(stepCell(page, 'send').locator('small')).toHaveText('未开始');
+  await cardOf(page, 'note · run_12').click();
+  await expect(stepCell(page, 'check').locator('small')).toHaveText('未开始');
+  await expect(stepCell(page, 'send').locator('small')).toHaveText('未开始');
+});
+
+test('运行结果的小标题在深浅主题下都使用 --muted 颜色', async ({ page }, testInfo) => {
+  const at = new Date(Date.now() - 600_000).toISOString();
+  await openPane(page, withRuns(world(ticket), {
+    wi: 'run_16', title: '上周的周报', state: 'done', at,
+    more: { why: '齐了', result: '写好了，在 **weekly.md**。', endedAt: new Date().toISOString(), openerName: '发版' },
+  }), [], undefined, { lanes });
+  await openWorkflow(page);
+  await history(page).getByRole('listitem').filter({ hasText: 'run_16' }).getByRole('button', { name: '打开' }).click();
+  const result = conversation(page).locator('.run-result');
+  const subheading = result.locator('h5');
+  await expect(composer(page)).toBeEnabled();
+  await expect(subheading).toHaveText('最后一次交接');
+  await result.scrollIntoViewIfNeeded();
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), theme);
+    const colors = await subheading.evaluate(node => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--muted)';
+      node.parentElement!.append(probe);
+      const muted = getComputedStyle(probe).color;
+      probe.remove();
+      return { actual: getComputedStyle(node).color, muted };
+    });
+    expect(colors.actual, `${theme} theme .run-result h5 color`).toBe(colors.muted);
+    if (process.env.CLIENT_SHOTS === '1') {
+      await conversation(page).screenshot({
+        path: testInfo.outputPath(`run-result-h5-${theme}.png`),
+        animations: 'disabled',
+      });
+    }
+  }
+});
+
 const text = (id: string, source: string, words: string) => ({ role: 'user', requestId: id, content: [{ type: 'text', text: letterText({ id, from: 'session:2faf1898-ea66-41bb-8a09-6fa48381bdee', source }, words) }] });
 
 test('结果信：点「看这次运行」各自打开对的那个，没能开跑的打开工单，子 agent 的回信没有链接；「后台」里有会话开的运行和票', async ({ page }) => {
@@ -309,4 +372,35 @@ test('票队列：红色数字对，已开跑的能「去看」，在排队的�
   await page.waitForTimeout(500);
   await page.reload();
   await expect(panelTitle(page, '工单队列')).toBeVisible();
+});
+
+test('无票运行带条件支路与流水线进度时展示淡显支路与可展开单元进度', async ({ page }) => {
+  const customHeader = {
+    ...dagDevelopHeader,
+    lane: 'review-flow',
+    steps: dagDevelopHeader.steps.map(step => step.run.startsWith('tool:') ? { ...step, run: 'session' } : step),
+  };
+  await openPane(page, withRuns(world(ticket), {
+    wi: 'run_9',
+    workflow: 'review-flow',
+    title: '文档巡检',
+    header: customHeader,
+    changes: [
+      { kind: 'step.started', step: 'build', session: 'step-write' },
+      { kind: 'step.handed_off', session: 'step-write' },
+      { kind: 'step.started', step: 'publish', session: 'step-pub' },
+    ],
+    pipelines: [{
+      progress: 'artifacts/build/units.json',
+      steps: ['build', 'review'],
+      status: 'ok',
+      units: [{ id: 'u1', label: '章节 1', step: 'review', state: 'done', note: '已合入' }],
+    }],
+  } as never));
+  await cardOf(page, 'review-flow · run_9').click();
+  await expect(steps(page)).toBeVisible();
+  await expect(stepCell(page, '诊断')).toHaveAttribute('data-untriggered', 'true');
+  await expect(stepCell(page, '诊断')).toContainText('没过才走');
+  await conversation(page).locator('.run-pipe-toggle').click();
+  await expect(conversation(page).locator('.wf-pipe-grid')).toContainText('章节 1');
 });

@@ -14,7 +14,7 @@ const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 
 type FakeLane = { id?: string; name: string; builtin: boolean; customized?: boolean; news?: boolean; ticketOnly?: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>; trial?: string; pending?: boolean; error?: string };
 type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; began?: string; builtin?: boolean; dropsOnDiscard?: boolean; canOverwrite?: boolean; nextVersion?: string; moved?: boolean; createdAt: string;
   files: Record<string, string>; hash: string; headerHint?: any; name?: string; summary?: string; errors?: string[] };
-type FakeOptions = { noLanes?: boolean; noCustom?: boolean; workspaces?: Json[] | 'unreadable'; defaultModels?: string[]; buildModels?: string[]; bareLane?: boolean; noneAcceptanceLane?: boolean; weeklyLane?: boolean; weeklyPromotedLane?: boolean; brokenLanes?: boolean;
+type FakeOptions = { noLanes?: boolean; noCustom?: boolean; workspaces?: Json[] | 'unreadable'; defaultModels?: string[]; buildModels?: string[]; bareLane?: boolean; noneAcceptanceLane?: boolean; weeklyLane?: boolean; weeklyPromotedLane?: boolean; brokenLanes?: boolean; dagLanes?: boolean;
   customizedDevelop?: { news?: boolean; pending?: boolean }; teamPublished?: boolean; teamTrial?: string;
   removeConflictOnce?: boolean;
   writeConflictTimes?: number; writeBusyTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
@@ -126,6 +126,42 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       ]);
       versionContentMap.set('weekly-merge@1', { label: '1', hash: `sha256:${'3'.repeat(64)}`, savedAt: '2026-12-30T01:00:00Z', header: oldHeader, files });
       versionContentMap.set('weekly-merge@2', { label: '2', hash: `sha256:${'4'.repeat(64)}`, savedAt: '2026-12-31T01:00:00Z', header: newHeader, files });
+    }
+    if (options.dagLanes) {
+      const sevenSteps = [
+        { id: 'build', run: 'session', brief: 'steps/build.md', budget: '180m' },
+        { id: 'review', run: 'session', brief: 'steps/review.md', metric: 'review', back: ['build'], next: [{ to: 'sync', when: '全部审过' }] },
+        { id: 'sync', run: 'tool:sync', brief: 'steps/sync.md' },
+        { id: 'verify', run: 'scripts/verify.ts', metric: 'verification', back: ['build'], budget: '150m',
+          next: [{ to: 'publish', when: '全部通过' }, { to: 'diagnose', when: '没过' }] },
+        { id: 'diagnose', run: 'session', brief: 'steps/diagnose.md', back: ['build'], next: [{ to: 'publish', when: '补跑通过' }] },
+        { id: 'publish', run: 'tool:publish', back: ['build'] },
+        { id: 'merge', run: 'tool:merge', back: ['sync'], next: [] },
+      ];
+      lanes.set('pipeline-dag', {
+        id: 'wf_5555555555555555', name: 'pipeline-dag', builtin: false, versionLabel: '1', hash: `sha256:${'5'.repeat(64)}`,
+        header: {
+          format: 1, lane: 'pipeline-dag', summary: '七步流水线与条件分支',
+          pipelines: [{ steps: ['build', 'review'], concurrent: ['build'], progress: 'artifacts/build/units.json' }],
+          steps: sevenSteps,
+        },
+        files: filesFor(sevenSteps),
+      });
+      const diamondSteps = [
+        { id: 'define', run: 'session', brief: 'steps/a.md', next: ['code', 'rival', 'data'] },
+        { id: 'code', run: 'session', brief: 'steps/a.md', next: ['summary'] },
+        { id: 'rival', run: 'session', brief: 'steps/a.md', next: ['summary'] },
+        { id: 'data', run: 'scripts/data.ts', budget: '10m', next: ['summary'] },
+        { id: 'summary', run: 'session', brief: 'steps/a.md', next: ['review'] },
+        { id: 'review', run: 'session', brief: 'steps/a.md', back: ['define'], next: [{ to: 'publish', when: '通过' }, { to: 'archive', when: '不通过' }] },
+        { id: 'publish', run: 'tool:publish', next: [] },
+        { id: 'archive', run: 'tool:merge', next: [] },
+      ];
+      lanes.set('diamond-dag', {
+        id: 'wf_6666666666666666', name: 'diamond-dag', builtin: false, versionLabel: '1', hash: `sha256:${'6'.repeat(64)}`,
+        header: { format: 1, lane: 'diamond-dag', summary: '三路分叉汇合与双条件终点', steps: diamondSteps },
+        files: filesFor(diamondSteps),
+      });
     }
   }
   if (options.brokenLanes) for (const [name, builtin] of [['handmade', false], ['shipped', true]] as const) {
@@ -631,9 +667,11 @@ test('search, in-place detail without a model chain, built-in without delete, if
   await expect(graph).toBeVisible();
   await expect(graph).not.toContainText('Pi · model');
   await expect(graph).not.toContainText('Claude Code · project/model');
-  const box = graph.locator('.wf-graph-box').first();
+  const sessionBox = graph.locator('.wf-graph-node[data-step="build"] .wf-graph-box');
+  const toolBox = graph.locator('.wf-graph-node[data-step="merge"] .wf-graph-box');
   await expect(graph.getByText('build', { exact: true })).toBeVisible();
-  await expect.poll(() => box.evaluate(el => getComputedStyle(el).fill)).toBe('rgb(255, 255, 255)');
+  await expect.poll(() => sessionBox.evaluate(el => getComputedStyle(el).fill)).toBe('rgb(230, 246, 238)');
+  await expect.poll(() => toolBox.evaluate(el => getComputedStyle(el).fill)).toBe('rgb(255, 255, 255)');
   for (const theme of ['light', 'dark', 'mist']) {
     const least = await graph.evaluate((svg, theme) => {
       document.documentElement.dataset.theme = theme;
@@ -909,7 +947,7 @@ test('a step card shows its run type and budget without a model chain, and keeps
   await list(page).getByRole('button', { name: /^develop/ }).click();
   const graph = detail(page).getByRole('img', { name: '主路径与返工' });
   const card = graph.locator('.wf-graph-node').filter({ has: page.getByText('build', { exact: true }) });
-  const lines = card.locator('text[font-size="10"]');
+  const lines = card.locator('.wf-graph-sub');
   await expect(lines).toHaveCount(1);
   expect(await lines.evaluateAll(all => all.map(line => [...line.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join(''))))
     .toEqual(['会话 · 30 分钟']);
@@ -927,14 +965,36 @@ test('a step card shows its run type and budget without a model chain, and keeps
     above = at.y;
   }
   expect(new Set(await graph.locator('.wf-graph-box').evaluateAll(all => all.map(rect => rect.getAttribute('height')))).size).toBe(1);
-  const bottom = 18 + Number(await card.locator('.wf-graph-box').getAttribute('height'));
-  const tops = await graph.locator('.wf-graph-back').evaluateAll(all => all.map(link => (link as SVGPathElement).getBBox().y));
-  expect(tops.length).toBeGreaterThan(0); for (const top of tops) expect(top).toBeGreaterThanOrEqual(bottom);
-  const end = await graph.locator('.wf-graph-back').first().evaluate(link => {
-    const path = link as SVGPathElement, length = path.getTotalLength(), tip = path.getPointAtLength(length), before = path.getPointAtLength(length - 5);
-    return { x: tip.x - before.x, y: tip.y - before.y };
+  const backCheck = await graph.evaluate(svg => {
+    const boxes = [...svg.querySelectorAll<SVGGElement>('.wf-graph-node')].map(n => ({
+      id: n.dataset.step ?? '',
+      box: n.querySelector<SVGRectElement>('.wf-graph-box')!.getBBox(),
+    }));
+    const paths = [...svg.querySelectorAll<SVGPathElement>('.wf-graph-back')];
+    const trunk = paths.find(p => p.hasAttribute('marker-end'));
+    if (!trunk) return { count: paths.length, issues: ['missing back trunk marker-end'] };
+    const issues: string[] = [];
+    for (const p of paths) {
+      const len = p.getTotalLength();
+      for (let d = 2; d < len - 2; d += 2) {
+        const pt = p.getPointAtLength(d);
+        for (const { id, box } of boxes) {
+          if (pt.x > box.x + 1 && pt.x < box.x + box.width - 1 && pt.y > box.y + 1 && pt.y < box.y + box.height - 1) {
+            issues.push(`back crosses ${id}`);
+            break;
+          }
+        }
+      }
+    }
+    const buildBox = boxes.find(b => b.id === 'build')!.box;
+    const tip = trunk.getPointAtLength(trunk.getTotalLength());
+    const touchesBuild = tip.x >= buildBox.x - 2 && tip.x <= buildBox.x + buildBox.width + 2
+      && tip.y >= buildBox.y - 2 && tip.y <= buildBox.y + buildBox.height + 2;
+    if (!touchesBuild) issues.push(`back tip (${tip.x},${tip.y}) missed build`);
+    return { count: paths.length, issues };
   });
-  expect(end.x).toBeCloseTo(0, 3); expect(end.y).toBeCloseTo(-5, 3);
+  expect(backCheck.count).toBeGreaterThan(0);
+  expect(backCheck.issues).toEqual([]);
   await detail(page).screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/step-card.png` });
 });
 
@@ -2079,4 +2139,141 @@ test.describe('on a phone, history is readable but copies and edit entries are a
     expect(requests.filter(item => item.path === '/api/lanes/versions/start')).toEqual([]);
     expect(await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls)).toEqual([]);
   });
+});
+
+async function assertSvgDagGeometry(page: Page, graph: ReturnType<Page['locator']>) {
+  const report = await graph.evaluate(svg => {
+    const scroll = svg.parentElement!;
+    const overflow = scroll.scrollWidth - scroll.clientWidth;
+    const nodeEls = [...svg.querySelectorAll<SVGGElement>('.wf-graph-node')];
+    const nodes = nodeEls.map(node => {
+      const rect = node.querySelector<SVGRectElement>('.wf-graph-box')!;
+      const b = rect.getBBox();
+      const texts = [...node.querySelectorAll<SVGTextElement>('text')].map(t => t.getBBox());
+      return { id: node.dataset.step ?? '', box: { x: b.x, y: b.y, w: b.width, h: b.height }, texts };
+    });
+    const labels = [...svg.querySelectorAll<SVGTextElement>('.wf-graph-label, .wf-graph-group-title')].map(t => {
+      const b = t.getBBox();
+      return { text: t.textContent ?? '', x: b.x, y: b.y, w: b.width, h: b.height };
+    });
+    const paths = [...svg.querySelectorAll<SVGPathElement>('.wf-graph-edge, .wf-graph-back')].map(p => {
+      const len = p.getTotalLength();
+      const pts: { x: number; y: number }[] = [];
+      for (let d = 0; d <= len; d += 1) {
+        const pt = p.getPointAtLength(d);
+        pts.push({ x: pt.x, y: pt.y });
+      }
+      const end = p.getPointAtLength(len);
+      pts.push({ x: end.x, y: end.y });
+      return { d: p.getAttribute('d') ?? '', pts };
+    });
+    const overlaps = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }, m: number) =>
+      a.x - m < b.x + b.w && a.x + a.w + m > b.x && a.y - m < b.y + b.h && a.y + a.h + m > b.y;
+    const issues: string[] = [];
+    if (overflow > 0) issues.push(`horizontal overflow ${overflow}`);
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i]!;
+      for (const t of n.texts) {
+        if (t.x < n.box.x - 1 || t.x + t.width > n.box.x + n.box.w + 1 || t.y < n.box.y - 1 || t.y + t.height > n.box.y + n.box.h + 1) {
+          issues.push(`text overflows node ${n.id}`);
+        }
+      }
+      for (let j = i + 1; j < nodes.length; j++) {
+        if (overlaps(n.box, nodes[j]!.box, 0)) issues.push(`nodes overlap ${n.id} & ${nodes[j]!.id}`);
+      }
+    }
+    for (const { pts } of paths) {
+      for (let k = 2; k < pts.length - 2; k++) {
+        const pt = pts[k]!;
+        for (const n of nodes) {
+          if (pt.x > n.box.x + 1 && pt.x < n.box.x + n.box.w - 1 && pt.y > n.box.y + 1 && pt.y < n.box.y + n.box.h - 1) {
+            issues.push(`path crosses node ${n.id}`);
+            break;
+          }
+        }
+      }
+    }
+    for (const label of labels) {
+      for (const n of nodes) {
+        if (overlaps(label, n.box, 2)) issues.push(`label "${label.text}" overlaps node ${n.id}`);
+      }
+      for (const { pts } of paths) {
+        for (const pt of pts) {
+          if (pt.x >= label.x - 2 && pt.x <= label.x + label.w + 2 && pt.y >= label.y - 2 && pt.y <= label.y + label.h + 2) {
+            issues.push(`label "${label.text}" collides with edge at (${Math.round(pt.x)},${Math.round(pt.y)})`);
+            break;
+          }
+        }
+      }
+    }
+    return issues;
+  });
+  expect(report).toEqual([]);
+}
+
+test('workflow DAG structure renders pipeline box, conditional branch, merged backs, and diamond cleanly across 1440, 900, and 390', async ({ page }) => {
+  await fakeHost(page, { dagLanes: true });
+  for (const [width, height, expectedDir] of [[1440, 900, 'LR'], [900, 800, 'LR'], [390, 844, 'TB']] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto(url);
+    const openLane = async (name: string) => {
+      const back = detail(page).getByRole('button', { name: '返回列表' });
+      if (await back.isVisible()) await back.click();
+      await list(page).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+    };
+    await openLane('pipeline-dag');
+    const graph = detail(page).getByRole('img', { name: '主路径与返工' });
+    await expect(graph).toBeVisible();
+    await expect(graph).toHaveAttribute('data-direction', expectedDir);
+    await expect(graph.locator('.wf-graph-group')).toHaveCount(1);
+    await expect(graph.locator('.wf-graph-node[data-step="build"]')).toContainText('多个同时做');
+    await expect(graph.locator('.wf-graph-node[data-step="build"] .wf-graph-stack')).toHaveCount(2);
+    await expect(graph.locator('.wf-graph-node[data-step="review"]')).toContainText('来一个审一个');
+    await expect(graph.locator('.wf-graph-node[data-step="diagnose"]')).toHaveAttribute('data-conditional', 'true');
+    await expect(graph).toContainText('全部审过');
+    await expect(graph).toContainText('全部通过');
+    await expect(graph).toContainText('没过');
+    await expect(graph).toContainText('补跑通过');
+    await expect(graph).toContainText('→ build');
+    await expect(graph).toContainText('merge → sync');
+    await assertSvgDagGeometry(page, graph);
+
+    await openLane('diamond-dag');
+    await expect(graph).toBeVisible();
+    await expect(graph).toHaveAttribute('data-direction', expectedDir);
+    await expect(graph.locator('.wf-graph-node[data-step="publish"]')).toHaveAttribute('data-conditional', 'true');
+    await expect(graph.locator('.wf-graph-node[data-step="archive"]')).toHaveAttribute('data-conditional', 'true');
+    await expect(graph).toContainText('通过');
+    await expect(graph).toContainText('不通过');
+    await assertSvgDagGeometry(page, graph);
+    if (width === 1440) {
+      for (const theme of ['light', 'dark', 'mist']) {
+        const outlineRatio = await graph.evaluate((svg, theme) => {
+          document.documentElement.dataset.theme = theme;
+          const ctx = document.createElement('canvas').getContext('2d')!;
+          const lum = (val: string) => {
+            ctx.fillStyle = val;
+            ctx.fillRect(0, 0, 1, 1);
+            const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3)
+              .map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4) as [number, number, number];
+            return .2126 * r + .7152 * g + .0722 * b;
+          };
+          const ratio = (a: string, b: string) => {
+            const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
+            return (hi + .05) / (lo + .05);
+          };
+          const style = getComputedStyle(svg.querySelector('[data-step="publish"] .wf-graph-box')!);
+          const bg = getComputedStyle(svg.parentElement!).backgroundColor;
+          return { dash: style.strokeDasharray, ratio: Math.max(ratio(style.stroke, bg), ratio(style.stroke, style.fill)) };
+        }, theme);
+        expect(outlineRatio.dash, theme).not.toBe('none');
+        expect(outlineRatio.ratio, theme).toBeGreaterThanOrEqual(3);
+      }
+    }
+
+    await openLane('develop');
+    await expect(graph).toBeVisible();
+    await expect(graph).toHaveAttribute('data-direction', expectedDir);
+    await assertSvgDagGeometry(page, graph);
+  }
 });

@@ -119,6 +119,45 @@ export function candidatePicks(candidate: string): { harness: CandidateHarness; 
 export const candidateString = (c: { harness: string; model: string; effort?: string }) =>
   `${c.harness}:${c.model}${c.effort ? `:${c.effort}` : ''}`;
 
+export type StepAccessCheck = { readonly network?: string };
+
+export function stepHarnessUnusable(harness: string, access?: StepAccessCheck): string | undefined {
+  return harness === 'antigravity' && access?.network !== 'open' ? '这一步没开联网，Antigravity 用不了' : undefined;
+}
+
+function normalizedCandidateOf(candidate: string): { harness: CandidateHarness; normalized: string } | undefined {
+  const pick = candidatePicks(candidate);
+  if (!pick) return;
+  const normalized = candidateString({ harness: pick.harness, model: pick.model, effort: pick.requested.effort });
+  return { harness: pick.harness, normalized };
+}
+
+export function stepCandidateProblem(candidate: string, access?: StepAccessCheck): { reason: string; refusal: string } | undefined {
+  const parsed = normalizedCandidateOf(candidate);
+  if (!parsed) return;
+  const reason = stepHarnessUnusable(parsed.harness, access);
+  if (!reason) return;
+  return {
+    reason,
+    refusal: `这一步没开联网，Antigravity 关不掉联网搜索，不能用 ${parsed.normalized}。在工作流里给这一步写 access: {network: open}，或换模型。`,
+  };
+}
+
+export function stepChainRefusal(before: readonly string[], next: readonly string[], access?: StepAccessCheck): string | undefined {
+  const existing = new Set<string>();
+  for (const item of before) {
+    const parsed = normalizedCandidateOf(item);
+    if (parsed) existing.add(parsed.normalized);
+  }
+  for (let index = 0; index < next.length; index++) {
+    const candidate = next[index]!;
+    const problem = stepCandidateProblem(candidate, access);
+    if (!problem) continue;
+    const parsed = normalizedCandidateOf(candidate)!;
+    if (index === 0 || !existing.has(parsed.normalized)) return problem.refusal;
+  }
+}
+
 const modelId = /^[A-Za-z0-9][A-Za-z0-9._/@+:-]{0,199}$/;
 
 export function isCandidateParts(value: unknown): value is { harness: CandidateHarness; model: string; effort?: string } {

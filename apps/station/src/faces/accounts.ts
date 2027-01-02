@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Auth as Sessions, createDevices as deviceService, createOrigins } from '@polyforge/identity/host';
 import { createWorkspaces as workspaceService } from '@polyforge/workspace';
-import { createProjects, createUsers, hubRows, projectsGet, projectsList, readRegistry, type DefaultHub } from '@polyforge/hub/host';
+import { createProjects, createUsers, hubRows, projectsGet, projectsList, projectsListDeleted, readRegistry, type DefaultHub, type DeleteProject } from '@polyforge/hub/host';
 import { configFile, resolvePath } from '@polyforge/settings';
 import { matchWorkspace, RunsScope } from '@polyforge/contract';
 import { jsonOf, type Pf } from '@polyforge/contract/host';
@@ -105,8 +105,11 @@ export function createWorkspaces(options: Omit<Parameters<typeof workspaceServic
     file: configFile(pf.configPath),
     async reload(profile) { await reload(pf, cwd, profile); },
     check: async (profile, mapping) => pf.engineDown() ? undefined : post(pf, cwd, profile, '/config/check', { mapping }),
-    project: (profile, project) => pf.hub('projects get', { profile, cwd }, ctx => projectsGet(ctx, { project }), read),
+    project: (profile, project) =>
+      pf.hub('projects get', { profile, cwd }, async ctx => jsonOf(await projectsGet(ctx, { project })), read),
     projects: profile => pf.hub('projects list', { profile, cwd }, async ctx => jsonOf(await projectsList(ctx, {})), read),
+    deletedProjects: profile =>
+      pf.hub('projects list deleted', { profile, cwd }, async ctx => jsonOf(await projectsListDeleted(ctx)), read),
   } });
 }
 
@@ -116,8 +119,9 @@ function query(call: PageCall, ...allowed: string[]) {
   return { profile: params.get('profile'), project: params.get('project'), q: params.get('q'), view: params.get('view'), jira: params.get('jira'), verify: () => verifyRefusal(call.verify) };
 }
 
-export function hubPages(pf: Pf, cwd: string, builtin?: () => Promise<DefaultHub>, machineRemoved?: (profile: string) => void): PageBindings {
-  const deps = { pf, cwd, builtin, machineRemoved, registry: () => readRegistry(pf, cwd) };
+export function hubPages(pf: Pf, cwd: string, builtin?: () => Promise<DefaultHub>, machineRemoved?: (profile: string) => void,
+  deleteProject?: DeleteProject): PageBindings {
+  const deps = { pf, cwd, builtin, machineRemoved, deleteProject, registry: () => readRegistry(pf, cwd) };
   const projects = createProjects(deps);
   const users = createUsers(deps);
   const change = (operation: typeof projects.write, limit: number): PageHandler => async call => {
@@ -214,7 +218,7 @@ export function accounts(pf: Pf, cwd: string, builtin: () => Promise<DefaultHub>
     return { token: call.token };
   }
   return {
-    ...hubPages(pf, cwd, builtin, machineRemoved), ...workspacePages(workspaces),
+    ...hubPages(pf, cwd, builtin, machineRemoved, workspaces.deleteProject), ...workspacePages(workspaces),
     'GET /api/devices/ca': call => {
       session(call);
       json(call.res, 200, devices.ca());

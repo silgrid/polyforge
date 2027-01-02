@@ -287,11 +287,17 @@ func TestV0318GoExecutorAndTheOldHistory(t *testing.T) {
 		t.Fatalf("a second migrate: applied %v, %v (want skipped)", applied, err)
 	}
 
-	env := newEnvAt(t, dataDir)
-	if got := v0318Rows(t, env.DB.DB); got != before {
+	after, err := OpenMigration(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v0318Rows(t, after); got != before {
+		after.Close()
 		t.Fatalf("rows after the Go executor:\n%s\nwant\n%s", got, before)
 	}
-	applyUpgradesAfter(t, env.DB.DB, sqlVer0318)
+	applyUpgradesAfter(t, after, sqlVer0318)
+	after.Close()
+	env := newEnvAt(t, dataDir)
 	list, err := env.Messages.ListConversations("u-bob", false)
 	if err != nil || len(list) != 2 || list[1].ID != "conv_g" || list[1].Name != "team" || list[1].Unread != 1 || list[1].LastSeq != 5 {
 		t.Fatalf("bob's upgraded list: %+v %v", list, err)

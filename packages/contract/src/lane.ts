@@ -33,11 +33,21 @@ export const LANE_TOOLS = Object.keys(TICKET_ACTIONS) as readonly LaneTool[];
 export const TICKET_EVIDENCE = ['plan-fast', 'plan-light', 'plan-full'] as const;
 export const LANE_VERDICTS = ['merge', 'fixup', 'redo'] as const;
 
+export type LaneNext = string | { to: string; when?: string };
+
+export type LanePipeline = {
+  steps: string[];
+  concurrent?: string[];
+  progress: string;
+  label?: string;
+};
+
 export type CoreLaneStep = {
   id: string;
   run: 'session' | `tool:${string}` | `scripts/${string}`;
   brief?: string;
   back?: string[];
+  next?: LaneNext[];
   budget?: string;
   interrupt?: 'never';
   inputs?: Record<string, string>;
@@ -81,6 +91,7 @@ export type CoreLaneHeader = {
   exclusive?: boolean;
   params?: Record<string, string>;
   done?: LaneOwe[];
+  pipelines?: LanePipeline[];
   steps: LaneStep[];
 };
 

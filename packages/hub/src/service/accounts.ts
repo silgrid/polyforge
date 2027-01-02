@@ -13,6 +13,14 @@ export type Verify = () => void;
 export type ReadInput = { verify: Verify; profile?: string | null };
 export type WriteInput = { verify: Verify; body: Data };
 
+export type DeleteRemoteResult<T> = { committed: boolean; declined?: boolean; project?: string; value: T };
+export type DeleteProject = (<T>(
+  profile: string,
+  project: string,
+  remote: () => Promise<DeleteRemoteResult<T>>,
+  beforeRemote?: () => void,
+) => Promise<T>) & { restored?(profile: string, project: string, id?: string): void };
+
 export const refusedInput = (message: string) => failure(400, message, { ok: false, outcome: 'refused' });
 export type Accounts = {
   pf: {
@@ -22,6 +30,7 @@ export type Accounts = {
   cwd: string;
   builtin?: () => Promise<DefaultHub>;
   machineRemoved?: (profile: string) => void;
+  deleteProject?: DeleteProject;
 };
 
 export function rejected(result: PfRefusal, detail: string, options: { write: boolean; extra: Data }) {

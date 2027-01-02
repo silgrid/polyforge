@@ -174,6 +174,7 @@ type Project struct {
 	MaxRunning  int             `json:"max_running,omitempty"`
 	Settings    json.RawMessage `json:"settings,omitempty"`
 	SettingsRev int             `json:"settings_rev"`
+	DeletedAt   string          `json:"deleted_at,omitempty"`
 }
 
 type ProjectRepo struct {

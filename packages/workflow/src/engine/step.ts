@@ -41,6 +41,7 @@ export type RunOptions = {
   quota?(run: Run): unknown;
   waitsFor?(session: string): string[];
   stopStarted?(session: string, whenItCan?: true): Promise<unknown>;
+  onStepCommand?(session: string, running: boolean): void;
   log?(line: string): void;
 };
 export type RunParts = {

@@ -113,6 +113,9 @@ func (db *DB) AddThreadComment(on ThreadTarget, author string, req api.ThreadCom
 		return nil, err
 	}
 	defer tx.Rollback()
+	if err := threadProjectLiveTx(tx, on); err != nil {
+		return nil, err
+	}
 	now := Now()
 	if _, err := tx.Exec(`INSERT INTO thread_comments(id, `+on.column+`, author, ai_drafted, body, reply_to, created_at)
 		VALUES (?1,?2,?3,?4,?5,NULLIF(?6,''),?7)`, id, on.id, author, req.AIDrafted, req.Body, req.ReplyTo, now); err != nil {
@@ -131,6 +134,26 @@ func (db *DB) AddThreadComment(on ThreadTarget, author string, req api.ThreadCom
 		return nil, err
 	}
 	return &c, nil
+}
+
+func threadProjectLiveTx(tx *sql.Tx, on ThreadTarget) error {
+	q := `SELECT p.name, p.deleted_at FROM work_items w JOIN projects p ON p.id=w.project_id WHERE w.id=?1`
+	if on.column == "memory_id" {
+		q = `SELECT p.name, p.deleted_at FROM memories m JOIN projects p ON p.id=m.project_id WHERE m.id=?1`
+	}
+	var pName string
+	var deletedAt sql.NullString
+	err := tx.QueryRow(q, on.id).Scan(&pName, &deletedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Fail(api.ErrCoreNotFound, "", "%s not found", on.id)
+	}
+	if err != nil {
+		return err
+	}
+	if deletedAt.Valid {
+		return Fail(api.ErrCoreGone, "PROJECT_DELETED", "project %s has been deleted", pName)
+	}
+	return nil
 }
 
 func tellThreadTx(tx *sql.Tx, on ThreadTarget, c api.ThreadComment, tell []ThreadPerson) error {

@@ -1403,7 +1403,7 @@ func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
 	if f.ReadableProjects != nil && len(f.ReadableProjects) == 0 {
 		return []WIView{}, "", nil
 	}
-	q := wiSelectCols + wiFrom + ` WHERE 1=1`
+	q := wiSelectCols + wiFrom + ` WHERE p.deleted_at IS NULL`
 	var args []any
 	if f.Project != "" {
 		q += ` AND (p.name=? OR p.id=?)`
@@ -1579,6 +1579,7 @@ type WIOwner struct {
 	Seq         int64
 	Reporter    string
 	Assignee    string
+	Deleted     bool
 }
 
 const ownersChunk = 500
@@ -1595,7 +1596,7 @@ func (m *WIManager) Owners(ids []string) (map[string]WIOwner, error) {
 			placeholders[i] = "?" + strconv.Itoa(i+1)
 			args[i] = id
 		}
-		rows, err := m.db.Query(`SELECT w.id, w.project_id, p.name, w.seq, w.reporter, COALESCE(w.assignee,'')
+		rows, err := m.db.Query(`SELECT w.id, w.project_id, p.name, w.seq, w.reporter, COALESCE(w.assignee,''), p.deleted_at IS NOT NULL
 			FROM work_items w JOIN projects p ON p.id = w.project_id
 			WHERE w.id IN (`+strings.Join(placeholders, ",")+`)`, args...)
 		if err != nil {
@@ -1604,7 +1605,7 @@ func (m *WIManager) Owners(ids []string) (map[string]WIOwner, error) {
 		for rows.Next() {
 			var id string
 			var o WIOwner
-			if err := rows.Scan(&id, &o.ProjectID, &o.ProjectName, &o.Seq, &o.Reporter, &o.Assignee); err != nil {
+			if err := rows.Scan(&id, &o.ProjectID, &o.ProjectName, &o.Seq, &o.Reporter, &o.Assignee, &o.Deleted); err != nil {
 				rows.Close()
 				return nil, err
 			}

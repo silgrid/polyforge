@@ -97,7 +97,7 @@ const jiraProjects = [
 const jiraOptions = { types: [{ id: '1', name: 'Task' }, { id: '2', name: 'Bug' }], done: [{ id: '41', name: 'Done' }, { id: '42', name: '已关闭' }] };
 const reposUnwritable = repos => repos.some(({ name, url }) => !name.trim() || !url.trim() || name !== name.trim() || url !== url.trim());
 
-function createProjectsHub(options = {}, created) {
+function createProjectsHub(options = {}, created, deleted) {
   const users = structuredClone(options.users ?? projectUsers);
   const cells = structuredClone(options.cells ?? projectCells).map(cell => ({ ...cell, projects: (cell.projects ?? []).map(project => ({
     id: `prj_${project.name}`, description: '', status: 'active', repos: [], max_running: 8, settings: {}, settings_rev: 0, ...project,
@@ -114,11 +114,13 @@ function createProjectsHub(options = {}, created) {
     return { id: row.id, displayName: row.name, kind: row.type, admin: Boolean(row.admin), ...(cell.scope ? { projectScope: cell.scope } : {}) };
   };
   const roleOf = (cell, project) => project.members.find(member => member.id === cell.me)?.role ?? null;
+  const canDelete = cell => Boolean(meOf(cell).admin && !cell.scope);
   const manages = (cell, project) => meOf(cell).admin && (!cell.scope || cell.scope === project.id) || roleOf(cell, project) === 'maintainer';
-  const visible = cell => cell.projects.filter(project => (!cell.scope || cell.scope === project.id) && (meOf(cell).admin || roleOf(cell, project)));
+  const visible = cell => cell.projects.filter(project => !project.deletedAt && (!cell.scope || cell.scope === project.id) && (meOf(cell).admin || roleOf(cell, project)));
   const row = (cell, project) => ({ id: project.id, name: project.name, status: project.status,
     ...(project.description ? { description: project.description } : {}), myRole: roleOf(cell, project),
-    memberCount: project.members.length, canManage: manages(cell, project), maxRunning: project.max_running });
+    memberCount: project.members.length, canManage: manages(cell, project), canDelete: canDelete(cell),
+    ...(project.deletedAt ? { deletedAt: project.deletedAt } : {}), maxRunning: project.max_running });
   const detail = (cell, project) => ({ profile: cell.profile, project: row(cell, project), members: project.members.map(member => ({
     id: member.id, displayName: user(member.id)?.name ?? member.id, kind: user(member.id)?.type ?? 'human',
     role: member.role, me: member.id === cell.me })), repos: structuredClone(project.repos),
@@ -133,10 +135,17 @@ function createProjectsHub(options = {}, created) {
         return { ...base, canCreate: false, createBlock: projectText.inactive, issue: { reason: 'inactive', error: projectText.inactive } };
       }
       const me = meOf(cell);
-      const block = me.kind === 'machine' ? '机器账号不能新建项目。' : cell.scope ? '此 AIHub 连接的密钥只限一个项目，不能新建项目。' : undefined;
+      const block = me.admin ? undefined
+        : me.kind === 'machine' ? '机器账号不能新建项目。'
+        : cell.scope ? '此 AIHub 连接的密钥只限一个项目，不能新建项目。' : undefined;
       const projects = visible(cell).map(project => row(cell, project))
         .sort((a, b) => a.status === b.status ? a.name.localeCompare(b.name) : a.status === 'active' ? -1 : 1);
-      return { ...base, me, canCreate: !block, ...(block ? { createBlock: block } : {}), projects };
+      const deletedProjects = canDelete(cell) && !cell.deletedIssue
+        ? cell.projects.filter(project => Boolean(project.deletedAt)).map(project => row(cell, project))
+        : undefined;
+      return { ...base, me, canCreate: !block, ...(block ? { createBlock: block } : {}), projects,
+        ...(deletedProjects !== undefined ? { deletedProjects } : {}),
+        ...(canDelete(cell) && cell.deletedIssue ? { deletedIssue: cell.deletedIssue } : {}) };
     }) };
   }
 
@@ -176,11 +185,17 @@ function createProjectsHub(options = {}, created) {
       return refuse(response, status, body.error, body);
     }
     if (input.action === 'create') {
-      if (!cell.me || meOf(cell).kind === 'machine' || cell.scope) {
+      const me = cell.me ? meOf(cell) : undefined;
+      if (!me || (!me.admin && (me.kind === 'machine' || cell.scope))) {
         return refuse(response, 403, '此 AIHub 账号不能新建项目（机器账号或只限一个项目的密钥）。', { code: 'AUTH-403' });
       }
       if (!newProjectName.test(input.name ?? '')) return refuse(response, 400, '项目名只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。');
-      if (cell.projects.some(project => project.name === input.name)) {
+      const existing = cell.projects.find(project => project.name === input.name);
+      if (existing?.deletedAt) {
+        return refuse(response, 409, '这个名字属于一个已删除的项目，可以恢复它。',
+          { code: 'CORE-409', reason: 'PROJECT_DELETED', detail: `CORE-409: project ${input.name} is a deleted project; an admin can restore it` });
+      }
+      if (existing) {
         return refuse(response, 409, '项目名已被占用，请换一个名称。', { code: 'CORE-409', detail: `CORE-409: project ${input.name} already exists` });
       }
       const project = { id: `prj_${input.name}`, name: input.name, description: input.description ?? '', status: 'active',
@@ -189,9 +204,55 @@ function createProjectsHub(options = {}, created) {
       if (cell.builtin) created?.(cell.profile, project.name);
       return send(response, { ok: true, detail: detail(cell, project) });
     }
+    if (input.action === 'restore') {
+      const target = cell.projects.find(item => item.name === input.project);
+      if (!target) return refuse(response, 404, '项目不存在，或你已不是该项目的成员，请刷新后重试。', { code: 'CORE-404' });
+      if (target.deletedAt) {
+        if (!canDelete(cell)) return refuse(response, 403, '只有 AIHub 管理员能恢复已删除的项目。', { code: 'AUTH-403' });
+        delete target.deletedAt;
+        target.status = 'active';
+        created?.(cell.profile, target.name);
+        return send(response, { ok: true, detail: detail(cell, target) });
+      }
+    }
     const project = visible(cell).find(item => item.name === input.project);
     if (!project) return refuse(response, 404, '项目或用户不存在，请刷新后重试。', { code: 'CORE-404' });
     if (input.action?.startsWith('repo-')) return repoWrite(response, cell, project, input);
+    if (input.action === 'delete') {
+      if (!canDelete(cell)) return refuse(response, 403, '只有 AIHub 管理员能删除项目。', { code: 'AUTH-403' });
+      if (project.openWorkItems?.length) {
+        return refuse(response, 409, `还有未结束的工单（${project.openWorkItems.join('、')}），请先处理完再删除。`,
+          { code: 'CORE-409', reason: 'NON_TERMINAL_WORK_ITEMS', work_items: [...project.openWorkItems],
+            detail: `CORE-409: project ${project.name} has non-terminal work items: ${project.openWorkItems.join(', ')}`.slice(0, 2000) });
+      }
+      project.status = 'deactivated';
+      project.deletedAt = '2026-12-20T00:00:00Z';
+      deleted?.(cell.profile, project.name);
+      return send(response, { ok: true });
+    }
+    if (input.action === 'deactivate' || input.action === 'restore') {
+      if (!manages(cell, project)) {
+        return refuse(response, 403, input.action === 'deactivate' ? '只有项目维护者或管理员能停用项目。' : '只有项目维护者或管理员能恢复项目。',
+          { code: 'AUTH-403' });
+      }
+      if (input.action === 'deactivate') {
+        if (project.status === 'deactivated') {
+          return refuse(response, 409, '此项目已停用。', { code: 'CORE-409', reason: 'ALREADY_DEACTIVATED' });
+        }
+        if (project.openWorkItems?.length) {
+          return refuse(response, 409, `还有未结束的工单（${project.openWorkItems.join('、')}），请先处理完再停用。`,
+            { code: 'CORE-409', reason: 'NON_TERMINAL_WORK_ITEMS', work_items: [...project.openWorkItems],
+              detail: `CORE-409: project ${project.name} has non-terminal work items: ${project.openWorkItems.join(', ')}`.slice(0, 2000) });
+        }
+        project.status = 'deactivated';
+        return send(response, { ok: true, detail: detail(cell, project) });
+      }
+      if (project.status !== 'deactivated') {
+        return refuse(response, 409, '此项目当前处于启用状态，无需恢复。', { code: 'CORE-409', reason: 'NOT_DEACTIVATED' });
+      }
+      project.status = 'active';
+      return send(response, { ok: true, detail: detail(cell, project) });
+    }
     if (!manages(cell, project)) return refuse(response, 403, projectText.manage, { code: 'AUTH-403', detail: 'AUTH-403: managing members needs the project maintainer role or admin' });
     if (input.action === 'jira-set' || input.action === 'jira-unset') {
       project.jira = input.jira;
@@ -378,6 +439,8 @@ function createProjectsHub(options = {}, created) {
     if (project && input.settings !== undefined) project.settings = structuredClone(input.settings);
     if (project && input.settings_rev !== undefined) project.settings_rev = input.settings_rev;
     if (project && input.max_running !== undefined) project.max_running = input.max_running;
+    if (project && input.openWorkItems !== undefined) project.openWorkItems = structuredClone(input.openWorkItems);
+    if (project && input.status !== undefined) project.status = input.status;
   }
   return { route, usersRoute, mutate, settingsRoute };
 }
@@ -403,7 +466,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let agents, agentHistories, agentSerial, agentDrafts, agentTimers, agentListeners, hostHandover, duties;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
-  let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
+  let resourcesLayout, resourcesReads, resourcesUsage, resourcesLastNow, resourcesStartedAt, resourcesClockAhead;
   let loginStreams;
   let backgrounds;
   let fixtureLaneCopy = null;
@@ -487,7 +550,20 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     settingsRead = structuredClone(options.settings ?? { cells: [] });
     projectsHub = createProjectsHub(options.projects, (profile, name) => {
       spaces.known.add(name);
-      if (Array.isArray(spaces.candidates[profile])) spaces.candidates[profile].push({ name });
+      if (Array.isArray(spaces.candidates[profile]) && !spaces.candidates[profile].some(item => item.name === name)) {
+        spaces.candidates[profile].push({ name });
+      }
+    }, (profile, name) => {
+      for (const space of spaces.list) {
+        for (const binding of space.bindings) {
+          if (binding.profile === profile) binding.projects = binding.projects.filter(item => item !== name);
+        }
+        space.bindings = space.bindings.filter(binding => binding.projects.length > 0);
+      }
+      if (Array.isArray(spaces.candidates[profile])) {
+        spaces.candidates[profile] = spaces.candidates[profile].filter(item => item.name !== name);
+      }
+      spaces.known.delete(name);
     });
     loginStreams = options.loginStreams;
     backgrounds = options.backgrounds;
@@ -672,6 +748,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     resourcesLayout = options.resources ?? 'linux';
     resourcesReads = 0;
     resourcesUsage = 0;
+    resourcesLastNow = undefined;
     resourcesClockAhead = options.resourcesNow === undefined ? 0 : options.resourcesNow - Date.now();
     resourcesStartedAt = Date.now() + resourcesClockAhead - (options.resourcesUptimeMs ?? 8 * 3_600_000);
     previewPorts = options.previewPorts ?? [];
@@ -722,7 +799,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       };
     }
     const bare = resourcesLayout === 'bare';
-    resourcesUsage += Math.round(5_000 * (6.2 + 1.4 * Math.sin(n / 2)));
+    const elapsedMs = resourcesLastNow === undefined ? 5_000 : Math.max(0, now - resourcesLastNow);
+    resourcesLastNow = now;
+    resourcesUsage += Math.round(elapsedMs * (6.2 + 1.4 * Math.sin(n / 2)));
     return {
       version: 1, now, inContainer: !bare,
       cpu: { totalCores: 16, limitCores: bare ? null : 4, usageMs: resourcesUsage },
@@ -743,7 +822,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const from = Math.max(now - span, resourcesStartedAt);
     const point = (at, seconds) => {
       const wave = Math.sin(at / 600_000) + 0.4 * Math.sin(at / 47_000);
-      return { at, seconds, cpuCores: Math.round((6.2 + 1.8 * wave) * 1000) / 1000, rxPerSec: Math.round(300_000 + 120_000 * wave),
+      return { at, seconds, cpuCores: Math.round((6.2 + 1.2 * wave) * 1000) / 1000, rxPerSec: Math.round(300_000 + 120_000 * wave),
         txPerSec: Math.round(80_000 + 40_000 * Math.cos(at / 900_000)), readPerSec: Math.round(180_000 + 90_000 * wave),
         writePerSec: Math.round(420_000 - 150_000 * wave) };
     };

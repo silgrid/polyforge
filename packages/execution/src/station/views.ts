@@ -1,4 +1,4 @@
-import type { LocalCardFacts } from '@polyforge/contract';
+import { gatedReason, type LocalCardFacts } from '@polyforge/contract';
 import type { api, cli } from '@polyforge/contract/host';
 import { openerOf, runOpen } from '@polyforge/workflow/host';
 import { returnedToDraft, startsOf, type Run } from '../index.ts';
@@ -54,16 +54,21 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
     const mapped = c.plan().projects();
     const questionRows = await mailbox.for({ kind: 'user' }, { hub, project: mapped[0] ?? '' }).inbox('owner', { unread: true });
     const questions = [...new Set(questionRows.flatMap(m => m.hub === hub && m.project !== undefined && m.ref?.wi ? [m.ref.wi] : []))];
+    const gate = slots.gate.snapshot();
     return {
       runs: guard.list().flatMap(run => {
         const claimed = claims.sessionID(run.wi) !== undefined;
         if (!claimed && (!runOpen(run) || returnedToDraft(run))) return [];
         const opener = openerOf(run);
         const openerName = opener ? station.sessionNamed?.(opener)?.name : undefined;
+        const waitingAt = gate.waiting.findIndex(row => row.wi === run.wi);
+        const holder = waitingAt >= 0 ? gate.held.find(row => row.exclusive) : undefined;
+        const ahead = waitingAt >= 0 && !holder ? gate.waiting.slice(0, waitingAt).find(row => row.exclusive) : undefined;
+        const gated = holder ? gatedReason(holder, 'held') : ahead ? gatedReason(ahead, 'waiting') : undefined;
         return [localRunFacts(run, guard.ledger(run.wi), {
           claimed,
           projectMapped: mapped.includes(run.lane.project),
-          gated: slots.gate.snapshot().waiting.some(row => row.wi === run.wi && !row.exclusive),
+          ...(gated ? { gated } : {}),
           quota: quotaWait(run),
           butler: projects.rowFor(run.lane.project, run.wi)?.view(),
           ...(openerName ? { openerName } : {}),

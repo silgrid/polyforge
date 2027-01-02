@@ -6,6 +6,10 @@ max_rework: 2
 params:
   audit: "on"
 done: [{handoff: verdict}, {file: artifacts/verify/report.md}, {evidence: plan-light}]
+pipelines:
+  - steps: [build, review]
+    concurrent: [build]
+    progress: artifacts/build/units.json
 steps:
   - id: build
     run: session
@@ -21,6 +25,8 @@ steps:
     brief: _shared/steps/review.md
     metric: review
     back: [build]
+    next:
+      - {to: sync, when: 全部审过}
     budget: 60m
     fields: {verdict: {in: [merge, redo], pass: [merge]}}
     owes:
@@ -34,6 +40,9 @@ steps:
     run: scripts/verify.ts
     metric: verification
     back: [build]
+    next:
+      - {to: publish, when: 全部通过}
+      - {to: diagnose, when: 没过}
     budget: 150m
     actions: [checks]
     owes:
@@ -43,6 +52,8 @@ steps:
     run: session
     brief: steps/diagnose.md
     back: [build]
+    next:
+      - {to: publish, when: 补跑通过}
     budget: 60m
   - id: publish
     run: tool:publish
@@ -80,7 +91,7 @@ build → review → sync → verify → publish → merge → 启动智能体�
 - 完成条件：交接 status=done，且当前 head 上有 label=fast、exit=0 的证据，即进 review；不因其他理由返工。
 - 交接里列出没审过的单元时，把名单写进派 review 的 `--context`。
 - build 交接 `ask`（同一单元复审两次仍没过，或裁定不够）：票里有答案就代答并续开，没有就停票问人。
-- 只改文档的单元（验收都是 doc、改动全在 `docs/` 或 `*.md`）：不要求 unit-red/unit-green，核对 `units.json` 里它的校验证据号。没有执行表的文档票，`units.json` 为 `[]`。
+- 只改文档的单元（验收都是 doc、改动全在 `docs/` 或 `*.md`）：不要求 unit-red/unit-green，核对 `units.json` 里它的校验证据号。没有执行表的文档票，`units.json` 为 `{"format": 1, "units": []}`。
 
 ### review（会话，整张票同一个）
 - 开：build 交接且核对通过后，`pf agent start --role step <票> review --resume`。

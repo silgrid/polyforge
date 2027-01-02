@@ -326,7 +326,8 @@ function rerun(t, root, item, output, env = {}) {
   writeFileSync(join(out, 'log'), output);
   const r = spawnSync(process.execPath, [join(gateDir, 'lib/rerun.mjs'), item, join(out, 'log'), join(out, 'tests')],
     { cwd: root, encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: undefined, GATE_OUT: root, ...env } });
-  return { code: r.status, log: r.stdout + r.stderr, tests: existsSync(join(out, 'tests')) ? read(join(out, 'tests')) : null };
+  return { code: r.status, stdout: r.stdout, log: r.stdout + r.stderr,
+    tests: existsSync(join(out, 'tests')) ? read(join(out, 'tests')) : null };
 }
 
 function workspace(t, tests) {
@@ -441,4 +442,64 @@ test('verify never reuses a flaky check, neither for a gate nor for a release', 
   const flaky = plan('flaky');
   assert.match(flaky, /^service-test\trun$/m);
   assert.match(flaky, /^test-unit\treuse$/m);
+});
+
+test('two real failures in one group are both rerun and reported on the final line', (t) => {
+  const { root, first, ran } = workspace(t, `test('first real', () => { ran('first'); throw new Error('boom 1'); });
+test('second real', () => { ran('second'); throw new Error('boom 2'); });`);
+  const r = rerun(t, root, 'G8.unit-demo', first);
+  assert.equal(r.code, 1, r.log);
+  assert.equal(r.tests, null);
+  assert.equal(ran('first'), 2);
+  assert.equal(ran('second'), 2);
+  assert.match(r.log, /test\/a\.test\.mjs › first real：复跑没过/);
+  assert.match(r.log, /test\/a\.test\.mjs › second real：复跑没过/);
+  const last = r.stdout.trim().split('\n').at(-1);
+  assert.match(last, /test\/a\.test\.mjs › first real/);
+  assert.match(last, /test\/a\.test\.mjs › second real/);
+  const gr = gate(t, { first: acceptanceLog.replace('failed: TestPauseResume ', 'failed: TestOne TestTwo ') }).run([1, 2, 3]);
+  assert.equal(gr.code, 1, gr.log);
+  assert.equal(gr.harness, 3);
+  assert.equal(gr.flaky, null);
+  assert.match(gr.log, /G2\.e2e 真红：.*TestOne.*TestTwo/);
+});
+
+test('a real failure alongside a flaky pass stays red and reports only the real failure', (t) => {
+  const { root, first, ran } = workspace(t, `test('real fail', () => { ran('real'); throw new Error('always fails'); });
+test('flaky pass', () => { if (ran('flaky') === 1) throw new Error('once'); });`);
+  const r = rerun(t, root, 'G8.unit-demo', first);
+  assert.equal(r.code, 1, r.log);
+  assert.equal(r.tests, null);
+  assert.equal(ran('real'), 2);
+  assert.equal(ran('flaky'), 21);
+  assert.match(r.log, /test\/a\.test\.mjs › real fail：复跑没过/);
+  assert.match(r.log, /test\/a\.test\.mjs › flaky pass：复跑全过/);
+  const last = r.stdout.trim().split('\n').at(-1);
+  assert.match(last, /test\/a\.test\.mjs › real fail/);
+  assert.doesNotMatch(last, /flaky pass/);
+});
+
+test('a single-command dual-path test script reruns a first-directory flake while && rejects it', (t) => {
+  const root = tempDir(t);
+  const ws = join(root, 'packages/session');
+  mkdirSync(join(ws, 'test'), { recursive: true });
+  mkdirSync(join(ws, 'src/adapters'), { recursive: true });
+  writeFileSync(join(ws, 'test/a.test.mjs'), `import { appendFileSync, readFileSync } from 'node:fs';\nimport { test } from 'node:test';
+const ran = (n) => { appendFileSync('ran', n + '\\n'); return readFileSync('ran', 'utf8').split('\\n').filter((l) => l === n).length; };
+test('flaky in first dir', () => { if (ran('flaky') === 1) throw new Error('once'); });\n`);
+  writeFileSync(join(ws, 'src/adapters/b.test.mjs'), "import { test } from 'node:test';\ntest('green in second dir', () => {});\n");
+  const runScript = (script) => {
+    writeFileSync(join(ws, 'ran'), '');
+    writeFileSync(join(ws, 'package.json'), JSON.stringify({ scripts: { 'test:unit': script } }));
+    const first = spawnSync('sh', ['-c', script], { cwd: ws, encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
+    assert.equal(first.status, 1);
+    return rerun(t, root, 'G8.unit-session', first.stdout);
+  };
+  const ok = runScript('node --test --test-timeout=60000 "test/*.test.mjs" "src/adapters/*.test.mjs"');
+  assert.equal(ok.code, 0, ok.log);
+  assert.equal(ok.tests, 'test/a.test.mjs › flaky in first dir\n');
+  assert.equal(read(join(ws, 'ran')).split('\n').filter((l) => l === 'flaky').length, 22);
+  const bad = runScript('node --test --test-timeout=60000 "test/*.test.mjs" && node --test --test-timeout=60000 "src/adapters/*.test.mjs"');
+  assert.equal(bad.code, 1, bad.log);
+  assert.equal(bad.tests, null);
 });

@@ -1,12 +1,15 @@
-// carries: packages/hub/src/projects.ts apps/station/src/faces/accounts.ts apps/station/test/faces/accounts-projects-hub.ts
+// carries: packages/hub/src/projects.ts packages/hub/src/projects-lifecycle.ts apps/station/src/faces/accounts.ts apps/station/test/faces/accounts-projects-hub.ts
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { hubPages } from '../../src/faces/accounts.ts';
+import { accounts, Auth, createDevices, createWorkspaces, hubPages } from '../../src/faces/accounts.ts';
+import { fakeStation, ok, refuse } from '../station-fake.ts';
 import { offlinePf } from '../../src/assemble.ts';
 import { withRegistry } from '../../src/assemble.ts';
 import { serveRoute } from '../data-routes.ts';
@@ -22,6 +25,7 @@ const users = [
   { id: 'usr_li2', display_name: '李四', user_type: 'human', role: 'writer' },
   { id: 'usr_wang', display_name: '王五', user_type: 'human', role: 'writer' },
   { id: 'usr_bot', display_name: 'build-bot', user_type: 'machine', role: 'writer' },
+  { id: 'usr_bot_admin', display_name: 'admin-bot', user_type: 'machine', role: 'admin' },
 ];
 const project = (name: string, members: [string, string][], extra: Record<string, unknown> = {}) => ({
   id: `prj_${name}`, name, description: '', status: 'active', repos: [],
@@ -36,7 +40,8 @@ const projects = () => [
 ];
 const hub = (me: string, extra: Record<string, unknown> = {}) => ({ me, users, projects: projects(), ...extra });
 
-async function fixture(t: TestContext, world: Record<string, any>) {
+async function fixture(t: TestContext, world: Record<string, any>,
+  projectDeleted?: (profile: string, project: string) => Promise<void> | void) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'pf-projects-')));
   t.after(() => rm(base, { recursive: true, force: true }));
   const root = join(base, 'workspace');
@@ -44,7 +49,15 @@ async function fixture(t: TestContext, world: Record<string, any>) {
   await mkdir(root);
   await mkdir(tools);
   const hubs = projectsHub(tools, structuredClone(world));
-  const served = await serveRoute(t, signedIn(hubPages(hubs.pf, root)));
+  const deleteProject = projectDeleted
+    ? async <T,>(profile: string, project: string, remote: () => Promise<{ committed: boolean; project?: string; value: T }>) => {
+        const result = await remote();
+        if (result.committed) await projectDeleted(profile, result.project ?? project);
+        return result.value;
+      }
+    : undefined;
+  const pages = hubPages(hubs.pf, root, undefined, undefined, deleteProject);
+  const served = await serveRoute(t, signedIn(pages));
   const calls = async () => hubs.calls();
   const state = async () => hubs.world;
   const change = async (edit: (value: Record<string, any>) => void) => edit(hubs.world);
@@ -90,15 +103,31 @@ test('lists each Cell\'s projects with my role, member count and rights; pf read
     ['GET /api/v1/me', 'GET /api/v1/projects?include_deactivated=1']);
 });
 
-test('who may create a project: a human with an unscoped key; a machine or a scoped key is told why not', async t => {
+test('who may create a project: an admin or a human with an unscoped key; a non-admin machine or scoped key is told why not', async t => {
   const f = await fixture(t, {
-    cells: registryRows(['human', 'serving'], ['machine', 'serving'], ['scoped', 'serving']),
-    hubs: { human: hub('usr_wang'), machine: hub('usr_bot'), scoped: hub('usr_zhang', { scope: 'prj_polyforge' }) },
+    cells: registryRows(['human', 'serving'], ['machine-admin', 'serving'], ['scoped-admin', 'serving'], ['machine', 'serving'], ['scoped', 'serving']),
+    hubs: {
+      human: hub('usr_wang'),
+      'machine-admin': hub('usr_bot_admin'),
+      'scoped-admin': hub('usr_admin', { scope: 'prj_polyforge' }),
+      machine: hub('usr_bot'),
+      scoped: hub('usr_zhang', { scope: 'prj_polyforge' }),
+    },
   });
   const { body } = await f.get(api);
-  const [human, machine, scoped] = body.cells;
+  const [human, machineAdmin, scopedAdmin, machine, scoped] = body.cells;
   assert.equal(human.canCreate, true);
+  assert.equal(human.createBlock, undefined);
+  assert.equal(machineAdmin.me.kind, 'machine');
+  assert.equal(machineAdmin.me.admin, true);
+  assert.equal(machineAdmin.canCreate, true);
+  assert.equal(machineAdmin.createBlock, undefined);
+  assert.equal(scopedAdmin.me.admin, true);
+  assert.equal(scopedAdmin.me.projectScope, 'prj_polyforge');
+  assert.equal(scopedAdmin.canCreate, true);
+  assert.equal(scopedAdmin.createBlock, undefined);
   assert.equal(machine.me.kind, 'machine');
+  assert.equal(machine.me.admin, false);
   assert.equal(machine.canCreate, false);
   assert.equal(machine.createBlock, '机器账号不能新建项目。');
   assert.equal(scoped.canCreate, false);
@@ -117,7 +146,7 @@ test('a project\'s detail: members with display name, type and role, and what th
   const maintainer = await detail('public', 'polyforge');
   assert.equal(maintainer.status, 200);
   assert.deepEqual(maintainer.body.project, { id: 'prj_polyforge', name: 'polyforge', status: 'active', description: '主仓库',
-    myRole: 'maintainer', memberCount: 3, canManage: true });
+    myRole: 'maintainer', memberCount: 3, canManage: true, canDelete: false });
   assert.deepEqual(maintainer.body.members, [
     { id: 'usr_zhang', displayName: '张三', kind: 'human', role: 'maintainer', me: true },
     { id: 'usr_li', displayName: '李四', kind: 'human', role: 'writer', me: false },
@@ -154,20 +183,26 @@ test('a member or a project with special characters in its name and a very long 
 
 test('creates a project whose creator is its maintainer; names and rights are checked, refusals worded', async t => {
   const f = await fixture(t, {
-    cells: registryRows(['public', 'serving'], ['machine', 'serving']),
-    hubs: { public: hub('usr_li'), machine: hub('usr_bot') },
+    cells: registryRows(['public', 'serving'], ['machine-admin', 'serving'], ['machine', 'serving']),
+    hubs: { public: hub('usr_li'), 'machine-admin': hub('usr_bot_admin'), machine: hub('usr_bot') },
   });
   const created = await f.post({ action: 'create', profile: 'public', name: 'demo', description: '  试验项目 ' });
   assert.equal(created.status, 200);
   assert.equal(created.body.ok, true);
   assert.deepEqual(created.body.detail.project, { id: 'prj_demo', name: 'demo', status: 'active', description: '试验项目',
-    myRole: 'maintainer', memberCount: 1, canManage: true });
+    myRole: 'maintainer', memberCount: 1, canManage: true, canDelete: false });
   const write = (await f.calls()).find(call => call.request === 'POST /api/v1/projects');
   assert.deepEqual(write, { profile: 'public', request: 'POST /api/v1/projects', body: { name: 'demo', description: '试验项目' } });
 
   const taken = await f.post({ action: 'create', profile: 'public', name: 'demo' });
   assert.deepEqual([taken.status, taken.body.error, taken.body.code, taken.body.ok, taken.body.outcome],
     [409, '项目名已被占用，请换一个名称。', 'CORE-409', false, 'refused']);
+
+  const machineAdmin = await f.post({ action: 'create', profile: 'machine-admin', name: 'bot-admin-demo', description: '管理员机器新建' });
+  assert.equal(machineAdmin.status, 200);
+  assert.equal(machineAdmin.body.ok, true);
+  assert.deepEqual(machineAdmin.body.detail.project, { id: 'prj_bot-admin-demo', name: 'bot-admin-demo', status: 'active',
+    description: '管理员机器新建', myRole: 'maintainer', memberCount: 1, canManage: true, canDelete: true });
 
   const machine = await f.post({ action: 'create', profile: 'machine', name: 'bots' });
   assert.deepEqual([machine.status, machine.body.error, machine.body.outcome],
@@ -180,7 +215,9 @@ test('creates a project whose creator is its maintainer; names and rights are ch
     { action: 'create', profile: 'public', name: 'x'.repeat(41) },
     { action: 'create', profile: 'public', name: 'ok', description: 'a\nb' },
     { action: 'create', profile: 'public', name: 'ok', extra: 1 },
-    { action: 'delete', profile: 'public', project: 'demo' },
+    { action: 'delete', profile: 'public' },
+    { action: 'delete', profile: 'public', project: 'demo', extra: 1 },
+    { action: 'unknown', profile: 'public', project: 'demo' },
   ]) {
     const refused = await f.post(body);
     assert.equal(refused.status, 400, JSON.stringify(body));
@@ -611,4 +648,588 @@ test('an edit or a removal of a repo someone re-pointed since the page read it w
   const fresh = await f.post({ action: 'repo-edit', ...target, was: 'git@github.com:silgrid/polyforge.git', url: 'https://git.example.com/mirror/polyforge.git' });
   assert.equal(fresh.status, 200);
   assert.deepEqual(fresh.body.detail.repos, [{ name: 'polyforge', url: 'https://git.example.com/mirror/polyforge.git' }]);
+});
+
+test('deactivates and restores a project: admin and maintainer may, status updates and duplicate transitions are refused', async t => {
+  const f = await fixture(t, {
+    cells: registryRows(['public', 'serving'], ['admin', 'serving']),
+    hubs: { public: hub('usr_zhang'), admin: hub('usr_admin') },
+  });
+  const deactivated = await f.post({ action: 'deactivate', profile: 'public', project: 'polyforge' });
+  assert.equal(deactivated.status, 200);
+  assert.equal(deactivated.body.ok, true);
+  assert.equal(deactivated.body.detail.project.status, 'deactivated');
+  assert.ok((await f.calls()).some(call => call.profile === 'public' && call.request === 'POST /api/v1/projects/polyforge/deactivate'));
+
+  const again = await f.post({ action: 'deactivate', profile: 'public', project: 'polyforge' });
+  assert.deepEqual([again.status, again.body.error, again.body.code, again.body.reason, again.body.outcome],
+    [409, '此项目已停用。', 'CORE-409', 'ALREADY_DEACTIVATED', 'refused']);
+
+  const restored = await f.post({ action: 'restore', profile: 'public', project: 'polyforge' });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.body.ok, true);
+  assert.equal(restored.body.detail.project.status, 'active');
+  assert.ok((await f.calls()).some(call => call.profile === 'public' && call.request === 'POST /api/v1/projects/polyforge/restore'));
+
+  const active = await f.post({ action: 'restore', profile: 'public', project: 'polyforge' });
+  assert.deepEqual([active.status, active.body.error, active.body.code, active.body.reason, active.body.outcome],
+    [409, '此项目当前处于启用状态，无需恢复。', 'CORE-409', 'NOT_DEACTIVATED', 'refused']);
+
+  const adminDeactivate = await f.post({ action: 'deactivate', profile: 'admin', project: 'secret' });
+  assert.equal(adminDeactivate.status, 200);
+  assert.equal(adminDeactivate.body.detail.project.status, 'deactivated');
+  const adminRestore = await f.post({ action: 'restore', profile: 'admin', project: 'secret' });
+  assert.equal(adminRestore.status, 200);
+  assert.equal(adminRestore.body.detail.project.status, 'active');
+
+  const missing = await f.post({ action: 'deactivate', profile: 'public', project: 'no-such' });
+  assert.deepEqual([missing.status, missing.body.error, missing.body.code, missing.body.outcome],
+    [404, '项目不存在，或你已不是该项目的成员，请刷新后重试。', 'CORE-404', 'refused']);
+
+  const before = (await f.calls()).length;
+  for (const body of [
+    { action: 'deactivate', profile: 'public' },
+    { action: 'deactivate', profile: 'public', project: '-bad' },
+    { action: 'deactivate', profile: 'public', project: 'polyforge', extra: true },
+    { action: 'restore', profile: 'public', project: '-bad' },
+    { action: 'restore', profile: 'public', project: 'polyforge', extra: true },
+  ]) {
+    const bad = await f.post(body);
+    assert.deepEqual([bad.status, bad.body.outcome], [400, 'refused'], JSON.stringify(body));
+  }
+  assert.equal((await f.calls()).length, before, 'malformed lifecycle requests never reach pf');
+});
+
+test('deactivating a project with non-terminal work items is refused with every open work item listed', async t => {
+  const f = await fixture(t, {
+    cells: registryRows(['public', 'serving']),
+    hubs: { public: hub('usr_zhang') },
+  });
+  await f.change(world => {
+    world.hubs.public.projects[0].openWorkItems = ['polyforge#12', 'polyforge#15'];
+  });
+  const refused = await f.post({ action: 'deactivate', profile: 'public', project: 'polyforge' });
+  assert.deepEqual([refused.status, refused.body.code, refused.body.reason, refused.body.outcome],
+    [409, 'CORE-409', 'NON_TERMINAL_WORK_ITEMS', 'refused']);
+  assert.equal(refused.body.error, '还有未结束的工单（polyforge#12、polyforge#15），请先处理完再停用。');
+  assert.equal((await f.state()).hubs.public.projects[0].status, 'active');
+});
+
+test('writer and viewer are refused when deactivating or restoring a project', async t => {
+  const f = await fixture(t, {
+    cells: registryRows(['public', 'serving'], ['li', 'serving']),
+    hubs: { public: hub('usr_zhang'), li: hub('usr_li') },
+  });
+  await f.change(world => {
+    world.hubs.li.projects.find((row: any) => row.name === 'archive').members.push({ user_id: 'usr_li', role: 'writer' });
+  });
+  const writerDeactivate = await f.post({ action: 'deactivate', profile: 'public', project: 'workbench' });
+  assert.deepEqual([writerDeactivate.status, writerDeactivate.body.error, writerDeactivate.body.code, writerDeactivate.body.outcome],
+    [403, '只有项目维护者或管理员能停用项目。', 'AUTH-403', 'refused']);
+
+  const viewerDeactivate = await f.post({ action: 'deactivate', profile: 'li', project: 'workbench' });
+  assert.deepEqual([viewerDeactivate.status, viewerDeactivate.body.error, viewerDeactivate.body.code, viewerDeactivate.body.outcome],
+    [403, '只有项目维护者或管理员能停用项目。', 'AUTH-403', 'refused']);
+
+  const writerRestore = await f.post({ action: 'restore', profile: 'li', project: 'archive' });
+  assert.deepEqual([writerRestore.status, writerRestore.body.error, writerRestore.body.code, writerRestore.body.outcome],
+    [403, '只有项目维护者或管理员能恢复项目。', 'AUTH-403', 'refused']);
+
+  const viewerRestore = await f.post({ action: 'restore', profile: 'public', project: 'archive' });
+  assert.deepEqual([viewerRestore.status, viewerRestore.body.error, viewerRestore.body.code, viewerRestore.body.outcome],
+    [403, '只有项目维护者或管理员能恢复项目。', 'AUTH-403', 'refused']);
+});
+
+test('admin lists deletedProjects and canDelete; non-admin and scoped keys never query deleted projects; old AIHub never leaks active rows', async t => {
+  const f = await fixture(t, {
+    cells: registryRows(['admin', 'serving'], ['member', 'serving'], ['scoped', 'serving'], ['old', 'serving']),
+    hubs: {
+      admin: hub('usr_admin', {
+        projects: [...projects(), project('gone', [['usr_zhang', 'maintainer']], { status: 'deactivated', deleted_at: '2026-12-20T00:00:00Z' })],
+      }),
+      member: hub('usr_zhang', {
+        projects: [...projects(), project('gone', [['usr_zhang', 'maintainer']], { status: 'deactivated', deleted_at: '2026-12-20T00:00:00Z' })],
+      }),
+      scoped: hub('usr_admin', { scope: 'prj_polyforge' }),
+      old: hub('usr_admin', { oldAihub: 404 }),
+    },
+  });
+  const { status, body } = await f.get(api);
+  assert.equal(status, 200);
+  const [adminCell, memberCell, scopedCell, oldCell] = body.cells;
+
+  assert.ok(adminCell.projects.every((row: any) => row.canDelete === true));
+  assert.equal(adminCell.projects.some((row: any) => row.name === 'gone'), false);
+  assert.deepEqual(adminCell.deletedProjects.map((row: any) => [row.name, row.deletedAt, row.canDelete]), [
+    ['gone', '2026-12-20T00:00:00Z', true],
+  ]);
+
+  assert.ok(memberCell.projects.every((row: any) => row.canDelete === false));
+  assert.equal(memberCell.deletedProjects, undefined);
+
+  assert.ok(scopedCell.projects.every((row: any) => row.canDelete === false));
+  assert.equal(scopedCell.deletedProjects, undefined);
+
+  assert.deepEqual(oldCell.deletedProjects, []);
+  assert.equal(oldCell.projects.length, 4);
+
+  const calls = await f.calls();
+  assert.equal(calls.some(call => call.profile === 'member' && call.request.includes('deleted=1')), false);
+  assert.equal(calls.some(call => call.profile === 'scoped' && call.request.includes('deleted=1')), false);
+  assert.equal(calls.some(call => call.profile === 'admin' && call.request === 'GET /api/v1/projects?deleted=1'), true);
+});
+
+test('admin soft-deletes via POST /delete only, triggers workspace unbind, refuses old AIHub with 501, and restores deleted projects', async t => {
+  const unbound: [string, string][] = [];
+  const f = await fixture(t, {
+    cells: registryRows(['admin', 'serving'], ['old404', 'serving'], ['old405', 'serving'], ['member', 'serving']),
+    hubs: {
+      admin: hub('usr_admin'),
+      old404: hub('usr_admin', { oldAihub: 404 }),
+      old405: hub('usr_admin', { oldAihub: 405 }),
+      member: hub('usr_zhang'),
+    },
+  }, (profile, name) => { unbound.push([profile, name]); });
+
+  const deleted = await f.post({ action: 'delete', profile: 'admin', project: 'secret' });
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.body.ok, true);
+  assert.deepEqual(unbound, [['admin', 'secret']]);
+  const adminCalls = (await f.calls()).filter(call => call.profile === 'admin');
+  assert.equal(adminCalls.some(call => call.request === 'POST /api/v1/projects/secret/delete'), true);
+  assert.equal(adminCalls.some(call => call.request.startsWith('DELETE ')), false);
+
+  const conflict = await f.post({ action: 'create', profile: 'admin', name: 'secret' });
+  assert.deepEqual([conflict.status, conflict.body.code, conflict.body.reason, conflict.body.error, conflict.body.outcome], [
+    409, 'CORE-409', 'PROJECT_DELETED', '这个名字属于一个已删除的项目，可以恢复它。', 'refused',
+  ]);
+
+  const restored = await f.post({ action: 'restore', profile: 'admin', project: 'secret' });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.body.detail.project.status, 'active');
+
+  for (const profile of ['old404', 'old405']) {
+    const oldReply = await f.post({ action: 'delete', profile, project: 'secret' });
+    assert.deepEqual([oldReply.status, oldReply.body.error, oldReply.body.outcome], [
+      501, '这台 AIHub 版本太旧，还不能删除项目，请先升级。', 'refused',
+    ], profile);
+  }
+  assert.deepEqual(unbound, [['admin', 'secret']]);
+  assert.equal((await f.calls()).some(call => call.request.startsWith('DELETE ')), false);
+
+  const denied = await f.post({ action: 'delete', profile: 'member', project: 'polyforge' });
+  assert.deepEqual([denied.status, denied.body.error, denied.body.code, denied.body.outcome], [
+    403, '只有 AIHub 管理员能删除项目。', 'AUTH-403', 'refused',
+  ]);
+
+  await f.change(world => { world.hubs.admin.projects[0].openWorkItems = ['polyforge#1', 'polyforge#2']; });
+  const blocked = await f.post({ action: 'delete', profile: 'admin', project: 'polyforge' });
+  assert.deepEqual([blocked.status, blocked.body.code, blocked.body.reason, blocked.body.error, blocked.body.outcome], [
+    409, 'CORE-409', 'NON_TERMINAL_WORK_ITEMS', '还有未结束的工单（polyforge#1、polyforge#2），请先处理完再删除。', 'refused',
+  ]);
+  assert.deepEqual(unbound, [['admin', 'secret']]);
+});
+
+async function coordinatedFixture(t: TestContext, initialProjects: string[] = ['lib']) {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'pf-projects-coord-')));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const ws = join(base, 'work');
+  const home = join(base, 'host');
+  const state = join(base, 'state');
+  for (const dir of [ws, home, state]) await mkdir(dir);
+  const station = fakeStation({ root: base, cells: { default: { workspaces: { [ws]: initialProjects } } } });
+  const service = createWorkspaces({ pf: station.pf, root: home, state });
+  const auth = new Auth('pw', state);
+  const devices = createDevices({ state, password: 'pw', auth, primary: origin, revoked: () => {} });
+  const pages = accounts(station.pf, home, async () => ({}), service, devices, () => {});
+  const served = await serveRoute(t, signedIn(pages));
+  let deleted = false;
+  const projectRow = { id: 'prj_l7Q1abcdefgh', name: 'lib', work_items: 0, dry_run: false };
+  station.hub('GET', '/api/v1/me', ok({ id: 'usr_admin', role: 'admin', user_type: 'human' }));
+  station.hub('GET', '/api/v1/projects/{id}', req => {
+    const key = req.path.split('/')[4];
+    if (![projectRow.name, projectRow.id].includes(key) || deleted) return refuse('CORE-404', 'project not found');
+    return ok({ id: projectRow.id, name: projectRow.name, status: 'active' });
+  });
+  station.hub('GET', '/api/v1/projects', req => ok({
+    items: deleted === req.query.has('deleted')
+      ? [{ ...projectRow, ...(deleted ? { status: 'deactivated', deleted_at: '2026-12-20T00:00:00Z' } : { status: 'active' }) }]
+      : [],
+    total: deleted === req.query.has('deleted') ? 1 : 0,
+  }));
+  station.hub('POST', '/api/v1/projects/{id}/restore', () => {
+    deleted = false;
+    return ok({ id: projectRow.id, name: projectRow.name, status: 'active' });
+  });
+  station.hub('POST', '/api/v1/projects/{id}/delete', req => {
+    if (![projectRow.name, projectRow.id].includes(req.path.split('/')[4]) || deleted) {
+      return refuse('CORE-404', 'project not found');
+    }
+    deleted = true;
+    return ok(projectRow);
+  });
+  const del = (project = 'lib') =>
+    served.raw(api, { method: 'POST', headers: { origin: origin.origin }, body: { profile: 'default', project, action: 'delete' } });
+  const snapshot = () => ({
+    deleted,
+    projects: service.pairs().map(pair => pair.project),
+    reloads: station.seen.filter(entry => entry.includes('/config/reload')).length,
+  });
+  return { base, ws, home, state, station, service, served, del, snapshot, projectRow, markDeleted: (value: boolean) => { deleted = value; } };
+}
+
+test('concurrent workspace bind refuses project delete before remote mutation and retry preserves unrelated bindings', async t => {
+  const f = await coordinatedFixture(t, ['lib']);
+  const { resolve: enter, promise: entered } = Promise.withResolvers<void>();
+  const { resolve: release, promise: released } = Promise.withResolvers<void>();
+  f.station.hub('GET', '/api/v1/projects/lib', ok({ name: 'lib' }));
+  f.station.hub('GET', '/api/v1/projects/additional', async () => {
+    enter();
+    await released;
+    return ok({ name: 'additional' });
+  });
+  const listed = await f.served.raw('/api/workspaces');
+  const expectHash = listed.body.cells[0].configHash;
+  const pendingBind = f.served.raw('/api/workspaces/binding', {
+    method: 'PUT',
+    headers: { origin: origin.origin },
+    body: { path: f.ws, profile: 'default', projects: ['lib', 'additional'], expectHash },
+  });
+  await Promise.race([entered, pendingBind]);
+
+  const busy = await f.del('lib');
+  assert.deepEqual([busy.status, busy.body.outcome], [409, 'refused']);
+  assert.equal(f.snapshot().deleted, false);
+
+  release();
+  const bound = await pendingBind;
+  assert.equal(bound.status, 200);
+  assert.deepEqual(f.snapshot().projects.sort(), ['additional', 'lib']);
+
+  const retried = await f.del('lib');
+  assert.equal(retried.status, 200);
+  assert.deepEqual(f.snapshot(), { deleted: true, projects: ['additional'], reloads: 2 });
+});
+
+test('logout in flight during project delete still returns 401 while completing local unbind and Cell reload', async t => {
+  const f = await coordinatedFixture(t, ['lib']);
+  f.station.hub('POST', '/api/v1/projects/{id}/delete', () => {
+    f.served.logout();
+    f.markDeleted(true);
+    return ok(f.projectRow);
+  });
+  const response = await f.del('lib');
+  assert.equal(response.status, 401);
+  assert.deepEqual(f.snapshot(), { deleted: true, projects: [], reloads: 1 });
+});
+
+test('restart reconciles pending project unbinds and deleting markers without misreading 404 or old hubs', async t => {
+  const f = await coordinatedFixture(t, ['lib', 'keep']);
+  const pendingPath = join(f.state, 'pending-project-unbinds.json');
+  await writeFile(pendingPath, JSON.stringify([{ profile: 'default', project: 'lib', state: 'unbind' }]));
+  const restarted = createWorkspaces({ pf: f.station.pf, root: f.home, state: f.state });
+  const user = { kind: 'user' as const };
+  const signal = new AbortController().signal;
+  await restarted.list(user, {}, signal);
+  assert.deepEqual(restarted.pairs().map(pair => pair.project), ['keep']);
+  assert.equal(f.station.seen.filter(entry => entry.includes('/config/reload')).length, 1);
+
+  await writeFile(pendingPath, JSON.stringify([{ profile: 'default', project: 'keep', state: 'deleting' }]));
+  f.station.hub('GET', '/api/v1/projects', () => refuse('CORE-404', 'not found'));
+  const on404 = createWorkspaces({ pf: f.station.pf, root: f.home, state: f.state });
+  await on404.list(user, {}, signal);
+  assert.deepEqual(on404.pairs().map(pair => pair.project), ['keep']);
+
+  f.station.hub('GET', '/api/v1/projects', () => ok({ items: [{ id: 'prj_keep', name: 'keep', status: 'active' }], total: 1 }));
+  const onOldHub = createWorkspaces({ pf: f.station.pf, root: f.home, state: f.state });
+  await onOldHub.list(user, {}, signal);
+  assert.deepEqual(onOldHub.pairs().map(pair => pair.project), ['keep']);
+
+  await writeFile(pendingPath, JSON.stringify([{ profile: 'default', project: 'prj_keep', state: 'deleting' }]));
+  f.station.hub('GET', '/api/v1/projects', req =>
+    req.query.get('deleted') === '1'
+      ? ok({ items: [{ id: 'prj_keep', name: 'keep', status: 'deactivated', deleted_at: '2026-12-20T00:00:00Z' }], total: 1 })
+      : ok({ items: [], total: 0 }));
+  const confirmed = createWorkspaces({ pf: f.station.pf, root: f.home, state: f.state });
+  await confirmed.list(user, {}, signal);
+  assert.deepEqual(confirmed.pairs().map(pair => pair.project), []);
+  assert.equal(f.station.seen.filter(entry => entry.includes('/config/reload')).length, 2);
+});
+
+test('project delete respects Cell preflight refusal before remote delete and retries pending reload without reporting refusal', async t => {
+  const f = await coordinatedFixture(t, ['lib']);
+  let checkRefuses = true;
+  f.station.route('POST', '/config/check', () => checkRefuses ? refuse('DAEMON-409', 'one task is running') : ok({ ok: true }));
+  const preflight = await f.del('lib');
+  assert.deepEqual([preflight.status, preflight.body.outcome], [409, 'refused']);
+  assert.deepEqual(f.snapshot(), { deleted: false, projects: ['lib'], reloads: 0 });
+
+  checkRefuses = false;
+  let reloadFails = true;
+  f.station.route('POST', '/config/reload', () => reloadFails ? refuse('DAEMON-409', 'one task is running') : ok({ outcomes: [] }));
+  const partial = await f.del('lib');
+  assert.equal(partial.status, 503);
+  assert.notEqual(partial.body.outcome, 'refused');
+  assert.equal(partial.body.outcome, 'unknown');
+  assert.equal(partial.body.deleted, true);
+  assert.equal(partial.body.unbound, true);
+  assert.deepEqual(f.service.pairs().map(pair => pair.project), []);
+
+  reloadFails = false;
+  const beforeReloads = f.station.seen.filter(entry => entry.includes('/config/reload')).length;
+  const afterList = await f.served.raw('/api/workspaces');
+  assert.equal(afterList.status, 200);
+  assert.equal(f.station.seen.filter(entry => entry.includes('/config/reload')).length, beforeReloads + 1);
+});
+
+test('deleting a project by ID unbinds its returned canonical name without touching unrelated projects', async t => {
+  const f = await coordinatedFixture(t, ['lib', 'keep']);
+  const response = await f.del('prj_l7Q1abcdefgh');
+  assert.equal(response.status, 200);
+  assert.deepEqual(f.snapshot(), { deleted: true, projects: ['keep'], reloads: 1 });
+});
+
+test('deactivate and delete refusals preserve all 180 non-terminal work item IDs in structured work_items', async t => {
+  const f = await fixture(t, {
+    cells: registryRows(['admin', 'serving']),
+    hubs: { admin: hub('usr_admin') },
+  });
+  const many = Array.from({ length: 180 }, (_, index) => `polyforge#${index + 1}`);
+  await f.change(world => { world.hubs.admin.projects[0].openWorkItems = many; });
+  for (const action of ['deactivate', 'delete'] as const) {
+    const refused = await f.post({ action, profile: 'admin', project: 'polyforge' });
+    assert.deepEqual([refused.status, refused.body.code, refused.body.reason, refused.body.outcome],
+      [409, 'CORE-409', 'NON_TERMINAL_WORK_ITEMS', 'refused']);
+    assert.deepEqual(refused.body.work_items, many);
+  }
+});
+
+test('admin receives deletedIssue when deleted-list read fails while active projects stay usable', async t => {
+  const f = await fixture(t, {
+    cells: registryRows(['admin', 'serving']),
+    hubs: { admin: hub('usr_admin') },
+    faults: { 'admin/projects-list-deleted': { refuse: 'DAEMON-503', detail: 'hub unavailable' } },
+  });
+  const { status, body } = await f.get(api);
+  assert.equal(status, 200);
+  const [cell] = body.cells;
+  assert.equal(cell.projects.length, 4);
+  assert.equal(cell.deletedProjects, undefined);
+  assert.equal(cell.deletedIssue?.reason, 'unavailable');
+  assert.equal(cell.deletedIssue?.code, 'DAEMON-503');
+});
+
+test('timed-out project delete keeps recovery intent across an early refresh until AIHub commits after restart', async t => {
+  const f = await coordinatedFixture(t, ['lib']);
+  const user = { kind: 'user' as const };
+  const signal = new AbortController().signal;
+  let committed = false;
+  f.station.hub('POST', '/api/v1/projects/{id}/delete', () => refuse('HTTP-504', 'gateway timed out', {}, 504));
+  f.station.hub('GET', '/api/v1/projects', req => ok({
+    items: req.query.has('deleted') && committed
+      ? [{ id: f.projectRow.id, name: 'lib', status: 'deactivated', deleted_at: '2026-12-20T00:00:00Z' }]
+      : [],
+    total: req.query.has('deleted') && committed ? 1 : 0,
+  }));
+
+  const timedOut = await f.del('lib');
+  assert.equal(timedOut.body.outcome, 'unknown');
+  await f.service.list(user, {}, signal);
+  assert.deepEqual(f.snapshot().projects, ['lib']);
+  assert.equal(f.snapshot().reloads, 0);
+
+  committed = true;
+  const restarted = createWorkspaces({ pf: f.station.pf, root: f.home, state: f.state });
+  await restarted.list(user, {}, signal);
+  assert.deepEqual(restarted.pairs().map(pair => pair.project), []);
+  assert.equal(f.snapshot().reloads, 1);
+});
+
+test('deleting by project ID enforces Cell preflight and post-commit journal failures never report refused', async t => {
+  const f = await coordinatedFixture(t, ['lib']);
+  f.station.route('POST', '/config/check', refuse('DAEMON-409', 'one task is running'));
+  const blocked = await f.del(f.projectRow.id);
+  assert.deepEqual([blocked.status, blocked.body.outcome], [409, 'refused']);
+  assert.deepEqual(f.snapshot(), { deleted: false, projects: ['lib'], reloads: 0 });
+
+  for (const nth of [2, 3, 4]) {
+    const g = await coordinatedFixture(t, ['lib']);
+    let writes = 0;
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (String(to) === join(g.state, 'pending-project-unbinds.json') && ++writes === nth) {
+        throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+      }
+      return rename(from, to);
+    };
+    syncBuiltinESMExports();
+    let res;
+    try {
+      res = await g.del('lib');
+    } finally {
+      fs.renameSync = rename;
+      syncBuiltinESMExports();
+    }
+    assert.equal(g.snapshot().deleted, true, `journal failure ${nth}`);
+    assert.equal(res.status, 503, `journal failure ${nth}`);
+    assert.notEqual(res.body.outcome, 'refused', `journal failure ${nth}`);
+    assert.equal(res.body.outcome, 'unknown', `journal failure ${nth}`);
+
+    const user = { kind: 'user' as const };
+    const signal = new AbortController().signal;
+    const restarted = createWorkspaces({ pf: g.station.pf, root: g.home, state: g.state });
+    await restarted.list(user, {}, signal);
+    assert.deepEqual(restarted.pairs().map(pair => pair.project), [], `reconcile after journal failure ${nth}`);
+  }
+});
+
+test('pending Cell reload after project unbind preserves a fresh binding after explicit restoration', async t => {
+  const f = await coordinatedFixture(t, ['lib', 'keep']);
+  f.station.hub('GET', '/api/v1/projects/keep', ok({ id: 'prj_keep', name: 'keep', status: 'active' }));
+  const user = { kind: 'user' as const };
+  const signal = new AbortController().signal;
+  let busy = true;
+  f.station.route('POST', '/config/reload', () => busy ? refuse('DAEMON-409', 'one task is running') : ok({ outcomes: [] }));
+
+  const partial = await f.del('lib');
+  assert.equal(partial.status, 503);
+  assert.equal(partial.body.outcome, 'unknown');
+  assert.deepEqual(f.snapshot().projects, ['keep']);
+
+  const restored = await f.served.raw(api, {
+    method: 'POST',
+    headers: { origin: origin.origin },
+    body: { profile: 'default', project: 'lib', action: 'restore' },
+  });
+  assert.equal(restored.status, 200);
+  assert.equal(f.snapshot().deleted, false);
+
+  const expectHash = (await f.service.list(user, {}, signal)).cells[0].configHash;
+  busy = false;
+  await f.service.bind(user, { body: { path: f.ws, profile: 'default', projects: ['keep', 'lib'], expectHash }, verify() {} }, signal);
+  assert.deepEqual(f.snapshot().projects.sort(), ['keep', 'lib']);
+
+  await f.service.list(user, {}, signal);
+  assert.deepEqual(f.snapshot().projects.sort(), ['keep', 'lib']);
+
+  const reloadOnlyPath = join(f.state, 'pending-project-unbinds.json');
+  await writeFile(reloadOnlyPath, JSON.stringify([{ profile: 'default', project: 'lib', state: 'reload' }]));
+  const beforeReloads = f.snapshot().reloads;
+  const restarted = createWorkspaces({ pf: f.station.pf, root: f.home, state: f.state });
+  await restarted.list(user, {}, signal);
+  assert.deepEqual(restarted.pairs().map(pair => pair.project).sort(), ['keep', 'lib']);
+  assert.equal(f.snapshot().reloads, beforeReloads + 1);
+});
+
+test('logout while Cell preflight is in flight aborts before dispatching remote project delete', async t => {
+  const f = await coordinatedFixture(t, ['lib']);
+  f.station.route('POST', '/config/check', () => {
+    f.served.logout();
+    return ok({ ok: true });
+  });
+  const response = await f.del('lib');
+  assert.equal(response.status, 401);
+  assert.equal(response.body.accepted, false);
+  assert.equal(response.body.outcome, 'refused');
+  assert.deepEqual(f.snapshot(), { deleted: false, projects: ['lib'], reloads: 0 });
+});
+
+test('declined retry, unrelated workspace bind and explicit restore preserve or clear pending delete markers accurately', async t => {
+  const user = { kind: 'user' as const };
+  const signal = new AbortController().signal;
+
+  const f1 = await coordinatedFixture(t, ['lib']);
+  let committed1 = false;
+  f1.station.hub('GET', '/api/v1/projects/{id}', () =>
+    committed1 ? refuse('CORE-404', 'project not found') : ok({ id: f1.projectRow.id, name: 'lib', status: 'active' }));
+  f1.station.hub('POST', '/api/v1/projects/{id}/delete', () =>
+    committed1 ? refuse('CORE-404', 'project not found') : refuse('HTTP-504', 'gateway timed out', {}, 504));
+  f1.station.hub('GET', '/api/v1/projects', req => ok({
+    items: req.query.has('deleted') && committed1
+      ? [{ id: f1.projectRow.id, name: 'lib', status: 'deactivated', deleted_at: '2026-12-20T00:00:00Z' }]
+      : [],
+    total: req.query.has('deleted') && committed1 ? 1 : 0,
+  }));
+  const first = await f1.del('lib');
+  assert.equal(first.body.outcome, 'unknown');
+  await f1.service.list(user, {}, signal);
+  assert.deepEqual(f1.snapshot().projects, ['lib']);
+  committed1 = true;
+  const retry = await f1.del('lib');
+  assert.deepEqual([retry.status, retry.body.outcome], [404, 'refused']);
+  const restarted1 = createWorkspaces({ pf: f1.station.pf, root: f1.home, state: f1.state });
+  await restarted1.list(user, {}, signal);
+  assert.deepEqual(restarted1.pairs().map(pair => pair.project), []);
+  assert.equal(f1.snapshot().reloads, 1);
+
+  const f2 = await coordinatedFixture(t, ['lib']);
+  let committed2 = false;
+  f2.station.hub('POST', '/api/v1/projects/{id}/delete', () => refuse('HTTP-504', 'gateway timed out', {}, 504));
+  f2.station.hub('GET', '/api/v1/projects/additional', ok({ id: 'prj_additional', name: 'additional', status: 'active' }));
+  f2.station.hub('GET', '/api/v1/projects', req => ok({
+    items: req.query.has('deleted') && committed2
+      ? [{ id: f2.projectRow.id, name: 'lib', status: 'deactivated', deleted_at: '2026-12-20T00:00:00Z' }]
+      : [],
+    total: req.query.has('deleted') && committed2 ? 1 : 0,
+  }));
+  const timedOut2 = await f2.del('lib');
+  assert.equal(timedOut2.body.outcome, 'unknown');
+  const expectHash = (await f2.service.list(user, {}, signal)).cells[0].configHash;
+  await f2.service.bind(user, {
+    body: { path: f2.ws, profile: 'default', projects: ['lib', 'additional'], expectHash },
+    verify() {},
+  }, signal);
+  assert.deepEqual(f2.snapshot().projects.sort(), ['additional', 'lib']);
+  committed2 = true;
+  const restarted2 = createWorkspaces({ pf: f2.station.pf, root: f2.home, state: f2.state });
+  await restarted2.list(user, {}, signal);
+  assert.deepEqual(restarted2.pairs().map(pair => pair.project), ['additional']);
+
+  const f3 = await coordinatedFixture(t, ['lib']);
+  await writeFile(join(f3.state, 'pending-project-unbinds.json'), JSON.stringify([
+    { profile: 'default', project: 'lib', state: 'unbind' },
+    { profile: 'default', project: 'other', state: 'reload' },
+  ]));
+  const svc3 = createWorkspaces({ pf: f3.station.pf, root: f3.home, state: f3.state });
+  const auth3 = new Auth('pw', f3.state);
+  const dev3 = createDevices({ state: f3.state, password: 'pw', auth: auth3, primary: origin, revoked: () => {} });
+  const served3 = await serveRoute(t, signedIn(accounts(f3.station.pf, f3.home, async () => ({}), svc3, dev3, () => {})));
+  const restored = await served3.raw(api, {
+    method: 'POST',
+    headers: { origin: origin.origin },
+    body: { profile: 'default', project: 'lib', action: 'restore' },
+  });
+  assert.equal(restored.status, 200);
+  await svc3.list(user, {}, signal);
+  assert.deepEqual(svc3.pairs().map(pair => pair.project), ['lib']);
+  assert.equal(f3.station.seen.filter(entry => entry.includes('/config/reload')).length, 1);
+});
+
+test('rate-limited or unreadable ID lookup refuses before delete while missing IDs and old AIHub keep their errors', async t => {
+  const f1 = await coordinatedFixture(t, ['lib']);
+  let lookups = 0;
+  f1.station.hub('GET', '/api/v1/projects/{id}', () =>
+    ++lookups === 1 ? { status: 429, text: 'Too Many Requests' } : ok({ id: f1.projectRow.id, name: 'lib', status: 'active' }));
+  f1.station.route('POST', '/config/check', refuse('DAEMON-409', 'one task is running'));
+  const limited = await f1.del(f1.projectRow.id);
+  assert.deepEqual([limited.status, limited.body.outcome], [429, 'refused']);
+  assert.deepEqual(f1.snapshot(), { deleted: false, projects: ['lib'], reloads: 0 });
+  assert.equal(f1.station.seen.some(entry => entry.includes('/delete')), false);
+
+  const f2 = await coordinatedFixture(t, ['lib']);
+  f2.station.hub('GET', '/api/v1/projects/{id}', ok({ id: f2.projectRow.id }));
+  const unreadable = await f2.del(f2.projectRow.id);
+  assert.deepEqual([unreadable.status, unreadable.body.outcome], [502, 'refused']);
+  assert.deepEqual(f2.snapshot(), { deleted: false, projects: ['lib'], reloads: 0 });
+
+  const f3 = await coordinatedFixture(t, ['lib']);
+  const missing = await f3.del('prj_missing00000');
+  assert.deepEqual([missing.status, missing.body.code, missing.body.outcome], [404, 'CORE-404', 'refused']);
+
+  const f4 = await coordinatedFixture(t, ['lib']);
+  f4.station.hub('GET', '/api/v1/projects/{id}', () => ok({ id: 'prj_unbound0000', name: 'unbound', status: 'active' }));
+  f4.station.hub('POST', '/api/v1/projects/{id}/delete', () => ({ status: 404, text: '404 page not found\n' }));
+  const oldHub = await f4.del('prj_unbound0000');
+  assert.deepEqual([oldHub.status, oldHub.body.outcome], [501, 'refused']);
+  assert.deepEqual(f4.snapshot(), { deleted: false, projects: ['lib'], reloads: 0 });
 });

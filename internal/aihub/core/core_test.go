@@ -392,7 +392,7 @@ func TestPatchProjectAtomic(t *testing.T) {
 func TestUnknownIDsAnswerNotFound(t *testing.T) {
 	env := newEnv(t)
 	calls := map[string]func(ref string) error{
-		"delete project":     func(ref string) error { _, _, err := env.Admin.DeleteProject(ref, env.UserID, false); return err },
+		"delete project":     func(ref string) error { _, err := env.Admin.DeleteProject(ref, false); return err },
 		"deactivate project": func(ref string) error { _, err := env.Admin.DeactivateProject(ref); return err },
 		"restore project":    func(ref string) error { _, err := env.Admin.RestoreProject(ref); return err },
 		"me":                 func(ref string) error { _, err := env.Admin.Me(ref); return err },

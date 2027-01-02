@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { isRunID, ownerPausedWhy, parseCandidate, runnerName } from '@polyforge/contract';
-import type { LaneHeader, RunMembers, Session, Transport, WorkflowRun } from '@polyforge/contract';
+import type { LaneHeader, PipelineProgressView, RunMembers, Session, Transport, WorkflowRun } from '@polyforge/contract';
 import type { LedgerEntry, Run } from '@polyforge/execution/model';
 import { clockMinute, dateMinute, formatDuration, useNow } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
@@ -18,7 +18,14 @@ import { useAnswers, type Asking } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
 import './run-view.css';
 
-export type RunSnapshot = { run: Run; ledger: readonly LedgerEntry[]; header: LaneHeader; members?: RunMembers; about?: WorkflowRun };
+export type RunSnapshot = {
+  run: Run;
+  ledger: readonly LedgerEntry[];
+  header: LaneHeader;
+  members?: RunMembers;
+  about?: WorkflowRun;
+  pipelines?: PipelineProgressView[];
+};
 export const runEnded = ({ status }: Pick<Run, 'status'>) => status === 'done' || status === 'fail';
 export type ButlerSessionSlots = {
   beforeComposer?: ReactNode; transcriptEnd?: ReactNode; placeholder?: string;
@@ -354,7 +361,8 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; asking: Asking; 
       <h4 className="run-sr-only">选中步骤{selected ? ` · ${labels.stepLabel(selected.id)}` : ''}</h4>
       {selected ? <StepCard key={selected.id} step={selected} sessionStep={sessionStep} labels={labels} catalogs={models?.catalogs}
         place={placePopover} renderStep={renderStep} run={standalone} settings={runEnded(snapshot.run) ? undefined
-          : <StepSettings client={client} models={models} read={settings} step={selected.id} readOnly={phone} stepLabel={labels.stepLabel} sessionStep={sessionStep} />} />
+          : <StepSettings client={client} models={models} read={settings} step={selected.id} readOnly={phone}
+            stepLabel={labels.stepLabel} sessionStep={sessionStep} stepAccess={selectedHeader?.access} />} />
         : <p className="run-muted" role="status">没有可显示的步骤</p>}
       {view.whole.length > 0 && <DecisionFold label={wholeLabel} listLabel={wholeLabel}
         decisions={[...view.whole].reverse()} summaryRight={`${view.whole.length} 项`} defaultOpen run={standalone} />}

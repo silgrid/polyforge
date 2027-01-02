@@ -689,13 +689,29 @@ test('with Antigravity alone, starting opens a session on it', async ({ page }) 
 test('a list that cannot be read says why, and is read again on request', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: world })).ok()).toBe(true);
   await prepare(page);
-  await page.route('**/api/settings/agents', route => route.fulfill({ status: 500, json: { error: '读不出 agents.json：内容不是 JSON。' } }));
+  let holding = false;
+  let held = 0;
+  const release = Promise.withResolvers<void>();
+  await page.route('**/api/settings/agents', async route => {
+    if (!holding) return route.fulfill({ status: 500, json: { error: '读不出 agents.json：内容不是 JSON。' } });
+    held++;
+    await release.promise;
+    await route.continue();
+  });
   await signIn(page);
+  const sessionsLoaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/sessions' && response.ok());
   await page.reload();
   await expect(main(page).getByRole('alert')).toHaveText('读不出 agents.json：内容不是 JSON。', { timeout: 30_000 });
   await expect(main(page).getByRole('button', { name: '新建智能体' })).toHaveCount(0);
-  await page.unroute('**/api/settings/agents');
+  await sessionsLoaded;
+  await expect(page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ })).toBeVisible();
+  holding = true;
+  const before = held;
+  const retry = page.waitForRequest('**/api/settings/agents');
   await main(page).getByRole('button', { name: '重试' }).click();
+  await retry;
+  await expect.poll(() => held).toBeGreaterThan(before);
+  release.resolve();
   await expect(row(page, '代码审查')).toBeVisible();
   await expect(main(page).getByRole('alert')).toHaveCount(0);
 });

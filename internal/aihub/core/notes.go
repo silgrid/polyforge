@@ -217,7 +217,7 @@ type NoteFilter struct {
 }
 
 func (m *WIManager) ListNotes(f NoteFilter) (*api.RunNotesList, error) {
-	var where []string
+	where := []string{"p.deleted_at IS NULL"}
 	var args []any
 	arg := func(v any) string {
 		args = append(args, v)

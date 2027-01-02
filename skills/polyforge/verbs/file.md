@@ -242,6 +242,7 @@ host is offline the work item waits. A user with no machine holds nothing: any h
 `show` takes exactly one id (or slug) and renders the detail record, its
 comments, its auto records and its dependency block, a `jira:` line when it is synced to Jira (below),
 and a `landing:` line while the ticket waits for the landing lock (`verbs/queue.md`).
+If the work item's project was soft-deleted, `pf file show` fails with `CORE-410` (`PROJECT_DELETED`) for authorized readers (an AIHub admin can restore the project in Settings › AIHub › Projects) and `CORE-404` for non-members.
 
 ## Comments (评论)
 

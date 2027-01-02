@@ -143,7 +143,7 @@ func (s *Server) hFleetLive(w http.ResponseWriter, r *http.Request, idn *identit
 		jobs := []api.FleetLiveJob{}
 		for _, j := range e.live.Jobs {
 			o, ok := owners[j.WI]
-			if !ok || (readable != nil && !canRead[o.ProjectID]) {
+			if !ok || o.Deleted || (readable != nil && !canRead[o.ProjectID]) {
 				continue
 			}
 			if project != "" && project != o.ProjectName && project != o.ProjectID {
