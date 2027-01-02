@@ -116,6 +116,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
     waiting = false;
     if (!entry) return;
     const requestId = entry.requestId;
+    const isSummary = requestId === summaryAsked?.requestId;
     if (echoed.has(requestId)) {
       outbox.remove(id, requestId);
       return void flush();
@@ -129,6 +130,12 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
     const sent: PendingSend = { ...fromQueued(entry, outbox.draft(requestId)), ...(direct && { direct }) };
     if (!delivery) composerUpdate.current(now => now.pending ? now : { ...now, pending: sent });
     const requeue = (change: Partial<QueuedMessage>) => {
+      if (isSummary) {
+        outbox.remove(id, requestId);
+        if (!delivery) mark(requestId, undefined);
+        if (summaryAsked?.requestId === requestId) settleSummary(undefined);
+        return;
+      }
       outbox.update(id, requestId, { state: 'held', went: entry.went, ...change });
       if (!delivery) mark(requestId, undefined);
     };
@@ -227,6 +234,10 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
   function settleSummary(value: string | undefined) {
     const asked = summaryAsked;
     summaryAsked = undefined;
+    if (value === undefined && asked && !asked.started) {
+      outbox.remove(id, asked.requestId);
+      mark(asked.requestId, undefined);
+    }
     asked?.resolve(value);
   }
 

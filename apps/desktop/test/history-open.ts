@@ -110,13 +110,7 @@ export async function returnShowsLastContent(page: Page, request: APIRequestCont
   await expect(thread(page).getByText('第 59 条回答', { exact: true })).toBeVisible();
 }
 
-export async function composerLineBesideHistory(page: Page, request: APIRequestContext) {
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem('queue-seeded')) return;
-    sessionStorage.setItem('queue-seeded', '1');
-    localStorage.setItem('polyforge.sendQueue.v2', JSON.stringify([{ session: 'seed-pi', requestId: 'queued-before-open',
-      text: '打开前排好的消息', images: [], kind: 'prompt', state: 'held', queuedAt: Date.now(), seq: 1 }]));
-  });
+async function openHeldHistory(page: Page, request: APIRequestContext) {
   const history = await connect(page, request);
   await page.route(/\/api\/agent\/seed-pi$/, route => route.request().postDataJSON()?.type === 'get_harness_options'
     ? route.fulfill({ json: { requested: { model: { id: 'pi-standard', provider: 'fixture' } }, runtime: {}, locked: false } })
@@ -137,6 +131,17 @@ export async function composerLineBesideHistory(page: Page, request: APIRequestC
   const permission = page.locator('.session-chip.session-permission');
   await expect(model).not.toHaveText('模型 —', { timeout: 5_000 });
   await expect(permission).not.toHaveText('权限 —');
+  return { history, sent, asked, model, permission };
+}
+
+export async function composerLineBesideHistory(page: Page, request: APIRequestContext) {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('queue-seeded')) return;
+    sessionStorage.setItem('queue-seeded', '1');
+    localStorage.setItem('polyforge.sendQueue.v2', JSON.stringify([{ session: 'seed-pi', requestId: 'queued-before-open',
+      text: '打开前排好的消息', images: [], kind: 'prompt', state: 'held', queuedAt: Date.now(), seq: 1 }]));
+  });
+  const { history, sent, asked } = await openHeldHistory(page, request);
   expect(asked.lease! - asked.history!).toBeLessThan(1_000);
   await expect(thread(page).locator('.history-skeleton')).toBeVisible();
   await page.waitForTimeout(500);
@@ -144,4 +149,24 @@ export async function composerLineBesideHistory(page: Page, request: APIRequestC
   await history.release();
   await expect(thread(page).getByText('第 59 条回答', { exact: true })).toBeVisible();
   await expect.poll(() => sent).toEqual(['打开前排好的消息']);
+}
+
+export async function sendWhileHistoryLoads(page: Page, request: APIRequestContext) {
+  const { history, sent, model, permission } = await openHeldHistory(page, request);
+  await expect(model).toBeDisabled();
+  await expect(permission).toBeDisabled();
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  await input.fill('历史还在加载时发的消息');
+  await input.press('Enter');
+  await expect(input).toHaveValue('');
+  const queue = page.getByRole('region', { name: '待发送', exact: true });
+  await expect(queue.getByRole('listitem')).toContainText(['历史还在加载时发的消息']);
+  await page.waitForTimeout(500);
+  expect(sent).toEqual([]);
+  await history.release();
+  await expect(thread(page).getByText('第 59 条回答', { exact: true })).toBeVisible();
+  await expect.poll(() => sent).toEqual(['历史还在加载时发的消息']);
+  await expect(queue).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(sent).toEqual(['历史还在加载时发的消息']);
 }
