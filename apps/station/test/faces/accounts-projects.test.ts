@@ -1062,6 +1062,7 @@ test('deleting by project ID enforces Cell preflight and post-commit journal fai
 
 test('pending Cell reload after project unbind preserves a fresh binding after explicit restoration', async t => {
   const f = await coordinatedFixture(t, ['lib', 'keep']);
+  f.station.hub('GET', '/api/v1/projects/keep', ok({ id: 'prj_keep', name: 'keep', status: 'active' }));
   const user = { kind: 'user' as const };
   const signal = new AbortController().signal;
   let busy = true;
