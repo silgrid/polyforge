@@ -356,7 +356,7 @@ export class Workstation {
     if (!lease.awaiting || pending() !== dialog) throw new Error('主机已不再等待此请求。');
     const markedWatches = [...state.watches.values()].filter(item => item.id === session.id && !item.attempted.has(requestId));
     const markedCursors = [...state.cursors.entries()]
-      .filter(([, cursor]) => cursor.id === session.id && cursor.dialogs.has(requestId) && !cursor.attempted.has(requestId));
+      .filter(([, cursor]) => cursor.id === session.id && !cursor.attempted.has(requestId));
     for (const item of markedWatches) item.attempted.add(requestId);
     for (const [, cursor] of markedCursors) cursor.attempted.add(requestId);
     try {
@@ -439,7 +439,8 @@ export class Workstation {
         if (projected) {
           if (projected.type === 'dialog') {
             watch.dialogs.set(projected.dialog.id, projected.dialog);
-            this.publishDialog(watch, projected.dialog, publish);
+            const unlocksNow = watch.head !== undefined && (watch.seq ?? 0) >= watch.head && Boolean(watch.guarded?.has(projected.dialog.id));
+            if (!unlocksNow) this.publishDialog(watch, projected.dialog, publish);
           } else {
             if (projected.type === 'dialog-closed') {
               watch.dialogs.delete(projected.id);
