@@ -27,6 +27,8 @@ type SlackQuestion struct {
 
 const slackTitleSQL = `p.name || '#' || w.seq || ' ' || w.goal`
 
+const liveSlackQuestionProject = ` AND NOT EXISTS (SELECT 1 FROM work_items w JOIN projects p ON p.id=w.project_id WHERE w.id=slack_questions.work_item_id AND p.deleted_at IS NOT NULL)`
+
 func (m *SlackManager) questions(where string, args ...any) ([]SlackQuestion, error) {
 	rows, err := m.db.Query(`SELECT q.id, q.user_id, q.machine_id, q.question_id, q.work_item_id, COALESCE(`+slackTitleSQL+`,''),
 			q.text, q.ts, q.answer, q.state, q.options, EXISTS (SELECT 1 FROM slack_questions n
@@ -84,12 +86,11 @@ func (m *SlackManager) SaveQuestions(machineID, userID string, asked []api.Machi
 		}
 	}
 	listed, _ := json.Marshal(ids)
-	const liveProject = ` AND NOT EXISTS (SELECT 1 FROM work_items w JOIN projects p ON p.id=w.project_id WHERE w.id=slack_questions.work_item_id AND p.deleted_at IS NOT NULL)`
 	if _, err := tx.Exec(`UPDATE slack_questions SET state='gone'
-		WHERE machine_id=?1 AND question_id NOT IN (SELECT value FROM json_each(?2))`+liveProject, machineID, string(listed)); err != nil {
+		WHERE machine_id=?1 AND question_id NOT IN (SELECT value FROM json_each(?2))`+liveSlackQuestionProject, machineID, string(listed)); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(`UPDATE slack_questions SET state='notice', ts='' WHERE machine_id=?1 AND state='refused'`+liveProject, machineID); err != nil {
+	if _, err := tx.Exec(`UPDATE slack_questions SET state='notice', ts='' WHERE machine_id=?1 AND state='refused'`+liveSlackQuestionProject, machineID); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -114,18 +115,18 @@ func (m *SlackManager) QuestionAt(userID, ts string) (*SlackQuestion, error) {
 }
 
 func (m *SlackManager) SetQuestionTS(id int64, ts string) error {
-	_, err := m.db.Exec(`UPDATE slack_questions SET ts=?2 WHERE id=?1`, id, ts)
+	_, err := m.db.Exec(`UPDATE slack_questions SET ts=?2 WHERE id=?1`+liveSlackQuestionProject, id, ts)
 	return err
 }
 
 // Answer keeps the first answer to a waiting question; false when it does not wait for one.
 func (m *SlackManager) Answer(id int64, answer string) (bool, error) {
-	return m.move(`UPDATE slack_questions SET state='answered', answer=?2 WHERE id=?1 AND state='waiting'`, id, answer)
+	return m.move(`UPDATE slack_questions SET state='answered', answer=?2 WHERE id=?1 AND state='waiting'`+liveSlackQuestionProject, id, answer)
 }
 
 // Refuse drops an answer the machine did not take; false when nothing waits on it any more.
 func (m *SlackManager) Refuse(id int64) (bool, error) {
-	return m.move(`UPDATE slack_questions SET state='refused', answer='' WHERE id=?1 AND state='answered'`, id)
+	return m.move(`UPDATE slack_questions SET state='refused', answer='' WHERE id=?1 AND state='answered'`+liveSlackQuestionProject, id)
 }
 
 func (m *SlackManager) move(stmt string, args ...any) (bool, error) {
@@ -138,7 +139,6 @@ func (m *SlackManager) move(stmt string, args ...any) (bool, error) {
 }
 
 func (m *SlackManager) DeleteQuestion(id int64) error {
-	_, err := m.db.Exec(`DELETE FROM slack_questions WHERE id=?1
-		AND NOT EXISTS (SELECT 1 FROM work_items w JOIN projects p ON p.id=w.project_id WHERE w.id=slack_questions.work_item_id AND p.deleted_at IS NOT NULL)`, id)
+	_, err := m.db.Exec(`DELETE FROM slack_questions WHERE id=?1`+liveSlackQuestionProject, id)
 	return err
 }

@@ -1251,7 +1251,11 @@ func (s *Server) hListMachines(w http.ResponseWriter, r *http.Request, idn *iden
 		return err
 	}
 	unreadable := func(wi string) bool {
-		return readable != nil && !slices.Contains(readable, owners[wi].ProjectID)
+		o, ok := owners[wi]
+		if ok && o.Deleted {
+			return true
+		}
+		return readable != nil && !slices.Contains(readable, o.ProjectID)
 	}
 	staleAfter := s.machinesStaleAfter()
 	now := time.Now()
@@ -1893,9 +1897,11 @@ func (s *Server) hDeleteProject(w http.ResponseWriter, r *http.Request, idn *ide
 	dryRun := r.URL.Query().Get("dry_run") == "1"
 	if !dryRun {
 		s.repoMu.Lock()
-		defer s.repoMu.Unlock()
 	}
 	res, err := s.Admin.DeleteProject(projectID, dryRun)
+	if !dryRun {
+		s.repoMu.Unlock()
+	}
 	if err != nil {
 		return err
 	}

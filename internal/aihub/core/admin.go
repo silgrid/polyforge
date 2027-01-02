@@ -899,58 +899,22 @@ func (m *AdminManager) ListProjectMemberContacts(projectID, callerID string, inc
 
 // readable nil = every project, a non-nil empty set = nothing.
 func (m *AdminManager) ListProjects(includeDeactivated bool, readable []string) ([]api.Project, int, error) {
-	if readable != nil && len(readable) == 0 {
-		return []api.Project{}, 0, nil
-	}
-	scope, args := "deleted_at IS NULL", []any{}
-	if readable != nil {
-		scope += " AND id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(readable)), ",") + ")"
-		for _, id := range readable {
-			args = append(args, id)
-		}
-	}
-	var total int
-	if err := m.db.QueryRow(`SELECT COUNT(*) FROM projects WHERE `+scope, args...).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	filter := scope
+	extra := ""
 	if !includeDeactivated {
-		filter += " AND status='active'"
+		extra = " AND status='active'"
 	}
-	rows, err := m.db.Query(`SELECT id FROM projects WHERE `+filter+` ORDER BY created_at LIMIT ?`,
-		append(args, listProjectsCap)...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, 0, err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-	out := []api.Project{}
-	for _, id := range ids {
-		p, err := m.GetProject(id)
-		if err != nil {
-			return nil, 0, err
-		}
-		p.Settings = nil
-		out = append(out, *p)
-	}
-	return out, total, nil
+	return m.listProjects("deleted_at IS NULL", extra, "created_at", listProjectsCap, false, readable)
 }
 
 func (m *AdminManager) ListDeletedProjects(readable []string) ([]api.Project, int, error) {
+	return m.listProjects("deleted_at IS NOT NULL", "", "deleted_at DESC, name", 0, true, readable)
+}
+
+func (m *AdminManager) listProjects(scope, extraFilter, orderBy string, limit int, includeDeleted bool, readable []string) ([]api.Project, int, error) {
 	if readable != nil && len(readable) == 0 {
 		return []api.Project{}, 0, nil
 	}
-	scope, args := "deleted_at IS NOT NULL", []any{}
+	args := []any{}
 	if readable != nil {
 		scope += " AND id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(readable)), ",") + ")"
 		for _, id := range readable {
@@ -961,8 +925,13 @@ func (m *AdminManager) ListDeletedProjects(readable []string) ([]api.Project, in
 	if err := m.db.QueryRow(`SELECT COUNT(*) FROM projects WHERE `+scope, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := m.db.Query(`SELECT id FROM projects WHERE `+scope+` ORDER BY deleted_at DESC, name LIMIT ?`,
-		append(args, listProjectsCap)...)
+	q := `SELECT id FROM projects WHERE ` + scope + extraFilter + ` ORDER BY ` + orderBy
+	qArgs := args
+	if limit > 0 {
+		q += ` LIMIT ?`
+		qArgs = append(append([]any{}, args...), limit)
+	}
+	rows, err := m.db.Query(q, qArgs...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -980,9 +949,16 @@ func (m *AdminManager) ListDeletedProjects(readable []string) ([]api.Project, in
 	}
 	out := []api.Project{}
 	for _, id := range ids {
-		p, err := m.getProject(id, true)
+		p, err := m.getProject(id, includeDeleted)
+		var ae *api.Error
+		if errors.As(err, &ae) && ae.Code == api.ErrCoreNotFound {
+			continue
+		}
 		if err != nil {
 			return nil, 0, err
+		}
+		if includeDeleted && p.DeletedAt == "" {
+			continue
 		}
 		p.Settings = nil
 		out = append(out, *p)
@@ -1113,7 +1089,7 @@ func (m *AdminManager) PutProjectSettings(idOrName string, req ProjectSettingsRe
 		return nil, err
 	}
 	res, err := m.db.Exec(`UPDATE projects SET settings=?1, settings_rev=settings_rev+1, updated_at=?2
-		WHERE id=?3 AND settings_rev=?4`, settings, Now(), projectID, req.ExpectedRev)
+		WHERE id=?3 AND settings_rev=?4 AND deleted_at IS NULL`, settings, Now(), projectID, req.ExpectedRev)
 	if err != nil {
 		return nil, err
 	}
@@ -1123,8 +1099,9 @@ func (m *AdminManager) PutProjectSettings(idOrName string, req ProjectSettingsRe
 	}
 	if n == 0 {
 		var rev int
-		err = m.db.QueryRow(`SELECT settings_rev FROM projects WHERE id=?1`, projectID).Scan(&rev)
-		if errors.Is(err, sql.ErrNoRows) {
+		var deletedAt sql.NullString
+		err = m.db.QueryRow(`SELECT settings_rev, deleted_at FROM projects WHERE id=?1`, projectID).Scan(&rev, &deletedAt)
+		if errors.Is(err, sql.ErrNoRows) || deletedAt.Valid {
 			return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
 		}
 		if err != nil {

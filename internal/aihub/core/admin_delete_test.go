@@ -98,7 +98,7 @@ func TestDeleteProjectNonTerminalBlocked(t *testing.T) {
 	}
 }
 
-func TestDeleteProjectFullCascade(t *testing.T) {
+func TestDeleteProjectPreservesAllRows(t *testing.T) {
 	env := deleteEnv(t)
 	doomedID := projectIDOfTest(t, env, "doomed")
 	unscoped, err := env.Admin.CreateAPIKey(env.UserID, "unscoped keeper key", "")
@@ -236,7 +236,7 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	}
 }
 
-func TestDeleteProjectCascadesComments(t *testing.T) {
+func TestDeleteProjectPreservesComments(t *testing.T) {
 	env := deleteEnv(t)
 	wi := driveTo(t, env, "doomed", "commented terminal ticket", api.StatusDone)
 	first, err := env.WIs.AddComment(wi, env.UserID, api.AddCommentRequest{Body: "a comment"})

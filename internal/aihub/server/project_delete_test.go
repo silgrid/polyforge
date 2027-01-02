@@ -134,7 +134,6 @@ func TestDeleteProjectAuthMatrix(t *testing.T) {
 		t.Fatalf("a 403 deleted the project: GET %d", code)
 	}
 
-	// Maintainer can deactivate and restore a non-deleted project.
 	if code, body := e.do(t, "POST", "/api/v1/projects/doomed/deactivate", maintKey.Plain, nil, nil); code != http.StatusOK {
 		t.Fatalf("maintainer deactivate: %d %s", code, body)
 	}
@@ -142,7 +141,6 @@ func TestDeleteProjectAuthMatrix(t *testing.T) {
 		t.Fatalf("maintainer restore deactivated: %d %s", code, body)
 	}
 
-	// Unrevoked project-scoped key does not block soft delete; key returns 401 while deleted and 200 after restore.
 	targetKey, err := e.admin.CreateAPIKey(admin2.ID, "scoped to target", "doomed")
 	if err != nil {
 		t.Fatalf("target-scoped key: %v", err)
@@ -160,7 +158,6 @@ func TestDeleteProjectAuthMatrix(t *testing.T) {
 		t.Fatalf("maintainer restore deleted envelope: %s", body)
 	}
 
-	// Creating a project with a deleted project's name returns CORE-409 PROJECT_DELETED.
 	code, body = e.do(t, "POST", "/api/v1/projects", e.key, map[string]any{"name": "doomed"}, nil)
 	if code != http.StatusConflict {
 		t.Fatalf("create with deleted name: %d %s, want 409", code, body)
@@ -174,7 +171,6 @@ func TestDeleteProjectAuthMatrix(t *testing.T) {
 		t.Fatalf("create with deleted name envelope: %s", body)
 	}
 
-	// Admin restore succeeds and reactivates the scoped key.
 	if code, body = e.do(t, "POST", "/api/v1/projects/doomed/restore", e.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("admin restore deleted: %d %s, want 200", code, body)
 	}
@@ -225,7 +221,7 @@ func TestDeleteProjectTypedRefusals(t *testing.T) {
 	}
 }
 
-func TestDeleteProjectDryRunAndCascade(t *testing.T) {
+func TestDeleteProjectDryRunAndSoftDelete(t *testing.T) {
 	e := deleteFixture(t)
 	wi := deleteTerminalWI(t, e, "doomed", "soft delete terminal ticket")
 	repo := filepath.Join(e.dataDir, "git", wi+".git")
@@ -317,7 +313,6 @@ func TestDeleteProjectClosedReposConcurrentAndRetention(t *testing.T) {
 		t.Fatalf("RemoveClosedRepos kept active project's 15-day closed repo (err=%v)", err)
 	}
 
-	// Second pass after soft delete still preserves doomedRepo, and restore leaves it intact.
 	e.srv.RemoveClosedRepos()
 	if _, err := os.Stat(doomedRepo); err != nil {
 		t.Fatalf("subsequent RemoveClosedRepos deleted soft-deleted project's repo: %v", err)

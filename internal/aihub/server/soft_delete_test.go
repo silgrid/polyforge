@@ -24,7 +24,7 @@ import (
 
 func snapshotDatabase(t *testing.T, db *sql.DB, maskCols map[string]map[string]bool) map[string][]string {
 	t.Helper()
-	trows, err := db.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	trows, err := db.Query(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
 	if err != nil {
 		t.Fatalf("list tables: %v", err)
 	}
@@ -172,7 +172,9 @@ func TestSoftDeleteAndRestorePreservesAllUserData(t *testing.T) {
 	e.sql(t, `UPDATE work_items SET closed_at=?2 WHERE id=?1`, wi1, oldClosed)
 
 	repo1 := filepath.Join(e.dataDir, "git", wi1+".git")
+	repo2 := filepath.Join(e.dataDir, "git", wi2+".git")
 	refs1Before := seedBareRepoCommit(t, repo1)
+	refs2Before := seedBareRepoCommit(t, repo2)
 
 	e.call(t, http.StatusCreated, "POST", "/api/v1/work-items/"+wi1+"/comments", e.key,
 		map[string]any{"body": "auto record kept"}, nil)
@@ -236,12 +238,12 @@ func TestSoftDeleteAndRestorePreservesAllUserData(t *testing.T) {
 		t.Fatalf("jira due comments before delete: %v %+v", err, dueCommentsBefore)
 	}
 
-	// Only projects.{status,deleted_at,updated_at} may change across soft delete & restore.
 	mask := map[string]map[string]bool{
 		"projects": {"status": true, "deleted_at": true, "updated_at": true},
 	}
 	baseline := snapshotDatabase(t, e.db.DB, mask)
 	requiredTables := []string{
+		"sqlite_sequence",
 		"work_items", "wi_events", "wi_comments", "thread_comments", "wi_notes",
 		"wi_dependencies", "followups", "followup_sources", "run_summaries", "wi_idempotency",
 		"memories", "memory_fts", "project_members", "api_keys", "workflow_installs",
@@ -268,7 +270,10 @@ func TestSoftDeleteAndRestorePreservesAllUserData(t *testing.T) {
 		t.Fatalf("workflows.project_id after delete: %v %v", wfProj, err)
 	}
 	if got := gitRefs(t, repo1); got != refs1Before {
-		t.Fatalf("git refs after delete: %q, want %q", got, refs1Before)
+		t.Fatalf("git refs1 after delete: %q, want %q", got, refs1Before)
+	}
+	if got := gitRefs(t, repo2); got != refs2Before {
+		t.Fatalf("git refs2 after delete: %q, want %q", got, refs2Before)
 	}
 	if code, raw := e.do(t, "GET", "/api/v1/me", scopedKey.Plain, nil, nil); code != http.StatusUnauthorized {
 		t.Fatalf("scoped key while deleted: %d %s, want 401", code, raw)
@@ -295,7 +300,10 @@ func TestSoftDeleteAndRestorePreservesAllUserData(t *testing.T) {
 
 	e.srv.RemoveClosedRepos()
 	if got := gitRefs(t, repo1); got != refs1Before {
-		t.Fatalf("git refs after RemoveClosedRepos: %q, want %q", got, refs1Before)
+		t.Fatalf("git refs1 after RemoveClosedRepos: %q, want %q", got, refs1Before)
+	}
+	if got := gitRefs(t, repo2); got != refs2Before {
+		t.Fatalf("git refs2 after RemoveClosedRepos: %q, want %q", got, refs2Before)
 	}
 	assertSnapshotsEqual(t, "after RemoveClosedRepos", baseline, snapshotDatabase(t, e.db.DB, mask))
 
@@ -333,16 +341,44 @@ func TestSoftDeleteAndRestorePreservesAllUserData(t *testing.T) {
 		t.Fatalf("slack_questions state after restore: %q err=%v, want waiting", sqState, err)
 	}
 	if got := gitRefs(t, repo1); got != refs1Before {
-		t.Fatalf("git refs after restore: %q, want %q", got, refs1Before)
+		t.Fatalf("git refs1 after restore: %q, want %q", got, refs1Before)
 	}
-	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+wi1, memberKey, nil, nil); code != http.StatusOK {
+	if got := gitRefs(t, repo2); got != refs2Before {
+		t.Fatalf("git refs2 after restore: %q, want %q", got, refs2Before)
+	}
+	var wiResp struct {
+		ID     string              `json:"id"`
+		Goal   string              `json:"goal"`
+		Thread []api.ThreadComment `json:"thread"`
+	}
+	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+wi1, memberKey, nil, &wiResp); code != http.StatusOK {
 		t.Fatalf("work item after restore: %d %s", code, raw)
 	}
-	if code, raw := e.do(t, "GET", "/api/v1/memories/"+mem.ID, memberKey, nil, nil); code != http.StatusOK {
+	if wiResp.ID != wi1 || wiResp.Goal != "done 20 days ago" ||
+		len(wiResp.Thread) != 1 || wiResp.Thread[0].ID != tc1.ID || wiResp.Thread[0].Body != "human comment kept" {
+		t.Fatalf("work item body after restore: %+v", wiResp)
+	}
+	if wiComments := w284GetComments(t, e.srvEnv, memberKey, wi1, ""); len(wiComments) != 1 || wiComments[0].Body != "auto record kept" {
+		t.Fatalf("work item comments after restore: %+v", wiComments)
+	}
+	var memResp struct {
+		ID     string              `json:"id"`
+		Title  string              `json:"title"`
+		Thread []api.ThreadComment `json:"thread"`
+	}
+	if code, raw := e.do(t, "GET", "/api/v1/memories/"+mem.ID, memberKey, nil, &memResp); code != http.StatusOK {
 		t.Fatalf("memory after restore: %d %s", code, raw)
 	}
-	if code, raw := e.do(t, "GET", "/api/v1/projects/doomed", scopedKey.Plain, nil, nil); code != http.StatusOK {
+	if memResp.ID != mem.ID || memResp.Title != "kept memory" ||
+		len(memResp.Thread) != 1 || memResp.Thread[0].Body != "memory thread kept" {
+		t.Fatalf("memory body after restore: %+v", memResp)
+	}
+	var projResp api.Project
+	if code, raw := e.do(t, "GET", "/api/v1/projects/doomed", scopedKey.Plain, nil, &projResp); code != http.StatusOK {
 		t.Fatalf("scoped key after restore: %d %s", code, raw)
+	}
+	if projResp.ID != doomed.ID || projResp.Name != "doomed" || projResp.Status != api.ProjectStatusActive {
+		t.Fatalf("project body after restore: %+v", projResp)
 	}
 	dueAfter, err := e.srv.Jira.Due(core.Now())
 	if err != nil || len(dueAfter) == 0 {
@@ -629,7 +665,6 @@ func TestSoftDeleteJiraBatchStopsAfterDelete(t *testing.T) {
 		if got := len(e.fake.Issues()); got != 1 {
 			t.Fatalf("issues created during delete = %d (%s), want 1", got, e.titles())
 		}
-		e.fake.Fault(nil)
 		e.call(t, http.StatusOK, "POST", "/api/v1/projects/alpha/restore", e.key, nil, nil)
 		e.sync()
 		if got := len(e.fake.Issues()); got != 2 {
@@ -657,7 +692,6 @@ func TestSoftDeleteJiraBatchStopsAfterDelete(t *testing.T) {
 		if got := len(e.fake.Said(key)); got != 1 {
 			t.Fatalf("comments sent during delete = %d (%v), want 1", got, e.fake.Said(key))
 		}
-		e.fake.Fault(nil)
 		e.call(t, http.StatusOK, "POST", "/api/v1/projects/alpha/restore", e.key, nil, nil)
 		e.sync()
 		if got := len(e.fake.Said(key)); got != 2 {

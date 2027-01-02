@@ -41,6 +41,14 @@ func (s *Server) syncJira(ctx context.Context) {
 		log.Printf("aihub: jira: %v", err)
 	}
 	for _, t := range due {
+		deleted, derr := s.Admin.WorkItemProjectDeleted(t.ID)
+		if derr != nil {
+			log.Printf("aihub: jira: %s#%d: %v", t.Project, t.Seq, derr)
+			continue
+		}
+		if deleted {
+			continue
+		}
 		err := s.writeJira(ctx, f.URL, &t)
 		if ctx.Err() != nil {
 			return
@@ -50,6 +58,9 @@ func (s *Server) syncJira(ctx context.Context) {
 		}
 		log.Printf("aihub: jira: %s#%d: %v", t.Project, t.Seq, err)
 		if needsLogin(err) {
+			continue
+		}
+		if deleted, _ := s.Admin.WorkItemProjectDeleted(t.ID); deleted {
 			continue
 		}
 		t.Issue.Error, t.Issue.RetryAt = jiraWhy(err), s.jiraRetryAt(err)
@@ -78,7 +89,8 @@ func jiraTime(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
 func (s *Server) writeJira(ctx context.Context, base string, t *core.JiraTicket) error {
 	if !t.Tried {
 		t.Issue.RetryAt = jiraTime(s.jira.now().Add(jiraRetry))
-		if err := s.Jira.Start(t); err != nil {
+		started, err := s.Jira.Start(t)
+		if err != nil || !started {
 			return err
 		}
 	}
@@ -88,6 +100,9 @@ func (s *Server) writeJira(ctx context.Context, base string, t *core.JiraTicket)
 			if err := s.fileJira(ctx, c, t, title, body); err != nil {
 				return err
 			}
+		}
+		if deleted, err := s.Admin.WorkItemProjectDeleted(t.ID); err != nil || deleted {
+			return err
 		}
 		changed := map[string]any{}
 		if t.Issue.Title != title {
@@ -102,6 +117,9 @@ func (s *Server) writeJira(ctx context.Context, base string, t *core.JiraTicket)
 			}
 			t.Issue.Title, t.Issue.Body = title, jiraText(body)
 			if err := s.Jira.Save(t); err != nil {
+				return err
+			}
+			if deleted, err := s.Admin.WorkItemProjectDeleted(t.ID); err != nil || deleted {
 				return err
 			}
 		}

@@ -96,7 +96,7 @@ func TestV0322AddsJiraTables(t *testing.T) {
 	v030FKClean(t, raw)
 }
 
-func TestDeleteProjectDropsJiraRows(t *testing.T) {
+func TestDeleteProjectPreservesJiraRows(t *testing.T) {
 	env := newEnv(t)
 	wi := mustCreateWI(t, env, "in Jira", nil, "normal")
 	jiraRows(t, env.DB.DB, wi)
