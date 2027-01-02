@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/internal/testenv/aihubclient"
 )
 
 func pf433Submit(t *testing.T, d *v1Daemon, wi string) (int, string) {

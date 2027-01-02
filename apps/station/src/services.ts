@@ -2,13 +2,14 @@ import { createAutomations, createEventStore, type Automations, type EventStore 
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import {
-  Slots, answerQuestion, formalAnswers, forwardSessionEvent, officeButler, ticketMail,
-  type Connected, type FormalCell, type MailCell,
+  Slots, answerQuestion, calledBy, directorySnapshot, eachPlaceOnce, formalAnswers, forwardSessionEvent,
+  gateTryoutCleanup, leaveGoOn as holdGoOn, officeButler, owner, readSessionNow, recordDeliveryFailureNotice,
+  ticketMail, type AutomationRunMeta, type Connected, type FormalCell, type MailCell,
 } from '@polyforge/execution';
 import { createDirectory, createMailbox, type Project } from '@polyforge/messaging';
-import { createAgentIndex, createDrafts, createHandBack, createLiaison, createOverviews, createPostOffice, createProgress, type Liaison, type SessionNow } from '@polyforge/messaging/host';
+import { createAgentIndex, createDrafts, createHandBack, createLiaison, createOverviews, createPostOffice, createProgress, type Liaison } from '@polyforge/messaging/host';
 import {
-  agentStartMeta, askSession, isInternalSession, isTryout, liaisonAgent, sessions, useRefusal,
+  agentStartMeta, askSession, isInternalSession, liaisonAgent, sessions, useRefusal,
   type Harness, type ListenerFailureNotice, type Session, type SessionOptions, type Sessions, type TurnLimits,
 } from '@polyforge/session/host';
 import { OwnerLocalAddress, type HarnessUse } from '@polyforge/contract';
@@ -18,8 +19,13 @@ import type { workflowRuns } from '@polyforge/workflow/host';
 import { bindEventSources } from './events.ts';
 import { createLibraryEvents, wrapAutomations } from './library-events.ts';
 
-export type AutomationRunMeta = { automationId?: string; trial: boolean };
+export { owner, type AutomationRunMeta };
 export type RunsCell = MailCell & Pick<Connected, 'quotaOf'> & Omit<ReturnType<typeof workflowRuns>, keyof MailCell>;
+export type StationServiceOptions = SessionOptions & {
+  disabled?: (cwd: string) => boolean;
+  threshold?: () => number;
+  handbook?: ReturnType<typeof butlerPf>['handbook'];
+};
 
 function createStationEvents(state: string, bus: ReturnType<typeof createBus>, log: (line: string) => void) {
   let resolver: ((runId: string) => AutomationRunMeta | undefined) | undefined;
@@ -38,28 +44,6 @@ function createStationEvents(state: string, bus: ReturnType<typeof createBus>, l
   };
 }
 
-function recordDeliveryFailureNotice(
-  mailbox: ReturnType<typeof createMailbox>,
-  log: (line: string) => void,
-  { event, listener, agentId, agentName, error, round }: ListenerFailureNotice,
-): void {
-  const box = OwnerLocalAddress;
-  const reason = `topic ${event.topic}（${event.title}）：${error}`;
-  void mailbox.ingest({
-    id: `event-delivery:${event.eventId}:${listener.id}:${round}`,
-    from: box,
-    to: box,
-    toName: agentName ?? agentId,
-    text: reason,
-    reason,
-    at: new Date().toISOString(),
-    read: false,
-    status: 'delivered',
-    source: 'system',
-    notice: true,
-  }).catch(err => log(errorText(err)));
-}
-
 function stationEventSessionOptions(
   options: SessionOptions,
   stationEvents: ReturnType<typeof createStationEvents>,
@@ -74,18 +58,6 @@ function stationEventSessionOptions(
     },
     onLibraryChange: stationEvents.libraryEvents.notify,
   };
-}
-
-function autoName({ firstMessage, agent }: Session, limit: number): string {
-  const words = (firstMessage ?? agent?.name ?? '').replace(/\s+/gu, ' ').trim();
-  return Array.from(words).slice(0, limit).join('');
-}
-
-function calledBy(session: Session): { name?: string; auto?: string } {
-  const { title, agent } = session;
-  if (agent?.id === liaisonAgent) return { name: agent.name };
-  const auto = autoName(session, 40);
-  return { ...(title && { name: title }), ...(auto && { auto }) };
 }
 
 function createStationAutomation({ options, stationEvents, service, mailbox, bus, log }: {
@@ -128,24 +100,7 @@ function createStationAutomation({ options, stationEvents, service, mailbox, bus
   };
 }
 
-function gateTryoutCleanup(mailbox: ReturnType<typeof createMailbox>, service: Sessions) {
-  let pending: Promise<void> | null | undefined;
-  const cleanup = () => {
-    if (pending === undefined) {
-      const hasOrphan = [...service.store.sessions.values()].some(session => isTryout(session) && !service.hosts.has(session.id));
-      pending = hasOrphan ? service.cleanupTryouts().finally(() => { pending = null; }) : null;
-    }
-    return pending ?? undefined;
-  };
-  const recover = mailbox.recover;
-  mailbox.recover = () => cleanup()?.then(() => recover()) ?? recover();
-  return { mailbox, cleanup };
-}
-
-export const owner = { kind: 'user' } as const;
-const goOnText = '主机刚重启过，后台任务已停。先看做到哪一步，再接着做；做完的不要重做。';
-
-export function stationServices(options: SessionOptions, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
+export function stationServices(options: StationServiceOptions, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
   const formalCells = new Map<string, FormalCell>();
   const hubs = new Map<string, Connected>();
   let runs: RunsCell | undefined;
@@ -177,13 +132,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     if (options.workspaces?.disabledAt(cwd)) return 'disabled';
     return 'active';
   };
-  function eachPlaceOnce<T>(read: (cwd: string) => T): (cwd: string) => T {
-    const known = new Map<string, T>();
-    return cwd => {
-      if (!known.has(cwd)) known.set(cwd, read(cwd));
-      return known.get(cwd)!;
-    };
-  }
   function sessionNamed(id: string): { name?: string; gone?: true; startedBy?: string; public?: boolean } | undefined {
     const session = service.store.sessions.get(id);
     if (!session) return undefined;
@@ -234,18 +182,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       bus.publish(topic, kind, data);
       forwardSessionEvent({ id, kind, data, bus, service, cells, viewOf, recheckTicket, log });
     } });
-  function sessionNow(id: string): SessionNow | undefined {
-    const { store, hosts } = service, known = store.sessions.get(id), starter = store.sessions.get(known?.startedBy ?? '');
-    const host = hosts.get(id), status = host?.status();
-    return known && {
-      away: starter?.archived === true || known.handedTo !== undefined || (starter?.dispatch === 'step' && !stepOf(starter.id)),
-      running: service.running(id),
-      awaiting: status?.awaitingInput === true,
-      background: (host?.backgroundTasks() ?? []).flatMap(({ kind, taskId }) => kind === 'cron' ? [] : [taskId]),
-      closed: host?.closed === true, gone: host?.gone !== false, stopped: host?.stopped === true,
-      opener: host?.opener, answers: since => store.answersSince(id, since),
-    };
-  }
+  const sessionNow = (id: string) => readSessionNow(service, stepOf, id);
   const handBack = createHandBack({ log, mailbox: () => mailbox, session: sessionNow, letters: () => progress, takesOver: service.takesOver });
   function protocolOf(session: { harness: Harness }): string {
     return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
@@ -359,34 +296,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const session = service.reader(id);
       return session && [...hubs.keys()].flatMap(hub => projectsAt(hub, session.cwd).map(project => ({ hub, project })));
     } });
-  const directory = createDirectory(() => {
-    const placeOf = eachPlaceOnce(cwd => ({ workspace: options.workspaces?.of(cwd), state: workspaceState(cwd) }));
-    const sessionRows = [...service.store.sessions.values()].filter(session => !service.store.blank(session) && !isInternalSession(session)).map(session => {
-      const { workspace, state } = placeOf(session.cwd);
-      const model = session.requested?.model;
-      return {
-        id: session.id, harness: session.harness, cwd: session.cwd,
-        ...(session.title ? { title: session.title } : { autoName: autoName(session, 160) }),
-        ...(session.archived && { archived: true }),
-        inFlight: service.hosts.get(session.id)?.status().running === true,
-        ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }),
-        lastActiveAt: new Date(service.store.lastMessageAt(session)).toISOString(),
-        ...(workspace && { workspace }),
-        workspaceState: state,
-        ...(session.butler && { butler: session.butler }),
-        ...(session.dispatch && { dispatch: session.dispatch }),
-        ...(session.startedBy && { startedBy: session.startedBy }),
-        ...(session.kind && { kind: session.kind }),
-      };
-    });
-    const contributions = [...cells().values()].map(connection => connection.directory());
-    return {
-      sessions: sessionRows,
-      mappings: contributions.flatMap(contribution => contribution.mappings ?? []),
-      executions: contributions.flatMap(contribution => contribution.executions ?? []),
-      butlers: contributions.flatMap(contribution => contribution.butlers ?? []),
-    };
-  });
+  const directory = createDirectory(() => directorySnapshot({ service, workspaces: options.workspaces, workspaceState, cells }));
   const sources = bindEventSources(bus, { guard: profile => (cells().get(profile) ?? hub(profile)).guard, slots, sessions: service, principal: owner });
   async function reconcile() {
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
@@ -398,18 +308,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     handBackAll();
   }
   function handBackAll() { for (const { id, archived } of service.store.sessions.values()) if (!archived) handBack.attempt(id); }
-  /** Called before the engine stops. A held letter is stored and not delivered; the next start delivers it. */
-  function leaveGoOn() {
-    for (const [id, host] of service.hosts) {
-      const session = service.store.sessions.get(id)!;
-      const { dispatch, butler } = session;
-      const undelivered = mailbox.pending([`session:${id}`]).some(({ message }) => message.id.startsWith('go-on:'));
-      if ((!host.cutShort && !undelivered) || dispatch || isTryout(session) || (butler && runForWi({ hub: butler.cell, project: butler.project }, butler.wi)?.run.status === 'active')) continue;
-      void mailbox.hold(id);
-      mailbox.accept({ id: `go-on:${crypto.randomUUID()}`, from: 'user:owner@localhost', to: `session:${id}`, text: goOnText,
-        at: new Date().toISOString(), source: 'system' });
-    }
-  }
+  function leaveGoOn() { holdGoOn({ service, mailbox, runForWi }); }
   async function stopAgent(given: string) {
     const id = await service.settled(given);
     return handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
@@ -420,7 +319,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },
     replyOwnerAnswer: formal.replyOwnerAnswer,
-    disabled: (_cwd: string) => false, workspaceState, workspaceOf: (cwd: string) => options.workspaces?.of(cwd), threshold: () => 600_000,
+    disabled: options.disabled ?? ((_cwd: string) => false), workspaceState, workspaceOf: (cwd: string) => options.workspaces?.of(cwd),
+    threshold: options.threshold ?? (() => 600_000),
     available: async (harness: Harness, use: HarnessUse = 'butler') => {
       if (useRefusal(harness, use, options.facts)) return false;
       try { return await options.adapters[harness]?.available() ?? false; } catch { return false; }
@@ -428,6 +328,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     catalog: async (harness: Harness, cwd: string) => {
       try { return await options.adapters[harness]?.catalog?.(cwd) ?? null; } catch { return null; }
     },
-    handbook: undefined as ReturnType<typeof butlerPf>['handbook'] | undefined };
+    handbook: options.handbook as ReturnType<typeof butlerPf>['handbook'] | undefined };
 }
 export type StationServices = ReturnType<typeof stationServices>;

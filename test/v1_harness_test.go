@@ -24,11 +24,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
-	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
-	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/testenv"
+	"github.com/silgrid/polyforge/internal/testenv/aihubclient"
 )
 
 var (
@@ -918,7 +916,7 @@ func (d *v1Daemon) pf(t *testing.T, args ...string) string {
 	return d.inst.pfExit(t, -1, d.sock, args...)
 }
 
-func (d *v1Daemon) status(t *testing.T) pfstatus.StatusResponse {
+func (d *v1Daemon) status(t *testing.T) StatusResponse {
 	t.Helper()
 	if !d.up {
 		t.Fatal("daemon not started")
@@ -930,19 +928,19 @@ func (d *v1Daemon) status(t *testing.T) pfstatus.StatusResponse {
 	return *st
 }
 
-func (d *v1Daemon) watchOf(wi string) (*protocol.WatchSnapshot, error) {
+func (d *v1Daemon) watchOf(wi string) (*WatchSnapshot, error) {
 	raw, err := engineWatch(d.sock, wi)
 	if err != nil {
 		return nil, err
 	}
-	var snap protocol.WatchSnapshot
+	var snap WatchSnapshot
 	if err := json.Unmarshal(raw, &snap); err != nil {
 		return nil, fmt.Errorf("watch snapshot undecodable: %v (%s)", err, raw)
 	}
 	return &snap, nil
 }
 
-func (d *v1Daemon) watch(t *testing.T, wi string) *protocol.WatchSnapshot {
+func (d *v1Daemon) watch(t *testing.T, wi string) *WatchSnapshot {
 	t.Helper()
 	snap, err := d.watchOf(wi)
 	if err != nil {
@@ -1006,16 +1004,16 @@ func eventsRaw(t *testing.T, dataDir string) string {
 	return b.String()
 }
 
-func (d *v1Daemon) eventsOf(t *testing.T, wi string) []protocol.EventEntry {
+func (d *v1Daemon) eventsOf(t *testing.T, wi string) []EventEntry {
 	t.Helper()
 	raw := eventsRaw(t, d.dataDir)
-	var out []protocol.EventEntry
+	var out []EventEntry
 	for _, line := range strings.Split(string(raw), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		var e protocol.EventEntry
+		var e EventEntry
 		if json.Unmarshal([]byte(line), &e) == nil && (e.WI == wi || e.WI == "") {
 			if e.WI == wi {
 				out = append(out, e)
@@ -1356,7 +1354,7 @@ func httpStatusOf(method, url, user, secret string) (int, http.Header, string) {
 	return resp.StatusCode, resp.Header, string(body)
 }
 
-func statusQuiet(d *v1Daemon) *pfstatus.StatusResponse {
+func statusQuiet(d *v1Daemon) *StatusResponse {
 	if !d.up {
 		return nil
 	}
@@ -1404,7 +1402,7 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func watchSoft(d *v1Daemon, wi string) *protocol.WatchSnapshot {
+func watchSoft(d *v1Daemon, wi string) *WatchSnapshot {
 	if !d.up {
 		return nil
 	}
@@ -1641,7 +1639,7 @@ func TestLeaseableProjectReposMapPerCall(t *testing.T) {
 	}
 }
 
-func eventBody(t *testing.T, e protocol.EventEntry, v any) {
+func eventBody(t *testing.T, e EventEntry, v any) {
 	t.Helper()
 	if len(e.Body) == 0 {
 		t.Fatalf("event %s has no body", e.Kind)

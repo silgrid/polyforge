@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 	"github.com/silgrid/polyforge/internal/common/api"
+	"github.com/silgrid/polyforge/internal/testenv/aihubclient"
 )
 
 var developProjectSteps = []string{

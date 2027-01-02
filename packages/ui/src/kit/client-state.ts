@@ -66,6 +66,7 @@ export type ClientState = ShellPreferences & {
   agentsInstalledFolded?: boolean;
   workflowsInstalledFolded?: boolean;
   automationsInstalledFolded?: boolean;
+  automationFailedSeen?: Readonly<Record<string, number>>;
   fileTrees: readonly string[];
   fileTabs: FileTabs;
 };
@@ -78,6 +79,32 @@ export const defaultClientState: ClientState = {
 const panelChoices = new Set<unknown>(['jobs', 'queue', 'messages', 'files', 'debug', 'closed']);
 const strings = (value: unknown): string[] | undefined =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
+
+function seenMap(value: unknown): Record<string, number> | undefined {
+  if (!isRecord(value)) return undefined;
+  const result: Record<string, number> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (key.trim() && typeof item === 'number' && Number.isFinite(item) && item > 0) result[key] = item;
+  }
+  return Object.keys(result).length ? result : undefined;
+}
+
+function mergeSeen(
+  remote: Readonly<Record<string, number>> | undefined,
+  local: Readonly<Record<string, number>> | undefined,
+): Record<string, number> | undefined {
+  const merged: Record<string, number> = { ...remote };
+  for (const [id, at] of Object.entries(local ?? {})) {
+    if ((merged[id] ?? 0) < at) merged[id] = at;
+  }
+  return Object.keys(merged).length ? merged : undefined;
+}
+
+const sameSeen = (
+  a?: Readonly<Record<string, number>>,
+  b?: Readonly<Record<string, number>>,
+) => a === b || (Boolean(a && b) && Object.keys(a!).length === Object.keys(b!).length
+  && Object.keys(a!).every(key => a![key] === b![key]));
 
 export function decodeClientState(raw: unknown): Partial<ClientState> {
   const saved = record(raw);
@@ -115,6 +142,8 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   for (const key of ['skillsInstalledFolded', 'agentsInstalledFolded', 'workflowsInstalledFolded', 'automationsInstalledFolded'] as const) {
     if (typeof saved[key] === 'boolean') result[key] = saved[key];
   }
+  const seen = seenMap(saved.automationFailedSeen);
+  if (seen) result.automationFailedSeen = seen;
   const days = recentDays(saved.sessionRecentDays);
   if (days !== undefined) result.sessionRecentDays = days;
   const folders = strings(saved.fileTrees);
@@ -166,30 +195,58 @@ export class ClientStateStore {
     if (!next) return;
     this.#values = next;
     for (const listener of this.#listeners) listener();
-    if (this.#synced) {
-      clearTimeout(this.#timer);
-      this.#timer = setTimeout(() => void this.flush(), saveDelayMs);
-    }
+    if (this.#synced) this.#scheduleFlush();
+  }
+
+  #scheduleFlush() {
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => void this.flush(), saveDelayMs);
+  }
+
+  async #read(): Promise<Partial<ClientState> | undefined> {
+    try {
+      const response = await this.#request(clientStatePath, {
+        credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000),
+      });
+      if (response.ok) return decodeClientState(record(await response.json()).state);
+    } catch {}
+    return undefined;
   }
 
   async load(): Promise<boolean> {
     const generation = ++this.#generation;
     this.#synced = false;
     clearTimeout(this.#timer);
-    let saved: Partial<ClientState> | undefined;
-    try {
-      const response = await this.#request(clientStatePath, {
-        credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000),
-      });
-      if (response.ok) saved = decodeClientState(record(await response.json()).state);
-    } catch {}
+    const saved = await this.#read();
     if (generation !== this.#generation || !saved) return false;
     const next: ClientState = { ...defaultClientState, ...saved };
     for (const key of this.#dirty) Object.assign(next, { [key]: this.#values[key] });
+    const mergedSeen = mergeSeen(saved.automationFailedSeen, this.#values.automationFailedSeen);
+    if (mergedSeen) next.automationFailedSeen = mergedSeen;
+    else delete next.automationFailedSeen;
+    if (!sameSeen(saved.automationFailedSeen, mergedSeen)) this.#dirty.add('automationFailedSeen');
+    else this.#dirty.delete('automationFailedSeen');
     this.#values = next;
     this.#synced = true;
     for (const listener of this.#listeners) listener();
     if (this.#dirty.size) void this.flush();
+    return true;
+  }
+
+  async reload(): Promise<boolean> {
+    if (!this.#synced) return false;
+    const generation = this.#generation;
+    const saved = await this.#read();
+    if (generation !== this.#generation || !this.#synced || !saved) return false;
+    const merged = mergeSeen(saved.automationFailedSeen, this.#values.automationFailedSeen);
+    if (!sameSeen(this.#values.automationFailedSeen, merged)) {
+      this.#values = { ...this.#values, automationFailedSeen: merged };
+      for (const listener of this.#listeners) listener();
+    }
+    if (!sameSeen(saved.automationFailedSeen, merged)) {
+      this.#dirty.add('automationFailedSeen');
+      this.#scheduleFlush();
+    }
     return true;
   }
 

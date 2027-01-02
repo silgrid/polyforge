@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ComponentType } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ComponentType, RefObject } from 'react';
 import type { Automation, AutomationChange, AutomationDraft, LibraryEditingState, SharedAutomationContent } from '@polyforge/contract';
 import {
   hasOnlineShare,
@@ -32,6 +32,7 @@ import {
   useShareTab,
 } from '@polyforge/ui/kit/components';
 import type { DraftEditorHost } from '@polyforge/ui/kit/components';
+import { usePageState } from '@polyforge/ui/kit/state';
 import { useAutomations } from './api.ts';
 import type { AutomationChangeResult } from './api.ts';
 import { automationDraftStore } from './draft/index.ts';
@@ -44,9 +45,26 @@ import {
 import type { AutomationSaved } from './AutomationEditor.tsx';
 import type { ActiveListenerInfo } from './AutomationEvents.tsx';
 import { automationTags, filterAutomations, scheduleDetailText, scheduleSummary } from './model.ts';
+import { nextSeenFailed, orderAutomationsFailedFirst, unseenFailedAutomations } from './status/index.ts';
+import type { AutomationAsk } from './status/index.ts';
+import { automationStore } from './store.ts';
 import './automations-page.css';
 
 const listWidth = 760;
+
+function usePageWide(ref: RefObject<HTMLElement | null>, active: boolean): boolean | undefined {
+  const [wide, setWide] = useState<boolean>();
+  useLayoutEffect(() => {
+    if (!active || !ref.current) return;
+    const node = ref.current;
+    const measure = () => setWide(node.clientWidth >= listWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [ref, active]);
+  return wide;
+}
 
 function AutomationSharePreview({ content }: { content: SharedAutomationContent }) {
   const highlighted = useHighlightedCode(content.script, 'typescript');
@@ -142,8 +160,11 @@ function partitionAutomations(
     origin: (row: Automation) => row.origin,
     author: (origin: NonNullable<Automation['origin']>) => shareAuthor(origin, shares),
   };
-  const { installed: allInstalled } = partitionLibrary(automations, options);
-  const { installed, custom } = partitionLibrary(filterAutomations(automations, query), options);
+  const { installed: allInstalledRaw } = partitionLibrary(automations, options);
+  const { installed: filteredInstalled, custom: filteredCustom } = partitionLibrary(filterAutomations(automations, query), options);
+  const allInstalled = orderAutomationsFailedFirst(allInstalledRaw);
+  const installed = orderAutomationsFailedFirst(filteredInstalled);
+  const custom = orderAutomationsFailedFirst(filteredCustom);
   const visible = [...(query.trim().length > 0 || !installedFolded ? installed : []), ...custom];
   return { allInstalled, installed, custom, visible };
 }
@@ -235,6 +256,98 @@ function AutomationConfirmDialogs({
   </>;
 }
 
+function useAutomationSelection(options: {
+  automations: readonly Automation[];
+  loaded: boolean;
+  shares: SharesState;
+  wide: boolean | undefined;
+  asked?: AutomationAsk;
+  onAsked?: () => void;
+  reload: () => void;
+  onResetView: () => void;
+}) {
+  const { automations, loaded, shares, wide, asked, onAsked, reload, onResetView } = options;
+  const { state: pageState, store: pageStore } = usePageState();
+  const [installedFolded, setInstalledFolded] = useInstalledFold('automationsInstalledFolded');
+  const [selected, setSelected] = useState<string>();
+  const [askedId, setAskedId] = useState<string>();
+  const [askedSeq, setAskedSeq] = useState(0);
+  const [pendingList, setPendingList] = useState(false);
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    if (!asked) return;
+    onResetView();
+    if (asked.clearSearch) setQuery('');
+    if (asked.id !== undefined) {
+      setPendingList(false);
+      setAskedId(asked.id);
+      setAskedSeq(asked.seq);
+      setSelected(asked.id);
+    } else if (asked.list) {
+      setAskedId(undefined);
+      setSelected(undefined);
+      setPendingList(true);
+    }
+    reload();
+    onAsked?.();
+  }, [asked, reload, onAsked, onResetView]);
+
+  const groups = partitionAutomations(automations, query, installedFolded, shares);
+  const seenFailed = pageState.automationFailedSeen;
+  useEffect(() => {
+    if (!pendingList || !loaded || wide === undefined) return;
+    if (unseenFailedAutomations(groups.allInstalled, seenFailed).length > 0) setInstalledFolded(false);
+    if (wide) {
+      const firstUnseen = unseenFailedAutomations([...groups.allInstalled, ...groups.custom], seenFailed)[0];
+      if (firstUnseen) setSelected(firstUnseen.id);
+    }
+    setPendingList(false);
+  }, [pendingList, loaded, wide, groups.allInstalled, groups.custom, seenFailed]);
+
+  const askedTarget = askedId ? automations.find(row => row.id === askedId) : undefined;
+  const missingAsked = loaded && askedId && !askedTarget ? askedId : undefined;
+  useEffect(() => {
+    if (askedSeq > 0 && askedTarget?.origin) setInstalledFolded(false);
+  }, [askedSeq, askedTarget?.id, Boolean(askedTarget?.origin)]);
+
+  const markSeenFailure = useCallback((id: string, seenAt: number) => {
+    const existing = pageStore.snapshot().automationFailedSeen?.[id];
+    if (existing !== undefined && existing >= seenAt) return;
+    void pageStore.reload().then(() => {
+      const current = pageStore.snapshot().automationFailedSeen;
+      const rows = automationStore.snapshot().reply?.automations ?? [];
+      pageStore.update({ automationFailedSeen: nextSeenFailed(current, rows, id, seenAt) });
+    });
+  }, [pageStore]);
+
+  const selectRow = (id: string) => {
+    setPendingList(false);
+    setAskedId(undefined);
+    setSelected(id);
+  };
+
+  const clearSelection = () => {
+    setPendingList(false);
+    setAskedId(undefined);
+    setSelected(undefined);
+  };
+
+  return {
+    ...groups,
+    installedFolded,
+    setInstalledFolded,
+    selected,
+    pendingList,
+    query,
+    setQuery,
+    missingAsked,
+    selectRow,
+    clearSelection,
+    markSeenFailure,
+  };
+}
+
 export function AutomationsPage({
   icon: Icon,
   blocked,
@@ -250,7 +363,7 @@ export function AutomationsPage({
   icon: ComponentType<{ name: 'search' }>;
   blocked?: string;
   connectionAction?: { label: string; run: () => void };
-  asked?: string;
+  asked?: AutomationAsk;
   onAsked?: () => void;
   onOpenHubs?: () => void;
   agentNames?: ReadonlyMap<string, string>;
@@ -261,32 +374,24 @@ export function AutomationsPage({
     useAutomations(blocked === undefined);
   const shares = useShares('automation', blocked === undefined);
   const page = useRef<HTMLElement>(null);
+  const wide = usePageWide(page, blocked === undefined);
   const [tab, switchTab] = useShareTab(shares);
-  const [installedFolded, setInstalledFolded] = useInstalledFold('automationsInstalledFolded');
-  const [selected, setSelected] = useState<string>();
-  const [askedId, setAskedId] = useState<string>();
-  const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string>();
   const opening = useAction();
   const deleting = useConfirmAction<Automation>();
   const dropping = useConfirmAction<AutomationDraft>();
   const restarting = useConfirmAction<AutomationDraft & { writesDone: () => Promise<void> }>();
-
-  useEffect(() => {
-    if (!asked) return;
+  const resetView = useCallback(() => {
     setEditing(undefined);
     switchTab('local');
-    setAskedId(asked);
-    setSelected(asked);
-    reload();
-    onAsked?.();
-  }, [asked, reload, onAsked]);
+  }, [switchTab]);
 
-  const askedTarget = askedId ? automations.find(row => row.id === askedId) : undefined;
-  const missingAsked = loaded && askedId && !askedTarget ? askedId : undefined;
-  useEffect(() => {
-    if (askedTarget?.origin) setInstalledFolded(false);
-  }, [askedTarget?.id, Boolean(askedTarget?.origin)]);
+  const {
+    allInstalled, installed, custom, visible, installedFolded, setInstalledFolded,
+    selected, pendingList, query, setQuery, missingAsked, selectRow, clearSelection, markSeenFailure,
+  } = useAutomationSelection({
+    automations, loaded, shares, wide, asked, onAsked, reload, onResetView: resetView,
+  });
 
   const draft = drafts.find(row => row.id === editing);
   useEffect(() => {
@@ -312,16 +417,6 @@ export function AutomationsPage({
     if (opened.saved) setEditing(opened.saved);
   });
 
-  function selectRow(id: string) {
-    setAskedId(undefined);
-    setSelected(id);
-  }
-
-  function clearSelection() {
-    setAskedId(undefined);
-    setSelected(undefined);
-  }
-
   function saved(target: Automation | undefined, result: AutomationSaved) {
     setEditing(undefined);
     if (result.id) selectRow(result.id);
@@ -333,7 +428,6 @@ export function AutomationsPage({
     if ((page.current?.clientWidth ?? listWidth) < listWidth) clearSelection();
   }
 
-  const { allInstalled, installed, custom, visible } = partitionAutomations(automations, query, installedFolded, shares);
   const automation = missingAsked
     ? undefined
     : pickLibraryItem({ selected, keyOf: row => row.id, all: automations, visible, installed: allInstalled });
@@ -348,6 +442,7 @@ export function AutomationsPage({
     onBack={clearSelection}
   />;
   const inDetail = Boolean(missingAsked) || (automation !== undefined && automation.id === selected);
+  const detailVisible = tab === 'local' && !draft && !missingAsked && !pendingList && (inDetail || Boolean(wide));
 
   return <main ref={page} className="agents-page" aria-label="自动化">
     {draft ? <div className="agents-content agents-content-editor">
@@ -386,10 +481,10 @@ export function AutomationsPage({
             emptyCustom="暂无自定义自动化任务，点击右上角「新建自动化」创建。" emptySearch="没有匹配的自动化任务。" />
           {missingView || (automation && <AutomationDetail key={automation.id} automation={automation}
             draft={drafts.find(row => row.id === automation.id)} writing={writingIds.has(automation.id)}
-            writeRev={writeRevs[automation.id] ?? 0} shares={shares} agentNames={agentNames}
-            activeListeners={activeListeners} opening={opening.busy} change={change} onReload={reload}
-            onEdit={() => edit(automation.id)} onDelete={() => deleting.ask(automation)} onBack={clearSelection}
-            onOpenSession={onOpenSession} />)}
+            writeRev={writeRevs[automation.id] ?? 0} detailVisible={detailVisible} shares={shares}
+            agentNames={agentNames} activeListeners={activeListeners} opening={opening.busy} change={change}
+            onReload={reload} onSeenFailure={markSeenFailure} onEdit={() => edit(automation.id)}
+            onDelete={() => deleting.ask(automation)} onBack={clearSelection} onOpenSession={onOpenSession} />)}
         </div>}
       </>}
     </div>}

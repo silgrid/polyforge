@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/internal/testenv/aihubclient"
 )
 
 type runNoteRow struct {

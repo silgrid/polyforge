@@ -38,11 +38,11 @@ test('the isolated project has a real local inventory and ready tickets before s
   const tickets = { W1: {}, W2: {} };
   const f = fixture(t);
   const { env, repo } = f;
-  const client = ticketClient(hub, runtime.runner, tickets);
-  const user = client.project(repo);
+  const client = ticketClient(hub, tickets);
+  const user = await client.project(repo);
   assert.ok(user);
   for (const wi of Object.keys(tickets)) {
-    client.create(wi, 't-tool');
+    await client.create(wi, 't-tool');
     const item = JSON.parse(await client.getWorkItemRaw(wi));
     assert.equal(item.bundle_name, 't-tool');
     assert.equal(item.status, 'ready');

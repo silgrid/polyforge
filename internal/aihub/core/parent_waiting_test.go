@@ -1,4 +1,4 @@
-// carries: internal/aihub/core/owner.go, internal/aihub/core/queue.go, internal/aihub/core/session.go, internal/aihub/core/workitem.go
+// carries: internal/aihub/core/owner.go, internal/aihub/core/queue.go, internal/aihub/core/session.go, internal/aihub/core/workitem.go, internal/aihub/core/workitem_patch.go, internal/aihub/core/workitem_deps.go
 
 package core
 

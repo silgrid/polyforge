@@ -1,24 +1,30 @@
 // carries: packages/ui/src/automation/*, apps/desktop/src/renderer/pages/SessionNavigation.tsx, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { rangePreferences } from '@polyforge/ui/kit/state';
 import { signIn } from './page-fixture.ts';
 import { shot } from './run-world.ts';
 
 const main = (page: Page) => page.getByRole('main', { name: '自动化', exact: true });
 const list = (page: Page) => main(page).getByRole('navigation', { name: '自动化列表' });
+const group = (page: Page, name: string) => list(page).getByRole('region', { name, exact: true });
 const detail = (page: Page) => main(page).getByRole('region', { name: '自动化详情' });
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const navButton = (page: Page) => page.getByRole('button', { name: /^会话导航/ });
 const longTopic = 'github.pull-request.review-requested.long-topic-segment-01234567';
 
 async function openMobileAutomations(page: Page, options: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data: options })).ok()).toBe(true);
   await signIn(page);
-  await page.getByRole('button', { name: /^会话导航/ }).click();
-  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '自动化', exact: true }).click();
+  await navButton(page).click();
+  await rail(page).getByRole('button', { name: /^自动化/ }).click();
   await expect(main(page)).toBeVisible({ timeout: 20_000 });
 }
 
 test('automation list, detail, and 64-char topic fit narrow phone screens without horizontal overflow', async ({ page }) => {
   await openMobileAutomations(page);
+  await expect(detail(page).getByRole('heading', { level: 1, name: 'CI 失败监控' })).toBeVisible();
+  await detail(page).getByRole('button', { name: '返回列表', exact: true }).click();
   await expect(list(page)).toBeVisible();
   await expect(detail(page)).toBeHidden();
   const listOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -85,6 +91,7 @@ test('phone switches between list and detail and handles the enable confirmation
       coder: { on: true, listeners: [{ id: 'lst-pr-coder', topic: 'github.review', prompt: '修复 PR', dispatch: false }] },
     },
   });
+  await detail(page).getByRole('button', { name: '返回列表', exact: true }).click();
   await list(page).getByRole('button', { name: /^每日问题归类/ }).click();
   await expect(detail(page).getByRole('heading', { level: 1, name: '每日问题归类' })).toBeVisible();
 
@@ -130,6 +137,8 @@ test('phone switches between list and detail and handles the enable confirmation
 test('updates unsaved list and AI editing tags from library/automation on a phone with polling paused @phone-390-only', async ({ page }) => {
   await page.clock.install();
   await openMobileAutomations(page);
+  await detail(page).getByRole('button', { name: '返回列表', exact: true }).click();
+  await expect(list(page)).toBeVisible();
   await expect.poll(async () => {
     const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
     return streams.some(stream => Object.values(stream).some(({ topics }) => topics?.includes('library/automation')));
@@ -204,4 +213,221 @@ test('updates unsaved list and AI editing tags from library/automation on a phon
   })).ok()).toBe(true);
   await expect(unsavedRegion).toHaveCount(0);
   await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+});
+
+function mobileRow(
+  id: string,
+  name: string,
+  overrides: Record<string, unknown> = {},
+  runs: Record<string, unknown>[] = [],
+) {
+  return {
+    automation: {
+      id,
+      name,
+      note: `${name}说明`,
+      script: 'console.log("ok");',
+      schedule: { kind: 'repeat', everyMinutes: 5 },
+      topics: ['mobile.topic'],
+      enabled: true,
+      running: false,
+      ...overrides,
+    },
+    runs,
+    events: [],
+    pendingEvents: [],
+  };
+}
+
+async function checkDrawerBadges(page: Page, capturePrefix?: string) {
+  const largest = String(rangePreferences.uiFontSizeHighDpi.max) as `${number}`;
+  const failedAt = Date.now() - 5_000;
+  const cases = [
+    {
+      name: 'dot',
+      rows: [mobileRow('m-fail', '手机失败任务', {}, [
+        { id: 'run-m-1', startedAt: failedAt, endedAt: failedAt + 1_000, durationMs: 1_000, status: 'failed' },
+      ])],
+      expectedName: '自动化，1 个失败',
+      selector: '.shell-rail-dot',
+      text: '',
+    },
+    {
+      name: 'count-1',
+      rows: [mobileRow('m-run-1', '手机运行 1', { schedule: { kind: 'continuous' }, running: true })],
+      expectedName: '自动化，1 个运行中',
+      selector: '.shell-rail-count',
+      text: '1',
+    },
+    {
+      name: 'count-12',
+      rows: Array.from({ length: 12 }, (_, index) => mobileRow(`m-run-${index}`, `手机运行 ${index + 1}`, {
+        schedule: { kind: 'continuous' },
+        running: true,
+      })),
+      expectedName: '自动化，12 个运行中',
+      selector: '.shell-rail-count',
+      text: '12',
+    },
+    {
+      name: 'count-99+',
+      rows: Array.from({ length: 100 }, (_, index) => mobileRow(`m-run-many-${index}`, `任务 ${index + 1}`, {
+        schedule: { kind: 'continuous' },
+        running: true,
+      })),
+      expectedName: '自动化，100 个运行中',
+      selector: '.shell-rail-count',
+      text: '99+',
+    },
+  ];
+
+  for (const font of [undefined, largest]) {
+    for (const item of cases) {
+      expect((await page.request.post('/__fixture/reset', {
+        data: {
+          automations: { rows: item.rows },
+          ...(font ? { clientState: { uiFontSizeHighDpi: font } } : {}),
+        },
+      })).ok()).toBe(true);
+      await signIn(page);
+      await navButton(page).click();
+      const drawer = rail(page);
+      await expect(drawer).toBeVisible();
+      const button = drawer.getByRole('button', { name: item.expectedName, exact: true });
+      await expect(button).toBeVisible();
+      const badge = button.locator(item.selector);
+      await expect(badge).toBeVisible();
+      if (item.text) await expect(badge).toHaveText(item.text);
+
+      const tag = `${page.viewportSize()!.width} font=${font ?? 'default'} ${item.name}`;
+      const metrics = await button.evaluate((node, selector) => {
+        const drawerRect = node.closest('aside')!.getBoundingClientRect();
+        const buttonRect = node.getBoundingClientRect();
+        const badgeRect = node.querySelector(selector)!.getBoundingClientRect();
+        const label = node.querySelector('.shell-rail-label')!;
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const textRect = range.getBoundingClientRect();
+        const overlapX = Math.min(badgeRect.right, textRect.right) - Math.max(badgeRect.left, textRect.left);
+        const overlapY = Math.min(badgeRect.bottom, textRect.bottom) - Math.max(badgeRect.top, textRect.top);
+        return {
+          lines: range.getClientRects().length,
+          badgeInButton: badgeRect.left >= buttonRect.left - 0.5
+            && badgeRect.right <= buttonRect.right + 0.5
+            && badgeRect.top >= buttonRect.top - 0.5
+            && badgeRect.bottom <= buttonRect.bottom + 0.5,
+          badgeInDrawer: badgeRect.right <= drawerRect.right + 0.5,
+          textInButton: textRect.right <= buttonRect.right + 0.5,
+          overlapsText: overlapX > 0.5 && overlapY > 0.5,
+        };
+      }, item.selector);
+      expect(metrics, tag).toEqual({
+        lines: 1,
+        badgeInButton: true,
+        badgeInDrawer: true,
+        textInButton: true,
+        overlapsText: false,
+      });
+
+      if (capturePrefix && !font && process.env.CLIENT_SHOTS === '1' && (item.name === 'dot' || item.name === 'count-12')) {
+        const state = item.name === 'dot' ? 'dot' : 'count';
+        for (const theme of ['light', 'dark', 'mist'] as const) {
+          await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), theme);
+          await page.screenshot({ path: test.info().outputPath(`${capturePrefix}-${state}-${theme}.png`), animations: 'disabled' });
+        }
+      }
+    }
+  }
+}
+
+test('keeps rail failure dot and running counts clear of text at default and largest font sizes', async ({ page }) => {
+  test.setTimeout(90_000);
+  await checkDrawerBadges(page);
+});
+
+test('keeps rail badges clear at 390px and captures three-theme screenshots @phone-390-only', async ({ page }) => {
+  test.setTimeout(90_000);
+  await checkDrawerBadges(page, 'automation-rail-390');
+});
+
+test('opens single unseen failure directly and keeps multiple failures on the list with failed items first', async ({ page }) => {
+  const at = Date.now() - 10_000;
+  const oneFail = mobileRow('one-fail', '单个失败任务', {}, [
+    { id: 'run-one-1', startedAt: at, endedAt: at + 500, durationMs: 500, status: 'failed' },
+  ]);
+  expect((await page.request.post('/__fixture/reset', { data: { automations: { rows: [oneFail] } } })).ok()).toBe(true);
+  await signIn(page);
+  await navButton(page).click();
+  await expect(rail(page).getByRole('button', { name: '自动化，1 个失败', exact: true }).locator('.shell-rail-dot')).toBeVisible();
+  await rail(page).getByRole('button', { name: '自动化，1 个失败', exact: true }).click();
+  await expect(detail(page).getByRole('heading', { level: 1, name: '单个失败任务' })).toBeVisible();
+  await navButton(page).click();
+  await expect(rail(page).getByRole('button', { name: '自动化', exact: true })).toBeVisible();
+  await expect(rail(page).locator('.shell-rail-dot')).toHaveCount(0);
+
+  const installedOk = mobileRow('m-inst-ok', '已安装正常任务', {
+    origin: {
+      hub: 'team',
+      user: 'usr_chen',
+      by: '陈嘉',
+      item: 'm-inst-ok',
+      version: '2026-12-30',
+      hash: 'sha-mok-1',
+      at: '2026-12-30 09:00',
+    },
+  });
+  const customOk = mobileRow('m-custom-ok', '安全巡检正常');
+  const failA = mobileRow('m-fail-a', '手机失败甲');
+  const failB = mobileRow('m-fail-b', '手机失败乙');
+  await openMobileAutomations(page, { automations: { rows: [installedOk, customOk, failA, failB] } });
+  expect(await group(page, '自定义').locator('.pf-list-row strong').allTextContents()).toEqual([
+    '安全巡检正常',
+    '手机失败甲',
+    '手机失败乙',
+  ]);
+  const search = list(page).getByRole('searchbox', { name: '搜索自动化' });
+  await search.fill('已安装正常任务');
+  await expect(list(page).getByRole('button', { name: /^已安装正常任务/ })).toBeVisible();
+  await expect(list(page).getByRole('button', { name: /^安全巡检正常/ })).toHaveCount(0);
+
+  const nowAt = Date.now();
+  expect((await page.request.post('/__fixture/automation-run', {
+    data: { id: 'm-fail-a', runId: 'run-ma-1', create: true, status: 'failed', startedAt: nowAt },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/automation-run', {
+    data: { id: 'm-fail-b', runId: 'run-mb-1', create: true, status: 'timeout', startedAt: nowAt + 10 },
+  })).ok()).toBe(true);
+
+  await navButton(page).click();
+  await expect(rail(page).getByRole('button', { name: '自动化，2 个失败', exact: true }).locator('.shell-rail-dot')).toBeVisible();
+  await rail(page).getByRole('button', { name: '自动化，2 个失败', exact: true }).click();
+
+  await expect(search).toHaveValue('');
+  await expect(list(page)).toBeVisible();
+  await expect(detail(page)).toBeHidden();
+  expect(await group(page, '自定义').locator('.pf-list-row strong').allTextContents()).toEqual([
+    '手机失败甲',
+    '手机失败乙',
+    '安全巡检正常',
+  ]);
+
+  await navButton(page).click();
+  await expect(rail(page).getByRole('button', { name: '自动化，2 个失败', exact: true })).toBeVisible();
+  await page.mouse.click(page.viewportSize()!.width - 10, 400);
+  await expect(rail(page)).toBeHidden();
+
+  await list(page).getByRole('button', { name: /^手机失败甲/ }).click();
+  await expect(detail(page).getByRole('heading', { level: 1, name: '手机失败甲' })).toBeVisible();
+  await detail(page).getByRole('button', { name: '返回列表', exact: true }).click();
+  await navButton(page).click();
+  await expect(rail(page).getByRole('button', { name: '自动化，1 个失败', exact: true })).toBeVisible();
+  await page.mouse.click(page.viewportSize()!.width - 10, 400);
+  await expect(rail(page)).toBeHidden();
+
+  await list(page).getByRole('button', { name: /^手机失败乙/ }).click();
+  await expect(detail(page).getByRole('heading', { level: 1, name: '手机失败乙' })).toBeVisible();
+  await detail(page).getByRole('button', { name: '返回列表', exact: true }).click();
+  await navButton(page).click();
+  await expect(rail(page).getByRole('button', { name: '自动化', exact: true })).toBeVisible();
+  await expect(rail(page).locator('.shell-rail-dot')).toHaveCount(0);
 });

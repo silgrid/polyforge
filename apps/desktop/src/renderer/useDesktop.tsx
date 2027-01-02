@@ -36,6 +36,7 @@ import type { SidebarSide } from '@polyforge/ui/kit/components';
 import { addMention, countLiveAgentSessions, draftWith, latestStretchOf, initialPaneLayout, isFileTab, isSessionTab, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, waitingDashboardSessions, webTab } from '@polyforge/ui/session/model';
 import type { PaneAction } from '@polyforge/ui/session/model';
 import { useDesktopFiles } from './useDesktopFiles.ts';
+import { useDesktopAutomations } from './useDesktopAutomations.ts';
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { cellLabel, useHighDpi } from '@polyforge/ui/kit/browser';
 import { useClientState } from '@polyforge/ui/kit/state';
@@ -733,13 +734,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setDialog(undefined);
     showPage('agents');
   }
-  const [askedAutomation, setAskedAutomation] = useState<string>();
-  const clearAskedAutomation = useCallback(() => setAskedAutomation(undefined), []);
-  function showAutomations(id?: string) {
-    if (id !== undefined) setAskedAutomation(id);
+  function openAutomations(closePanel: boolean) {
     showPage('automations');
-    if (id !== undefined && viewport <= 1000) setPanel('closed', 'automations');
+    if (closePanel && viewport <= 1000) setPanel('closed', 'automations');
   }
+  const automations = useDesktopAutomations(connection?.key, jobsRevision, clientState, clientStore, openAutomations);
 
   const [dashboardAgent, setDashboardAgent] = useState<string>();
   function showDashboard(agent?: string) {
@@ -889,7 +888,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, agentGroups, startedGroups, workspaceGroups, openGroup, agentsExpanded, railActivity, railPlace,
     generalOpen, workspacesOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, sessionTitle, dashboardAgent, dashboardLiveAgents, dashboardWaitingSessions,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
-    showAgents, showSkills, showAutomations, askedAutomation, clearAskedAutomation, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
+    showAgents, showSkills, automations, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     askArchive, setArchived, archiveSession, publishSession, pinSession, reload, pulledRefresh, listPull, newSession,
     sessionFor, transport, origin, hosts, connected, adoptWorkspaces,
     setSettings, setSettingsShown, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,

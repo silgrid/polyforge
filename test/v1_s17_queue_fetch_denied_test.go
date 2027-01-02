@@ -8,15 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
-	"github.com/silgrid/polyforge/conformance/go/oracle/observe"
+	"github.com/silgrid/polyforge/internal/testenv/aihubclient"
 )
 
 func queueDenials(t *testing.T, d *v1Daemon) int {
 	t.Helper()
 	n := 0
 	for _, e := range recoveryEvents(t, d, "hub/default") {
-		if e.Kind != observe.EvQueueFetchDenied {
+		if e.Kind != evQueueFetchDenied {
 			continue
 		}
 		if e.Data.WI != "" || e.Data.Project != v1Project || e.Data.Class != "authorization" {
@@ -97,7 +96,7 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 	}
 
 	log, err := os.ReadFile(d.logPath)
-	if err != nil || strings.Count(string(log), observe.EvQueueFetchDenied) != 1 {
+	if err != nil || strings.Count(string(log), evQueueFetchDenied) != 1 {
 		t.Fatalf("want exactly one durable denial signal: %v", err)
 	}
 

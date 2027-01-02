@@ -1,6 +1,6 @@
 package core
 
-// carries: internal/aihub/core/wistatus.go, internal/aihub/core/workitem.go, internal/aihub/core/session.go, internal/aihub/core/attrs.go, internal/aihub/core/queue.go, internal/aihub/core/owner.go
+// carries: internal/aihub/core/wistatus.go, internal/aihub/core/workitem.go, internal/aihub/core/workitem_read.go, internal/aihub/core/workitem_patch.go, internal/aihub/core/workitem_lifecycle.go, internal/aihub/core/session.go, internal/aihub/core/attrs.go, internal/aihub/core/queue.go, internal/aihub/core/owner.go
 
 import (
 	"encoding/json"
