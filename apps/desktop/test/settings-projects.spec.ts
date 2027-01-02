@@ -983,12 +983,18 @@ test('the projects in no workspace stay listed once the first is put in one', as
 
 test('why a project did not move runs under its select, which keeps its place', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: { ...spaces, bindRefusals: [{ error: '配置已变', code: 'CORE-409' }] } });
-  const select = place(page, 'polyforge'), before = (await select.boundingBox())!;
+  const select = place(page, 'polyforge');
+  const before = (await select.boundingBox())!;
   await select.selectOption({ label: 'lab' });
   await expect(group(page).getByRole('alert')).toBeVisible();
-  const after = (await select.boundingBox())!, reason = (await group(page).getByRole('alert').boundingBox())!;
-  expect(Math.abs(after.x - before.x)).toBeLessThan(1);
-  expect(reason.y).toBeGreaterThanOrEqual(after.y + after.height);
+  await expect.poll(() => group(page).evaluate((root, beforeX) => {
+    const control = root.querySelector('select[aria-label="polyforge 的工作空间"]');
+    const alert = root.querySelector('[role="alert"]');
+    if (!control || !alert) return null;
+    const after = control.getBoundingClientRect();
+    const reason = alert.getBoundingClientRect();
+    return { sameX: Math.abs(after.x - beforeX) < 1, under: reason.y >= after.bottom };
+  }, before.x)).toEqual({ sameX: true, under: true });
 });
 
 test('maintainer deactivates a project, workspaces tab keeps binding with 已停用 badge, and restoring clears it', async ({ page }) => {

@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { candidateHarnesses, candidateString, harnessEfforts, harnessFacts, isCandidateHarness, isCandidateParts, readCandidate } from '../src/candidate.ts';
+import {
+  candidateHarnesses, candidateString, harnessEfforts, harnessFacts, isCandidateHarness, isCandidateParts, readCandidate,
+  stepCandidateProblem, stepChainRefusal, stepHarnessUnusable,
+} from '../src/candidate.ts';
 import type { CandidateRead } from '../src/candidate.ts';
 
 type Parts = { harness: string; model: string; effort: string } | null;
@@ -72,4 +75,58 @@ test('a refusal names what was refused', { timeout: 5_000 }, () => {
   assert.deepEqual(refusal('claude:m:off'), ['effort-not-accepted', 'claude', 'off', '']);
   assert.equal(readCandidate('\u0085pi:m\u0085').ok, true, 'U+0085 is a Go space');
   assert.equal(readCandidate('\ufeffpi:m').ok, false, 'U+FEFF is not');
+});
+
+test('step harness and chain usability rules enforce network:open for Antigravity', { timeout: 5_000 }, () => {
+  const shortReason = '这一步没开联网，Antigravity 用不了';
+  const refusalFor = (model: string) =>
+    `这一步没开联网，Antigravity 关不掉联网搜索，不能用 ${model}。在工作流里给这一步写 access: {network: open}，或换模型。`;
+
+  assert.equal(stepHarnessUnusable('antigravity', undefined), shortReason);
+  assert.equal(stepHarnessUnusable('antigravity', {}), shortReason);
+  assert.equal(stepHarnessUnusable('antigravity', { network: 'off' }), shortReason);
+  assert.equal(stepHarnessUnusable('antigravity', { network: 'open' }), undefined);
+  assert.equal(stepHarnessUnusable('claude', undefined), undefined);
+  assert.equal(stepHarnessUnusable('pi', { network: 'off' }), undefined);
+  assert.equal(stepHarnessUnusable('codex', undefined), undefined);
+
+  assert.deepEqual(stepCandidateProblem('antigravity:gemini-4-neon-low', undefined), {
+    reason: shortReason,
+    refusal: refusalFor('antigravity:gemini-4-neon-low'),
+  });
+  assert.deepEqual(stepCandidateProblem(' antigravity : gemini-4-neon-low ', { network: 'off' }), {
+    reason: shortReason,
+    refusal: refusalFor('antigravity:gemini-4-neon-low'),
+  });
+  assert.equal(stepCandidateProblem('antigravity:gemini-4-neon-low', { network: 'open' }), undefined);
+  assert.equal(stepCandidateProblem('claude:fable', undefined), undefined);
+  assert.equal(stepCandidateProblem('pi:a/x:high', undefined), undefined);
+  assert.equal(stepCandidateProblem('not-a-candidate', undefined), undefined);
+
+  const before = ['claude:fable', 'antigravity:gemini-4-neon-low', 'pi:a/x'];
+  assert.equal(stepChainRefusal(before, ['pi:a/x', 'claude:fable', 'antigravity:gemini-4-neon-low'], undefined), undefined);
+  assert.equal(
+    stepChainRefusal(['claude:fable', ' antigravity : gemini-4-neon-low ', 'pi:a/x'], ['pi:a/x', 'antigravity:gemini-4-neon-low'], {}),
+    undefined,
+  );
+  assert.equal(
+    stepChainRefusal(before, ['antigravity:gemini-4-neon-low', 'claude:fable', 'pi:a/x'], undefined),
+    refusalFor('antigravity:gemini-4-neon-low'),
+  );
+  assert.equal(
+    stepChainRefusal(before, ['antigravity:gemini-4-neon-low', 'pi:a/x'], { network: 'off' }),
+    refusalFor('antigravity:gemini-4-neon-low'),
+  );
+  assert.equal(
+    stepChainRefusal(before, ['claude:fable', 'antigravity:gemini-4-neon-low', 'antigravity:gemini-4-neon-high'], undefined),
+    refusalFor('antigravity:gemini-4-neon-high'),
+  );
+  assert.equal(
+    stepChainRefusal(before, ['claude:fable', 'antigravity:gemini-4-neon-high', 'pi:a/x'], undefined),
+    refusalFor('antigravity:gemini-4-neon-high'),
+  );
+  assert.equal(
+    stepChainRefusal(before, ['antigravity:gemini-4-neon-low', 'antigravity:gemini-4-neon-high'], { network: 'open' }),
+    undefined,
+  );
 });

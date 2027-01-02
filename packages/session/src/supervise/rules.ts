@@ -111,6 +111,7 @@ export function judgeTask(s: Snapshot, now: Date): StepDead | null {
 }
 
 function judgeRule0(s: Snapshot, dead: Dead, age: number): StepDead | null {
+  if (s.externalActive) return null;
   const silence = th0(s.thresholds.silenceMs);
   if (silence > 0 && s.workSignals === 0 && age >= silence) {
     return dead(
@@ -122,6 +123,7 @@ function judgeRule0(s: Snapshot, dead: Dead, age: number): StepDead | null {
 }
 
 function judgeRules23(s: Snapshot, now: Date, dead: Dead): StepDead | null {
+  if (s.externalActive) return null;
   const silence = th0(s.thresholds.silenceMs);
   const toolBound = th0(s.thresholds.toolMs);
   if (silence > 0 && s.waiting) {

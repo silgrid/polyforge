@@ -129,7 +129,11 @@ async function mock(page: Page, options: {
   ticketButler?: boolean;
   elsewhere?: boolean;
   displayStatuses?: boolean;
+  stepAccess?: Record<string, { network?: string }>;
 } = {}) {
+  const header = options.stepAccess
+    ? { ...runHeader, steps: runHeader.steps.map(step => options.stepAccess?.[step.id] ? { ...step, access: options.stepAccess[step.id] } : step) }
+    : runHeader;
   const watches = new Map<string, unknown>();
   const requests: string[] = [];
   const overrides: unknown[] = [];
@@ -333,10 +337,10 @@ async function mock(page: Page, options: {
     }
     if (pathname === '/api/web-auth') return send({ enabled: true, authenticated: true });
     if (pathname === '/api/inbox') return send(inbox);
-    if (pathname === '/api/polyforge/runs/wi_286') return send({run:{wi:'wi_286',lane:{project:'polyforge',header:runHeader},step:'review',round:1,
+    if (pathname === '/api/polyforge/runs/wi_286') return send({run:{wi:'wi_286',lane:{project:'polyforge',header},step:'review',round:1,
       status: options.ownerAsk ? 'needs_owner' : 'active', ...(options.ownerAsk ? { awaiting: 'owner' } : {})},
       ledger:[
-        {seq:1,at,change:{kind:'run.opened',lane:{project:'polyforge',header:runHeader},settings:{}}},
+        {seq:1,at,change:{kind:'run.opened',lane:{project:'polyforge',header},settings:{}}},
         {seq:2,at,change:{kind:'step.started',session:'step-review',step:'review',model:'claude:claude-opus-5-5:high'}},
       ]});
     if (pathname === '/api/sessions/step-review') return send({sessionId:'step-review',context:{entryIds:['msg'],messages:[{role:'assistant',content:[{type:'text',text:'步骤正在审查'}]}]}});
@@ -524,7 +528,7 @@ async function openRunningItem(page: Page) {
 
 
 test('实际工单页的步骤设置读取 Antigravity 目录并保存下次派发', async ({ page }) => {
-  const { overrides, requests } = await mock(page);
+  const { overrides, requests } = await mock(page, { stepAccess: { review: { network: 'open' } } });
   await openRunningItem(page);
   const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
   const settings = execution.getByRole('region', { name: '步骤设置', exact: true });
@@ -2482,6 +2486,89 @@ test('部分失败时列表上方带原因，「复制详情」复制原因与�
   const copies = await recordCopies(page);
   await notice.getByRole('button', { name: '复制详情', exact: true }).click();
   expect(await copies()).toEqual([`${partial.reason}\n${partial.detail}`]);
+});
+
+test('打开一张工单后列表重读失败且无行时：详情保持显示，列表栏写明原因；关闭详情后整页提示照旧', async ({ page }) => {
+  await mock(page);
+  let unavailable = false;
+  let reads = 0;
+  await page.route(url => url.pathname === '/api/polyforge/work-items', route => {
+    reads++;
+    return unavailable
+      ? route.fulfill({ json: { items: [], pairs: [], unavailable: '无法读取工单。', ...failure } })
+      : route.fallback();
+  });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#286/ }).click();
+  const heading = detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' });
+  await expect(heading).toBeVisible();
+  await expect(detail(page)).toContainText('工单正文由主机返回。');
+  unavailable = true;
+  const before = reads;
+  await page.getByRole('button', { name: '主机有变化' }).dispatchEvent('click');
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(heading).toBeVisible();
+  await expect(detail(page)).toContainText('工单正文由主机返回。');
+  await expect(list(page).getByRole('alert')).toHaveText('无法读取工单。');
+  await expect(list(page).getByText(failure.reason, { exact: true })).toBeVisible();
+  const copies = await recordCopies(page);
+  await list(page).getByRole('button', { name: '复制详情', exact: true }).click();
+  expect(await copies()).toEqual([`${failure.reason}\n${failure.detail}`]);
+  await detail(page).getByRole('button', { name: '关闭详情', exact: true }).click();
+  await expect(list(page)).toHaveCount(0);
+  await expect(detail(page)).toHaveCount(0);
+  const empty = page.locator('.work-workspace .desktop-empty');
+  await expect(empty.getByRole('alert')).toHaveText('无法读取工单。');
+  await expect(empty.getByText(failure.reason, { exact: true })).toBeVisible();
+});
+
+test('新建工单自动打开后列表重读失败且无行时：详情保持显示，列表栏写明原因，恢复与切范围照旧', async ({ page }) => {
+  await mock(page, { create: 'ok' });
+  let unavailable = false;
+  let reads = 0;
+  await page.route(url => url.pathname === '/api/polyforge/work-items', route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    reads++;
+    return unavailable
+      ? route.fulfill({ json: { items: [], pairs: [], unavailable: '无法读取工单。', ...failure } })
+      : route.fallback();
+  });
+  await page.goto(url);
+  const dialog = await openCreate(page);
+  await dialog.getByRole('textbox', { name: '标题' }).fill('新建工单留住详情');
+  await dialog.getByRole('textbox', { name: '目标' }).fill('创建后列表重读失败也要留在详情。');
+  await dialog.getByRole('button', { name: '建工单', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const heading = detail(page).getByRole('heading', { name: /新建工单留住详情/ });
+  const createdRow = list(page).getByRole('button', { name: /新建工单留住详情/ });
+  await expect(heading).toBeVisible();
+  await expect(detail(page)).toContainText('工单正文由主机返回。');
+  await expect(createdRow).toHaveAttribute('aria-pressed', 'true');
+
+  unavailable = true;
+  let before = reads;
+  await page.getByRole('button', { name: '主机有变化' }).dispatchEvent('click');
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(heading).toBeVisible();
+  await expect(detail(page)).toContainText('工单正文由主机返回。');
+  await expect(list(page).getByRole('alert')).toHaveText('无法读取工单。');
+  await expect(list(page).getByText(failure.reason, { exact: true })).toBeVisible();
+
+  unavailable = false;
+  before = reads;
+  await page.getByRole('button', { name: '主机有变化' }).dispatchEvent('click');
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(createdRow).toHaveAttribute('aria-pressed', 'true');
+  await expect(heading).toBeVisible();
+
+  unavailable = true;
+  before = reads;
+  await page.getByRole('button', { name: '主机有变化' }).dispatchEvent('click');
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(heading).toBeVisible();
+  await pickScope(page, 'lab.sandbox');
+  await expect(detail(page)).toHaveCount(0);
+  await expect(page.locator('.work-workspace .desktop-empty').getByRole('alert')).toHaveText('无法读取工单。');
 });
 
 const workRows = (page: Page) => list(page).locator('.work-row');

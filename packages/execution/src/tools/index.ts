@@ -104,7 +104,7 @@ function ticketParts(options: ToolOptions): RunParts {
 export function runTools(options: ToolOptions) {
   const { guard } = options;
   const parts = ticketParts(options), { dir } = parts;
-  const { handlers: engine, life, decide, decideStopped, pause, resume } = runs(options, parts);
+  const { handlers: engine, life, decide, decideStopped, pause, resume, runningCommand } = runs(options, parts);
   const { register, paths } = projectTools(options);
   const handlers = {
     ...paths,
@@ -148,5 +148,6 @@ export function runTools(options: ToolOptions) {
   }
   if (options.progress) guard.onProgress(run => options.progress!(run, returnedToDraft(run) ? draftReason(guard.ledger(run.wi)) : undefined));
   return { call: serve(options, handlers), stepCall: stepServices(options), pause, resume, cancel, ownerWrap, ended: life.ended, close: life.close,
-    takeBrief: life.takeBrief, undelivered: life.undelivered, dispatched: life.dispatched, wake: life.wake, paths: Object.keys(handlers) as (keyof typeof handlers)[] };
+    takeBrief: life.takeBrief, undelivered: life.undelivered, dispatched: life.dispatched, wake: life.wake, runningCommand,
+    paths: Object.keys(handlers) as (keyof typeof handlers)[] };
 }

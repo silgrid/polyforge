@@ -201,6 +201,7 @@ test('a project\'s own note, model and step settings are kept apart from other p
   await agentModels(page).getByRole('checkbox', { name: /^Fast Model/ }).check();
   await agentModels(page).getByRole('checkbox', { name: /^Fast Model/ }).press('Enter');
   await expect.poll(() => puts.length).toBe(2);
+  await expect(agentModels(page).getByRole('button', { name: '添加模型', exact: true })).toBeVisible();
   await step(page, 'build').getByLabel('audit', { exact: true }).fill('off');
   await step(page, 'build').getByLabel('audit', { exact: true }).press('Enter');
   await expect.poll(() => puts.length).toBe(3);
@@ -984,4 +985,376 @@ test('workflow editor session can steer and queue messages while replying when n
   ]);
   expect((await request.post('/__fixture/release', { data: { id: sessionId } })).ok()).toBe(true);
   await expect(state).toHaveText('空闲');
+});
+
+test('an unsaved project note warns on reload from the work items page, stays on return, and clears after saving or reverting', async ({ page }) => {
+  const rail = page.getByRole('complementary', { name: '会话导航' });
+  const workItems = () => rail.getByRole('button', { name: '工单入口', exact: true });
+  const workHeading = () => page.locator('.shell-center-page').getByRole('heading', { level: 1, name: '工单', exact: true });
+  const reloadBlocked = () => page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  const asked: string[] = [];
+  page.on('dialog', dialog => {
+    asked.push(dialog.type());
+    void dialog.dismiss();
+  });
+
+  await openOwn(page);
+  await workItems().click();
+  await expect(workHeading()).toBeVisible();
+  expect(await reloadBlocked()).toBe(false);
+  await page.reload();
+  await expect(workHeading()).toBeVisible();
+  expect(asked).toEqual([]);
+
+  await showFlow(page);
+  await addProject(page);
+  await note(page).click();
+  await note(page).fill('写一半的补充说明');
+  await workItems().click();
+  await expect(workHeading()).toBeVisible();
+  expect(await reloadBlocked()).toBe(true);
+  await page.reload({ timeout: 3000 }).catch(() => undefined);
+  expect(asked).toEqual(['beforeunload']);
+
+  await showFlow(page);
+  await expect(foldOf(page)).toContainText('补充说明未保存');
+  await foldOf(page).click();
+  await expect(note(page)).toHaveValue('写一半的补充说明');
+
+  await saveNote(page).click();
+  await expect(saveNote(page)).toBeDisabled();
+  await workItems().click();
+  await expect(workHeading()).toBeVisible();
+  expect(await reloadBlocked()).toBe(false);
+  await page.reload();
+  await expect(workHeading()).toBeVisible();
+  expect(asked).toEqual(['beforeunload']);
+
+  await showFlow(page);
+  await foldOf(page).click();
+  await note(page).fill('写一半的补充说明，再加一句');
+  await workItems().click();
+  await expect(workHeading()).toBeVisible();
+  expect(await reloadBlocked()).toBe(true);
+
+  await showFlow(page);
+  await foldOf(page).click();
+  await note(page).fill('写一半的补充说明');
+  await expect(saveNote(page)).toBeDisabled();
+  await workItems().click();
+  await expect(workHeading()).toBeVisible();
+  expect(await reloadBlocked()).toBe(false);
+  await page.reload();
+  await expect(workHeading()).toBeVisible();
+  expect(asked).toEqual(['beforeunload']);
+});
+
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const openWorkItems = async (page: Page) => {
+  await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
+  await expect(page.locator('.shell-center-page').getByRole('heading', { level: 1, name: '工单', exact: true })).toBeVisible();
+};
+const beforeUnloadPrevented = (page: Page) => page.evaluate(() => {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+});
+
+test('a project note save finishing after navigating away and back keeps the saved text and clears the reload warning', async ({ page }) => {
+  const puts = settingsPuts(page);
+  await openOwn(page, { settings: { workflows: { develop: { agent: { note: 'old' } } } } });
+  const release = await holdPuts(page);
+  await note(page).fill('original edit');
+  await saveNote(page).click();
+  await expect.poll(() => puts.length).toBe(1);
+  try {
+    await openWorkItems(page);
+    await showFlow(page);
+    await foldOf(page).click();
+    await expect(note(page)).toHaveValue('original edit');
+    const reloaded = page.waitForResponse(response =>
+      response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/projects/default/polyforge/settings');
+    release();
+    await reloaded;
+  } finally {
+    release();
+  }
+  await expect(note(page)).toHaveValue('original edit');
+  await expect(saveNote(page)).toBeDisabled();
+  expect(await beforeUnloadPrevented(page)).toBe(false);
+  await openWorkItems(page);
+  expect(await beforeUnloadPrevented(page)).toBe(false);
+});
+
+test('a pending project drop resolving after navigating away and back preserves a newer note edit and its reload warning', async ({ page }) => {
+  const puts = settingsPuts(page);
+  await openOwn(page, { settings: { workflows: { develop: { agent: { note: 'old' } } } } });
+  const release = await holdPuts(page);
+  await own(page).getByRole('button', { name: '不再单独设置 polyforge', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  try {
+    await openWorkItems(page);
+    await showFlow(page);
+    await foldOf(page).click();
+    await note(page).fill('newer after navigation');
+    const reloaded = page.waitForResponse(response =>
+      response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/projects/default/polyforge/settings');
+    release();
+    await reloaded;
+  } finally {
+    release();
+  }
+  await expect(note(page)).toHaveValue('newer after navigation');
+  await expect(saveNote(page)).toBeEnabled();
+  await openWorkItems(page);
+  expect(await beforeUnloadPrevented(page)).toBe(true);
+  await showFlow(page);
+  await expect(foldOf(page)).toContainText('补充说明未保存');
+  await foldOf(page).click();
+  await expect(note(page)).toHaveValue('newer after navigation');
+});
+
+test('a project note edited before leaving warns on conflict when another writer updates it, without overwriting until retried', async ({ page }) => {
+  const puts = settingsPuts(page);
+  await openOwn(page, { settings: { workflows: { develop: { agent: { note: 'old' } } } } });
+  await note(page).fill('original edit');
+  await openWorkItems(page);
+  expect((await seedProject(page, { workflows: { develop: { agent: { note: 'saved elsewhere' } } } }, 7)).ok()).toBe(true);
+  await showFlow(page);
+  await foldOf(page).click();
+  await expect(note(page)).toHaveValue('original edit');
+  await saveNote(page).click();
+  await expect(projectOf(page).getByRole('alert')).toHaveText('补充说明 保存失败：项目设置已被他人修改，已重新读取，请重试。');
+  expect(puts).toEqual([]);
+  await expect(note(page)).toHaveValue('original edit');
+  expect(await beforeUnloadPrevented(page)).toBe(true);
+  await saveNote(page).click();
+  await expect.poll(() => puts).toEqual([{ settings: { workflows: { develop: { agent: { note: 'original edit' } } } }, expected_rev: '7' }]);
+  await expect(projectOf(page).getByRole('alert')).toHaveCount(0);
+  await expect(saveNote(page)).toBeDisabled();
+  expect(await beforeUnloadPrevented(page)).toBe(false);
+});
+
+const stepAccessLanes = [workflowLane('develop', 'factory', [
+  { id: 'build', run: 'session' },
+  { id: 'research', run: 'session', access: { network: 'open' } },
+])];
+const agyStepCatalogs = {
+  claude: [{ id: 'm1', name: 'Model 1', efforts: ['low', 'high'] }],
+  pi: [
+    { id: 'swift', name: 'Fast Model', provider: 'fixture', providerName: 'fixture', efforts: ['off', 'low', 'high'] },
+    { id: 'spare', name: 'Spare Model', provider: 'fixture', providerName: 'fixture', efforts: ['off', 'low', 'high'] },
+  ],
+  antigravity: [
+    { id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low', provider: 'antigravity', providerName: 'Antigravity' },
+    { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon High', provider: 'antigravity', providerName: 'Antigravity' },
+  ],
+};
+const agyShortReason = '这一步没开联网，Antigravity 用不了';
+const agyStepRefusal = '这一步没开联网，Antigravity 关不掉联网搜索，不能用 antigravity:gemini-4-neon-low。在工作流里给这一步写 access: {network: open}，或换模型。';
+const threeModelChain = ['claude:m1', 'antigravity:gemini-4-neon-low', 'pi:fixture/swift'];
+
+async function openStepWithAccess(page: Page, stepId: 'build' | 'research', models: string[] = threeModelChain) {
+  await openOwn(page, {
+    lanes: stepAccessLanes,
+    harnessCatalogs: agyStepCatalogs,
+    settings: { workflows: { develop: { step: { [stepId]: { models } } } } },
+  });
+  if (stepId !== 'build') await own(page).getByRole('button', { name: `步骤 ${stepId}`, exact: true }).click();
+  return step(page, stepId);
+}
+
+test('workflow project step marks unusable Antigravity, blocks new picks, and allows reordering or switching usable models', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openStepWithAccess(page, 'build');
+  const rows = build.locator('.pf-settings-candidates > li');
+  await expect(rows).toHaveCount(3);
+  const claudeRow = rows.nth(0);
+  const agyRow = rows.nth(1);
+  const piRow = rows.nth(2);
+
+  await expect(agyRow).toHaveAttribute('data-unavailable', 'true');
+  await expect(agyRow).toContainText('不可用');
+  await expect(agyRow).toContainText(agyShortReason);
+
+  await build.getByRole('button', { name: '添加模型', exact: true }).click();
+  const add = build.getByRole('group', { name: '添加模型', exact: true });
+  await expect(add.getByRole('checkbox', { name: /^Gemini 4 Neon High/ })).toBeDisabled();
+  await expect(add.locator('li[data-unavailable="true"]')).toContainText(agyShortReason);
+  await add.getByRole('button', { name: '撤销修改' }).click();
+
+  await claudeRow.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  const agyHarness = page.getByRole('listbox').getByRole('option', { name: /Antigravity/ });
+  await expect(agyHarness).toBeDisabled();
+  await expect(agyHarness).toContainText(agyShortReason);
+  await page.keyboard.press('Escape');
+
+  await agyRow.getByRole('button', { name: '选择模型', exact: true }).click();
+  const modelOptions = page.getByRole('listbox').getByRole('option');
+  await expect(modelOptions).toHaveCount(1);
+  await expect(modelOptions.first()).toContainText('Gemini 4 Neon Low');
+  await page.keyboard.press('Escape');
+
+  await piRow.getByRole('button', { name: /^调整候选顺序/ }).press('Home');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({
+    settings: { workflows: { develop: { step: { build: { models: ['pi:fixture/swift', 'claude:m1', 'antigravity:gemini-4-neon-low'] } } } } },
+    expected_rev: '2',
+  });
+
+  const movedAgyRow = build.locator('.pf-settings-candidates > li').nth(2);
+  await expect(movedAgyRow).toContainText('Gemini 4 Neon Low');
+  await movedAgyRow.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  const ownAgyHarness = page.getByRole('listbox').getByRole('option', { name: /Antigravity/ });
+  await expect(ownAgyHarness).toBeDisabled();
+  await expect(ownAgyHarness).toContainText(agyShortReason);
+  await page.getByRole('option', { name: /^Pi/ }).click();
+  await expect(movedAgyRow.getByRole('button', { name: '选择模型', exact: true })).toHaveText('模型 —');
+  await movedAgyRow.getByRole('button', { name: '选择模型', exact: true }).click();
+  await page.getByRole('option', { name: /^Spare Model/ }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({
+    settings: { workflows: { develop: { step: { build: { models: ['pi:fixture/swift', 'claude:m1', 'pi:fixture/spare'] } } } } },
+    expected_rev: '3',
+  });
+});
+
+test('workflow project step refuses promoting Antigravity to primary on the frontend without sending PUT', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openStepWithAccess(page, 'build');
+  const agyRow = build.locator('.pf-settings-candidates > li').nth(1);
+  await agyRow.getByRole('button', { name: /^调整候选顺序/ }).press('ArrowUp');
+  await expect(agyRow.getByRole('alert')).toHaveText(agyStepRefusal);
+  expect(puts).toEqual([]);
+  await expect(projectOf(page).locator('.wf-own-failed')).toHaveCount(0);
+});
+
+test('workflow project step refuses deleting primary when it would promote Antigravity, while deleting Antigravity succeeds', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openStepWithAccess(page, 'build');
+  await build.locator('.pf-settings-candidates > li').nth(0).getByRole('button', { name: /^删除 / }).click();
+  const dialog = page.getByRole('dialog', { name: '从步骤 build 删除模型？' });
+  await dialog.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('alert')).toHaveText(agyStepRefusal);
+  expect(puts).toEqual([]);
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+
+  await build.locator('.pf-settings-candidates > li').nth(1).getByRole('button', { name: /^删除 / }).click();
+  const removeAgy = page.getByRole('dialog', { name: '从步骤 build 删除模型？' });
+  await removeAgy.getByRole('button', { name: '删除', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({
+    settings: { workflows: { develop: { step: { build: { models: ['claude:m1', 'pi:fixture/swift'] } } } } },
+    expected_rev: '2',
+  });
+});
+
+test('workflow project step allows Antigravity when step access opens network', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const research = await openStepWithAccess(page, 'research');
+  const rows = research.locator('.pf-settings-candidates > li');
+  const agyRow = rows.nth(1);
+  await expect(agyRow).not.toHaveAttribute('data-unavailable', 'true');
+  await expect(agyRow).not.toContainText('不可用');
+
+  await research.getByRole('button', { name: '添加模型', exact: true }).click();
+  const add = research.getByRole('group', { name: '添加模型', exact: true });
+  await expect(add.getByRole('checkbox', { name: /^Gemini 4 Neon High/ })).toBeEnabled();
+  await add.getByRole('button', { name: '撤销修改' }).click();
+
+  await agyRow.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  const openAgyHarness = page.getByRole('listbox').getByRole('option', { name: /^Antigravity/ });
+  await expect(openAgyHarness).toBeEnabled();
+  await expect(openAgyHarness).not.toContainText(agyShortReason);
+  await page.keyboard.press('Escape');
+
+  await agyRow.getByRole('button', { name: /^调整候选顺序/ }).press('ArrowUp');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({
+    settings: { workflows: { develop: { step: { research: { models: ['antigravity:gemini-4-neon-low', 'claude:m1', 'pi:fixture/swift'] } } } } },
+    expected_rev: '2',
+  });
+});
+
+test('workflow project step refuses copying an unusable host default chain on 单独设置 without sending PUT', async ({ page }) => {
+  for (const hostChain of [
+    ['antigravity:gemini-4-neon-low', 'pi:fixture/swift'],
+    ['claude:m1', 'antigravity:gemini-4-neon-low'],
+  ]) {
+    const puts = settingsPuts(page);
+    await openOwn(page, {
+      lanes: stepAccessLanes,
+      harnessCatalogs: agyStepCatalogs,
+      tiers: [{ id: 'default', name: 'default', candidates: hostChain }],
+    });
+    const build = step(page, 'build');
+    if (hostChain[0]!.startsWith('antigravity:')) await expect(build.locator('[data-follow]')).toContainText(agyShortReason);
+    await build.getByRole('button', { name: '单独设置', exact: true }).click();
+    await expect(build.getByRole('alert')).toHaveText(agyStepRefusal);
+    expect(puts).toEqual([]);
+    await build.getByRole('button', { name: '添加模型', exact: true }).click();
+    const add = build.getByRole('group', { name: '添加模型', exact: true });
+    await add.getByRole('checkbox', { name: /^Fast Model/ }).check();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => puts.length).toBe(1);
+    expect(puts[0]).toEqual({
+      settings: { workflows: { develop: { step: { build: { models: ['pi:fixture/swift'] } } } } },
+      expected_rev: '2',
+    });
+    await expect(build.getByRole('alert')).toHaveCount(0);
+  }
+
+  const validPuts = settingsPuts(page);
+  await openOwn(page, {
+    lanes: stepAccessLanes,
+    harnessCatalogs: agyStepCatalogs,
+    tiers: [{ id: 'default', name: 'default', candidates: ['claude:m1', 'pi:fixture/swift'] }],
+  });
+  const validBuild = step(page, 'build');
+  await validBuild.getByRole('button', { name: '单独设置', exact: true }).click();
+  await expect.poll(() => validPuts.length).toBe(1);
+  expect(validPuts[0]).toEqual({
+    settings: { workflows: { develop: { step: { build: { models: ['claude:m1', 'pi:fixture/swift'] } } } } },
+    expected_rev: '2',
+  });
+  await expect(validBuild.getByRole('alert')).toHaveCount(0);
+});
+
+test('workflow project step keeps unusable reason readable without clipping or overflow at 690px and 390px desktop widths', async ({ page }) => {
+  const build = await openStepWithAccess(page, 'build');
+  const agyRow = build.locator('.pf-settings-candidates > li[data-unavailable="true"]');
+  await expect(agyRow).toContainText(agyShortReason);
+  for (const width of [690, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const metrics = await agyRow.evaluate(node => {
+      const candidate = node.querySelector<HTMLElement>('.pf-settings-candidate')!;
+      const note = candidate.querySelector<HTMLElement>('.pf-settings-muted')!;
+      const rowRect = candidate.getBoundingClientRect();
+      const noteRect = note.getBoundingClientRect();
+      const style = getComputedStyle(note);
+      return {
+        rowClientWidth: candidate.clientWidth,
+        rowScrollWidth: candidate.scrollWidth,
+        noteClientWidth: note.clientWidth,
+        noteScrollWidth: note.scrollWidth,
+        noteHeight: noteRect.height,
+        noteRight: noteRect.right,
+        rowRight: rowRect.right,
+        overflowX: style.overflowX,
+        textOverflow: style.textOverflow,
+      };
+    });
+    expect(metrics.noteClientWidth, `width ${width}`).toBeGreaterThanOrEqual(150);
+    expect(metrics.noteScrollWidth, `width ${width}`).toBeLessThanOrEqual(metrics.noteClientWidth + 1);
+    expect(metrics.noteHeight, `width ${width}`).toBeLessThan(120);
+    expect(metrics.rowScrollWidth, `width ${width}`).toBeLessThanOrEqual(metrics.rowClientWidth + 1);
+    expect(metrics.noteRight, `width ${width}`).toBeLessThanOrEqual(metrics.rowRight + 1);
+    expect(metrics.overflowX, `width ${width}`).not.toBe('hidden');
+    expect(metrics.textOverflow, `width ${width}`).not.toBe('ellipsis');
+  }
 });

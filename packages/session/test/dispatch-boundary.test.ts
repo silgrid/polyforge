@@ -163,24 +163,29 @@ test('cancelling during a pending boundary finishes once and ignores the late ne
   assert.equal(fake.prompts.length, 1);
 });
 
-test('a step silence timeout while the boundary waits settles once and sends nothing more', { timeout }, async t => {
+test('a step silence timeout while the boundary waits reports stalled and stopping ignores the late next input', { timeout }, async t => {
   const fake = fakeRuntime(t, { quiet: true });
   const gate = Promise.withResolvers<NextDispatchInput | undefined>();
   const state = mkdtempSync(join(tmpdir(), 'boundary-timeout-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));
-  const events: string[] = [];
+  const events: { kind: string; cause?: unknown }[] = [];
   const service = sessions({ state, workspace: state, adapters: { pi: fake.adapter, claude: fake.adapter },
-    limits: { silenceWindowMs: 50, stepTimeoutMs: 0 },
-    publish: (_topic, kind) => { events.push(kind); },
+    limits: { silenceWindowMs: 50, stepTimeoutMs: 0, stallWindowMs: -1 },
+    publish: (_topic, kind, data) => { events.push({ kind, cause: data.cause }); },
     takeNextForDispatch: async () => gate.promise,
   });
   const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
   t.after(() => service.stop(principal, { id }));
   const running = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
+  void running.catch(() => {});
   await t.waitFor(() => assert.equal(fake.prompts.length, 1), { timeout: 20_000 });
   fake.input().onEvent(markTurn({ type: 'prompt_done' }, fake.tokens[0]));
-  await assert.rejects(running, /model_hung/);
-  assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
+  await t.waitFor(() => assert.ok(events.some(e => e.kind === 'step.stalled' || e.kind === 'step.ended')), { timeout: 20_000 });
+  assert.deepEqual(events.filter(e => e.kind === 'step.stalled').map(e => e.cause), ['model_hung']);
+  assert.equal(events.filter(e => e.kind === 'step.ended').length, 0);
+  assert.equal(service.hosts.has(id), true);
+  await service.stop(principal, { id });
+  await assert.rejects(running, /stopped/i);
   gate.resolve({ text: 'late-next' });
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(fake.prompts.length, 1);

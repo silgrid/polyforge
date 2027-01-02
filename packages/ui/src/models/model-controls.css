@@ -155,11 +155,29 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+:is(.pf-settings, .pf-inline-scope) .pf-settings-candidates > li[data-unavailable='true'] .pf-settings-candidate > small,
+:is(.pf-settings, .pf-inline-scope) .pf-settings-candidates > li[data-unavailable='true'] .pf-settings-chain-model > small {
+  color: var(--amber);
+}
+:is(.pf-settings, .pf-inline-scope) .pf-settings-candidates > li[data-unavailable='true'] .pf-settings-candidate > .pf-settings-grow.pf-settings-muted,
+:is(.pf-settings, .pf-inline-scope) .pf-settings-candidates > li[data-unavailable='true'] .pf-settings-chain-model > .pf-settings-muted {
+  color: var(--amber);
+  flex: 1 1 14rem;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 :is(.pf-settings, .pf-inline-scope) .pf-settings-chain-model { min-width: 0; }
 
 @media (max-width: 700px) {
   .pf-settings-candidate > .session-picker-group { flex: 1 1 100%; }
-  .pf-settings-candidate > .pf-settings-handle + .session-picker-group { flex-basis: calc(100% - 52px); }
+  .pf-settings-candidate > .pf-settings-handle + .session-picker-group { flex-basis: calc(100% - 40px); }
   .pf-settings-candidate .session-option-anchor > .session-chip[data-picker='model'] { max-width: none; white-space: normal; text-align: start; }
   :is(.pf-settings, .pf-inline-scope) .pf-settings-candidate > .pf-settings-grow.pf-settings-muted { flex: 1 1 0; white-space: normal; overflow-wrap: anywhere; }
+  :is(.pf-settings, .pf-inline-scope) .pf-settings-candidates > li[data-unavailable='true'] .pf-settings-candidate > .pf-settings-grow.pf-settings-muted { flex: 1 1 12rem; }
+}
+
+@media (max-width: 700px) and (any-pointer: coarse) {
+  .pf-settings-candidate > .pf-settings-handle + .session-picker-group { flex-basis: calc(100% - 52px); }
 }

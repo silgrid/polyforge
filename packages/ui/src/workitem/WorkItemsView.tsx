@@ -482,6 +482,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       onFilter(statusLabels);
       onType('');
       if (range.option && range.option.key !== JSON.stringify([item.profile, item.project])) range.selectOption('');
+      setLinked({ row: item });
       setSelected(rowKey(item));
       retry();
     }} />}
@@ -494,7 +495,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
     {rows.length > 0 && partials.map(partial => <div className="work-notice" key={partial.unavailable}>
       <div className="work-notice-text"><p role="alert">{partial.unavailable}</p><FailureReason failure={partial.failure} /></div>
     </div>)}
-    {listing?.unavailable !== undefined && !rows.length ? <>
+    {!selection && listing?.unavailable !== undefined && !rows.length ? <>
       <ScopePicker scope={range} className="work-unavailable-scope" />
       <EmptyState tone="alert" actions={listing.failure && <FailureReason failure={listing.failure} />}>
         {listing.unavailable || `${label}列表暂不可用。`}
@@ -523,7 +524,11 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
                 <small>{rowMeta(row, task, index?.cells).filter(Boolean).join(' · ')}</small></span>
               <WorkStatus value={rowStatus(row, task)} />
             </button>
-          </li>)}</ul> : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note> : !listing ? <Note kind="loading">正在读取{label}…</Note>
+          </li>)}</ul>
+            : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note>
+            : !listing ? <Note kind="loading">正在读取{label}…</Note>
+            : listing.unavailable !== undefined && !rows.length
+              ? <Note kind="error" failure={listing.failure}>{listing.unavailable || `${label}列表暂不可用。`}</Note>
             : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}`
               : <>暂无{label}<small className="work-note-hint">{task ? '这里显示一次性任务的状态与报告。' : '这里显示工单的进度与交付。'}</small></>}</Note>}
           {listing && (visible.length > 0 || paged.end !== 'done') &&

@@ -1,6 +1,15 @@
 import { AcpTranslator, ClaudeTranslator, CodexTranslator, decodePi, PiTranslator } from '../parse/index.ts';
 import type { Translator } from '../parse/index.ts';
-import { clockStart, fillDefaults, judge, silenceFor, stalestTool, Tracker } from '../supervise/index.ts';
+import {
+  CauseModelHung,
+  CauseToolHung,
+  clockStart,
+  fillDefaults,
+  judge,
+  silenceFor,
+  stalestTool,
+  Tracker,
+} from '../supervise/index.ts';
 import type { Harness } from '../store.ts';
 
 export type WatchEvent = 'step.stalled' | 'step.overtime' | 'step.model_wait' | 'step.quota_wait' | 'step.ended';
@@ -12,6 +21,8 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
   let timer: NodeJS.Timeout | undefined;
   let quota: NodeJS.Timeout | undefined;
   let stalledAt = -1;
+  let hungModelAt: number | undefined;
+  let hungToolKey: string | undefined;
   let closed = false;
   let awaiting = false;
   let heldAt: number | undefined;
@@ -69,29 +80,57 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
     if (heldAt !== undefined) return;
     const now = new Date();
     const s = tracker.snapshot();
-    const verdict = judge(judged(s), now, modelErrorGraceMs);
+    const mClock = s.waiting ? Math.max(s.waitingSince!.getTime(), s.lastOutput?.getTime() ?? 0) : undefined;
+    const stalest = stalestTool(s);
+    const tKey = stalest ? `${stalest.id}:${clockStart(stalest).getTime()}` : undefined;
+    if (mClock !== hungModelAt) hungModelAt = undefined;
+    if (tKey !== hungToolKey) hungToolKey = undefined;
+    const candidate = judged(s);
+    const silenced = s.workSignals > 0 && stalledAt === s.workSignals;
+    const silenceBound = silenced || (mClock !== undefined && hungModelAt === mClock) ? 0 : candidate.thresholds.silenceMs;
+    const toolBound = silenced || (tKey !== undefined && hungToolKey === tKey) ? 0 : candidate.thresholds.toolMs;
+    const scoped = silenceBound === candidate.thresholds.silenceMs && toolBound === candidate.thresholds.toolMs
+      ? candidate
+      : { ...candidate, thresholds: { ...candidate.thresholds, silenceMs: silenceBound, toolMs: toolBound } };
+    const verdict = judge(scoped, now, modelErrorGraceMs);
     if (verdict) {
-      close();
-      notify(verdict.cause.startsWith('step_timeout_') ? 'step.overtime' : 'step.ended', verdict.cause);
-      return;
+      if (verdict.cause === CauseModelHung) {
+        hungModelAt = mClock;
+        stalledAt = s.workSignals;
+        notify('step.stalled', verdict.cause);
+        if (closed) return;
+      } else if (verdict.cause === CauseToolHung) {
+        hungToolKey = tKey;
+        stalledAt = s.workSignals;
+        notify('step.stalled', verdict.cause);
+        if (closed) return;
+      } else {
+        close();
+        notify(verdict.cause.startsWith('step_timeout_') ? 'step.overtime' : 'step.ended', verdict.cause);
+        return;
+      }
     }
     const started = s.startedAt.getTime();
     let next = stepTimeoutMs > 0 ? started + stepTimeoutMs : Infinity;
     if (!awaiting) {
-      if (!s.workSignals) next = Math.min(next, started + silenceMs);
-      if (s.waiting) next = Math.min(next, Math.max(s.waitingSince!.getTime(), s.lastOutput?.getTime() ?? 0) + silenceMs);
       if (s.turnEnded) next = Math.min(next, s.turnEndedAt!.getTime() + modelErrorGraceMs);
-      const tool = stalestTool(s);
-      if (tool) next = Math.min(next, clockStart(tool).getTime() + toolMs);
-      if (stallWindowMs > 0 && stalledAt !== s.workSignals) {
-        const stall = (s.lastWork ?? s.startedAt).getTime() + stallWindowMs;
-        if (stall <= now.getTime()) {
-          stalledAt = s.workSignals;
-          notify('step.stalled');
-        } else next = Math.min(next, stall);
+      if (!s.externalActive) {
+        if (!s.workSignals) next = Math.min(next, started + silenceMs);
+        if (stallWindowMs > 0 && stalledAt !== s.workSignals) {
+          const stall = (s.lastWork ?? s.startedAt).getTime() + stallWindowMs;
+          if (stall <= now.getTime()) {
+            stalledAt = s.workSignals;
+            notify('step.stalled');
+            if (closed) return;
+          } else next = Math.min(next, stall);
+        }
+        if (!(s.workSignals > 0 && stalledAt === s.workSignals)) {
+          if (s.waiting && hungModelAt !== mClock) next = Math.min(next, mClock! + silenceMs);
+          if (stalest && hungToolKey !== tKey) next = Math.min(next, clockStart(stalest).getTime() + toolMs);
+        }
       }
     }
-    if (!closed && Number.isFinite(next)) timer = setTimeout(check, next - now.getTime());
+    if (!closed && Number.isFinite(next)) timer = setTimeout(check, Math.max(0, next - now.getTime()));
   }
   check();
   return {
@@ -113,6 +152,12 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
     waiting() {
       if (closed) return;
       awaiting = true;
+      clearTimeout(timer);
+      check();
+    },
+    commandActive(active: boolean) {
+      if (closed) return;
+      tracker.externalActivity(active);
       clearTimeout(timer);
       check();
     },

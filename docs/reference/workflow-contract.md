@@ -228,7 +228,7 @@ header keys.
 | `PF_STEP_TOKEN` | This dispatch's local credential. `pf` reads it; never print it. |
 | `PF_COMMIT_TRAILER` | `Co-Authored-By` line that names the step's model and harness. |
 | `PF_STEP_ACCESS` | Only for a Pi step whose `access` limits files or denies actions: the limits its policy extension enforces. |
-| `PF_TOOL_WINDOW_MS` | Longest one tool call may run, only when the station runs with `--tool-window`. |
+| `PF_TOOL_WINDOW_MS` | Tool-call silence window (`tool_hung` threshold), only when the station runs with `--tool-window`. Active `pf step run` commands are exempt while running; outside them, exceeding the window notifies the ticket butler with `step.stalled` for a formal step (leaving the step budget as backstop) and closes a woken member, and also bounds harness shell/gate tool timeouts. |
 
 The host also sets `PATH`, `TMPDIR` (the ticket's own temporary directory)
 and `NODE_COMPILE_CACHE`. A Pi step adds `PI_CODING_AGENT_DIR` and the

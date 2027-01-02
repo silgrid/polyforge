@@ -1,4 +1,4 @@
-// carries: packages/ui/src/execution/StepSettings.tsx, packages/ui/src/execution/step-settings.css, packages/ui/src/execution/index.ts, packages/ui/src/models/model-chain.tsx, packages/ui/src/models/model-controls.tsx
+// carries: packages/ui/src/execution/StepSettings.tsx, packages/ui/src/execution/step-settings.css, packages/ui/src/execution/index.ts, packages/ui/src/models/model-chain.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/models/model-controls.css, packages/ui/src/models/model-picker.tsx, packages/ui/src/models/model-picker.css
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -283,4 +283,201 @@ test('读取 hook：失败时 loading 为 false，成功时给出跳过步骤名
   await page.getByRole('button', { name: '再读' }).click();
   await expect(page.locator('#error')).toHaveText('');
   await expect(page.locator('#skipped')).toHaveText('review');
+});
+
+const agyReason = '这一步没开联网，Antigravity 用不了';
+const agyRefusal = '这一步没开联网，Antigravity 关不掉联网搜索，不能用 antigravity:gemini-4-neon-low。在工作流里给这一步写 access: {network: open}，或换模型。';
+const agyCatalogsSource = `const catalogs = {
+  claude: [{ id: 'm1', name: 'Model 1', efforts: ['low', 'high'] }],
+  pi: [
+    { id: 'swift', name: 'Fast', provider: 'fixture', efforts: ['low', 'high'] },
+    { id: 'spare', name: 'Spare', provider: 'fixture', efforts: ['low', 'high'] },
+  ],
+  antigravity: [
+    { id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low', efforts: [] },
+    { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon High', efforts: [] },
+  ],
+};`;
+
+async function openAgyStep(page: Page, options: {
+  models?: string[];
+  stepAccess?: { network?: string };
+  saveError?: string;
+} = {}) {
+  const models = JSON.stringify(options.models ?? ['claude:m1', 'antigravity:gemini-4-neon-low', 'pi:fixture/swift']);
+  const stepAccessProp = options.stepAccess ? `stepAccess={${JSON.stringify(options.stepAccess)}}` : '';
+  const saveError = options.saveError ? `throw new Error(${JSON.stringify(options.saveError)});` : '';
+  await page.setContent('<main></main>');
+  await page.addScriptTag({ content: bundle(`
+    ${agyCatalogsSource}
+    const models = ${models}, view = { wi: 'w', posture: 'running', steps: [
+      { id: 'review', status: 'pending', skippable: true, canOverrideModels: true, models, effective: models, source: 'step override' }] };
+    window.saves = [];
+    const client = { key: 'w', view: async () => view, save: async (step, change) => {
+      window.saves.push({ step, change }); ${saveError} return { changed: true, posture: 'running', published: true, step: view.steps[0] }; } };
+    const read = { view, loading: false, skipped: [], reload: () => {} };
+    const modelsRead = { catalogs, loading: false, reload: () => {} };
+    root.render(<StepSettings client={client} models={modelsRead} read={read} step="review" readOnly={false} stepLabel={n => n} ${stepAccessProp} />);
+  `) });
+}
+
+test('未开联网步骤的设置标出不可用模型与原因、禁选不可用项并放行绕开重排', async ({ page }) => {
+  await openAgyStep(page);
+  const settings = page.getByRole('region', { name: '步骤设置' });
+  await expect(settings.getByRole('button', { name: /^下一轮/ })).toContainText('备用 1');
+  await openNext(settings);
+
+  const rows = settings.locator('.pf-settings-candidates > li');
+  await expect(rows).toHaveCount(3);
+  const claudeRow = rows.nth(0);
+  const agyRow = rows.nth(1);
+  const piRow = rows.nth(2);
+
+  await expect(agyRow).toHaveAttribute('data-unavailable', 'true');
+  await expect(agyRow).toContainText('不可用');
+  await expect(agyRow).toContainText(agyReason);
+  await expect(agyRow).not.toContainText('首选不可用时使用');
+  await expect(piRow).not.toHaveAttribute('data-unavailable', 'true');
+  await expect(piRow).toContainText('备用');
+  await expect(piRow).toContainText('首选不可用时使用');
+
+  await settings.getByRole('button', { name: '添加备用模型' }).click();
+  const add = settings.getByRole('group', { name: '添加备用模型', exact: true });
+  const highBox = add.getByRole('checkbox', { name: /^Gemini 4 Neon High/ });
+  await expect(highBox).toBeDisabled();
+  await expect(add.locator('li[data-unavailable="true"]')).toContainText(agyReason);
+  await add.getByRole('button', { name: '撤销修改' }).click();
+
+  await claudeRow.getByRole('button', { name: '选择 Harness' }).click();
+  const agyHarness = page.getByRole('listbox').getByRole('option', { name: /Antigravity/ });
+  await expect(agyHarness).toBeDisabled();
+  await expect(agyHarness).toContainText(agyReason);
+  await page.keyboard.press('Escape');
+
+  await agyRow.getByRole('button', { name: '选择模型' }).click();
+  const modelOptions = page.getByRole('listbox').getByRole('option');
+  await expect(modelOptions).toHaveCount(1);
+  await expect(modelOptions.first()).toContainText('Gemini 4 Neon Low');
+  await page.keyboard.press('Escape');
+
+  await agyRow.getByRole('button', { name: '选择 Harness' }).click();
+  const agyOwnHarness = page.getByRole('listbox').getByRole('option', { name: /Antigravity/ });
+  await expect(agyOwnHarness).toBeDisabled();
+  await expect(agyOwnHarness).toContainText(agyReason);
+  await page.getByRole('option', { name: /^Pi/ }).click();
+  await expect(agyRow.getByRole('button', { name: '选择模型' })).toHaveText('模型 —');
+  await agyRow.getByRole('button', { name: '选择模型' }).click();
+  await page.getByRole('option', { name: /^Spare/ }).click();
+  await expect.poll(async () => (await saves(page)).length).toBe(1);
+  expect((await saves(page))[0].change.models).toEqual([
+    { harness: 'claude', model: 'm1' },
+    { harness: 'pi', model: 'fixture/spare' },
+    { harness: 'pi', model: 'fixture/swift' },
+  ]);
+
+  await openAgyStep(page);
+  await openNext(settings);
+  await settings.locator('.pf-settings-candidates > li').nth(1).getByRole('button', { name: /^删除 / }).click();
+  await page.getByRole('dialog', { name: '删除模型？' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect.poll(async () => (await saves(page)).length).toBe(1);
+  expect((await saves(page))[0].change.models).toEqual([
+    { harness: 'claude', model: 'm1' },
+    { harness: 'pi', model: 'fixture/swift' },
+  ]);
+
+  await openAgyStep(page);
+  await openNext(settings);
+  await settings.locator('.pf-settings-candidates > li').nth(2).getByRole('button', { name: /^调整候选顺序/ }).press('Home');
+  await expect.poll(async () => (await saves(page)).length).toBe(1);
+  expect((await saves(page))[0].change.models).toEqual([
+    { harness: 'pi', model: 'fixture/swift' },
+    { harness: 'claude', model: 'm1' },
+    { harness: 'antigravity', model: 'gemini-4-neon-low' },
+  ]);
+
+  await openAgyStep(page, { saveError: agyRefusal });
+  await openNext(settings);
+  const agyRowRefused = settings.locator('.pf-settings-candidates > li').nth(1);
+  await agyRowRefused.getByRole('button', { name: /^调整候选顺序/ }).press('ArrowUp');
+  await expect(agyRowRefused.getByRole('alert')).toContainText(agyRefusal);
+});
+
+test('开启 network:open 的步骤设置不标不可用，可选中并排到首位', async ({ page }) => {
+  await openAgyStep(page, { stepAccess: { network: 'open' } });
+  const settings = page.getByRole('region', { name: '步骤设置' });
+  await expect(settings.getByRole('button', { name: /^下一轮/ })).toContainText('备用 2');
+  await openNext(settings);
+
+  const rows = settings.locator('.pf-settings-candidates > li');
+  const claudeRow = rows.nth(0);
+  const agyRow = rows.nth(1);
+  await expect(agyRow).not.toHaveAttribute('data-unavailable', 'true');
+  await expect(agyRow).toContainText('备用');
+  await expect(agyRow).toContainText('首选不可用时使用');
+
+  await settings.getByRole('button', { name: '添加备用模型' }).click();
+  const add = settings.getByRole('group', { name: '添加备用模型', exact: true });
+  await expect(add.getByRole('checkbox', { name: /^Gemini 4 Neon High/ })).toBeEnabled();
+  await add.getByRole('button', { name: '撤销修改' }).click();
+
+  await claudeRow.getByRole('button', { name: '选择 Harness' }).click();
+  await expect(page.getByRole('listbox').getByRole('option', { name: /^Antigravity/ })).toBeEnabled();
+  await page.keyboard.press('Escape');
+
+  await agyRow.getByRole('button', { name: '选择 Harness' }).click();
+  const agyOpenOwnHarness = page.getByRole('listbox').getByRole('option', { name: /^Antigravity/ });
+  await expect(agyOpenOwnHarness).toBeEnabled();
+  await expect(agyOpenOwnHarness).not.toContainText(agyReason);
+  await page.keyboard.press('Escape');
+
+  await agyRow.getByRole('button', { name: /^调整候选顺序/ }).press('ArrowUp');
+  await expect.poll(async () => (await saves(page)).length).toBe(1);
+  expect((await saves(page))[0].change.models).toEqual([
+    { harness: 'antigravity', model: 'gemini-4-neon-low' },
+    { harness: 'claude', model: 'm1' },
+    { harness: 'pi', model: 'fixture/swift' },
+  ]);
+});
+
+test('390 宽手机加载真实样式表后步骤设置不横向溢出且不可用原因不被裁切', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openAgyStep(page);
+  for (const file of [
+    'apps/desktop/src/renderer/tokens.css',
+    'apps/desktop/src/renderer/style.css',
+    'apps/desktop/src/renderer/settings-view.css',
+    'packages/ui/src/models/model-controls.css',
+    'packages/ui/src/models/model-picker.css',
+    'packages/ui/src/execution/step-settings.css',
+  ]) {
+    await page.addStyleTag({ content: readFileSync(resolve(root, file), 'utf8') });
+  }
+  const settings = page.getByRole('region', { name: '步骤设置' });
+  await openNext(settings);
+
+  const panel = settings.locator('.step-next-panel');
+  const agyRow = settings.locator('.pf-settings-candidates > li[data-unavailable="true"]');
+  await expect(agyRow).toContainText(agyReason);
+
+  const metrics = await panel.evaluate(node => {
+    const note = node.querySelector<HTMLElement>('li[data-unavailable="true"] .pf-settings-muted')!;
+    const style = getComputedStyle(note);
+    const panelRect = node.getBoundingClientRect();
+    const noteRect = note.getBoundingClientRect();
+    return {
+      panelScrollWidth: node.scrollWidth,
+      panelClientWidth: node.clientWidth,
+      noteScrollWidth: note.scrollWidth,
+      noteClientWidth: note.clientWidth,
+      noteOverflowX: style.overflowX,
+      noteTextOverflow: style.textOverflow,
+      noteRight: noteRect.right,
+      panelRight: panelRect.right,
+    };
+  });
+  expect(metrics.panelScrollWidth).toBeLessThanOrEqual(metrics.panelClientWidth);
+  expect(metrics.noteScrollWidth).toBeLessThanOrEqual(metrics.noteClientWidth + 1);
+  expect(metrics.noteOverflowX).not.toBe('hidden');
+  expect(metrics.noteTextOverflow).not.toBe('ellipsis');
+  expect(metrics.noteRight).toBeLessThanOrEqual(metrics.panelRight + 1);
 });

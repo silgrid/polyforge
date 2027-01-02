@@ -123,7 +123,7 @@ export function runs(options: RunOptions, parts: RunParts) {
     });
   }
   function resume(runId: string) { return guard.apply(runId, { kind: 'run.resumed' }); }
-  return { handlers, life, decide, decideStopped, pause, resume };
+  return { handlers, life, decide, decideStopped, pause, resume, runningCommand: cmds.running };
 }
 
 export function serve<H extends Record<string, (input: never, p: RunPrincipal, signal?: AbortSignal) => unknown>>(options: RunOptions, handlers: H) {

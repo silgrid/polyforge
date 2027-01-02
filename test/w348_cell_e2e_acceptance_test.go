@@ -165,13 +165,15 @@ func w348Num(t *testing.T, doc any, path ...string) float64 {
 
 type w348Host struct {
 	hostProc
-	home       string
-	xdg        string
-	stationEnv []string
+	home         string
+	xdg          string
+	stationEnv   []string
+	plansCleanup bool
 }
 
 func w348NewHost(t *testing.T) *w348Host {
 	t.Helper()
+	v1Bins(t)
 	h := &w348Host{
 		hostProc: hostProc{t: t, sock: filepath.Join(shortTmp(t, "w348sock"), "d.sock"), dataDir: t.TempDir(),
 			logPath: filepath.Join(t.TempDir(), "daemon.log")},
@@ -275,13 +277,14 @@ func (h *w348Host) pfEnv(extra []string, dir string, args ...string) (string, in
 func (h *w348Host) boot(bound time.Duration) (served bool, output string, code int) {
 	h.t.Helper()
 	binDir := v1Bins(h.t)
-	h.t.Cleanup(h.stop)
-	cmd := underTest.command(filepath.Join(binDir, "pf"),
-		h.flags(filepath.Join(binDir, "fakepi"), copyWorkflowsTrees(h.t, nil, filepath.Join(v1Root(h.t), "workflows"))))
-	cmd.Env = hostEnv(h.home, h.xdg)
-	cmd.Dir = h.dataDir
-	h.spawn(underTest, cmd)
-	return h.awaitStarted(bound)
+	workflowsDir := copyWorkflowsTrees(h.t, nil, filepath.Join(v1Root(h.t), "workflows"))
+	flags := h.flags(filepath.Join(binDir, "fakepi"), workflowsDir)
+	return h.bootWithPortRetry(bound, func() {
+		cmd := underTest.command(filepath.Join(binDir, "pf"), flags)
+		cmd.Env = hostEnv(h.home, h.xdg)
+		cmd.Dir = h.dataDir
+		h.spawn(underTest, cmd)
+	})
 }
 
 func (h *w348Host) start(bound time.Duration) {
@@ -1127,25 +1130,28 @@ func w348ProjectWI(t *testing.T, inst *v1Install, project, title string, actions
 func w348StartWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string) {
 	t.Helper()
 	binDir := v1Bins(t)
-	t.Cleanup(h.stop)
 	workspace := filepath.Dir(h.dataDir)
 	state := filepath.Join(h.dataDir, "station")
-	t.Cleanup(func() {
-		if !t.Failed() {
-			return
-		}
-		logs, err := filepath.Glob(filepath.Join(workspace, "*", "logs", "fakepi.jsonl"))
-		if err != nil {
-			t.Error(err)
-		}
-		for _, file := range logs {
-			for _, event := range fakeJournal(t, filepath.Dir(filepath.Dir(file))) {
-				if event["type"] == "butler_error" {
-					t.Logf("ticket butler %v %v: %v", event["wi"], event["event"], event["detail"])
+	if !h.plansCleanup {
+		h.plansCleanup = true
+		t.Cleanup(h.stop)
+		t.Cleanup(func() {
+			if !t.Failed() {
+				return
+			}
+			logs, err := filepath.Glob(filepath.Join(workspace, "*", "logs", "fakepi.jsonl"))
+			if err != nil {
+				t.Error(err)
+			}
+			for _, file := range logs {
+				for _, event := range fakeJournal(t, filepath.Dir(filepath.Dir(file))) {
+					if event["type"] == "butler_error" {
+						t.Logf("ticket butler %v %v: %v", event["wi"], event["event"], event["detail"])
+					}
 				}
 			}
-		}
-	})
+		})
+	}
 	cmd := underTest.command(filepath.Join(binDir, "pf"), h.flags(filepath.Join(binDir, "fakepi"), workflowsDir))
 	setStationWorkspace(cmd, workspace)
 	cmd.Env = hostEnv(h.home, h.xdg, append([]string{
@@ -1160,8 +1166,9 @@ func w348StartWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string) {
 
 func w348LaunchWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string, bound time.Duration) {
 	t.Helper()
-	w348StartWithPlans(t, h, plans, workflowsDir)
-	h.awaitUp(bound)
+	h.startWithPortRetry(bound, func() {
+		w348StartWithPlans(t, h, plans, workflowsDir)
+	})
 }
 
 func w348HeldPlan(dir string) []map[string]any {

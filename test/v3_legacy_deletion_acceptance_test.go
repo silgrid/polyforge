@@ -11,22 +11,25 @@ import (
 func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, machineID string) *hostProc {
 	t.Helper()
 	d := &hostProc{t: t, sock: sock, dataDir: dataDir, logPath: filepath.Join(t.TempDir(), "v3daemon.log")}
-	cmd := underTest.command(inst.pfPath, d.flags(inst.fakepiPath, inst.workflowsPath(),
+	cfg := mappingConfigPath(t, workspace, []string{v1Project})
+	flags := d.flags(inst.fakepiPath, inst.workflowsPath(),
 		"--server", inst.url,
 		"--api-key", inst.adminKey,
 		"--machine-id", machineID,
-		"--config", mappingConfigPath(t, workspace, []string{v1Project})))
-	setStationWorkspace(cmd, workspace)
-	cmd.Dir = dataDir
-	cmd.Env = append(append(os.Environ(),
-		"PF_STATION_PI="+inst.fakepiPath,
-		"PF_STATION_STATE="+filepath.Join(dataDir, "station"),
-		"PF_STATION_WORKSPACE="+workspace,
-		"FAKEPI_PLANS="+inst.planDir,
-	), hostGitIdentity...)
+		"--config", cfg)
 	t.Cleanup(d.stop)
-	d.spawn(underTest, cmd)
-	d.awaitUp(30 * time.Second)
+	d.startWithPortRetry(30*time.Second, func() {
+		cmd := underTest.command(inst.pfPath, flags)
+		setStationWorkspace(cmd, workspace)
+		cmd.Dir = dataDir
+		cmd.Env = append(append(os.Environ(),
+			"PF_STATION_PI="+inst.fakepiPath,
+			"PF_STATION_STATE="+filepath.Join(dataDir, "station"),
+			"PF_STATION_WORKSPACE="+workspace,
+			"FAKEPI_PLANS="+inst.planDir,
+		), hostGitIdentity...)
+		d.spawn(underTest, cmd)
+	})
 	return d
 }
 

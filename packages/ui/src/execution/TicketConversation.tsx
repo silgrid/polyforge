@@ -35,13 +35,21 @@ const MoreIcon = () => <Icon name="more" />;
 export const stepCell = (root: HTMLElement | null, step: string) =>
   root?.querySelector<HTMLElement>(`.run-conv-steps [data-step="${CSS.escape(step)}"]`);
 
+function runSkipped(settings: RunSnapshot['run']['settings']): string[] {
+  const step = settings.step as Record<string, { skip?: boolean }> | undefined;
+  return step ? Object.entries(step).flatMap(([id, config]) => config.skip ? [id] : []) : [];
+}
+
 function Steps({ snapshot, wi, profile, project, labels, models, renderStep, phone, panel, step: shown, onStep }: StepParts & {
   snapshot: RunSnapshot; wi: string; profile: string; project: string;
 }) {
   const strip = useRef<HTMLDivElement>(null);
+  const run = isRunID(wi);
   const client = useMemo(() => dispatchClient(wi, profile), [wi, profile]);
-  const settings = useStepSettingsRead(client, !isRunID(wi));
-  const view = useRunSteps(snapshot, settings);
+  const settings = useStepSettingsRead(client, !run);
+  const stepSettings = useMemo(() => run ? { ...settings, skipped: runSkipped(snapshot.run.settings) } : settings,
+    [run, settings, snapshot.run.settings]);
+  const view = useRunSteps(snapshot, stepSettings);
   const waitingId = snapshot.run.awaiting === 'owner' && !snapshot.run.held ? view.defaultStep : undefined;
   useLayoutEffect(() => {
     const box = strip.current!, now = view.defaultStep && stepCell(box.parentElement, view.defaultStep);
@@ -70,9 +78,9 @@ function Steps({ snapshot, wi, profile, project, labels, models, renderStep, pho
     {open && openSpec && <StepFlyout step={open} spec={openSpec} ledger={snapshot.ledger}
       runTarget={{ hub: profile, project, wi }}
       waiting={open.id === waitingId} labels={labels} catalogs={models?.catalogs} renderStep={renderStep}
-      settings={runEnded(snapshot.run) || isRunID(wi) ? undefined
+      settings={runEnded(snapshot.run) || run ? undefined
         : <StepSettings client={client} models={models} read={settings} step={open.id} readOnly={false}
-          stepLabel={labels.stepLabel} sessionStep={openSpec.run === 'session'} />}
+          stepLabel={labels.stepLabel} sessionStep={openSpec.run === 'session'} stepAccess={openSpec.access} />}
       anchor={panel} phone={phone} opener={() => stepCell(panel.current, open.id)} onClose={() => onStep(undefined)} />}
   </>;
 }

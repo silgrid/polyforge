@@ -133,7 +133,7 @@ export function createButler(options, sessions, publish) {
     moved(wi);
     return { taken };
   }
-  function open({ wi, workflow = 'note', title = '周报', text, state: now = 'running', at = new Date().toISOString(), header, changes = [], members, session = `agent-${wi}`, reason, more = {}, context }) {
+  function open({ wi, workflow = 'note', title = '周报', text, state: now = 'running', at = new Date().toISOString(), header, settings = {}, changes = [], members, session = `agent-${wi}`, reason, more = {}, context }) {
     const lane = { project: 'none', header, lane_version: more.workflowVersion ?? '20261231.1' };
     const startedStep = changes.findLast(change => change.kind === 'step.started')?.step;
     const step = more.step ?? startedStep;
@@ -148,9 +148,9 @@ export function createButler(options, sessions, publish) {
     };
     const ended = now === 'done' || now === 'failed', held = now === 'stopped';
     (state.runs ??= {})[wi] = { hub: RunsScope.hub, project: RunsScope.project, about, members: { agents: {}, butler: '', woken: {}, ...members },
-      run: { wi, step: '', round: 0, lane, status: ended ? now === 'done' ? 'done' : 'fail' : held || now === 'waiting' ? 'needs_owner' : 'active',
+      run: { wi, step: '', round: 0, lane, settings, status: ended ? now === 'done' ? 'done' : 'fail' : held || now === 'waiting' ? 'needs_owner' : 'active',
         awaiting: ended ? null : held || now === 'waiting' ? 'owner' : 'butler', ...(held && { held }) },
-      ledger: [{ kind: 'run.opened', lane, settings: {} }, ...changes, ...(held ? [{ kind: 'decision', action: 'park', why: '停住', held }] : [])]
+      ledger: [{ kind: 'run.opened', lane, settings }, ...changes, ...(held ? [{ kind: 'decision', action: 'park', why: '停住', held }] : [])]
         .map((change, index) => ({ seq: index + 1, at: new Date(Date.parse(at) + index * 1_000).toISOString(), change })) };
     const row = { cell: RunsScope.hub, project: RunsScope.project, pending: [], ticket: { wi, state: session ? 'running' : reason ? 'stopped' : 'starting', generation: 1,
       ...(session && { sessionId: session }), harness: 'claude', cwd: '/fixture/work', ...(reason && { reason }) } };

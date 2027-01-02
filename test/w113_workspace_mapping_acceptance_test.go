@@ -204,14 +204,16 @@ func (d *w113Daemon) boot(bound time.Duration) (served bool, output string, code
 		args = append(args, "--config", d.config)
 	}
 	args = append(args, d.extraArgs...)
-	cmd := d.entry.command(filepath.Join(v1Bins(d.t), "pf"), args)
-	cmd.Env = d.processEnv()
-	cmd.Dir = d.cwd
-	if d.workspace != "" {
-		setStationWorkspace(cmd, d.workspace)
-	}
-	d.spawn(d.entry, cmd)
-	return d.awaitStarted(bound)
+	pfBin := filepath.Join(v1Bins(d.t), "pf")
+	return d.bootWithPortRetry(bound, func() {
+		cmd := d.entry.command(pfBin, args)
+		cmd.Env = d.processEnv()
+		cmd.Dir = d.cwd
+		if d.workspace != "" {
+			setStationWorkspace(cmd, d.workspace)
+		}
+		d.spawn(d.entry, cmd)
+	})
 }
 
 func (d *w113Daemon) socketExists() bool {

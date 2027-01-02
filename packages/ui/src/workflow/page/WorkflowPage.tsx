@@ -79,7 +79,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const activeName = selectedEntry?.name;
   const detail: DetailState = activeName && lastRead.name === activeName ? lastRead : { loading: true };
   const places = scope.options.flatMap(item => item.project ? [{ project: item.project, profile: item.profile, label: item.label }] : []);
-  const projectData = useWorkflowProjects(settings, Boolean(client && list.entries.length));
+  const projectData = useWorkflowProjects(settings, Boolean(client && list.entries.length), lanes, registerUnsaved);
   const projects = selectedEntry && detail.read && <WorkflowProjects key={`own-${selectedEntry.name}`} name={selectedEntry.name} header={detail.read.header}
     models={startModels(detail.read, settings.hostModels)} lanes={list.entries} settings={settings} data={projectData} />;
 
