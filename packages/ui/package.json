@@ -10,6 +10,7 @@
   "exports": {
     "./automation": "./src/automation/index.ts",
     "./automation/draft": "./src/automation/draft/index.ts",
+    "./automation/status": "./src/automation/status/index.ts",
     "./execution": "./src/execution/index.ts",
     ".": "./src/index.ts",
     "./kit": "./src/kit/index.ts",

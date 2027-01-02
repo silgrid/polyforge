@@ -125,7 +125,7 @@ test('four watched panes and two terminals in two windows hold one event stream 
   const opened: string[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/stream') opened.push(request.url()); });
   await signIn(page);
-  await expect.poll(async () => describe(await streams(page))).toEqual([['topic butler/@runs/runs', 'topic drafts', 'topic host', 'topic library/agent', 'topic mailbox/owner', 'topic wi/@runs/runs']]);
+  await expect.poll(async () => describe(await streams(page))).toEqual([['topic automations', 'topic butler/@runs/runs', 'topic drafts', 'topic host', 'topic library/agent', 'topic mailbox/owner', 'topic wi/@runs/runs']]);
   expect(opened).toHaveLength(1);
 
   const names = ['Pi 历史', 'Claude 历史', '额外一', '额外二'];
@@ -147,8 +147,8 @@ test('four watched panes and two terminals in two windows hold one event stream 
   await startTerminal(second);
 
   await expect.poll(async () => describe(await streams(page))).toEqual([
-    ['terminal home', 'topic butler/@runs/runs', 'topic drafts', 'topic host', 'topic library/agent', 'topic mailbox/owner', 'topic wi/@runs/runs'],
-    ['terminal home', 'topic butler/@runs/runs', 'topic drafts', 'topic host', 'topic library/agent', 'topic mailbox/owner', 'topic wi/@runs/runs', 'watch extra-one', 'watch extra-two', 'watch seed-claude', 'watch seed-pi'],
+    ['terminal home', 'topic automations', 'topic butler/@runs/runs', 'topic drafts', 'topic host', 'topic library/agent', 'topic mailbox/owner', 'topic wi/@runs/runs'],
+    ['terminal home', 'topic automations', 'topic butler/@runs/runs', 'topic drafts', 'topic host', 'topic library/agent', 'topic mailbox/owner', 'topic wi/@runs/runs', 'watch extra-one', 'watch extra-two', 'watch seed-claude', 'watch seed-pi'],
   ]);
   expect(opened).toHaveLength(1);
   await expect.poll(quiet).toEqual(['GET /api/stream']);
@@ -169,8 +169,8 @@ test('four watched panes and two terminals in two windows hold one event stream 
   expect((await request.post('/__fixture/drop', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(shell.getByRole('status')).toHaveText('终端连接已断开。');
   await expect.poll(async () => describe(await streams(page))).toEqual([
-    ['terminal home', 'topic butler/@runs/runs', 'topic drafts', 'topic host', 'topic library/agent', 'topic mailbox/owner', 'topic wi/@runs/runs'],
-    ['topic butler/@runs/runs', 'topic drafts', 'topic host', 'topic library/agent', 'topic mailbox/owner', 'topic wi/@runs/runs', 'watch extra-one', 'watch extra-two', 'watch seed-claude', 'watch seed-pi'],
+    ['terminal home', 'topic automations', 'topic butler/@runs/runs', 'topic drafts', 'topic host', 'topic library/agent', 'topic mailbox/owner', 'topic wi/@runs/runs'],
+    ['topic automations', 'topic butler/@runs/runs', 'topic drafts', 'topic host', 'topic library/agent', 'topic mailbox/owner', 'topic wi/@runs/runs', 'watch extra-one', 'watch extra-two', 'watch seed-claude', 'watch seed-pi'],
   ]);
   expect(opened).toHaveLength(2);
   await expect(page.getByText(/实时事件已连接/)).toHaveCount(4);

@@ -442,6 +442,7 @@ export function createAutomationsFixture(options, onDropSession) {
   const trials = new Map();
   const seenKeys = new Set();
   const holdTrials = new Set(options?.holdTrials ?? []);
+  const failTrials = new Set(options?.failTrials ?? []);
   let draftSeq = 0;
   let trialSeq = 0;
   let versionSeq = 0;
@@ -594,6 +595,18 @@ export function createAutomationsFixture(options, onDropSession) {
         events: [],
       };
     }
+    if (failTrials.has(id)) {
+      return {
+        runId,
+        status: 'failed',
+        startedAt: at,
+        endedAt: at + 800,
+        durationMs: 800,
+        reason: '退出码 1',
+        outputTail: `试跑失败 ${target.name || id}`,
+        events: [],
+      };
+    }
     const topic = target.topics?.[0] ?? 'default';
     const itemId = `trial-item-${id}`;
     const baseEvents = options?.trialEvents?.[id] ?? [
@@ -650,20 +663,40 @@ export function createAutomationsFixture(options, onDropSession) {
 
   function updateRun(id, runId, patch) {
     const entry = entries.get(id);
-    const run = entry?.runs.find(item => item.id === runId);
-    if (!entry || !run) return false;
+    if (!entry) return false;
+    let run = entry.runs.find(item => item.id === runId);
+    if (!run) {
+      if (!patch.create) return false;
+      const prevAt = entry.runs[0]?.startedAt ?? 0;
+      const startedAt = patch.startedAt ?? Math.max(now(), prevAt + 1);
+      run = {
+        id: runId || `run-${startedAt}`,
+        startedAt,
+        status: patch.status ?? 'running',
+        fullOutput: patch.fullOutput ?? '',
+      };
+      entry.runs.unshift(run);
+      if (run.status === 'running') entry.automation.running = true;
+    }
     if (patch.appendOutput) run.fullOutput = `${run.fullOutput ?? ''}${patch.appendOutput}`;
     if (patch.fullOutput !== undefined) run.fullOutput = patch.fullOutput;
     if (patch.status !== undefined) {
       const continuousOk = entry.automation.schedule.kind === 'continuous' && patch.status === 'ok';
       run.status = continuousOk ? 'failed' : patch.status;
       if (continuousOk && patch.reason === undefined) run.reason = '持续运行脚本意外退出';
-      if (run.status !== 'running') {
-        const at = now();
+      if (run.status === 'running') {
+        entry.automation.running = true;
+      } else {
+        const at = Math.max(now(), run.startedAt);
         run.endedAt = at;
         run.durationMs = Math.max(0, at - run.startedAt);
         run.outputTail = (run.fullOutput ?? '').slice(-400);
         entry.automation.running = entry.runs.some(item => item.status === 'running');
+        if (run.status === 'failed' || run.status === 'timeout') {
+          entry.automation.consecutiveFailures = (entry.automation.consecutiveFailures ?? 0) + 1;
+        } else if (run.status === 'ok') {
+          entry.automation.consecutiveFailures = 0;
+        }
       }
     }
     if (patch.reason !== undefined) run.reason = patch.reason;

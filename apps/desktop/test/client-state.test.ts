@@ -10,17 +10,20 @@ function workstation(saved: Record<string, unknown> = {}) {
   const sent: Sent[] = [];
   const replies = { read: 200, write: 200 };
   let release: Promise<void> | undefined;
+  let releaseWrite: Promise<void> | undefined;
   const request = async (path: string, init: RequestInit) => {
     assert.equal(path, '/api/client-state');
     const method = init.method ?? 'GET';
     if (method === 'GET') {
       sent.push({ method });
+      const snap = structuredClone(saved);
       await release;
       if (replies.read === 0) throw new TypeError('network down');
-      return replies.read === 200 ? Response.json({ state: saved }) : Response.json({ error: 'no' }, { status: replies.read });
+      return replies.read === 200 ? Response.json({ state: snap }) : Response.json({ error: 'no' }, { status: replies.read });
     }
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     sent.push({ method, body, keepalive: init.keepalive });
+    await releaseWrite;
     if (replies.write === 0) throw new TypeError('network down');
     if (replies.write !== 200) return Response.json({ error: 'no' }, { status: replies.write });
     for (const [key, value] of Object.entries(body)) {
@@ -32,6 +35,7 @@ function workstation(saved: Record<string, unknown> = {}) {
   return {
     request, sent, replies, saved: () => saved,
     hold() { let open!: () => void; release = new Promise(resolve => { open = resolve; }); return () => { release = undefined; open(); }; },
+    holdWrite() { let open!: () => void; releaseWrite = new Promise(resolve => { open = resolve; }); return () => { releaseWrite = undefined; open(); }; },
     patches: () => sent.filter(row => row.method === 'PATCH').map(row => row.body),
   };
 }
@@ -307,4 +311,100 @@ test('the session filter hides by rule and last activity, counts both, and never
   assert.deepEqual(ids(all), ['a', 'b', 'c', 'd', 'e', 'f']);
   assert.deepEqual([all.filtered, all.aged], [0, 0]);
   assert.equal(filterSessions(rows, { rules: ['EXECUTE'], showFiltered: false, days: 0 }, new Set(), now).filtered, 3, 'rules ignore case');
+});
+
+test('decodeClientState keeps only positive finite timestamps in automationFailedSeen', () => {
+  assert.deepEqual(decodeClientState({
+    automationFailedSeen: {
+      'ci-watch': 1767340000000,
+      'pr-watch': 1767340005000,
+      '': 1000,
+      '   ': 2000,
+      zero: 0,
+      negative: -5,
+      nanVal: Number.NaN,
+      infVal: Number.POSITIVE_INFINITY,
+      strVal: 'arun_1',
+      nullVal: null,
+      objVal: { at: 1 },
+    },
+  }), {
+    automationFailedSeen: { 'ci-watch': 1767340000000, 'pr-watch': 1767340005000 },
+  });
+  for (const bad of [{}, { '': 100, a: 0, b: 'r1' }, null, ['a'], 'arun_1', 1]) {
+    assert.deepEqual(decodeClientState({ automationFailedSeen: bad }), {});
+  }
+});
+
+test('ClientStateStore merges automationFailedSeen by latest timestamp across reload, stale reads, and two windows', async () => {
+  const station = workstation({ theme: 'light' });
+  const store = new ClientStateStore(station.request);
+  assert.equal(await store.reload(), false, 'reload does nothing before initial load');
+  assert.equal(station.sent.length, 0);
+
+  assert.equal(await store.load(), true);
+
+  station.saved().theme = 'mist';
+  station.saved().automationFailedSeen = { 'ci-watch': 1000 };
+  store.update({ theme: 'dark' });
+  const releaseWrite = station.holdWrite();
+  const pendingFlush = store.flush();
+
+  let notified = 0;
+  const unsubscribe = store.subscribe(() => { notified++; });
+  assert.equal(await store.reload(), true);
+  unsubscribe();
+  assert.equal(notified, 1);
+  assert.deepEqual(store.snapshot().automationFailedSeen, { 'ci-watch': 1000 });
+  assert.equal(store.snapshot().theme, 'dark', 'in-flight local change stays intact');
+
+  releaseWrite();
+  await pendingFlush;
+  assert.equal(station.saved().theme, 'dark');
+
+  station.replies.read = 503;
+  assert.equal(await store.reload(), false);
+  station.replies.read = 0;
+  assert.equal(await store.reload(), false);
+  station.replies.read = 200;
+  await store.save({ compact: true });
+  assert.equal(station.saved().compact, true, 'failed reload does not clear synced state');
+
+  const staleReloadGate = station.hold();
+  const staleReload = store.reload();
+  await store.save({ automationFailedSeen: { 'ci-watch': 2000 } });
+  staleReloadGate();
+  assert.equal(await staleReload, true);
+  assert.deepEqual(store.snapshot().automationFailedSeen, { 'ci-watch': 2000 },
+    'stale reload response settling after PATCH keeps the newer seen timestamp');
+
+  const host = workstation();
+  const winA = new ClientStateStore(host.request);
+  const winB = new ClientStateStore(host.request);
+  await winA.load();
+  await winB.load();
+  await winA.save({ automationFailedSeen: { a: 1000, shared: 1500 } });
+  await winB.save({ automationFailedSeen: { b: 2000, shared: 1200 } });
+  assert.deepEqual(host.saved().automationFailedSeen, { b: 2000, shared: 1200 });
+
+  assert.equal(await winA.reload(), true);
+  assert.deepEqual(winA.snapshot().automationFailedSeen, { b: 2000, shared: 1500, a: 1000 });
+  await winA.flush();
+  assert.deepEqual(host.saved().automationFailedSeen, { b: 2000, shared: 1500, a: 1000 });
+
+  assert.equal(await winB.reload(), true);
+  assert.deepEqual(winB.snapshot().automationFailedSeen, { b: 2000, shared: 1500, a: 1000 });
+
+  const winC = new ClientStateStore(host.request);
+  winC.update({ automationFailedSeen: { c: 3000, shared: 2500 } });
+  assert.equal(await winC.load(), true);
+  assert.deepEqual(winC.snapshot().automationFailedSeen, { b: 2000, shared: 2500, a: 1000, c: 3000 });
+  await winC.flush();
+  assert.deepEqual(host.saved().automationFailedSeen, { b: 2000, shared: 2500, a: 1000, c: 3000 });
+
+  const holdRead = station.hold();
+  const reloading = store.reload();
+  store.detach();
+  holdRead();
+  assert.equal(await reloading, false);
 });
