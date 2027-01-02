@@ -108,6 +108,74 @@ type DiffCompareState = {
   error?: string;
 };
 
+function WorkflowNewsDialog({
+  mode,
+  entry,
+  detailRead,
+  label,
+  usingInstalledOfficial,
+  shareNews,
+  compare,
+  readOnly,
+  anyVersionBusy,
+  versionAction,
+  shareActions,
+  onRetry,
+  onKeepMine,
+  onUseOfficial,
+  onClose,
+}: {
+  mode: 'official' | 'share';
+  entry: LaneEntry;
+  detailRead?: LaneRead;
+  label: string;
+  usingInstalledOfficial: boolean;
+  shareNews?: ReturnType<typeof hasNews>;
+  compare: DiffCompareState;
+  readOnly: boolean;
+  anyVersionBusy: boolean;
+  versionAction: ReturnType<typeof useAction>;
+  shareActions: ReturnType<typeof useShareNewsActions>;
+  onRetry: () => void;
+  onKeepMine: () => void;
+  onUseOfficial: () => void;
+  onClose: () => void;
+}) {
+  const upstreamChanges = compare.base && compare.incoming
+    ? workflowChanges(contentDiff(compare.base), contentDiff(compare.incoming))
+    : undefined;
+  const mineChanges = compare.incoming && detailRead
+    ? workflowChanges(
+      contentDiff(compare.incoming),
+      contentDiff(detailRead),
+      isTicketLane(compare.incoming.header) || isTicketLane(detailRead.header, entry.ticketOnly),
+    )
+    : undefined;
+  const upstreamBefore = mode === 'share' && entry.origin ? `已安装的 ${entry.origin.version}` : '旧版官方';
+  const upstreamAfter = mode === 'share' && shareNews ? `新版本 ${shareNews.version}` : '新版官方';
+  const mineBefore = mode === 'share' && shareNews ? `新版本 ${shareNews.version}` : '新版官方';
+
+  return <NewsCompareDialog
+    title={mode === 'official' ? `「${entry.name}」官方有更新` : `「${entry.name}」有新版本`}
+    upstreamLabel={mode === 'official' ? '官方改了什么' : '新版本改了什么'}
+    busy={anyVersionBusy}
+    loading={compare.loading}
+    loadingText={mode === 'official' ? '正在读取官方版本…' : '正在读取新版本对比…'}
+    loadError={compare.error}
+    onRetry={onRetry}
+    onClose={onClose}
+    footer={mode === 'share' ? shareActions.footer : readOnly ? <Button onClick={onClose}>关闭</Button> : <>
+      <Button disabled={anyVersionBusy} busy={versionAction.isBusy('keep')} onClick={onKeepMine}>继续用我的</Button>
+      <Button kind="primary" disabled={anyVersionBusy} busy={versionAction.isBusy('official')} onClick={onUseOfficial}>改用官方</Button>
+    </>}
+    error={mode === 'share' ? shareActions.error : versionAction.error && <ErrorDetail className="desktop-form-error">{versionAction.error}</ErrorDetail>}
+    upstream={upstreamChanges && <TextDiff before={upstreamBefore} after={upstreamAfter} changes={upstreamChanges} />}
+    mine={mode === 'official' || !usingInstalledOfficial
+      ? (mineChanges ? <TextDiff before={mineBefore} after={label} changes={mineChanges} /> : null)
+      : undefined}
+  />;
+}
+
 export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
   onBack, onRetry, onReloadList, onAnalyze, onAskTrial, onEdit, onClone, onDelete, settings, projects, runs, shares }: {
   entry: LaneEntry; detail: DetailState; readOnly: boolean; canAnalyze: boolean; analyzeNote?: string; showBack: boolean;
@@ -251,19 +319,6 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     }, { key: 'keep' });
   }
 
-  const upstreamChanges = compare.base && compare.incoming
-    ? workflowChanges(contentDiff(compare.base), contentDiff(compare.incoming))
-    : undefined;
-  const mineChanges = compare.incoming && detail.read
-    ? workflowChanges(
-      contentDiff(compare.incoming),
-      contentDiff(detail.read),
-      isTicketLane(compare.incoming.header) || isTicketLane(detail.read.header, entry.ticketOnly),
-    )
-    : undefined;
-  const upstreamBefore = newsMode === 'share' && entry.origin ? `已安装的 ${entry.origin.version}` : '旧版官方';
-  const upstreamAfter = newsMode === 'share' && shareNews ? `新版本 ${shareNews.version}` : '新版官方';
-  const mineBefore = newsMode === 'share' && shareNews ? `新版本 ${shareNews.version}` : '新版官方';
   const usingVersion = versionAction.busy
     ? (versionAction.active ?? '')
     : shareActions.action.busy ? 'share' : '';
@@ -352,21 +407,23 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
           copiesUnknown={copiesUnknown} readOnly={readOnly} settings={settings} shares={shares} onEditCopy={onEditCopy}
           usingVersion={usingVersion} onUseVersion={useVersion} onShareChanged={onReloadList} />
       </>}
-    {newsMode && (newsMode === 'official' || shareNews) && <NewsCompareDialog
-      title={newsMode === 'official' ? `「${entry.name}」官方有更新` : `「${entry.name}」有新版本`}
-      upstreamLabel={newsMode === 'official' ? '官方改了什么' : '新版本改了什么'}
-      busy={anyVersionBusy}
-      loading={compare.loading} loadingText={newsMode === 'official' ? '正在读取官方版本…' : '正在读取新版本对比…'}
-      loadError={compare.error} onRetry={() => void loadCompare(newsMode)} onClose={() => setNewsMode(undefined)}
-      footer={newsMode === 'share' ? shareActions.footer : readOnly ? <Button onClick={() => setNewsMode(undefined)}>关闭</Button> : <>
-        <Button disabled={anyVersionBusy} busy={versionAction.isBusy('keep')} onClick={keepMine}>继续用我的</Button>
-        <Button kind="primary" disabled={anyVersionBusy} busy={versionAction.isBusy('official')} onClick={() => void useVersion()}>改用官方</Button>
-      </>}
-      error={newsMode === 'share' ? shareActions.error : versionAction.error && <ErrorDetail className="desktop-form-error">{versionAction.error}</ErrorDetail>}
-      upstream={upstreamChanges && <TextDiff before={upstreamBefore} after={upstreamAfter} changes={upstreamChanges} />}
-      mine={newsMode === 'official' || !usingInstalledOfficial
-        ? (mineChanges ? <TextDiff before={mineBefore} after={label} changes={mineChanges} /> : null)
-        : undefined} />}
+    {newsMode && (newsMode === 'official' || shareNews) && <WorkflowNewsDialog
+      mode={newsMode}
+      entry={entry}
+      detailRead={detail.read}
+      label={label}
+      usingInstalledOfficial={usingInstalledOfficial}
+      shareNews={shareNews}
+      compare={compare}
+      readOnly={readOnly}
+      anyVersionBusy={anyVersionBusy}
+      versionAction={versionAction}
+      shareActions={shareActions}
+      onRetry={() => void loadCompare(newsMode)}
+      onKeepMine={keepMine}
+      onUseOfficial={() => void useVersion()}
+      onClose={() => setNewsMode(undefined)}
+    />}
     <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name ?? ''}」？`}
       points={deletePoints} confirmLabel="删除" onConfirm={confirmDelete}
       more={deleting.failure && deleteConflict

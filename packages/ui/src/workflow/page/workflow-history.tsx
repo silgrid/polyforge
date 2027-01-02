@@ -9,6 +9,8 @@ import {
   type LaneRead,
   type LaneVersionContentView,
   type LaneVersionView,
+  type ShareHubStatus,
+  type ShareRow,
 } from '@polyforge/contract';
 import { contentDiff, isTicketLane, laneBody, laneVersionName, runText, shortHash, workflowChanges } from '../index.ts';
 import {
@@ -30,6 +32,95 @@ import type { WorkflowEditorPlace } from './workflow-editor.tsx';
 
 type ContentState = { loading?: true; content?: LaneVersionContentView; error?: string };
 const OFFICIAL = 'official';
+
+function WorkflowVersionContent({
+  label,
+  content,
+  settings,
+  ticket,
+}: {
+  label: string;
+  content: LaneVersionContentView;
+  settings: OwnSettings;
+  ticket: boolean;
+}) {
+  return <section className="wf-history-body wf-version-content" aria-label="版本内容">
+    <h3>版本 {label} 内容 {content.savedAt && <small className="wf-muted">{content.savedAt.slice(0, 10)}</small>}</h3>
+    <p className="wf-summary">{content.header.summary}</p>
+    {content.header.steps.length > 0 && <ol className="wf-version-steps">{content.header.steps.map(step => {
+      const backText = step.back?.length ? ` · ${ticket ? '返工到' : '退回到'} ${step.back.join('、')}` : '';
+      const budget = budgetText(step.budget);
+      return <li key={step.id}><code>{step.id}</code> · {runText(step)}{budget ? ` · ${budget}` : ''}{backText}</li>;
+    })}</ol>}
+    <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(content.files)} /></div>
+    <LaneFileList files={content.files} />
+    <WorkflowAgent md={content.files[LANE_AGENT_FILE]} settings={settings} ticket={ticket} />
+  </section>;
+}
+
+function WorkflowVersionRow({
+  entry,
+  version,
+  label,
+  hasOfficial,
+  hasCurrent,
+  readOnly,
+  usingVersion,
+  starting,
+  copiesLoading,
+  shares,
+  onChoose,
+  onUse,
+  onStartFrom,
+  onPublish,
+  onWithdraw,
+}: {
+  entry: LaneEntry;
+  version: LaneVersionView;
+  label: string;
+  hasOfficial: boolean;
+  hasCurrent: boolean;
+  readOnly: boolean;
+  usingVersion: string;
+  starting: string;
+  copiesLoading: boolean;
+  shares?: SharesState;
+  onChoose: (label: string, mode: 'view' | 'diff' | 'official-diff') => void;
+  onUse: (version: string) => void;
+  onStartFrom: (version: LaneVersionView) => void;
+  onPublish: (target: { version: string; label: string; hubs: ShareHubStatus[] }) => void;
+  onWithdraw: (rows: ShareRow[]) => void;
+}) {
+  const shareInfo = shares ? publishableHubs(shares.readyHubs, version.shared, entry.name, shares.rows, 'workflow') : undefined;
+  const online = shareInfo?.online ?? [];
+  const available = shareInfo?.available ?? [];
+
+  return <li className="wf-version-row" data-version={version.label}>
+    <div className="wf-version-main">
+      <strong title={version.hash}>{label}</strong>
+      {version.current && <span className="pf-tag" data-tone="blue">当前版本</span>}
+      {online.length > 0 && <span className="pf-tag" data-tone="green">已公开</span>}
+      <span className="wf-item-meta">
+        {version.savedAt.slice(0, 10)} · <code>{shortHash(version.hash)}</code>
+        {online.length > 0 && ` · 已公开到 ${online.map(row => row.hub).join('、')}`}
+      </span>
+    </div>
+    <div className="wf-version-actions">
+      <Button kind="plain" size="small" onClick={() => onChoose(version.label, 'view')}>查看内容</Button>
+      {hasOfficial
+        ? <Button kind="plain" size="small" onClick={() => onChoose(version.label, 'official-diff')}>{entry.origin ? '对照原版' : '和官方对照'}</Button>
+        : <Button kind="plain" size="small" disabled={!hasCurrent} title={!hasCurrent ? '当前版本内容尚未读取' : undefined}
+          onClick={() => onChoose(version.label, 'diff')}>与当前对比</Button>}
+      {!readOnly && !version.current && <Button size="small" busy={usingVersion === version.label} disabled={!!usingVersion}
+        onClick={() => onUse(version.label)}>用这个版本</Button>}
+      {!readOnly && <Button size="small" busy={starting === version.label} disabled={!!starting || copiesLoading}
+        title={copiesLoading ? '正在核对未保存的改动…' : undefined}
+        onClick={() => onStartFrom(version)}>以此版本开始编辑</Button>}
+      {available.length > 0 && <Button size="small" onClick={() => onPublish({ version: version.label, label, hubs: available })}>公开</Button>}
+      {online.length > 0 && <Button size="small" kind="danger-outline" onClick={() => onWithdraw(online)}>取消公开</Button>}
+    </div>
+  </li>;
+}
 
 function WorkflowCompareDialog({
   title,
@@ -138,15 +229,12 @@ export function WorkflowHistory({
     onReloadVersions();
     onShareChanged?.();
   });
-
   const builtin = isLaneBuiltin(entry);
   const hasOfficial = builtin || Boolean(entry.origin);
   const rows = [...versions.rows].reverse();
   const usingOfficial = entry.builtin === true || (Boolean(entry.origin) && !rows.some(row => row.current));
   const officialTitle = entry.origin ? `AIHub ${entry.origin.version}` : '官方';
-  const officialMeta = entry.origin
-    ? `${dateMinute(entry.origin.at)} ${shareAuthor(entry.origin, shares)}公开`
-    : '随主机更新';
+  const officialMeta = entry.origin ? `${dateMinute(entry.origin.at)} ${shareAuthor(entry.origin, shares)}公开` : '随主机更新';
   const displayLabel = (label: string) => (label === OFFICIAL ? officialTitle : laneVersionName(hasOfficial, label));
 
   async function loadVersion(label: string, force = false) {
@@ -224,8 +312,6 @@ export function WorkflowHistory({
   const compareTitle = selected?.mode === 'official-diff'
     ? `${displayLabel(selected.label)} ${entry.origin ? `对照 ${officialTitle}` : '和官方对照'}`
     : selected ? `${displayLabel(selected.label)} 与当前对比` : '';
-  const compareBefore = selected?.mode === 'official-diff' ? officialTitle : selected ? displayLabel(selected.label) : '';
-  const compareAfter = selected?.mode === 'official-diff' ? displayLabel(selected.label) : currentLabel;
   const compareError = state?.error ?? officialState?.error;
   const totalCount = rows.length + (hasOfficial ? 1 : 0);
   const historyNote = totalCount > 1
@@ -252,35 +338,24 @@ export function WorkflowHistory({
                 onClick={() => void useVersion()}>用这个版本</Button>}
             </div>
           </li>}
-          {rows.map(version => {
-            const shareInfo = shares ? publishableHubs(shares.readyHubs, version.shared, entry.name, shares.rows, 'workflow') : undefined;
-            const online = shareInfo?.online ?? [];
-            const available = shareInfo?.available ?? [];
-            return <li key={version.label} className="wf-version-row" data-version={version.label}>
-              <div className="wf-version-main">
-                <strong title={version.hash}>{displayLabel(version.label)}</strong>
-                {version.current && <span className="pf-tag" data-tone="blue">当前版本</span>}
-                {online.length > 0 && <span className="pf-tag" data-tone="green">已公开</span>}
-                <span className="wf-item-meta">
-                  {version.savedAt.slice(0, 10)} · <code>{shortHash(version.hash)}</code>
-                  {online.length > 0 && ` · 已公开到 ${online.map(row => row.hub).join('、')}`}
-                </span>
-              </div>
-              <div className="wf-version-actions">
-                <Button kind="plain" size="small" onClick={() => choose(version.label, 'view')}>查看内容</Button>
-                {hasOfficial ? <Button kind="plain" size="small" onClick={() => choose(version.label, 'official-diff')}>{entry.origin ? '对照原版' : '和官方对照'}</Button>
-                  : <Button kind="plain" size="small" disabled={!current} title={!current ? '当前版本内容尚未读取' : undefined}
-                    onClick={() => choose(version.label, 'diff')}>与当前对比</Button>}
-                {!readOnly && !version.current && <Button size="small" busy={usingVersion === version.label} disabled={!!usingVersion}
-                  onClick={() => void useVersion(version.label)}>用这个版本</Button>}
-                {!readOnly && <Button size="small" busy={starting === version.label} disabled={!!starting || copiesLoading}
-                  title={copiesLoading ? '正在核对未保存的改动…' : undefined}
-                  onClick={() => askStartFrom(version)}>以此版本开始编辑</Button>}
-                {available.length > 0 && <Button size="small" onClick={() => shareDialogs.openPublish({ version: version.label, label: displayLabel(version.label), hubs: available })}>公开</Button>}
-                {online.length > 0 && <Button size="small" kind="danger-outline" onClick={() => shareDialogs.openWithdraw(online)}>取消公开</Button>}
-              </div>
-            </li>;
-          })}
+          {rows.map(version => <WorkflowVersionRow
+            key={version.label}
+            entry={entry}
+            version={version}
+            label={displayLabel(version.label)}
+            hasOfficial={hasOfficial}
+            hasCurrent={Boolean(current)}
+            readOnly={readOnly}
+            usingVersion={usingVersion}
+            starting={starting}
+            copiesLoading={copiesLoading}
+            shares={shares}
+            onChoose={choose}
+            onUse={label => void useVersion(label)}
+            onStartFrom={askStartFrom}
+            onPublish={shareDialogs.openPublish}
+            onWithdraw={shareDialogs.openWithdraw}
+          />)}
         </ol>}
     {historyNote && <p className="wf-history-note">{historyNote}</p>}
     {actionError && !comparing && <p className="wf-history-body wf-error" role="alert">{actionError}</p>}
@@ -289,22 +364,16 @@ export function WorkflowHistory({
       <ErrorDetail>{`版本 ${displayLabel(selected.label)} 读取失败：${state.error}`}</ErrorDetail>
       <div className="wf-detail-actions"><Button size="small" onClick={() => void loadVersion(selected.label, true)}>重试</Button></div>
     </div>}
-    {selected?.mode === 'view' && versionContent && <section className="wf-history-body wf-version-content" aria-label="版本内容">
-      <h3>版本 {displayLabel(selected.label)} 内容 {versionContent.savedAt && <small className="wf-muted">{versionContent.savedAt.slice(0, 10)}</small>}</h3>
-      <p className="wf-summary">{versionContent.header.summary}</p>
-      {versionContent.header.steps.length > 0 && <ol className="wf-version-steps">{versionContent.header.steps.map(step => {
-        const backText = step.back?.length ? ` · ${versionTicket ? '返工到' : '退回到'} ${step.back.join('、')}` : '';
-        const budget = budgetText(step.budget);
-        return <li key={step.id}><code>{step.id}</code> · {runText(step)}{budget ? ` · ${budget}` : ''}{backText}</li>;
-      })}</ol>}
-      <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(versionContent.files)}/></div>
-      <LaneFileList files={versionContent.files} />
-      <WorkflowAgent md={versionContent.files[LANE_AGENT_FILE]} settings={settings} ticket={versionTicket} />
-    </section>}
+    {selected?.mode === 'view' && versionContent && <WorkflowVersionContent
+      label={displayLabel(selected.label)}
+      content={versionContent}
+      settings={settings}
+      ticket={versionTicket}
+    />}
     {comparing && selected && <WorkflowCompareDialog
       title={compareTitle}
-      before={compareBefore}
-      after={compareAfter}
+      before={selected.mode === 'official-diff' ? officialTitle : displayLabel(selected.label)}
+      after={selected.mode === 'official-diff' ? displayLabel(selected.label) : currentLabel}
       loading={Boolean(state?.loading || officialState?.loading)}
       loadingText={`正在读取版本 ${displayLabel(selected.label)}…`}
       error={compareError ? `版本 ${displayLabel(selected.label)} 读取失败：${compareError}` : undefined}
