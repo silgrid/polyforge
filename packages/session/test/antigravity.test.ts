@@ -10,10 +10,10 @@ import { ANTIGRAVITY_RULES, ASK_IN_REPLY_RULES, sessionRules } from '../src/adap
 import type { RuntimeInput } from '../src/adapters/types.ts';
 import { normalize, presets } from '../src/access/index.ts';
 import {
-  agyPermission, agySessionRefusal, agyStepRefusal, agyToolClass, antigravityPolicy,
+  agyPermission, agySessionRefusal, agyStepRefusal, agyToolClass,
 } from '../src/access/antigravity.ts';
 import {
-  agyCatalogCleanup, antigravityFacts, antigravityDefaultMode, createAntigravityAdapter, createAntigravityRegistration,
+  agyCatalogCleanup, antigravityFacts, antigravityDefaultMode, antigravityPolicy, createAntigravityAdapter, createAntigravityRegistration,
 } from '../src/harness/antigravity.ts';
 import { AgyTaskParser, AgyTaskTranslator } from '../src/parse/agy-task.ts';
 import { RecSink } from './parse/helpers.ts';

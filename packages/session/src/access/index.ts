@@ -59,7 +59,7 @@ export { globMatches } from '../pi-extensions/policy/match.ts';
 export { compileClaudeSession, compileClaudeStep, applyClaudeStep } from './claude.ts';
 
 export {
-  agyNetworkRefusal, agySessionRefusal, agyStepRefusal, agyToolClass, agyPermission, antigravityPolicy,
+  agyNetworkRefusal, agySessionRefusal, agyStepRefusal, agyToolClass, agyPermission,
 } from './antigravity.ts';
 
 export { permit, stepAccess, type PermitContext, type PermitDecision, type ToolAsk } from './permit.ts';
