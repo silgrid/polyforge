@@ -10,7 +10,8 @@ import { sendQueue } from '../send-queue.ts';
 const maxWatches = 16;
 
 type Watch = {
-  token: string; id: string; stream: PageStream; ready: boolean; readyAt?: number; dialogs: Map<string, Dialog>; epoch?: string; seq?: number;
+  token: string; id: string; stream: PageStream; ready: boolean; readyAt?: number; dialogs: Map<string, Dialog>;
+  epoch?: string; seq?: number; head?: number;
 };
 type Cursor = { id: string; epoch: string; seq: number; dialogs: Map<string, Dialog> };
 const maxCursors = 8;
@@ -34,7 +35,7 @@ export class Workstation {
   private active?: Active;
   private readonly connection: HostConnection;
   private readonly emit: (packet: EventPacket) => void;
-  private readonly attemptedAnswers = new Set<string>();
+  private readonly attemptedAnswers = new Map<string, Watch>();
   private readonly forking = new Set<string>();
 
   constructor(makeApi: (address: string) => PageConnection, emit: (packet: EventPacket) => void) {
@@ -44,7 +45,10 @@ export class Workstation {
         this.active = { host, api: host.api, sessions: new Map(list.sessions.map(session => [session.id, session])), workflowSessions: new Map(),
           watches: new Map(), sending: new Map(), cursors: new Map() };
       },
-      closed: () => { this.active = undefined; },
+      closed: () => {
+        this.active = undefined;
+        this.attemptedAnswers.clear();
+      },
       emit,
     });
     noteWorkstation(this);
@@ -69,6 +73,11 @@ export class Workstation {
 
   private answerKey(state: Active, watch: Watch, id: string) {
     return JSON.stringify([state.api.origin, watch.id, id]);
+  }
+
+  private dialogAttempted(state: Active, watch: Watch, id: string) {
+    const prev = this.attemptedAnswers.get(this.answerKey(state, watch, id));
+    return prev === watch || (watch.head !== undefined && prev !== undefined);
   }
 
   private isCurrent(state: Active, watch: Watch) {
@@ -334,29 +343,33 @@ export class Workstation {
         await state.api.command(session.id, { type: 'abort' });
         return 'requested';
       }
-      case 'answer': {
-        const watch = this.watched(state, session.id, input.watch);
-        const requestId = input.requestId as string;
-        const attempt = this.answerKey(state, watch, requestId);
-        const pending = () => {
-          this.watched(state, session.id, input.watch, watch);
-          const dialog = watch.dialogs.get(requestId);
-          if (!dialog || (dialog.expiresAt !== undefined && dialog.expiresAt <= Date.now())) throw new Error('请求已关闭或过期。');
-          if (this.attemptedAnswers.has(attempt)) throw new Error('此请求已提交过答复，请查看会话状态。');
-          return dialog;
-        };
-        const dialog = pending();
-        const lease = await state.api.status(session.id);
-        if (!lease.awaiting || pending() !== dialog) throw new Error('主机已不再等待此请求。');
-        this.attemptedAnswers.add(attempt);
-        try {
-          await state.api.command(session.id, { type: 'extension_ui_response', id: requestId, ...(input.answer as Answer) });
-        } catch (error) {
-          if (error instanceof WriteRefused) this.attemptedAnswers.delete(attempt);
-          throw error;
-        }
-        return;
+      case 'answer':
+        return this.answer(state, session, input);
+    }
+  }
+
+  private async answer(state: Active, session: Session, input: Record<string, unknown>) {
+    const watch = this.watched(state, session.id, input.watch);
+    const requestId = input.requestId as string;
+    const attempt = this.answerKey(state, watch, requestId);
+    const pending = () => {
+      this.watched(state, session.id, input.watch, watch);
+      const dialog = watch.dialogs.get(requestId);
+      if (!dialog || (dialog.expiresAt !== undefined && dialog.expiresAt <= Date.now())) throw new Error('请求已关闭或过期。');
+      if (this.dialogAttempted(state, watch, requestId)) throw new Error('此请求已提交过答复，请查看会话状态。');
+      return dialog;
+    };
+    const dialog = pending();
+    const lease = await state.api.status(session.id);
+    if (!lease.awaiting || pending() !== dialog) throw new Error('主机已不再等待此请求。');
+    this.attemptedAnswers.set(attempt, watch);
+    try {
+      await state.api.command(session.id, { type: 'extension_ui_response', id: requestId, ...(input.answer as Answer) });
+    } catch (error) {
+      if (error instanceof WriteRefused && this.isCurrent(state, watch) && this.attemptedAnswers.get(attempt) === watch) {
+        this.attemptedAnswers.delete(attempt);
       }
+      throw error;
     }
   }
 
@@ -394,7 +407,7 @@ export class Workstation {
   }
 
   private publishDialog(state: Active, watch: Watch, dialog: Dialog, publish: (event: Event) => void) {
-    const attempted = this.attemptedAnswers.has(this.answerKey(state, watch, dialog.id));
+    const attempted = this.dialogAttempted(state, watch, dialog.id);
     publish({ type: 'dialog', dialog, ...(attempted && { attempted: true as const }) });
   }
 
@@ -415,21 +428,31 @@ export class Workstation {
             watch.epoch = epoch as string;
             if (!projected.resumed) watch.seq = head as number;
           } else watch.epoch = watch.seq = undefined;
+          watch.head = projected.resumed && typeof head === 'number' && (watch.seq ?? 0) < head ? head : undefined;
           publish(watch.epoch === undefined ? projected : { ...projected, resumable: true });
           if (projected.resumed) for (const dialog of watch.dialogs.values()) this.publishDialog(state, watch, dialog, publish);
           return;
         }
-        if (!watch.ready || !projected) return;
-        if (projected.type === 'dialog') {
-          watch.dialogs.set(projected.dialog.id, projected.dialog);
-          this.publishDialog(state, watch, projected.dialog, publish);
-          return;
+        if (!watch.ready) return;
+        if (projected) {
+          if (projected.type === 'dialog') {
+            watch.dialogs.set(projected.dialog.id, projected.dialog);
+            this.publishDialog(state, watch, projected.dialog, publish);
+          } else {
+            if (projected.type === 'dialog-closed') {
+              watch.dialogs.delete(projected.id);
+              this.attemptedAnswers.delete(this.answerKey(state, watch, projected.id));
+            }
+            publish(projected);
+          }
         }
-        if (projected.type === 'dialog-closed') {
-          watch.dialogs.delete(projected.id);
-          this.attemptedAnswers.delete(this.answerKey(state, watch, projected.id));
+        if (watch.head !== undefined && (watch.seq ?? 0) >= watch.head) {
+          watch.head = undefined;
+          for (const dialog of watch.dialogs.values()) {
+            const prev = this.attemptedAnswers.get(this.answerKey(state, watch, dialog.id));
+            if (prev !== undefined && prev !== watch) this.publishDialog(state, watch, dialog, publish);
+          }
         }
-        publish(projected);
       },
     };
   }

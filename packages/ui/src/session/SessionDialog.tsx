@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CommandOutcomeUnknown, errorText, WriteRefused } from '@polyforge/contract';
 import type { Answer, Dialog } from '@polyforge/contract';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
@@ -9,10 +9,13 @@ export type OpenDialog = { dialog: Dialog; watch: string; attempted?: true };
 // By request: collapsing a pane or reconnecting unmounts the card and brings it back.
 const drafts = new Map<string, string>();
 
-export function DialogCard({ request: { dialog, attempted }, from, onAnswer }: {
+export function DialogCard({ request, from, onAnswer }: {
   request: OpenDialog; from?: string; onAnswer: (value: Answer) => Promise<void>;
 }) {
+  const { dialog, attempted } = request;
   const titleId = useId();
+  const latest = useRef(request);
+  latest.current = request;
   const [text, setText] = useState(() => drafts.get(dialog.id) ?? (dialog.method === 'editor' ? dialog.prefill ?? '' : ''));
   const changeText = (value: string) => {
     drafts.set(dialog.id, value);
@@ -21,6 +24,11 @@ export function DialogCard({ request: { dialog, attempted }, from, onAnswer }: {
   const [expired, setExpired] = useState(false);
   const [submission, setSubmission] = useState<'submitting' | 'submitted' | 'unknown' | null>(null);
   const [error, setError] = useState('');
+  useEffect(() => {
+    if (attempted) return;
+    setSubmission(null);
+    setError('');
+  }, [request, attempted]);
   useEffect(() => {
     if (dialog.expiresAt === undefined) return;
     const expiresAt = dialog.expiresAt;
@@ -40,9 +48,11 @@ export function DialogCard({ request: { dialog, attempted }, from, onAnswer }: {
     setError('');
     try {
       await onAnswer(value);
+      if (latest.current !== request) return;
       drafts.delete(dialog.id);
       setSubmission('submitted');
     } catch (failure) {
+      if (latest.current !== request) return;
       setSubmission(failure instanceof CommandOutcomeUnknown ? 'unknown' : null);
       const reason = errorText(failure).trim();
       setError(failure instanceof WriteRefused ? `已拒绝：${reason}${/[。！？.!?]$/.test(reason) ? '' : '。'}${
