@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { missingWorkflowReason } from '@polyforge/contract';
+import { deriveCardStatus, missingWorkflowReason } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
+import { cardFactsFor } from '../src/card-facts.ts';
 import { createWorkItemsService, workRow, type WorkSource } from '../src/work-items.ts';
 import { createDashboardService, type DashboardSource } from '../src/dashboard.ts';
 
@@ -172,4 +173,21 @@ test('detail and queue cards mark unclaimed tickets whose workflow is missing, w
     item: { displayReason?: string };
   }).item;
   assert.notEqual(unknownDetail.displayReason, missingWorkflowReason);
+});
+
+test('cardFactsFor forwards a gated reason string verbatim to deriveCardStatus', () => {
+  const reason = '排队等机器：polyforge#973 的检查正独占';
+  const baseRun = {
+    wi: 'wi_gated', project: 'one', status: 'active' as const, awaiting: 'session' as const,
+    returnedToDraft: false, claimed: true, ownerPaused: false,
+  };
+  const item = { id: 'wi_gated', status: 'running', project: 'one' };
+  const gatedFacts = cardFactsFor(item, {
+    runs: [{ ...baseRun, gated: reason as never }], manual: [], submitted: [], questions: [],
+  });
+  assert.deepEqual([gatedFacts.run?.gated, deriveCardStatus(gatedFacts)?.reason], [reason, reason]);
+  const plainFacts = cardFactsFor(item, {
+    runs: [baseRun], manual: [], submitted: [], questions: [],
+  });
+  assert.deepEqual([plainFacts.run?.gated, deriveCardStatus(plainFacts)?.reason], [undefined, undefined]);
 });
