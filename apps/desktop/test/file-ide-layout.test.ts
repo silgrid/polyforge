@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileIdeLayout, fileSplitMin, fileTreeMin, fileViewMin } from '@polyforge/ui/files/model';
-import { rightSidebarMax, shownRightSidebarWidth } from '../src/renderer/sidebar-width.ts';
+import { rightPanelLayout, rightSidebarMax, shownRightSidebarWidth } from '../src/renderer/sidebar-width.ts';
 
 test('the right panel reaches 60% of the viewport while the center keeps 340px beside the rail', () => {
   assert.equal(rightSidebarMax(1440, 224), 864);
@@ -57,4 +57,18 @@ test('a dragged tree width is kept within the panel and never squeezes the file 
   const fraction = fileIdeLayout(800.4, 1440, 250.6);
   assert.ok(fraction.split);
   assert.equal(fraction.treeWidth, 251);
+});
+
+test('rightPanelLayout chooses floating cover, full-width overlay, and phone inert rules across viewport widths', () => {
+  assert.deepEqual(rightPanelLayout(1280, 205, 560, true, false), { full: false, cover: 560, centerInert: false });
+  assert.deepEqual(rightPanelLayout(1280, 205, 560, false, false), { full: false, cover: 0, centerInert: false });
+  assert.deepEqual(rightPanelLayout(900, 184, 560, true, false), { full: false, cover: 460, centerInert: false });
+  assert.deepEqual(rightPanelLayout(900, 184, 560, false, false), { full: false, cover: 0, centerInert: false });
+  assert.deepEqual(rightPanelLayout(780, 340, 560, true, false), { full: true, cover: 0, centerInert: true });
+  assert.deepEqual(rightPanelLayout(780, 340, 560, false, false), { full: true, cover: 0, centerInert: false });
+  assert.deepEqual(rightPanelLayout(780, 52, 560, true, false), { full: false, cover: 460, centerInert: false });
+  assert.deepEqual(rightPanelLayout(700, 184, 560, true, false), { full: true, cover: 0, centerInert: true });
+  assert.deepEqual(rightPanelLayout(390, 184, 560, true, true), { full: false, cover: 0, centerInert: true });
+  assert.deepEqual(rightPanelLayout(844, 184, 560, true, true), { full: false, cover: 0, centerInert: true });
+  assert.deepEqual(rightPanelLayout(844, 184, 560, false, true), { full: false, cover: 0, centerInert: false });
 });

@@ -753,3 +753,23 @@ test('the session menu in the drawer reloads plugins and MCP; the toast stands a
   await expect(page.locator('.session-account-note')).toContainText('已重新加载插件和 MCP：docs 3 个工具');
   await fitsWidth(page);
 });
+
+test('on a landscape phone the right panel stays 460 px, keeps the center inert with no extra scroll, and closes on back @phone-390-only', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+  await expect(page.getByText('Pi 历史回答')).toBeVisible();
+
+  await tool(page, '运行中的工作流').click();
+  const slot = page.locator('#workstation-panels');
+  const center = page.locator('.shell-center');
+  await expect(slot).toBeVisible();
+  expect(Math.round((await slot.boundingBox())!.width)).toBe(460);
+  await expect(center).toHaveAttribute('inert', '');
+  const viewport = page.locator('.pane-viewport');
+  expect(await viewport.evaluate(node => node.scrollWidth === node.clientWidth)).toBe(true);
+
+  expect(await pressBack(page)).toBe(true);
+  await expect(slot).toBeHidden();
+  await expect(center).not.toHaveAttribute('inert', '');
+});

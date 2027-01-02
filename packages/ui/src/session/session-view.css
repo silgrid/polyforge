@@ -2298,6 +2298,8 @@
 }
 
 .session-dialog-title {
+  justify-self: start;
+  max-width: 100%;
   color: var(--text);
   font-size: calc(14px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-medium);

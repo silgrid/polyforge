@@ -28,7 +28,7 @@ import { useWorkstationSessionDefaults } from '@polyforge/ui/settings/read';
 import { useUsersAccess } from '@polyforge/ui/hub';
 import { useWorkstationConnections } from '@polyforge/ui/settings/read';
 import type { SettingsPage, SettingsPlace, SettingsTarget } from '@polyforge/ui/settings';
-import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from './sidebar-width.ts';
+import { rightPanelLayout, rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from './sidebar-width.ts';
 import { terminalHeight as shownTerminalHeight, terminalMax, terminalMin, terminalShareOf } from './terminal-height.ts';
 import { useHostConnection } from './useHostConnection.ts';
 import { openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from '@polyforge/ui/kit/browser';
@@ -98,9 +98,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [appHostList, setAppHostList] = useState<AppHost[]>();
   const readAppHosts = useCallback(() => void appHosts?.list().then(setAppHostList, () => undefined), [appHosts]);
   const [layout, dispatchPanes] = useReducer(reducePanes, initialPaneLayout);
-  const [composers, setComposers] = useState<{
-    key: string; sessions: Map<string, ComposerState>;
-  }>();
+  const [composers, setComposers] = useState<{ key: string; sessions: Map<string, ComposerState> }>();
   const [teamUnread, setTeamUnread] = useState(0);
   const hostWork = useSyncExternalStore(onHostBackground, hostBackground);
   const [filter, setFilter] = useState('');
@@ -313,7 +311,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const terminalMinHeight = terminalMin(phone);
   const terminalMaxHeight = terminalMax(shellRoom.room, shellRoom.topbar);
   const terminalHeight = shownTerminalHeight(shellRoom.room, shellRoom.topbar, terminalShare, phone);
-  const shellStyle = { '--shell-rail-width': `${railWidth}px`, '--shell-panel-width': `${rightWidth}px` } as CSSProperties;
+  const rightPanel = rightPanelLayout(viewport, railWidth, rightWidth, panelOpen, phone);
+  const shellStyle = {
+    '--shell-rail-width': `${railWidth}px`, '--shell-panel-width': `${rightWidth}px`, '--shell-panel-cover': `${rightPanel.cover}px`,
+  } as CSSProperties;
   const foldRail = (folded: boolean) => {
     setRailFoldChosen(folded);
     storeRailFold(folded);
@@ -560,7 +561,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       if (event.target.closest('dialog, .shell-terminal-slot')) return;
       if (document.querySelector('[role="dialog"][popover]:popover-open')) return;
       if (mobileNav) closeMobileNav();
-      else if (panelOpen && (viewport <= 1000 || event.target.closest('#workstation-panels, .shell-topbar'))) {
+      else if (panelOpen && (rightPanel.centerInert || event.target.closest('#workstation-panels, .shell-topbar'))) {
         event.preventDefault();
         closePanel();
       }
@@ -765,14 +766,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   }
 
   const [dashboardAgent, setDashboardAgent] = useState<string>();
-
   function showDashboard(agent?: string) {
     setDashboardAgent(agent);
     if (agent) clientStore.update({ dashboardTab: 'agents' });
-    setMobileNav(false);
-    setCenterPage('aihub');
+    showPage('aihub');
   }
-
   const dashboardLiveAgents = useMemo(
     () => countLiveAgentSessions(all, connection?.list.running ?? [], connection?.list.awaiting ?? []),
     [all, connection?.list.running, connection?.list.awaiting],
@@ -781,7 +779,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     () => waitingDashboardSessions(all, connection?.list.awaiting ?? [], registered),
     [all, connection?.list.awaiting, registered],
   );
-
   function showPreview() {
     setMobileNav(false);
     setDialog('preview');
@@ -929,7 +926,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     openTerminal, toggleTerminal, closeTerminal, resizeTerminal, clearTerminalRequest,
     terminalRequest, setTerminalRequest, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, setDashboardAgent, letterAt, setLetterAt, runningJobFocus, setRunningJobFocus, navFromBack,
-    setCenterPage, conversations, stationMenu, harnessOptions, startHarness, reportTeamUnread, panel, panelOpen, butlers,
+    setCenterPage, conversations, stationMenu, harnessOptions, startHarness, reportTeamUnread, panel, panelOpen, butlers, rightPanel,
     runPanel, confirming, attention, cards, cardProjects, leftWidth, rightMax, rightWidth, shellStyle, registered, placed, panes,
     groupLabel: (row: Session) => groupLabel(row, registered), placeLabel: (row: Session) => placeLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, jobLabels, filesVisible, filePlaces, fileRoots, filesKey,

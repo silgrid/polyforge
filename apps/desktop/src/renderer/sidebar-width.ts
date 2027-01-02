@@ -14,3 +14,15 @@ export function shownRightSidebarWidth(viewport: number, leftWidth: number, save
   const max = rightSidebarMax(viewport, leftWidth);
   return clamp(rightSidebarMin, saved ?? Math.max(defaultMin, viewport * defaultShare), max);
 }
+
+const narrowPanelFloatMinMain = 701;
+
+export function rightPanelLayout(viewport: number, railWidth: number, rightWidth: number, open: boolean, phone: boolean): {
+  full: boolean; cover: number; centerInert: boolean;
+} {
+  if (phone) return { full: false, cover: 0, centerInert: open && viewport <= 1000 };
+  if (viewport > 1000) return { full: false, cover: open ? rightWidth : 0, centerInert: false };
+  const mainWidth = viewport > 760 ? viewport - railWidth : viewport;
+  if (mainWidth >= narrowPanelFloatMinMain) return { full: false, cover: open ? 460 : 0, centerInert: false };
+  return { full: true, cover: 0, centerInert: open };
+}

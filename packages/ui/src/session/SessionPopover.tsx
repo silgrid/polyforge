@@ -21,6 +21,21 @@ export type SessionPopoverProps = {
   onGone?: () => void;
 };
 
+export function coveredSingleViewport(anchor: Element) {
+  const vp = anchor.closest<HTMLElement>('.pane-workspace[data-single="true"] .pane-viewport');
+  const cover = vp ? parseFloat(getComputedStyle(vp).getPropertyValue('--shell-panel-cover')) || 0 : 0;
+  return vp && cover > 0 ? { viewport: vp, cover } : undefined;
+}
+
+export function visibleBand(anchor: Element, band: { left: number; right: number }, inset = 0) {
+  const active = coveredSingleViewport(anchor);
+  if (!active) return { left: band.left, width: band.right - band.left };
+  const seen = active.viewport.getBoundingClientRect();
+  const left = Math.max(band.left, seen.left + inset);
+  const right = Math.min(band.right, seen.right - active.cover - inset);
+  return right > left ? { left, width: right - left } : { left: band.left, width: band.right - band.left };
+}
+
 export function clipToPanes(box: HTMLElement) {
   const seen = box.closest('.pane-viewport')?.getBoundingClientRect();
   if (!seen) return;
@@ -59,8 +74,10 @@ export function SessionPopover({ label, buttonClassName, buttonTap, buttonProps,
       box.style.maxWidth = row ? 'none' : `${Math.max(0, Math.min(maxWidth, right - left))}px`;
       box.style.bottom = `${window.innerHeight - top + 6}px`;
       box.style.maxHeight = `${Math.max(0, Math.min(maxHeight, top - Math.max(0, bounds.top) - 12))}px`;
-      if (row) box.style.width = `${row.width}px`;
-      box.style.left = `${row ? row.left : Math.max(left, Math.min(button.right - box.offsetWidth, right - box.offsetWidth))}px`;
+      const band = row ? visibleBand(anchor, row, 8) : undefined;
+      if (band) box.style.width = `${band.width}px`;
+      const popoverLeft = band ? band.left : Math.max(left, Math.min(button.right - box.offsetWidth, right - box.offsetWidth));
+      box.style.left = `${popoverLeft}px`;
       if (row) clipToPanes(box);
     };
     box.showPopover();
