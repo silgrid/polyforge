@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { PfError } from '@polyforge/kernel';
 import type { Adapter } from '@polyforge/session/host';
 import { saveAgent } from '../../../../test/fixtures/agents.ts';
@@ -10,27 +11,6 @@ import { eventually } from '../../../../test/fixtures/teardown.ts';
 import { owner } from '../../src/services.ts';
 import { dispatch, T, world } from './run-world.ts';
 import { wiredServices } from './wired.ts';
-
-async function settleWithin<T>(promise: Promise<T>, ms: number) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise.then(value => ({ settled: true as const, value })),
-      new Promise<{ settled: false }>(resolve => {
-        timer = setTimeout(() => resolve({ settled: false }), ms);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-function observe(promise: Promise<unknown>) {
-  return promise.then(
-    () => ({ rejected: false as const, error: undefined }),
-    error => ({ rejected: true as const, error }),
-  );
-}
 
 test('deleting a running session with a queued turn and queued agent mail removes it without restarting, rejects the turn, and routes mail to the owner', { timeout: 30_000 }, async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-delete-queued-'));
@@ -67,7 +47,7 @@ test('deleting a running session with a queued turn and queued agent mail remove
   const running = station.sessions.turn(owner, { id: target.id, text: 'first turn' }).catch(() => undefined);
   await firstTurnStarted.promise;
 
-  const queuedTurn = observe(station.sessions.turn(owner, { id: target.id, text: 'queued turn' }));
+  const queuedTurn = station.sessions.turn(owner, { id: target.id, text: 'queued turn' }).catch(error => error);
   const sent = await station.mailbox.local({ kind: 'agent', address: `session:${writer.id}` })
     .send({ to: `session:${target.id}`, text: 'queued letter' });
   assert.deepEqual([sent.state, prompts], ['pending', ['first turn']]);
@@ -81,14 +61,12 @@ test('deleting a running session with a queued turn and queued agent mail remove
   assert.equal(starts, startsBeforeErase);
   assert.deepEqual(prompts, ['first turn']);
 
-  const queuedOutcome = await settleWithin(queuedTurn, 2_000);
-  assert.equal(queuedOutcome.settled, true, 'queued turn must reject immediately instead of hanging');
-  assert.equal(queuedOutcome.value.rejected, true);
+  const queuedOutcome = await Promise.race([queuedTurn, delay(2_000, 'timeout', { ref: false })]);
   assert.ok(
-    queuedOutcome.value.error instanceof PfError
-      && ((queuedOutcome.value.error.httpStatus === 409 && queuedOutcome.value.error.detail === '会话已归档。')
-        || (queuedOutcome.value.error.httpStatus === 404 && queuedOutcome.value.error.detail === 'Session not found.')),
-    `unexpected queued turn error: ${String(queuedOutcome.value.error)}`,
+    queuedOutcome instanceof PfError
+      && ((queuedOutcome.httpStatus === 409 && queuedOutcome.detail === '会话已归档。')
+        || (queuedOutcome.httpStatus === 404 && queuedOutcome.detail === 'Session not found.')),
+    `unexpected queued turn outcome: ${String(queuedOutcome)}`,
   );
 
   const inbox = () => station.mailbox.local({ kind: 'user' }).inbox();

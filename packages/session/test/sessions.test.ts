@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { setImmediate as tick } from 'node:timers/promises';
+import { setImmediate as tick, setTimeout as delay } from 'node:timers/promises';
 import { harnessFacts, reasonCode } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { saveHandoverSettings } from '@polyforge/settings/host';
@@ -789,27 +789,6 @@ test('a truncated interactive turn keeps doing and skips auto-handover without r
   assert.equal(service.rows(principal).sessions.find(row => row.id === id)?.handover?.step, 'waiting');
 });
 
-async function settleWithin<T>(promise: Promise<T>, ms: number) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise.then(value => ({ settled: true as const, value })),
-      new Promise<{ settled: false }>(resolve => {
-        timer = setTimeout(() => resolve({ settled: false }), ms);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-function observe(promise: Promise<unknown>) {
-  return promise.then(
-    () => ({ rejected: false as const, error: undefined }),
-    error => ({ rejected: true as const, error }),
-  );
-}
-
 test('deleting a running session with a queued turn removes it without restarting and rejects the queued turn', { timeout: 30_000 }, async t => {
   const state = mkdtempSync(join(tmpdir(), 'sessions-erase-queued-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));
@@ -838,7 +817,7 @@ test('deleting a running session with a queued turn removes it without restartin
 
   const running = service.turn(principal, { id, text: 'first' }).catch(() => undefined);
   await started.promise;
-  const queued = observe(service.turn(principal, { id, text: 'queued' }));
+  const queued = service.turn(principal, { id, text: 'queued' }).catch(error => error);
 
   const deleted = await service.erase(principal, { id, removeWorktrees: false });
   await running;
@@ -848,14 +827,12 @@ test('deleting a running session with a queued turn removes it without restartin
   assert.equal(starts, 1);
   assert.deepEqual(prompts, ['first']);
 
-  const outcome = await settleWithin(queued, 2_000);
-  assert.equal(outcome.settled, true, 'queued turn must reject immediately when session is erased');
-  assert.equal(outcome.value.rejected, true);
+  const outcome = await Promise.race([queued, delay(2_000, 'timeout', { ref: false })]);
   assert.ok(
-    outcome.value.error instanceof PfError
-      && ((outcome.value.error.httpStatus === 409 && outcome.value.error.detail === '会话已归档。')
-        || (outcome.value.error.httpStatus === 404 && outcome.value.error.detail === 'Session not found.')),
-    `unexpected queued turn error: ${String(outcome.value.error)}`,
+    outcome instanceof PfError
+      && ((outcome.httpStatus === 409 && outcome.detail === '会话已归档。')
+        || (outcome.httpStatus === 404 && outcome.detail === 'Session not found.')),
+    `unexpected queued turn outcome: ${String(outcome)}`,
   );
 });
 
@@ -880,17 +857,15 @@ test('dropping a session via removeUnused or idle erase wakes queued turns and o
   const hold = Promise.withResolvers<void>();
   t.after(() => hold.resolve());
   const held = await service.start(principal, { harness: 'pi', cwd: state, lifecycle: { hold: hold.promise } });
-  const waiting = observe(service.turn(principal, { id: held.id, text: 'waiting' }));
+  const waiting = service.turn(principal, { id: held.id, text: 'waiting' }).catch(error => error);
   service.removeUnused(principal, { id: held.id });
 
-  const heldOutcome = await settleWithin(waiting, 500);
-  assert.equal(heldOutcome.settled, true, 'queued turn must fail before hold resolves when removeUnused drops the session');
-  assert.equal(heldOutcome.value.rejected, true);
+  const heldOutcome = await Promise.race([waiting, delay(500, 'timeout', { ref: false })]);
   assert.ok(
-    heldOutcome.value.error instanceof PfError
-      && heldOutcome.value.error.httpStatus === 404
-      && heldOutcome.value.error.detail === 'Session not found.',
-    `unexpected removeUnused waiter error: ${String(heldOutcome.value.error)}`,
+    heldOutcome instanceof PfError
+      && heldOutcome.httpStatus === 404
+      && heldOutcome.detail === 'Session not found.',
+    `unexpected removeUnused waiter outcome: ${String(heldOutcome)}`,
   );
   hold.resolve();
 
