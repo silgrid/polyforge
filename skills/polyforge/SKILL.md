@@ -476,6 +476,10 @@ or changed, save where a line says otherwise.
 - **The project is deactivated** — `CORE-403` `PROJECT_DEACTIVATED`: its records
   are read-only. A maintainer or an admin restores it in Settings › AIHub ›
   Projects first.
+- **The project is deleted** — `CORE-410` `PROJECT_DELETED` (for example on
+  `pf file show`): the project was soft-deleted and its data is preserved on
+  AIHub. An AIHub admin can restore it in Settings › AIHub › Projects
+  (「已删除的项目」).
 - **The caller is a step or a task agent** — `DAEMON-403`. A step uses
   `pf step` and its run's mail. During its turn it may also start and stop its
   own child agents (`verbs/agents.md`) and send them letters (`verbs/message.md`). A
