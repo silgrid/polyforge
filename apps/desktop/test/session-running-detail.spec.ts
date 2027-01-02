@@ -61,7 +61,7 @@ const colour = (locator: Locator, token: string, property: 'color' | 'background
 const logLines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => `line ${from + at} 构建输出 ${'x'.repeat(20)}\n`).join('');
 
 test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  expect((await request.post('/__fixture/reset', { data: { clientState: { conversationPanel: 'closed' } } })).ok()).toBe(true);
 });
 
 test('Pi background work lists with the sub-agents first with a four-pointed star and the tasks after with a teal icon, on no colour; a reload rebuilds it', async ({ page, request }) => {
@@ -1169,4 +1169,42 @@ test('a Claude sub-agent running in the foreground goes to the background first,
   await input.press('Enter');
   await next;
   expect(moves).toBe(0);
+});
+
+test('with the floating right panel open, the running list and task detail stay inside the visible single-pane band', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { clientState: { conversationPanel: 'jobs' } } })).ok()).toBe(true);
+  await openRunning(page);
+  await expect(page.locator('#workstation-panels')).toBeVisible();
+  await seed(request, { taskId: 'build-float', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now() - 5_000, detail: 'output' },
+    { log: logLines(1, 40) });
+
+  const list = await runningList(page);
+  await list.getByRole('button', { name: /npm run build/ }).click();
+  const drawer = taskDrawer(page);
+  await expect(drawer.getByRole('heading', { level: 2, name: 'npm run build' })).toBeVisible();
+
+  const vp = (await page.locator('.pane-viewport').boundingBox())!;
+  const panel = (await page.locator('#workstation-panels').boundingBox())!;
+  for (const layer of [runningPopover(page), drawer]) {
+    const rect = (await layer.boundingBox())!;
+    expect(rect.x).toBeGreaterThanOrEqual(vp.x - 1);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(panel.x + 1);
+  }
+
+  const heading = drawer.getByRole('heading', { level: 2, name: 'npm run build' });
+  expect(await heading.evaluate(node => {
+    const r = node.getBoundingClientRect();
+    return Boolean(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.session-running-detail'));
+  })).toBe(true);
+
+  const handle = drawer.getByRole('separator', { name: '调整详情高度' });
+  const beforeHeight = (await drawer.boundingBox())!.height;
+  const edge = (await handle.boundingBox())!;
+  await page.mouse.move(edge.x + edge.width / 2, edge.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(edge.x + edge.width / 2, edge.y - 60, { steps: 4 });
+  await page.mouse.up();
+  await expect(drawer).toBeVisible();
+  expect((await drawer.boundingBox())!.height).toBeGreaterThan(beforeHeight + 40);
+  await page.evaluate(() => localStorage.removeItem('polyforge.session-detail-height'));
 });
