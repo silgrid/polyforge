@@ -4,9 +4,9 @@
   bottom: 6px;
   display: flex;
   flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
   margin: auto 2px 6px;
   overflow-wrap: anywhere;
   padding: 10px 12px;
@@ -26,8 +26,16 @@
 .native-host-update-card h2 {
   font-size: calc(13px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-bold);
+  text-align: center;
+}
+.native-host-update-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
 }
 .native-host-update-summary { margin-top: 3px; color: var(--muted); }
+.native-host-update-text > :first-child { margin-top: 0; }
 .native-host-update-warning { margin-top: 3px; color: var(--amber); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .native-host-update-status {
   margin-top: 4px;
@@ -64,5 +72,6 @@
   .native-host-update-progress::before { display: none; animation: none; }
 }
 .native-host-update-text { flex: 999 1 calc(116px * var(--pf-ui-scale, 1)); min-width: 0; }
+.native-host-update-card > .native-host-update-text { flex: none; }
 .native-host-update-actions { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 6px; }
 .native-host-update-actions > * { flex: 1 1 0; }
