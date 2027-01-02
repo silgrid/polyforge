@@ -64,6 +64,31 @@ export interface FakeStation {
   close(): Promise<void>;
 }
 
+export interface TakenRequest {
+  method: string;
+  path: string;
+  body?: unknown;
+  profile?: string;
+}
+
+export function takeRequests(st: FakeStation, opts: { profile?: boolean } = {}): TakenRequest[] {
+  return st.seen.splice(0).map((s) => {
+    const req: TakenRequest = { method: s.method, path: s.path };
+    if (s.body !== '') {
+      try {
+        req.body = JSON.parse(s.body);
+      } catch {
+        req.body = s.body;
+      }
+    }
+    if (opts.profile) {
+      const p = s.headers['x-pf-profile'];
+      if (typeof p === 'string') req.profile = p;
+    }
+    return req;
+  });
+}
+
 export async function fakeStation(answers: Handler | Record<string, Answer | Handler>): Promise<FakeStation> {
   const dir = mkdtempSync(join(tmpdir(), 'pf-st-'));
   const socket = join(dir, 'polyforge.sock');
@@ -111,6 +136,14 @@ export function writeDevelopLane(root: string): string {
   writeFileSync(join(lane, 'LANE.md'), `---\nformat: 1\nlane: develop\nsummary: test lane develop\nsteps:\n${steps.map((s) => `  - { id: ${s}, run: session, brief: steps/${s}.md }\n`).join('')}---\n`);
   for (const s of steps) writeFileSync(join(lane, 'steps', `${s}.md`), `---\nname: ${s}\ndescription: test definition ${s}\n---\n\nRun ${s}.\n`);
   return root;
+}
+
+export function writeSimpleLane(root: string, name: string, acceptance?: string): void {
+  const dir = join(root, name);
+  mkdirSync(join(dir, 'steps'), { recursive: true });
+  const acc = acceptance ? `acceptance: ${acceptance}\n` : '';
+  writeFileSync(join(dir, 'LANE.md'), `---\nformat: 1\nlane: ${name}\nsummary: test ${name}\n${acc}steps:\n  - { id: work, run: session, brief: steps/work.md }\n---\n`);
+  writeFileSync(join(dir, 'steps', 'work.md'), '---\nname: work\ndescription: work\n---\n\nRun.\n');
 }
 
 export const cannedWI = JSON.stringify({
