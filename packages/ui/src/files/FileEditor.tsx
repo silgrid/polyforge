@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { codeLanguageForPath, highlightLimits, useLiveHighlight, withinHighlightLimits } from '../kit/code-highlight.ts';
 import { indentSelection, indentUnit } from './file-edit.ts';
-import { scrollIntoContainer } from './file-ide-layout.ts';
+import { scrollIntoContainer } from './file-folds.ts';
 import type { Replacement } from './file-edit.ts';
 import '../kit/code-highlight.css';
 import './file-edit.css';

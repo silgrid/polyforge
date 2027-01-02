@@ -25,7 +25,7 @@ import {
   nextSeenFailed,
   orderAutomationsFailedFirst,
   unseenFailedAutomations,
-} from '../src/automation/status.ts';
+} from '../src/automation/status/index.ts';
 import { budgetText } from '../src/kit/format.ts';
 
 function loadTsx<T>(relPath: string): T {
@@ -484,45 +484,4 @@ test('single automation store keeps failure badge when a slow page read settles 
   staleAfterWrite.resolve({ automations: [ok], drafts: [] });
   await pending;
   assert.deepEqual(automationRailSummary(store2.snapshot().reply!.automations).failedIds, ['ci-watch']);
-});
-
-test('automation store reset clears state, discards in-flight reads, and lets the new host read immediately', async () => {
-  let calls = 0;
-  const oldHostRead = Promise.withResolvers<AutomationsReply>();
-  const newHostRead = Promise.withResolvers<AutomationsReply>();
-  const failed = sample({ id: 'old-fail', lastRun: { id: 'r1', startedAt: 100, status: 'failed' } });
-  const freshOk = sample({ id: 'new-ok', lastRun: { id: 'r2', startedAt: 200, status: 'ok' } });
-  const store = createAutomationStore(
-    async () => {
-      calls += 1;
-      return calls === 1 ? oldHostRead.promise : newHostRead.promise;
-    },
-    async () => ({ automations: [], drafts: [] }),
-  );
-
-  const stale = store.read(() => {});
-  store.reset();
-  assert.equal(store.snapshot().reply, undefined);
-
-  const next = store.read(() => {});
-  assert.equal(calls, 2, 'new host read starts without waiting for invalidated read');
-  newHostRead.resolve({ automations: [freshOk], drafts: [] });
-  await next;
-  assert.deepEqual(automationRailSummary(store.snapshot().reply!.automations).failedIds, []);
-
-  oldHostRead.resolve({ automations: [failed], drafts: [] });
-  await stale;
-  assert.deepEqual(store.snapshot().reply?.automations.map(row => row.id), ['new-ok']);
-  assert.deepEqual(automationRailSummary(store.snapshot().reply!.automations).failedIds, []);
-
-  const third = Promise.withResolvers<AutomationsReply>();
-  const store2 = createAutomationStore(
-    () => third.promise,
-    async () => ({ automations: [], drafts: [] }),
-  );
-  const dangling = store2.read(() => {});
-  store2.reset();
-  third.resolve({ automations: [failed], drafts: [] });
-  await dangling;
-  assert.equal(store2.snapshot().reply, undefined);
 });

@@ -103,6 +103,13 @@ test('a path with a line opens in a pane file tab at that line; a directory link
   await expect(paneView(page).locator('.file-code-line-mark')).toBeInViewport();
   await shoot(page, 'filelink-1280-opened-line');
 
+  await fileButton(page).click();
+  await expect(popover(page).getByRole('button', { name: 'scheduling', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(popover(page).getByRole('button', { name: 'selector', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(popover(page).getByRole('button', { name: 'reference.rs', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(popover(page).getByRole('button', { name: 'reference.rs', exact: true })).toBeInViewport();
+  await page.keyboard.press('Escape');
+
   await backToSession(page);
   await expect(page.locator('.session-notices')).toBeEmpty();
   const guide = fileLink(page, 'docs/guide.md 第 3 行');
@@ -166,6 +173,11 @@ test('a link into another workspace opens a file tab even if this page has not r
   await expect(paneTab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');
   await expect(paneView(page).locator('.file-view-path')).toHaveText('gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml');
   await expect(paneView(page)).toContainText('name = "kv-indexer"');
+  await fileButton(page).click();
+  await expect(popTreeRow(page, cargo)).toHaveAttribute('aria-current', 'true');
+  await expect(popTreeRow(page, cargo)).toBeInViewport();
+  await expect(popTreeRow(page, 'alpha')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape');
   await shoot(page, 'filelink2-1280-other-workspace');
   await paneView(page).getByRole('button', { name: '插入草稿', exact: true }).click();
   await backToSession(page);
@@ -186,6 +198,10 @@ test('a link into another workspace opens a file tab even if this page has not r
   await expect(paneTab(page, 'shared.toml')).toHaveAttribute('aria-selected', 'true');
   await expect(paneView(page).locator('.file-view-path')).toHaveText('alpha/tools/shared.toml');
   await expect(paneView(page)).toContainText('alpha');
+  await fileButton(page).click();
+  await expect(popTreeRow(page, 'alpha/tools/shared.toml')).toHaveAttribute('aria-current', 'true');
+  await expect(popTreeRow(page, 'alpha/tools/shared.toml')).toBeInViewport();
+  await page.keyboard.press('Escape');
 });
 
 test('a web link to a repository file still opens the page; the icon after it opens the workspace\'s copy at its line', async ({ page }) => {

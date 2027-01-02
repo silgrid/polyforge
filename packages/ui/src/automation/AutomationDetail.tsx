@@ -50,7 +50,7 @@ import {
   existingEventsFromError,
   scheduleDetailText,
 } from './model.ts';
-import { isAutomationFailed } from './status.ts';
+import { isAutomationFailed } from './status/index.ts';
 
 type EnablePrompt =
   | { kind: 'existing'; events: AutomationTrialEvent[] }

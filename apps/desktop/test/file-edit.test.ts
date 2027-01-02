@@ -170,6 +170,34 @@ test('a new read replaces a clean edit and keeps an unsaved one; edits are per f
   assert.deepEqual([edits.dirtyFiles(), edits.anyDirty()], [[b], true]);
 });
 
+test('renaming a file or folder moves edits below it to the new path and notifies subscribers', quick, () => {
+  const edits = createFileEdits(async () => ({ kind: 'changed' }));
+  let notified = 0;
+  edits.subscribe(() => notified++);
+  edits.load('/w/one/docs/a.txt', base('a'));
+  edits.edit('/w/one/docs/a.txt', 'a!');
+  edits.load('/w/one/docs/sub/b.txt', base('b'));
+  edits.edit('/w/one/docs/sub/b.txt', 'b!');
+  edits.load('/w/one/other.txt', base('c'));
+  edits.edit('/w/one/other.txt', 'c!');
+  notified = 0;
+
+  edits.rename('/w/one/docs/a.txt', '/w/one/docs/a2.txt');
+  assert.equal(edits.get('/w/one/docs/a.txt'), undefined);
+  assert.equal(edits.get('/w/one/docs/a2.txt')?.text, 'a!');
+  assert.deepEqual(edits.dirtyFiles(), ['/w/one/docs/sub/b.txt', '/w/one/other.txt', '/w/one/docs/a2.txt']);
+  assert.equal(notified, 1);
+
+  edits.rename('/w/one/docs', '/w/one/manual');
+  assert.equal(edits.get('/w/one/docs/a2.txt'), undefined);
+  assert.equal(edits.get('/w/one/docs/sub/b.txt'), undefined);
+  assert.equal(edits.get('/w/one/manual/a2.txt')?.text, 'a!');
+  assert.equal(edits.get('/w/one/manual/sub/b.txt')?.text, 'b!');
+  assert.equal(edits.get('/w/one/other.txt')?.text, 'c!');
+  assert.deepEqual(edits.dirtyFiles(), ['/w/one/other.txt', '/w/one/manual/sub/b.txt', '/w/one/manual/a2.txt']);
+  assert.equal(notified, 2);
+});
+
 test('a save is a PUT of the text with If-Match; its answer maps to saved, changed or a reason', quick, async t => {
   const calls: { url: string; init: RequestInit }[] = [];
   let reply: Response = Response.json({ path: 'd/a b.txt', version: v2, size: 3 });
@@ -229,4 +257,19 @@ test('Tab and Shift+Tab indent the caret, a selection within a line, and whole l
   assert.deepEqual(apply('x\n      y', 6, 6, '\t', true), { text: 'x\n  y', start: 2, end: 2 });
   assert.deepEqual(apply('x\n    y', 7, 7, '  ', true), { text: 'x\n  y', start: 5, end: 5 });
   assert.equal(apply('a\nb', 0, 3, '  ', true), undefined);
+});
+
+for (const order of ['the rename', 'the save'] as const) test(`a file renamed while it is being saved ends saved at its new path: ${order} answers first`, quick, async () => {
+  const sent = Promise.withResolvers<{ kind: 'saved'; version: string }>();
+  const edits = createFileEdits(() => sent.promise);
+  const renamed = '/w/one/b.txt';
+  edits.load(a, base('a'));
+  edits.edit(a, 'a!');
+  const saving = edits.save(a, { id: 'one', path: 'a.txt' });
+  if (order === 'the rename') edits.rename(a, renamed);
+  sent.resolve({ kind: 'saved', version: v2 });
+  await saving;
+  if (order === 'the save') edits.rename(a, renamed);
+  assert.equal(edits.get(a), undefined);
+  assert.deepEqual([edits.get(renamed)?.saving, edits.get(renamed)?.base.version, edits.anyDirty()], [false, v2, false]);
 });

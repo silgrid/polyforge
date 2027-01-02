@@ -9,7 +9,7 @@ import type {
 import { HostError, libraryTags, timerScheduleText } from '@polyforge/ui/kit/browser';
 import type { LibraryTag, LibraryTagTone } from '@polyforge/ui/kit/browser';
 import type { VersionParts } from '@polyforge/ui/kit/components';
-import { isAutomationFailed } from './status.ts';
+import { isAutomationFailed } from './status/index.ts';
 
 export function scheduleSummary(schedule: AutomationSchedule): string {
   if (schedule.kind === 'continuous') return '持续运行';

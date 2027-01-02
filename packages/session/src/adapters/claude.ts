@@ -14,25 +14,20 @@ import type { ClaudePermissionRules } from '../access/index.ts';
 import { claudeTranscript } from './claude-fork.ts';
 import { claudeAccount, claudeMcpSignInWords, mcpState, withClaudeSettings } from '../claude-account.ts';
 import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
-import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
+import { ALLOW_SESSION_LABEL, bindImageSaver, createProcessStopper, MAX_FRAME_BYTES, PERMISSION_TIMEOUT_MS } from './shared.ts';
 import { withUserBin } from '@polyforge/kernel';
 import { sessionRules, SHELL_RULE } from './session-rules.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
-import type { RawImage } from '../history-images.ts';
-import { isRecord, record } from '@polyforge/contract';
+import { isCount, isRecord, record } from '@polyforge/contract';
 import { sessionMarker } from '@polyforge/contract/host';
 
 type Frame = Record<string, unknown>;
-const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const permissionTimeout = 30 * 60_000;
 const receiptTimeout = 5000;
 const mcpQuestions = 30;
-const maxFrame = 32 * 1024 * 1024;
-const allowSession = '本会话都允许';
 const unsure = "Claude Code can't be sure it read this command";
 const unsureNote = 'Claude Code 看不准这条命令，不能排除它会删东西。请看清命令再决定，看不懂就拒绝。';
 
@@ -205,7 +200,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     if (closing || !json) return;
     try { frame(raw); } catch (error) { fail(error); }
   }, {
-    maxLineBytes: maxFrame,
+    maxLineBytes: MAX_FRAME_BYTES,
     log: text => console.warn(`[claude] ${text}`),
     onOverlong: () => { if (!closing) fail(new Error('Claude frame exceeded workstation read limit')); },
     onExit: info => exitReported(info.stderrTail),
@@ -215,8 +210,10 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   let closing = false;
   let exited = false;
   let failure: Error | undefined;
-  let stopTimer: ReturnType<typeof setTimeout> | undefined;
-  let killTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopper = createProcessStopper({
+    child, dispatchEnv: input.dispatch?.env, closeInput: () => frames.closeInput(),
+    graceMs: 2000, killAfterMs: 1000, grouped: true, open: () => !exited,
+  });
   let turn: Turn | undefined;
   let boundaryTimer: ReturnType<typeof setTimeout> | undefined;
   let interrupt: { id: string; acknowledged: boolean } | undefined;
@@ -275,7 +272,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   let askUsage = false;
   let usageRequest: Pending | undefined;
   const emit = (event: Frame) => input.onEvent(event);
-  const save = input.saveImage && ((image: RawImage) => input.saveImage!(image));
+  const save = bindImageSaver(input.saveImage);
 
   function write(frame: Frame): Promise<void> {
     if (closing || exited || !child.stdin.writable) return Promise.reject(new Error('Claude process is closed'));
@@ -306,14 +303,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     return promise;
   }
 
-  function signal(signal: NodeJS.Signals): void {
-    if (child.pid === undefined || exited) return;
-    try { process.kill(-child.pid, signal); }
-    catch {
-      try { child.kill(signal); } catch {}
-    }
-  }
-
   function clearBoundaryTimer(): void {
     clearTimeout(boundaryTimer);
     boundaryTimer = undefined;
@@ -336,13 +325,8 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     endRequests(new Error('Claude process closed'));
     rejectReceipts(failure ?? new Error('Claude closed before acknowledging the steer'));
     for (const approval of approvals.values()) drop(approval);
-    noteStepProcesses(input.dispatch?.env, child.pid);
-    frames.closeInput();
     // Claude needs a moment to flush its transcript before its process group is terminated.
-    stopTimer = setTimeout(() => {
-      signal('SIGTERM');
-      killTimer = setTimeout(() => signal('SIGKILL'), 1000);
-    }, 2000);
+    stopper.stop();
   }
 
   function fail(error: unknown): void {
@@ -489,7 +473,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     categories = usageStats({ categories: reply.categories })?.categories;
     autoCompact = reply.isAutoCompactEnabled === false
       ? false
-      : reply.isAutoCompactEnabled === true && count(reply.autoCompactThreshold) && reply.autoCompactThreshold > 0
+      : reply.isAutoCompactEnabled === true && isCount(reply.autoCompactThreshold) && reply.autoCompactThreshold > 0
         ? reply.autoCompactThreshold
         : undefined;
     usage.reportApiUsage(reply.apiUsage);
@@ -550,7 +534,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     approval.dialogId = id;
     const base = { type: 'extension_ui_request', id, ...(approval.expiresAt !== undefined && { expiresAt: approval.expiresAt }), ...(approval.agent && { agent: approval.agent }) };
     emit(approval.questions ? { ...base, method: 'questions', title: '', questions: approval.questions }
-      : { ...base, method: 'confirm', ...approvalText(approval.request, approval.input), ...(approval.updates.length && { always: allowSession }) });
+      : { ...base, method: 'confirm', ...approvalText(approval.request, approval.input), ...(approval.updates.length && { always: ALLOW_SESSION_LABEL }) });
   }
 
   function approveRequest(nativeId: string, request: Frame): void {
@@ -569,10 +553,10 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       ...(ask && { questions: ask }),
     };
     if (!outlivesTurn) {
-      approval.expiresAt = Date.now() + permissionTimeout;
+      approval.expiresAt = Date.now() + PERMISSION_TIMEOUT_MS;
       approval.timer = setTimeout(() => {
         void refuse(approval, 'Workstation denied this: no answer within the permission timeout').catch(fail);
-      }, permissionTimeout).unref();
+      }, PERMISSION_TIMEOUT_MS).unref();
     }
     approvals.set(nativeId, approval);
     show(approval);
@@ -790,8 +774,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   function exitReported(diagnostic: string): void {
     const { code, signal } = exitStatus ?? { code: null, signal: null };
     exited = true;
-    clearTimeout(stopTimer);
-    clearTimeout(killTimer);
+    stopper.disarm();
     clearTimeout(interruptTimer);
     clearBoundaryTimer();
     const error = failure ?? (!closing && (code !== 0 || turn) ? new Error(`Claude exited (${signal ?? code})`) : undefined);
@@ -898,7 +881,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     },
     async taskOutput(taskId) {
       const reply = await taskRequest({ subtype: 'get_task_output', task_id: taskId });
-      return { output: typeof reply.output === 'string' ? reply.output : '', totalBytes: count(reply.total_bytes) ? reply.total_bytes : 0,
+      return { output: typeof reply.output === 'string' ? reply.output : '', totalBytes: isCount(reply.total_bytes) ? reply.total_bytes : 0,
         truncated: reply.truncated === true };
     },
     async stopTask(taskId) {

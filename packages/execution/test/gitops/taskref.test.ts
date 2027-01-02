@@ -21,9 +21,11 @@ import {
 } from '../../src/gitops/index.ts';
 import { cEnv } from '../../src/gitops/exec.ts';
 import {
-  carrierFailed, carrierHealAside, carrierSourceT, eventDetail, EventCarrierPushFailed, eventDetailMax,
-  EventTaskRefDiverged, isNonFastForward, pushTaskRefsLocked, taskRefName,
-} from '../../src/gitops/gitops.ts';
+  eventDetail, EventCarrierPushFailed, eventDetailMax, EventTaskRefDiverged, isNonFastForward,
+} from '../../src/gitops/env.ts';
+import {
+  carrierFailed, carrierHealAside, carrierSourceT, pushTaskRefsLocked, taskRefName,
+} from '../../src/gitops/carrier.ts';
 import { seams } from '../../src/gitops/seams.ts';
 
 async function publish(o: Opts, message: string, what = 'CommitPush'): Promise<string> {

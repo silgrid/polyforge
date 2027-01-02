@@ -20,6 +20,7 @@ const host = fileHost({ async assets(info) {
 } });
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const fileButton = (page: Page) => rail(page).locator('.shell-projects-heading').getByRole('button', { name: '文件', exact: true });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
 const paneFileTab = (page: Page, name: string) => selected(page).locator('.pane-tab[data-kind="file"]').getByRole('tab', { name, exact: true });
 const paneFileView = (page: Page) => selected(page).locator('.file-view');
@@ -68,18 +69,8 @@ test.beforeEach(async ({ page }) => {
   await host.reset(page);
 });
 
-test('the entry opens a file in the session pane at its line, opens the floating tree on a directory even before mount, and rejects misses', async ({ page }) => {
+test('the entry opens a file in the session pane at its line, reveals it on next tree open, and opens the floating tree on a directory', async ({ page }) => {
   await openSession(page);
-
-  expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'src/app' }))
-    .toEqual({ ok: true, kind: 'directory', path: 'src/app' });
-  await expect(popover(page)).toBeVisible();
-  await expect(popRow(page, 'src')).toHaveAttribute('aria-expanded', 'true');
-  await expect(popRow(page, 'app')).toHaveAttribute('aria-expanded', 'true');
-  await expect(popRow(page, 'app')).toBeInViewport();
-  await expect(popRow(page, 'main.ts')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(popover(page)).toHaveCount(0);
 
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: '/fixture/work/src/app/main.ts', line: 60 }))
     .toEqual({ ok: true, kind: 'file', path: 'src/app/main.ts' });
@@ -88,11 +79,33 @@ test('the entry opens a file in the session pane at its line, opens the floating
   await expect(paneFileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('60');
   await shoot(page, 'after-1440-open-in-files-line');
 
+  await fileButton(page).click();
+  await expect(popover(page)).toBeVisible();
+  await expect(popRow(page, 'src')).toHaveAttribute('aria-expanded', 'true');
+  await expect(popRow(page, 'app')).toHaveAttribute('aria-expanded', 'true');
+  await expect(popRow(page, 'main.ts')).toHaveAttribute('aria-current', 'true');
+  await expect(popRow(page, 'main.ts')).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(popover(page)).toHaveCount(0);
+
   await selected(page).getByRole('tab', { name: 'Pi 历史', exact: true }).click();
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'docs/guide.md', line: 5 })).toEqual({ ok: true, kind: 'file', path: 'docs/guide.md' });
   await expect(paneFileTab(page, 'guide.md')).toHaveAttribute('aria-selected', 'true');
   await expect(paneFileView(page).getByRole('button', { name: '源码', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(paneFileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('5');
+
+  await fileButton(page).click();
+  await expect(popRow(page, 'docs')).toHaveAttribute('aria-expanded', 'true');
+  await expect(popRow(page, 'guide.md')).toHaveAttribute('aria-current', 'true');
+  await popRow(page, 'docs').click();
+  await expect(popRow(page, 'guide.md')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await selected(page).getByRole('tab', { name: 'Pi 历史', exact: true }).click();
+  expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'docs' })).toEqual({ ok: true, kind: 'directory', path: 'docs' });
+  await expect(popover(page)).toBeVisible();
+  await expect(popRow(page, 'docs')).toHaveAttribute('aria-expanded', 'true');
+  await expect(popRow(page, 'docs')).toBeInViewport();
+  await page.keyboard.press('Escape');
 
   await selected(page).getByRole('tab', { name: 'Pi 历史', exact: true }).click();
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: './notes.txt', line: 70 })).toEqual({ ok: true, kind: 'file', path: 'notes.txt' });
