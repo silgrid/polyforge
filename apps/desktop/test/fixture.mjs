@@ -135,7 +135,9 @@ function createProjectsHub(options = {}, created, deleted) {
         return { ...base, canCreate: false, createBlock: projectText.inactive, issue: { reason: 'inactive', error: projectText.inactive } };
       }
       const me = meOf(cell);
-      const block = me.kind === 'machine' ? '机器账号不能新建项目。' : cell.scope ? '此 AIHub 连接的密钥只限一个项目，不能新建项目。' : undefined;
+      const block = me.admin ? undefined
+        : me.kind === 'machine' ? '机器账号不能新建项目。'
+        : cell.scope ? '此 AIHub 连接的密钥只限一个项目，不能新建项目。' : undefined;
       const projects = visible(cell).map(project => row(cell, project))
         .sort((a, b) => a.status === b.status ? a.name.localeCompare(b.name) : a.status === 'active' ? -1 : 1);
       const deletedProjects = canDelete(cell) && !cell.deletedIssue
@@ -183,7 +185,8 @@ function createProjectsHub(options = {}, created, deleted) {
       return refuse(response, status, body.error, body);
     }
     if (input.action === 'create') {
-      if (!cell.me || meOf(cell).kind === 'machine' || cell.scope) {
+      const me = cell.me ? meOf(cell) : undefined;
+      if (!me || (!me.admin && (me.kind === 'machine' || cell.scope))) {
         return refuse(response, 403, '此 AIHub 账号不能新建项目（机器账号或只限一个项目的密钥）。', { code: 'AUTH-403' });
       }
       if (!newProjectName.test(input.name ?? '')) return refuse(response, 400, '项目名只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。');

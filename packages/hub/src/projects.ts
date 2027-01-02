@@ -127,6 +127,7 @@ export function projectOf(value: unknown, me: ProjectsMe | undefined):
 
 function createBlock(me: ProjectsMe | undefined): string | undefined {
   if (!me) return '无法确认此 AIHub 上的账号。';
+  if (me.admin) return;
   if (me.kind === 'machine') return '机器账号不能新建项目。';
   if (me.projectScope) return '此 AIHub 连接的密钥只限一个项目，不能新建项目。';
 }

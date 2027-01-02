@@ -168,7 +168,7 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
     if (req.method === 'POST' && req.path === '/api/v1/projects') {
       return faulted(req.profile, 'projects-create', () => {
         const name = String(body?.name ?? '');
-        if (me.user_type === 'machine' || (hub.scope && !admin)) return refuse('AUTH-403', 'creating a project needs a human user with an unscoped key');
+        if (!admin && (me.user_type === 'machine' || hub.scope)) return refuse('AUTH-403', 'creating a project needs an admin or a human user with an unscoped key');
         if (!/^[a-z0-9][a-z0-9-_]{0,39}$/.test(name)) return refuse('CORE-400', `invalid project name ${name}`);
         const existing = hub.projects.find((project: any) => project.name === name);
         if (existing?.deleted_at) {
