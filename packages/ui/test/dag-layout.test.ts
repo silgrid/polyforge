@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import type { LanePipeline, LaneStep } from '@polyforge/contract';
+import { TICKET_LANE_FIELDS, type LanePipeline, type LaneStep } from '@polyforge/contract';
+import { parseHeader } from '@polyforge/workflow/model';
 import {
   layoutLaneDag,
   rectsOverlap,
@@ -253,4 +255,26 @@ test('wrapIdentifier preserves full step id across lines and unitBadge respects 
   assert.ok(!summary.includes('已合入'));
   assert.ok(summary.includes('1 个失败'));
   assert.ok(summary.includes('1 个退回修改'));
+});
+
+test('layoutLaneDag lays out real built-in workflows/develop/LANE.md cleanly in LR and TB', () => {
+  const raw = readFileSync(new URL('../../../workflows/develop/LANE.md', import.meta.url), 'utf8');
+  const header = parseHeader(raw, 'develop', TICKET_LANE_FIELDS);
+  for (const direction of ['LR', 'TB'] as const) {
+    const layout = layoutLaneDag({
+      steps: header.steps,
+      pipelines: header.pipelines,
+      direction,
+    });
+    assertCleanGeometry(layout, `builtin-develop-${direction}`);
+    assert.equal(layout.groups.length, 1);
+    assert.deepEqual(layout.groups[0]!.steps, ['build', 'review']);
+    assert.equal(layout.nodes.find(n => n.id === 'diagnose')?.conditional, true);
+    assert.equal(layout.nodes.find(n => n.id === 'build')?.concurrent, true);
+    assert.equal(layout.nodes.find(n => n.id === 'review')?.concurrent, false);
+    const buildTrunk = layout.backs.find(b => b.to === 'build');
+    assert.ok(buildTrunk);
+    assert.deepEqual([...buildTrunk.froms].sort(), ['diagnose', 'publish', 'review', 'verify']);
+    assert.equal(layout.edges.find(e => e.from === 'review' && e.to === 'sync')?.label?.text, '全部审过');
+  }
 });
