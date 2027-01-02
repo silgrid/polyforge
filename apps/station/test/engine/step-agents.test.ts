@@ -6,6 +6,7 @@ import { saveAgent } from '../../../../test/fixtures/agents.ts';
 import { eventually } from '../../../../test/fixtures/teardown.ts';
 import { owner } from '../../src/services.ts';
 import { dispatch, world as open, type Live, type World } from './run-world.ts';
+import { exitWhileBusy } from './step-agents-retry.ts';
 
 const T = { timeout: 120_000 };
 const lane = `---
@@ -255,18 +256,16 @@ test('two stops at once are one: both fail, and the step may send out agents aga
 });
 
 test('an agent that was too busy to stop keeps the task it gets once the first is answered', T, async t => {
-  const { w, wi, start, up, concludes, next, write } = await ticket(t), step = await w.step(wi, 'write'), id = await start(step), child = await up(id, '看改动');
-  const { taken, free } = await interject(w, id);
-  step.exit();
-  await eventually(() => next('write'));
-  free();
-  await taken;
-  child.say('没有问题。');
-  child.settle();
+  const { w, wi, start, up, concludes, next, write } = await ticket(t);
+  const step = await w.step(wi, 'write');
+  const id = await start(step);
+  const child = await up(id, '看改动');
+  const retry = await exitWhileBusy(t, step, () => interject(w, id), () => next('write'));
   const again = await w.step(wi, 'write');
+  await concludes(id, '没有问题。', again);
   assert.equal((await write(again, id, '再看测试')).code, 0);
   await up(id, '再看测试');
-  await new Promise(done => setTimeout(done, 1_500));
+  await retry.fire();
   assert.equal(child.closed, false);
   await concludes(id, '测试也没问题。', again);
 });

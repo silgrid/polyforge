@@ -149,7 +149,7 @@ await import(${JSON.stringify(piFixture)});
 
   let end = await boot();
   const normalRes = await (await post('/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd: ws })).json() as { sessionId: string };
-  await post(`/api/agent/${normalRes.sessionId}`, { type: 'prompt', message: 'hold' });
+  await post(`/api/agent/${normalRes.sessionId}`, { type: 'prompt', message: 'browser-queue' });
   const draftRes = await (await post('/api/settings/agents', { action: 'draft' })).json() as { saved: string };
   await post('/api/settings/agents', { action: 'draft-change', id: draftRes.saved, change: { name: '真机崩溃测试' } });
   await post('/api/settings/agents', { action: 'draft-change', id: draftRes.saved, change: { prompt: '执行后台命令。' } });
@@ -158,7 +158,7 @@ await import(${JSON.stringify(piFixture)});
     tryout: { kind: 'agent', id: draftRes.saved },
     cwd: ws,
   })).json() as { sessionId: string };
-  await post(`/api/agent/${tryRes.sessionId}`, { type: 'prompt', message: 'hold' });
+  await post(`/api/agent/${tryRes.sessionId}`, { type: 'prompt', message: 'browser-queue' });
 
   await eventually(() => assert.equal(existsSync(bgInfoFile), true, 'Pi wrapper must spawn real background process group'));
   const bgInfo = JSON.parse(await readFile(bgInfoFile, 'utf8')) as { sessionId: string; pgid: number; taskDir: string };
