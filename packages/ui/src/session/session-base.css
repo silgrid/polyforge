@@ -1,0 +1,246 @@
+.session-view {
+  --session-chat-width: 100%;
+  --session-gutter: 16px;
+  --session-rail-width: 9.1px;
+  --session-user-bg: #e4efec;
+  --session-letter-bg: #e5eefc;
+  --session-letter-line: #bcd1f5;
+  --session-system-bg: #fdf3d9;
+  --session-system-line: #ecd8a4;
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  color: var(--text);
+  line-height: 1.6;
+}
+
+:root[data-chat-width='narrow'] .session-view { --session-chat-width: 680px; }
+:root[data-chat-width='moderate'] .session-view { --session-chat-width: 960px; }
+:root[data-chat-width='tiled'] .session-view { --session-chat-width: 100%; }
+
+[data-theme='dark'] .session-view {
+  --session-user-bg: #26352f;
+  --session-letter-bg: #22304a;
+  --session-letter-line: #36507e;
+  --session-system-bg: #3a3222;
+  --session-system-line: #5e5030;
+}
+
+[data-theme='mist'] .session-view {
+  --session-user-bg: #d8e8e3;
+  --session-letter-bg: #dde9fa;
+  --session-letter-line: #b3caee;
+  --session-system-bg: #f7efd3;
+  --session-system-line: #dfcf9b;
+}
+
+.session-view :focus-visible {
+  outline-color: var(--blue);
+}
+
+.session-view :is(button, input, textarea) {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.session-view button:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.session-view .primary {
+  border-color: transparent;
+  background: var(--blue);
+  color: var(--surface);
+}
+
+.session-view .primary:not(:disabled):hover {
+  background: var(--blue-hover);
+}
+
+.session-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.session-icon {
+  display: inline-block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+
+.session-transcript-frame {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.session-thread-slide {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Positioned, so a .session-sr-only inside scrolls with the thread. */
+.session-thread {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+}
+
+.session-view .session-jump-latest {
+  position: absolute;
+  z-index: 2;
+  inset-block-end: 12px;
+  inset-inline-start: 50%;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: var(--hair) solid var(--line);
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--surface);
+  color: var(--muted);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 3px 10px rgb(0 0 0 / .08);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(4px) scale(.96);
+  transition: opacity .16s ease, transform .16s ease, background .12s, color .12s, visibility 0s linear .16s;
+}
+
+.session-view .session-jump-latest[data-shown] {
+  opacity: .28;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateX(-50%);
+  transition: opacity .16s ease, transform .16s ease, background .12s, color .12s, visibility 0s;
+}
+
+.session-view .session-jump-latest[data-shown]:is(:hover, :focus-visible) {
+  opacity: 1;
+  background: var(--hover);
+  color: var(--text);
+}
+
+.session-jump-latest .session-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.session-jump-unseen {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--blue);
+}
+
+@media (pointer: coarse) {
+  .session-view .session-jump-latest::before {
+    position: absolute;
+    inset: -7px;
+    border-radius: 50%;
+    corner-shape: round;
+    content: '';
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-view .session-jump-latest,
+  .session-view .session-jump-latest[data-shown] {
+    transform: translateX(-50%);
+  }
+}
+
+.session-transcript {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--session-chat-width);
+  margin-inline: auto;
+  padding: 14px var(--session-gutter);
+}
+
+.session-transcript > .session-transcript-end {
+  justify-self: stretch;
+  min-width: 0;
+}
+
+.session-transcript > .session-older {
+  justify-self: center;
+}
+
+.session-turn-rail {
+  flex: 0 0 var(--session-rail-width);
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.session-turn-rail ol {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.session-turn-rail button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: transparent;
+  color: var(--muted);
+}
+
+.session-turn-rail button::after {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: currentColor;
+  content: '';
+}
+
+.session-turn-rail button:is(:hover, :focus-visible, [aria-current]) {
+  background: var(--hover);
+  color: var(--blue);
+  outline-offset: -2px;
+}
+
+.session-turn-rail button[aria-current]::after {
+  width: 7px;
+  height: 7px;
+}
+
+.session-turn-rail button[aria-busy='true']::after {
+  animation: session-working-pulse 1.2s ease-in-out infinite;
+}

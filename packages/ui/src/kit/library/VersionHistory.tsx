@@ -43,7 +43,8 @@ export function useVersions<Text>(subject: Versioned, readVersions: (id: string,
   const [viewed, view] = useState<Viewed>();
   const choosing = useAction();
   const read = useCallback((signal: AbortSignal) => readVersions(subject.id, signal), [subject.id, readVersions]);
-  const { current, refresh } = useScopedRead(JSON.stringify([subject.id, subject.version, subject.origin?.hash, subject.shared?.length]), true, read, errorText);
+  const scopeKey = JSON.stringify([subject.id, subject.version, subject.origin?.hash, subject.shared?.length]);
+  const { current, refresh } = useScopedRead(scopeKey, true, read, errorText);
 
   const answer = (input: VersionAnswer, key: string, said: string) => void choosing.run(async () => {
     await send(input);
@@ -132,7 +133,10 @@ export function VersionHistory({ subject, note, versions, shares, onShareChanged
 
   return <section className="agents-card agents-history" aria-label="历史版本">
     <header><h2>历史版本</h2></header>
-    {unread && <div className="agents-error"><ErrorDetail className="desktop-form-error">{unread}</ErrorDetail><Button size="small" onClick={refresh}>重试</Button></div>}
+    {unread && <div className="agents-error">
+      <ErrorDetail className="desktop-form-error">{unread}</ErrorDetail>
+      <Button size="small" onClick={refresh}>重试</Button>
+    </div>}
     {!history && !unread && <p className="agents-empty" role="status">正在读取…</p>}
     <ol>{shown.map(entry => <VersionRow key={entry.version ?? official} subject={subject} entry={entry} versions={versions}
       shares={shares} onPublish={shareDialogs.openPublish} onWithdraw={shareDialogs.openWithdraw} />)}</ol>
@@ -174,7 +178,9 @@ function VersionRow({ subject, entry: { version, saved, shared }, versions, shar
       <Button kind="plain" size="small" onClick={() => versions.view({ as: 'text', version })}>查看内容</Button>
       {compared && <Button kind="plain" size="small" onClick={() => versions.view({ as: 'changes', version })}>{compareLabel}</Button>}
       {!used && <UseButton small version={version} versions={versions}>用这个版本</UseButton>}
-      {version && available.length > 0 && <Button size="small" onClick={() => onPublish({ version, label: name, hubs: available })}>公开</Button>}
+      {version && available.length > 0 && <Button
+        size="small" onClick={() => onPublish({ version, label: name, hubs: available })}
+      >公开</Button>}
       {online.length > 0 && <Button size="small" kind="danger-outline" onClick={() => onWithdraw(online)}>取消公开</Button>}
     </div>
   </li>;
@@ -265,7 +271,9 @@ function NewsDialog<Text>({ subject, news, history, versions, parts }: OpenDialo
     mine={<TextDiff before="新版官方" after={versionName(subject, subject.version)} changes={own?.changes ?? []} title={parts.title} />} />;
 }
 
-function OneVersionDialog<Text>({ subject, as, version, history, versions, parts }: OpenDialogProps<Text> & { as: 'text' | 'changes'; version?: string }) {
+function OneVersionDialog<Text>({
+  subject, as, version, history, versions, parts,
+}: OpenDialogProps<Text> & { as: 'text' | 'changes'; version?: string }) {
   const name = versionName(subject, version);
   const close = () => versions.view(undefined);
   const row = history.versions.find(item => item.version === version);
@@ -273,9 +281,13 @@ function OneVersionDialog<Text>({ subject, as, version, history, versions, parts
   const hasOfficial = subject.builtin || Boolean(subject.origin);
   const baseLabel = versionName(subject);
   const [before, after] = hasOfficial ? [baseLabel, name] : [name, `当前版本 ${subject.version}`];
-  const title = as === 'text' ? `${subject.name} · ${name}` : `${name} ${subject.origin ? `对照 ${baseLabel}` : subject.builtin ? '和官方对照' : '与当前对比'}`;
+  const compareLabel = subject.origin ? `对照 ${baseLabel}` : subject.builtin ? '和官方对照' : '与当前对比';
+  const title = as === 'text' ? `${subject.name} · ${name}` : `${name} ${compareLabel}`;
   return <Dialog size="large" className={as === 'changes' ? 'agents-diff-dialog' : undefined} title={title} onClose={close}
-    footer={<><Button onClick={close}>关闭</Button>{version !== subject.version && <UseButton primary version={version} versions={versions}>用这个版本</UseButton>}</>}>
+    footer={<>
+      <Button onClick={close}>关闭</Button>
+      {version !== subject.version && <UseButton primary version={version} versions={versions}>用这个版本</UseButton>}
+    </>}>
     {as === 'text' ? <WholeText text={text} parts={parts} />
       : <TextDiff before={before!} after={after!} changes={row!.changes} title={parts.title} />}
     <ChoiceError versions={versions} />

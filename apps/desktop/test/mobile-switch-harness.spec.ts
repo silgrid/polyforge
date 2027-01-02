@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/Composer.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/models/model-controls.css, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-view.css
+// carries: packages/ui/src/session/Composer.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/models/model-controls.css, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-*.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { drawer, openPhoneApp } from './phone-fixture.ts';

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/tab-drag.ts, packages/ui/src/session/session-panes.css, packages/ui/src/workitem/work-items-view.css, packages/ui/src/session/session-view.css
+// carries: apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/tab-drag.ts, packages/ui/src/session/session-panes.css, packages/ui/src/workitem/work-items-view.css, packages/ui/src/session/session-*.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { fakeAndroidApp } from './fake-bridges.ts';

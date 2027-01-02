@@ -10,7 +10,9 @@ export const skillDraftName = (draft: SkillDraft, skills: readonly Skill[]) =>
   skills.find(row => row.id === draft.id)?.name || draft.name?.trim() || '未命名';
 export const skillDropLabel = ({ fresh }: SkillDraft) => fresh ? '删除草稿' : '放弃修改';
 
-export function SkillEditor({ skill, draft, change, reload, latestDraft, onSaved, onDrop, onRestart, onBack, ...session }: DraftEditorHost & {
+export function SkillEditor({
+  skill, draft, change, reload, latestDraft, onSaved, onDrop, onRestart, onBack, ...session
+}: DraftEditorHost & {
   skill?: Skill; draft: SkillDraft; change: ChangeSkill; reload: () => void;
   latestDraft: () => SkillDraft | undefined;
   onSaved: (saved: SkillSaved) => void; onDrop: () => void; onRestart: (writesDone: () => Promise<void>) => void; onBack: () => void;
@@ -44,7 +46,8 @@ export function SkillEditor({ skill, draft, change, reload, latestDraft, onSaved
     signature: tryoutSignature,
   };
 
-  return <DraftEditor {...session} draft={draft} builtin={builtin} origin={skill?.origin} currentVersion={skill?.version} readVersionShared={readVersionShared} kind="技能"
+  return <DraftEditor {...session} draft={draft} builtin={builtin} origin={skill?.origin}
+    currentVersion={skill?.version} readVersionShared={readVersionShared} kind="技能"
     title={fresh ? '新建技能' : `编辑「${titleName}」`}
     untouchedLabel={fresh ? '还是空的' : '未修改'}
     dropLabel={skillDropLabel(draft)}

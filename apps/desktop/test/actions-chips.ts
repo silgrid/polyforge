@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/models/model-controls.css
+// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/session/session-*.css, packages/ui/src/models/model-controls.css
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/test';
 import { letterText } from '@polyforge/contract';

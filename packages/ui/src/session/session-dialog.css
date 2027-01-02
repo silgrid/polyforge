@@ -1,0 +1,195 @@
+.session-dialog {
+  min-width: 0;
+  margin: 0;
+  padding: 10px 14px;
+  border: var(--hair) solid var(--line-box);
+  border-radius: var(--r20);
+  background: var(--surface);
+}
+
+.session-dialog-body {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+
+.session-dialog-body > .session-icon {
+  width: 16px;
+  height: 16px;
+  margin-block-start: 3px;
+  color: var(--muted);
+}
+
+.session-dialog[data-method='confirm'] .session-dialog-body > .session-icon {
+  color: var(--amber);
+}
+
+.session-dialog-content {
+  display: grid;
+  gap: 6px;
+  line-height: 1.5;
+}
+
+.session-dialog-content p {
+  white-space: pre-wrap;
+}
+
+.session-dialog-content .session-dialog-source {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-dialog-title {
+  justify-self: start;
+  max-width: 100%;
+  color: var(--text);
+  font-size: calc(14px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium);
+}
+
+.session-dialog-command {
+  justify-self: start;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border-radius: var(--r8);
+  max-height: min(30dvh, 300px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  /* The first layer moves with the text and hides the shadow at its end. */
+  background:
+    linear-gradient(var(--sub), var(--sub)) bottom / 100% 14px no-repeat local,
+    linear-gradient(transparent, color-mix(in srgb, var(--text) 24%, transparent)) bottom / 100% 14px no-repeat scroll,
+    var(--sub);
+  font-family: var(--pf-font-mono);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+.session-dialog[data-method='confirm'] .session-actions {
+  margin-inline-start: 0;
+}
+
+.session-dialog[data-method='confirm'] .session-actions > button:not(.primary) {
+  border-color: var(--line-box);
+}
+
+/* In a low window the card scrolls under its buttons. */
+.session-dialog[data-method='confirm'] :is(.session-dialog-body, .session-dialog-content, .session-dialog-last) {
+  background: inherit;
+}
+
+.session-dialog[data-method='confirm'] .session-dialog-last {
+  position: sticky;
+  bottom: -1px;
+  padding-block-start: 4px;
+}
+
+.session-dialog-content :is(input, textarea) {
+  min-width: 0;
+  padding: 5px 8px;
+}
+
+.session-dialog-content textarea {
+  resize: vertical;
+}
+
+.session-dialog-content .session-dialog-option {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  min-height: 28px;
+  margin-inline: -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r8);
+  background: transparent;
+  color: var(--text);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  line-height: 20px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.session-dialog-option + .session-dialog-option {
+  margin-block-start: -6px;
+}
+
+.session-dialog-last {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.session-dialog-option + .session-dialog-last {
+  margin-block-start: -6px;
+}
+
+.session-dialog-content .session-dialog-last .session-dialog-option {
+  margin-inline-end: 0;
+}
+
+.session-dialog-last > .session-dialog-option {
+  flex: 1 1 auto;
+}
+
+.session-dialog-last > .session-actions {
+  margin-inline-start: auto;
+}
+
+.session-dialog-option > i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-block: 1px;
+  border-radius: var(--r6);
+  background: var(--sub);
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-style: normal;
+}
+
+.session-dialog-option > span {
+  min-width: 0;
+}
+
+.session-dialog-content .session-actions > button {
+  min-height: 28px;
+  padding-inline: 12px;
+  border-color: transparent;
+  border-radius: var(--r8);
+  font-weight: var(--pf-ui-medium);
+}
+
+.session-dialog-content .session-actions > button:not(.primary, :hover) {
+  background: transparent;
+}
+
+.session-dialog-content .session-actions > button:not(.primary) {
+  color: var(--muted);
+}
+
+html[data-handheld] .session-dialog-content .session-dialog-option {
+  align-items: center;
+  min-height: 38px;
+}
+
+html[data-handheld] .session-dialog-content .session-actions > button {
+  min-height: var(--phone-button);
+}
+
+/* 44 to the touch, and none of it over the choice above. */
+html[data-handheld] .session-dialog-last:has(.session-dialog-option) [data-tap]::before {
+  inset-block: -3px -9px;
+}
+
+.session-dialog-content p[role='alert'] {
+  color: var(--red);
+}

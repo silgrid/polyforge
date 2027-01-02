@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionQuestions.tsx, packages/ui/src/session/session-questions.css, packages/ui/src/session/session-view.css, packages/ui/src/kit/mobile-shell.ts
+// carries: packages/ui/src/session/SessionQuestions.tsx, packages/ui/src/session/session-questions.css, packages/ui/src/session/session-*.css, packages/ui/src/kit/mobile-shell.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { fakeAndroidApp } from './fake-bridges.ts';

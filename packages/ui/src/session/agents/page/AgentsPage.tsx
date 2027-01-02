@@ -57,7 +57,7 @@ function agentDeletePoints(
   ];
 }
 
-export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked, onOpenHubs, sessions, ensureSession, renderSession, startTryout, closeTryout, renderTryoutSession, sessionShare, onSessionShare, ...settings }: DraftEditorHost & {
+type AgentsPageProps = DraftEditorHost & {
   client: AgentsClient;
   icon: AgentsIcon;
   workspaces: Workspace[];
@@ -70,7 +70,12 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   asked?: string;
   onAsked: () => void;
   onOpenHubs: () => void;
-}) {
+};
+
+export function AgentsPage({
+  client, icon: Icon, onStart, onTalk, asked, onAsked, onOpenHubs, sessions, ensureSession, renderSession,
+  startTryout, closeTryout, renderTryoutSession, sessionShare, onSessionShare, ...settings
+}: AgentsPageProps) {
   const { agents, drafts, handover, timers, listeners, error, change, reload, refresh, latestDraft } = useAgents(client);
   const shares = useShares('agent');
   const page = useRef<HTMLElement>(null);
@@ -184,9 +189,13 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
 
   return <main ref={page} className="agents-page" aria-label="智能体">
     {draft ? <div className="agents-content agents-content-editor">
-      <AgentEditor key={draft.id} draft={draft} builtin={builtin} origin={edited?.origin} currentVersion={edited?.version} fixed={fixed} change={change} reload={reload} latestDraft={() => latestDraft(draft.id)} {...settings} {...lock(draft.id)} hostHandover={handover} ensureSession={ensureSession} renderSession={renderSession}
+      <AgentEditor key={draft.id} draft={draft} builtin={builtin} origin={edited?.origin}
+        currentVersion={edited?.version} fixed={fixed} change={change} reload={reload}
+        latestDraft={() => latestDraft(draft.id)} {...settings} {...lock(draft.id)} hostHandover={handover}
+        ensureSession={ensureSession} renderSession={renderSession}
         startTryout={startTryout} closeTryout={closeTryout} renderTryoutSession={renderTryoutSession}
-        sessionShare={sessionShare} onSessionShare={onSessionShare} onDrop={() => dropping.ask(draft)} onRestart={writesDone => restarting.ask({ ...draft, writesDone })}
+        sessionShare={sessionShare} onSessionShare={onSessionShare} onDrop={() => dropping.ask(draft)}
+        onRestart={writesDone => restarting.ask({ ...draft, writesDone })}
         onSaved={saved => {
           setEditing(undefined);
           setSelected(draft.id);
@@ -208,7 +217,10 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
         }}
         renderContent={content => <AgentSharePreview content={content} />} /> : <>
       {opening.error && <ErrorDetail className="desktop-form-error">{opening.error}</ErrorDetail>}
-      {error ? <div className="agents-error"><ErrorDetail className="desktop-form-error">{error}</ErrorDetail><Button onClick={reload}>重试</Button></div>
+      {error ? <div className="agents-error">
+        <ErrorDetail className="desktop-form-error">{error}</ErrorDetail>
+        <Button onClick={reload}>重试</Button>
+      </div>
         : !agents.length && <p className="agents-empty" role="status">正在读取智能体…</p>}
       {agents.length > 0 && <div className="agents-layout" data-detail={agent?.id === selected ? '' : undefined}>
         <LibraryList ariaLabel="智能体列表" searchLabel="搜索智能体" query={query} onQuery={setQuery}

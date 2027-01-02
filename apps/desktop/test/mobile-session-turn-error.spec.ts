@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/TurnActivity.tsx, packages/ui/src/session/session-view.css
+// carries: packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/TurnActivity.tsx, packages/ui/src/session/session-*.css
 import { test } from '@playwright/test';
 import { expect, expectErrorRow, failTurn, working } from './session-turn-error.ts';
 import { open } from './session-quiet.ts';

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/Composer.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionPermissions.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/models/model-controls.css, packages/ui/src/session/session-view.css, apps/desktop/src/renderer/App.tsx
+// carries: packages/ui/src/session/Composer.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionPermissions.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/models/model-controls.css, packages/ui/src/session/session-*.css, apps/desktop/src/renderer/App.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { lockButler, onPhone, prepare, sameControls, visit, world } from './composer-everywhere-fixture.ts';
