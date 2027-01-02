@@ -1110,3 +1110,103 @@ test('logout while Cell preflight is in flight aborts before dispatching remote 
   assert.equal(response.body.outcome, 'refused');
   assert.deepEqual(f.snapshot(), { deleted: false, projects: ['lib'], reloads: 0 });
 });
+
+test('declined retry, unrelated workspace bind and explicit restore preserve or clear pending delete markers accurately', async t => {
+  const user = { kind: 'user' as const };
+  const signal = new AbortController().signal;
+
+  const f1 = await coordinatedFixture(t, ['lib']);
+  let committed1 = false;
+  f1.station.hub('GET', '/api/v1/projects/{id}', () =>
+    committed1 ? refuse('CORE-404', 'project not found') : ok({ id: f1.projectRow.id, name: 'lib', status: 'active' }));
+  f1.station.hub('POST', '/api/v1/projects/{id}/delete', () =>
+    committed1 ? refuse('CORE-404', 'project not found') : refuse('HTTP-504', 'gateway timed out', {}, 504));
+  f1.station.hub('GET', '/api/v1/projects', req => ok({
+    items: req.query.has('deleted') && committed1
+      ? [{ id: f1.projectRow.id, name: 'lib', status: 'deactivated', deleted_at: '2026-12-20T00:00:00Z' }]
+      : [],
+    total: req.query.has('deleted') && committed1 ? 1 : 0,
+  }));
+  const first = await f1.del('lib');
+  assert.equal(first.body.outcome, 'unknown');
+  await f1.service.list(user, {}, signal);
+  assert.deepEqual(f1.snapshot().projects, ['lib']);
+  committed1 = true;
+  const retry = await f1.del('lib');
+  assert.deepEqual([retry.status, retry.body.outcome], [404, 'refused']);
+  const restarted1 = createWorkspaces({ pf: f1.station.pf, root: f1.home, state: f1.state });
+  await restarted1.list(user, {}, signal);
+  assert.deepEqual(restarted1.pairs().map(pair => pair.project), []);
+  assert.equal(f1.snapshot().reloads, 1);
+
+  const f2 = await coordinatedFixture(t, ['lib']);
+  let committed2 = false;
+  f2.station.hub('POST', '/api/v1/projects/{id}/delete', () => refuse('HTTP-504', 'gateway timed out', {}, 504));
+  f2.station.hub('GET', '/api/v1/projects/additional', ok({ id: 'prj_additional', name: 'additional', status: 'active' }));
+  f2.station.hub('GET', '/api/v1/projects', req => ok({
+    items: req.query.has('deleted') && committed2
+      ? [{ id: f2.projectRow.id, name: 'lib', status: 'deactivated', deleted_at: '2026-12-20T00:00:00Z' }]
+      : [],
+    total: req.query.has('deleted') && committed2 ? 1 : 0,
+  }));
+  const timedOut2 = await f2.del('lib');
+  assert.equal(timedOut2.body.outcome, 'unknown');
+  const expectHash = (await f2.service.list(user, {}, signal)).cells[0].configHash;
+  await f2.service.bind(user, {
+    body: { path: f2.ws, profile: 'default', projects: ['lib', 'additional'], expectHash },
+    verify() {},
+  }, signal);
+  assert.deepEqual(f2.snapshot().projects.sort(), ['additional', 'lib']);
+  committed2 = true;
+  const restarted2 = createWorkspaces({ pf: f2.station.pf, root: f2.home, state: f2.state });
+  await restarted2.list(user, {}, signal);
+  assert.deepEqual(restarted2.pairs().map(pair => pair.project), ['additional']);
+
+  const f3 = await coordinatedFixture(t, ['lib']);
+  await writeFile(join(f3.state, 'pending-project-unbinds.json'), JSON.stringify([
+    { profile: 'default', project: 'lib', state: 'unbind' },
+    { profile: 'default', project: 'other', state: 'reload' },
+  ]));
+  const svc3 = createWorkspaces({ pf: f3.station.pf, root: f3.home, state: f3.state });
+  const auth3 = new Auth('pw', f3.state);
+  const dev3 = createDevices({ state: f3.state, password: 'pw', auth: auth3, primary: origin, revoked: () => {} });
+  const served3 = await serveRoute(t, signedIn(accounts(f3.station.pf, f3.home, async () => ({}), svc3, dev3, () => {})));
+  const restored = await served3.raw(api, {
+    method: 'POST',
+    headers: { origin: origin.origin },
+    body: { profile: 'default', project: 'lib', action: 'restore' },
+  });
+  assert.equal(restored.status, 200);
+  await svc3.list(user, {}, signal);
+  assert.deepEqual(svc3.pairs().map(pair => pair.project), ['lib']);
+  assert.equal(f3.station.seen.filter(entry => entry.includes('/config/reload')).length, 1);
+});
+
+test('rate-limited or unreadable ID lookup refuses before delete while missing IDs and old AIHub keep their errors', async t => {
+  const f1 = await coordinatedFixture(t, ['lib']);
+  let lookups = 0;
+  f1.station.hub('GET', '/api/v1/projects/{id}', () =>
+    ++lookups === 1 ? { status: 429, text: 'Too Many Requests' } : ok({ id: f1.projectRow.id, name: 'lib', status: 'active' }));
+  f1.station.route('POST', '/config/check', refuse('DAEMON-409', 'one task is running'));
+  const limited = await f1.del(f1.projectRow.id);
+  assert.deepEqual([limited.status, limited.body.outcome], [429, 'refused']);
+  assert.deepEqual(f1.snapshot(), { deleted: false, projects: ['lib'], reloads: 0 });
+  assert.equal(f1.station.seen.some(entry => entry.includes('/delete')), false);
+
+  const f2 = await coordinatedFixture(t, ['lib']);
+  f2.station.hub('GET', '/api/v1/projects/{id}', ok({ id: f2.projectRow.id }));
+  const unreadable = await f2.del(f2.projectRow.id);
+  assert.deepEqual([unreadable.status, unreadable.body.outcome], [502, 'refused']);
+  assert.deepEqual(f2.snapshot(), { deleted: false, projects: ['lib'], reloads: 0 });
+
+  const f3 = await coordinatedFixture(t, ['lib']);
+  const missing = await f3.del('prj_missing00000');
+  assert.deepEqual([missing.status, missing.body.code, missing.body.outcome], [404, 'CORE-404', 'refused']);
+
+  const f4 = await coordinatedFixture(t, ['lib']);
+  f4.station.hub('GET', '/api/v1/projects/{id}', () => ok({ id: 'prj_unbound0000', name: 'unbound', status: 'active' }));
+  f4.station.hub('POST', '/api/v1/projects/{id}/delete', () => ({ status: 404, text: '404 page not found\n' }));
+  const oldHub = await f4.del('prj_unbound0000');
+  assert.deepEqual([oldHub.status, oldHub.body.outcome], [501, 'refused']);
+  assert.deepEqual(f4.snapshot(), { deleted: false, projects: ['lib'], reloads: 0 });
+});
