@@ -294,7 +294,11 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
     the app's own entry), or a page source whose distinctive name (a
     PascalCase component, a hyphenated stem) stands as a word in the spec
     or its test files. Without `-run` it prints the specs (`-why` adds each
-    spec's reason); with nothing selected `-run` runs nothing. The
+    spec's reason); with nothing selected `-run` runs nothing. When
+    that run is red, the red tests alone run again, 20 times each, under
+    the gate's rule (`tools/gate/README.md`): all green, and the check
+    passes and names each as 偶发; red once more, more than five red, a
+    test that never ran or ten minutes used up, and it stays red. The
     verification image ships the browser of the page's Playwright pin
     (`.polyforge/Dockerfile.verify`, kept equal to `package-lock.json` by
     `TestVerifyImageShipsThePageSpecsBrowser`). After a merge, run
