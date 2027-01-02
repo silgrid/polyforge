@@ -41,7 +41,8 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
     };
     const shown = (project: any) => ({ ...project, members: project.members.map(row) });
     const find = (key: string) => hub.projects.find((project: any) => project.name === key || project.id === key);
-    const readable = (project: any) => project && scoped(project) && (admin || memberOf(project));
+    const active = (project: any) => project && !project.deleted_at;
+    const readable = (project: any) => active(project) && scoped(project) && (admin || memberOf(project));
     const manages = (project: any) => admin || memberOf(project)?.role === 'maintainer';
     const key = decodeURIComponent(/^\/api\/v1\/projects\/([^/]+)$/.exec(req.path)?.[1] ?? '');
 
@@ -141,7 +142,18 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
       });
     }
     if (req.method === 'GET' && req.path === '/api/v1/projects') {
-      return faulted(req.profile, 'projects-list', () => {
+      return faulted(req.profile, req.query.get('deleted') === '1' ? 'projects-list-deleted' : 'projects-list', () => {
+        if (req.query.get('deleted') === '1') {
+          if (hub.oldAihub) {
+            const items = hub.projects.filter((project: any) => readable(project) && project.status === 'active').map(shown);
+            return ok({ items, total: items.length });
+          }
+          if (!admin || hub.scope) return refuse('AUTH-403', 'admin role required');
+          const items = hub.projects.filter((project: any) => Boolean(project.deleted_at))
+            .sort((a: any, b: any) => b.deleted_at.localeCompare(a.deleted_at) || a.name.localeCompare(b.name))
+            .map(shown);
+          return ok({ items, total: items.length });
+        }
         const all = req.query.get('include_deactivated') === '1';
         const items = hub.projects.filter((project: any) => readable(project) && (all || project.status === 'active')).map(shown);
         return ok({ items, total: items.length });
@@ -158,24 +170,45 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
         const name = String(body?.name ?? '');
         if (me.user_type === 'machine' || (hub.scope && !admin)) return refuse('AUTH-403', 'creating a project needs a human user with an unscoped key');
         if (!/^[a-z0-9][a-z0-9-_]{0,39}$/.test(name)) return refuse('CORE-400', `invalid project name ${name}`);
-        if (hub.projects.some((project: any) => project.name === name)) return refuse('CORE-409', `project ${name} already exists`);
+        const existing = hub.projects.find((project: any) => project.name === name);
+        if (existing?.deleted_at) {
+          return refuse('CORE-409', `project ${name} is a deleted project; an admin can restore it`, { reason: 'PROJECT_DELETED' });
+        }
+        if (existing) return refuse('CORE-409', `project ${name} already exists`);
         const project = { id: `prj_${name}`, name, description: body?.description ?? '', status: 'active', repos: [],
           members: [{ user_id: me.id, role: 'maintainer' }], created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' };
         hub.projects.push(project);
         return ok(shown(project));
       });
     }
-    const lifecycle = /^\/api\/v1\/projects\/([^/]+)\/(deactivate|restore)$/.exec(req.path);
+    const lifecycle = /^\/api\/v1\/projects\/([^/]+)\/(deactivate|restore|delete)$/.exec(req.path);
     if (req.method === 'POST' && lifecycle) {
       const target = decodeURIComponent(lifecycle[1]);
-      const op = lifecycle[2] as 'deactivate' | 'restore';
+      const op = lifecycle[2] as 'deactivate' | 'restore' | 'delete';
+      if (op === 'delete' && hub.oldAihub) {
+        const status = typeof hub.oldAihub === 'number' ? hub.oldAihub : 404;
+        return { status, text: `${status} page not found\n` };
+      }
       return faulted(req.profile, `projects-${op}`, () => {
         const project = find(target);
-        if (!project) return refuse('CORE-404', `project ${target} not found`);
-        if (!scoped(project) || !manages(project)) {
-          return refuse('AUTH-403', `project ${op} requires admin or project maintainer`);
+        if (op === 'delete') {
+          if (!admin || hub.scope) return refuse('AUTH-403', 'admin role required');
+          if (!active(project)) return refuse('CORE-404', `project ${target} not found`);
+          if (project.openWorkItems?.length) {
+            return refuse('CORE-409',
+              `project ${project.name} cannot be deleted while it has non-terminal work items: ${project.openWorkItems.join(', ')}`,
+              { reason: 'NON_TERMINAL_WORK_ITEMS', work_items: [...project.openWorkItems] });
+          }
+          project.status = 'deactivated';
+          project.deleted_at = '2026-12-20T00:00:00Z';
+          return ok({ id: project.id, name: project.name, work_items: 0, dry_run: false });
         }
+        if (!project) return refuse('CORE-404', `project ${target} not found`);
         if (op === 'deactivate') {
+          if (!active(project)) return refuse('CORE-404', `project ${target} not found`);
+          if (!scoped(project) || !manages(project)) {
+            return refuse('AUTH-403', 'project deactivate requires admin or project maintainer');
+          }
           if (project.status === 'deactivated') {
             return refuse('CORE-409', `project ${project.name} is already deactivated`, { reason: 'ALREADY_DEACTIVATED' });
           }
@@ -186,6 +219,15 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
           }
           project.status = 'deactivated';
           return ok(shown(project));
+        }
+        if (project.deleted_at) {
+          if (!admin || hub.scope) return refuse('AUTH-403', 'restoring a deleted project requires admin');
+          delete project.deleted_at;
+          project.status = 'active';
+          return ok(shown(project));
+        }
+        if (!scoped(project) || !manages(project)) {
+          return refuse('AUTH-403', 'project restore requires admin or project maintainer');
         }
         if (project.status !== 'deactivated') {
           return refuse('CORE-409', `project ${project.name} is not deactivated`, { reason: 'NOT_DEACTIVATED' });

@@ -6,7 +6,8 @@ export type ProjectsMe = { id: string; displayName: string; kind: 'human' | 'mac
 export type ProjectsIssue = { reason: 'unavailable' | 'inactive'; error: string; code?: string; detail?: string };
 export type ProjectRow = {
   id: string; name: string; status: 'active' | 'deactivated'; description?: string;
-  myRole: ProjectRole | null; memberCount: number; canManage: boolean;
+  myRole: ProjectRole | null; memberCount: number; canManage: boolean; canDelete: boolean;
+  deletedAt?: string;
   maxRunning?: number;
 };
 export type ProjectMemberRow = { id: string; displayName: string; kind: 'human' | 'machine' | 'unknown'; role: ProjectRole; me: boolean };
@@ -14,7 +15,7 @@ export type ProjectsHub = {
   profile: string; state: string; server?: string; me?: ProjectsMe;
   builtin?: true;
   canCreate: boolean; createBlock?: string;
-  projects?: ProjectRow[]; issue?: ProjectsIssue;
+  projects?: ProjectRow[]; deletedProjects?: ProjectRow[]; issue?: ProjectsIssue; deletedIssue?: ProjectsIssue;
 };
 export type ProjectsList = { cells: ProjectsHub[]; unavailable?: string };
 export type ProjectRepoRow = { name: string; url: string; description?: string };
@@ -39,7 +40,7 @@ export type ProjectWrite =
   | { action: 'repo-remove'; profile: string; project: string; name: string; was: string }
   | { action: 'jira-set'; profile: string; project: string; jira: ProjectJira }
   | { action: 'jira-unset'; profile: string; project: string }
-  | { action: 'deactivate' | 'restore'; profile: string; project: string };
+  | { action: 'deactivate' | 'restore' | 'delete'; profile: string; project: string };
 
 /** AIHub's own rule: internal/aihub/core/admin.go. */
 export const newProjectName = /^[a-z0-9][a-z0-9-_]{0,39}$/;
