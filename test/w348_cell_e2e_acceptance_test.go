@@ -173,6 +173,7 @@ type w348Host struct {
 
 func w348NewHost(t *testing.T) *w348Host {
 	t.Helper()
+	v1Bins(t)
 	h := &w348Host{
 		hostProc: hostProc{t: t, sock: filepath.Join(shortTmp(t, "w348sock"), "d.sock"), dataDir: t.TempDir(),
 			logPath: filepath.Join(t.TempDir(), "daemon.log")},
