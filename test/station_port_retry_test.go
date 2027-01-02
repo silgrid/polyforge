@@ -110,7 +110,7 @@ func assertRetriedPorts(t *testing.T, ports []int, occupiedPort int) {
 func TestStationPortRetry(t *testing.T) {
 	inst := newV1Install(t)
 
-	t.Run("v1_daemon_start", func(t *testing.T) {
+	t.Run("daemon_start", func(t *testing.T) {
 		p1 := occupyLoopbackPort(t)
 		readPorts := installStationPortShim(t, p1, 1)
 		d := newV1Daemon(t, inst)
@@ -122,7 +122,7 @@ func TestStationPortRetry(t *testing.T) {
 		}
 	})
 
-	t.Run("v3_start_daemon", func(t *testing.T) {
+	t.Run("direct_station_start", func(t *testing.T) {
 		p1 := occupyLoopbackPort(t)
 		readPorts := installStationPortShim(t, p1, 1)
 		sock := filepath.Join(shortTmp(t, "v3retry"), "d.sock")
@@ -135,7 +135,7 @@ func TestStationPortRetry(t *testing.T) {
 		}
 	})
 
-	t.Run("w348_host_start", func(t *testing.T) {
+	t.Run("host_boot_start", func(t *testing.T) {
 		p1 := occupyLoopbackPort(t)
 		readPorts := installStationPortShim(t, p1, 1)
 		h := w348NewHost(t)
@@ -148,7 +148,7 @@ func TestStationPortRetry(t *testing.T) {
 		}
 	})
 
-	t.Run("gone_rig_crashpoint_and_relaunch", func(t *testing.T) {
+	t.Run("crashpoint_and_relaunch", func(t *testing.T) {
 		r := newGoneRig(t)
 		r.restore(t)
 		r.h.stop()

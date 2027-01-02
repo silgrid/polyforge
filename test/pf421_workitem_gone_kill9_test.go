@@ -6,6 +6,7 @@ package test
 import (
 	"errors"
 	"os/exec"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -30,18 +31,28 @@ func (r *goneRig) launchUntilCrash(t *testing.T, point string, bound time.Durati
 	t.Helper()
 	h := r.h
 	env := h.stationEnv
-	h.stationEnv = append(env, crashpoint.EnvVar+"="+point)
-	w348StartWithPlans(t, h, r.plans, r.alpha.workflowsPath())
-	h.stationEnv = env
+	h.stationEnv = append(append([]string(nil), env...), crashpoint.EnvVar+"="+point)
+	defer func() { h.stationEnv = env }()
 	var err error
-	select {
-	case err = <-h.exit:
-	case <-time.After(bound):
-		t.Fatalf("the station never reached crash point %s within %v (log tail: %s)", point, bound, h.logTail())
-	}
-	killGroup(h.cmd)
-	h.cmd = nil
-	h.stop()
+	retryStationListen(func(last bool) bool {
+		w348StartWithPlans(t, h, r.plans, r.alpha.workflowsPath())
+		select {
+		case err = <-h.exit:
+		case <-time.After(bound):
+			h.stop()
+			t.Fatalf("the station never reached crash point %s within %v (log tail: %s)", point, bound, h.logTail())
+		}
+		killGroup(h.cmd)
+		h.cmd = nil
+		h.stop()
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			if ws, ok := ee.Sys().(syscall.WaitStatus); ok && !ws.Signaled() && !last && strings.Contains(h.logTail(), stationListenError) {
+				return true
+			}
+		}
+		return false
+	})
 	var ee *exec.ExitError
 	if !errors.As(err, &ee) {
 		t.Fatalf("the station exited without a signal (%v), not at %s (log tail: %s)", err, point, h.logTail())
