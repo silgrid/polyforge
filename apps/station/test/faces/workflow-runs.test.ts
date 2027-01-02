@@ -260,3 +260,45 @@ test('a standalone run waiting on quota blocks workspace deregister until stoppe
   assert.equal(done.body.deregistered, true);
   assert.equal(await registered(), false);
 });
+
+test('a parked standalone run whose starter is waiting on quota still blocks workspace deregister until stopped', T, async t => {
+  const h = await world(t), { w } = h;
+  const expected = '工作流 note（run_1）正在等额度，请先停止。';
+  const deregister = () => h.mine.ask('POST', '/api/workspaces/deregister', { path: w.ws });
+  const registered = async () => (await h.ok('GET', '/api/workspaces')).workspaces.some((row: { path: string }) => row.path === w.ws);
+
+  await h.begin({ text: '写周报' });
+  let butler!: ReturnType<typeof w.latest>;
+  await eventually(() => {
+    butler = w.live.findLast(({ env }) => env.PF_BUTLER_WI === 'run_1');
+    assert.ok(butler && butler.prompts.length > butler.seen);
+  });
+  butler!.seen++;
+  await decide(w, 'run_1', '--park', '--why', '缺背景', '--question', '写给谁看')(butler!);
+  butler!.fail('rate limit', Date.now() + 3_600_000);
+  await eventually(() => {
+    assert.notEqual(w.services.sessions.quotaUntil(butler!.id), undefined);
+    assert.deepEqual(w.services.sessions.busyHolds(w.ws), []);
+  });
+  const [listed] = (await h.ok('GET', runsPath)).runs as WorkflowRun[];
+  assert.equal(listed!.state, 'waiting');
+  assert.equal(listed!.quota, undefined);
+  assert.equal((await h.card())?.quota, undefined);
+  assert.ok((await h.detail()).members.quota?.butler?.until);
+
+  const blocked = await deregister();
+  assert.equal(blocked.status, 409);
+  assert.deepEqual(blocked.body.blockers, [expected]);
+  assert.ok(blocked.body.error.includes(expected));
+  assert.equal(await registered(), true);
+
+  await h.ok('POST', `${runsPath}/run_1/stop`, {});
+  await eventually(() => {
+    assert.equal(w.services.sessions.quotaUntil(butler!.id), undefined);
+    assert.deepEqual(w.services.sessions.busyHolds(w.ws), []);
+  });
+  const done = await deregister();
+  assert.equal(done.status, 200);
+  assert.equal(done.body.deregistered, true);
+  assert.equal(await registered(), false);
+});
