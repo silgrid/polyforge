@@ -81,7 +81,7 @@ export function WorkflowCopyContent({ state, origin, locked, onAskTrial, renderO
         <h2>步骤图</h2>
         {noSteps
           ? <p className="wf-empty">暂无步骤，在左侧告诉 AI 你想要什么流程</p>
-          : <LaneGraph steps={steps} trial={trial.row} backLabel={ticket ? '返工' : '退回'} />}
+          : <LaneGraph steps={steps} pipelines={header?.pipelines} trial={trial.row} backLabel={ticket ? '返工' : '退回'} />}
       </section>
     </>}
 
