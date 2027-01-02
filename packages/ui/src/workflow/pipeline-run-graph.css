@@ -1,0 +1,113 @@
+.wf-pipe-note {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--r6);
+  background: var(--sub);
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.45;
+}
+.wf-pipe-note[data-tone='error'] {
+  background: var(--red-bg);
+  color: var(--red);
+}
+.wf-pipe-grid {
+  display: grid;
+  gap: 6px;
+}
+.wf-pipe-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r6);
+  background: var(--surface);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+.wf-pipe-unit {
+  font-weight: 600;
+  color: var(--text);
+  min-width: 56px;
+}
+.wf-pipe-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.wf-pipe-stage {
+  padding: 1px 6px;
+  border-radius: var(--r4);
+  border: var(--hair) solid var(--line);
+  color: var(--muted);
+  background: var(--sub);
+}
+.wf-pipe-stage[data-active='true'] {
+  border-color: var(--blue);
+  background: var(--blue-bg);
+  color: var(--blue);
+  font-weight: 600;
+}
+.wf-pipe-stage[data-active='true'][data-badge='merged'] {
+  border-color: var(--green);
+  background: var(--green);
+  color: var(--surface);
+}
+.wf-pipe-stage[data-active='true'][data-badge='reviewed'],
+.wf-pipe-stage[data-active='true'][data-badge='done'] {
+  border-color: var(--green);
+  background: var(--green-bg);
+  color: var(--green);
+}
+.wf-pipe-stage[data-active='true'][data-badge='rework'] {
+  border-color: var(--amber);
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+.wf-pipe-stage[data-active='true'][data-badge='failed'] {
+  border-color: var(--red);
+  background: var(--red-bg);
+  color: var(--red);
+}
+.wf-pipe-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: 600;
+}
+.wf-pipe-badge[data-badge='waiting'] {
+  background: var(--sub);
+  color: var(--muted);
+  border: var(--hair) solid var(--line);
+}
+.wf-pipe-badge[data-badge='running'] {
+  background: var(--blue-bg);
+  color: var(--blue);
+  border: var(--hair) solid var(--blue);
+}
+.wf-pipe-badge[data-badge='rework'] {
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: var(--hair) solid var(--amber);
+}
+.wf-pipe-badge[data-badge='reviewed'],
+.wf-pipe-badge[data-badge='done'] {
+  background: var(--green-bg);
+  color: var(--green);
+  border: 1px solid var(--green);
+}
+.wf-pipe-badge[data-badge='merged'] {
+  background: var(--green);
+  color: var(--surface);
+  border: 1px solid var(--green);
+}
+.wf-pipe-badge[data-badge='failed'] {
+  background: var(--red-bg);
+  color: var(--red);
+  border: 1px solid var(--red);
+}
+.wf-pipe-wait {
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+}

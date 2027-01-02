@@ -91,8 +91,8 @@ export function WorkflowSharePreview({ files, settings }: { files: LaneFiles; se
   return <div className="share-preview-stack">
     {header.summary && <p className="wf-summary">{header.summary}</p>}
     <section className="wf-dag" aria-label={`${header.lane} 步骤图`}>
-      <h2>执行流程 <small>实线 → 执行，虚线 ↶ {backLabel}</small></h2>
-      <LaneGraph steps={header.steps} backLabel={backLabel}/>
+      <h2>执行流程 <small>实线 → 前进，虚线框条件步骤，橙色虚线 ↶ {backLabel}</small></h2>
+      <LaneGraph steps={header.steps} pipelines={header.pipelines} backLabel={backLabel}/>
     </section>
     <Props header={header} ticket={ticket}/>
     <StepsTable steps={header.steps} ticket={ticket} />
@@ -339,8 +339,8 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
         <p className="wf-summary">{header.summary}</p>
         <TrialResult run={trial.run} onPath={trial.choose} onAsk={onAskTrial} readOnly={readOnly}/>
         <section className="wf-dag" aria-label={`${entry.name} 步骤图`}>
-          <h2>执行流程 <small>实线 → 执行，虚线 ↶ {backLabel}</small></h2>
-          <LaneGraph steps={header.steps} trial={trial.row} backLabel={backLabel}/>
+          <h2>执行流程 <small>实线 → 前进，虚线框条件步骤，橙色虚线 ↶ {backLabel}</small></h2>
+          <LaneGraph steps={header.steps} pipelines={header.pipelines} trial={trial.row} backLabel={backLabel}/>
         </section>
         {detail.error && <div className="wf-detail-error" role="alert"><ErrorDetail>{detail.error}</ErrorDetail></div>}
         <Props header={header} ticket={ticket}/>

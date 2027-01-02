@@ -2178,7 +2178,7 @@ test('workflow DAG structure renders pipeline box, conditional branch, merged ba
     await page.setViewportSize({ width, height });
     await page.goto(url);
     await list(page).getByRole('button', { name: /^pipeline-dag/ }).click();
-    const graph = detail(page).getByRole('img', { name: '主路径与退回' });
+    const graph = detail(page).getByRole('img', { name: '主路径与返工' });
     await expect(graph).toBeVisible();
     await expect(graph).toHaveAttribute('data-direction', expectedDir);
     await expect(graph.locator('.wf-graph-group')).toHaveCount(1);
@@ -2195,6 +2195,8 @@ test('workflow DAG structure renders pipeline box, conditional branch, merged ba
     await assertSvgDagGeometry(page, graph);
 
     if (width >= 900) {
+      const back = detail(page).getByRole('button', { name: '返回列表' });
+      if (await back.isVisible()) await back.click();
       await list(page).getByRole('button', { name: /^diamond-dag/ }).click();
       await expect(graph).toBeVisible();
       await expect(graph.locator('.wf-graph-node[data-step="publish"]')).toHaveAttribute('data-conditional', 'true');
