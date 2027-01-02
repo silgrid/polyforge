@@ -1,9 +1,8 @@
-import { candidatePicks, modelRef, type LaneHeader } from '@polyforge/contract';
+import { candidatePicks, modelRef, stepChainRefusal, type LaneHeader } from '@polyforge/contract';
 import type { protocol } from '@polyforge/contract/host';
 import { topics } from '@polyforge/events';
 import type { HubEngine } from '@polyforge/hub/host';
 import { PfError } from '@polyforge/kernel';
-import { agyStepRefusal } from '@polyforge/session/host';
 import { readPiModels } from '@polyforge/settings';
 import { override, overrideView } from '@polyforge/workspace';
 import type { EngineCall } from './routes.ts';
@@ -20,16 +19,20 @@ export async function changeSettings({ c, req, services, body }: EngineCall, wi:
   });
   try {
     const result = await c.guard.settings(wi, run => {
+      const before = overrideView(run).steps?.find(step => step.id === request.step)?.effective ?? [];
       const change = override(run, request);
       if (request.skip != null && c.guard.ledger(wi).some(({ change }) => change.kind === 'step.started' && change.step === request.step)) {
         throw new PfError('DAEMON-409', `Step ${request.step} has already started.`);
       }
-      if (request.models) for (const candidate of change.result.step.models!) {
-        const pick = candidatePicks(candidate);
-        if (!pick || !modelRef(pick.requested.model)) throw bad(`Invalid model candidate: ${candidate}`);
-        if (pick.harness === 'pi' && !available?.has(pick.model)) throw bad(`Pi model ${pick.model} is not in step-agent/models.json.`);
+      if (request.models) {
+        const models = change.result.step.models!;
+        for (const candidate of models) {
+          const pick = candidatePicks(candidate);
+          if (!pick || !modelRef(pick.requested.model)) throw bad(`Invalid model candidate: ${candidate}`);
+          if (pick.harness === 'pi' && !available?.has(pick.model)) throw bad(`Pi model ${pick.model} is not in step-agent/models.json.`);
+        }
         const spec = (run.lane.header as LaneHeader | undefined)?.steps?.find(step => step.id === request.step);
-        const refusal = pick.harness === 'antigravity' ? agyStepRefusal(spec?.access as Parameters<typeof agyStepRefusal>[0]) : undefined;
+        const refusal = stepChainRefusal(before, models, spec?.access);
         if (refusal) throw bad(refusal);
       }
       if (run.awaiting === 'owner' && !c.claims.sessionID(wi)) {

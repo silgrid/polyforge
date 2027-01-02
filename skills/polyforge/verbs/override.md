@@ -59,9 +59,13 @@ where needed. Use `pf watch <id> --once` to confirm the active step.
 
 ## Failure branches
 
-- `DAEMON-400`: bad action, unknown step, unsupported step type or undeclared
-  parameter. Inspect the frozen lane and correct the request. For a rejected
-  Pi candidate, check that the host lists the model in `step-agent/models.json`.
+- `DAEMON-400`: bad action, unknown step, unsupported step type, undeclared
+  parameter, or a chain that promotes an unusable model (such as Antigravity on
+  a step without `access: {network: open}`) to primary or adds/swaps in a new
+  unusable model (reordering other models while keeping pre-existing unusable
+  fallbacks in non-primary slots is allowed). Inspect the frozen lane and
+  correct the request. For a rejected Pi candidate, check that the host lists
+  the model in `step-agent/models.json`.
 - `DAEMON-409`: terminal ticket, running step's skip or parameter change,
   or an attempt to undo a project skip. Keep the refusal visible; a skip is no
   permission to waive a gate.

@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import * as candidateApi from '../src/candidate.ts';
-import { candidateHarnesses, candidateString, harnessEfforts, harnessFacts, isCandidateHarness, isCandidateParts, readCandidate } from '../src/candidate.ts';
+import {
+  candidateHarnesses, candidateString, harnessEfforts, harnessFacts, isCandidateHarness, isCandidateParts, readCandidate,
+  stepCandidateProblem, stepChainRefusal, stepHarnessUnusable,
+} from '../src/candidate.ts';
 import type { CandidateRead } from '../src/candidate.ts';
 
 type Parts = { harness: string; model: string; effort: string } | null;
@@ -76,21 +78,6 @@ test('a refusal names what was refused', { timeout: 5_000 }, () => {
 });
 
 test('step harness and chain usability rules enforce network:open for Antigravity', { timeout: 5_000 }, () => {
-  const api = candidateApi as Record<string, (...args: unknown[]) => unknown>;
-  assert.equal(typeof api.stepHarnessUnusable, 'function');
-  assert.equal(typeof api.stepCandidateProblem, 'function');
-  assert.equal(typeof api.stepChainRefusal, 'function');
-  const stepHarnessUnusable = api.stepHarnessUnusable as (harness: string, access?: { network?: string }) => string | undefined;
-  const stepCandidateProblem = api.stepCandidateProblem as (
-    candidate: string,
-    access?: { network?: string },
-  ) => { reason: string; refusal: string } | undefined;
-  const stepChainRefusal = api.stepChainRefusal as (
-    before: readonly string[],
-    next: readonly string[],
-    access?: { network?: string },
-  ) => string | undefined;
-
   const shortReason = '这一步没开联网，Antigravity 用不了';
   const refusalFor = (model: string) =>
     `这一步没开联网，Antigravity 关不掉联网搜索，不能用 ${model}。在工作流里给这一步写 access: {network: open}，或换模型。`;
