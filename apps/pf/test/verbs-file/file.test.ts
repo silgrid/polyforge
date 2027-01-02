@@ -9,7 +9,7 @@ import type { OpContext } from '@polyforge/execution';
 import { newProxyClient, udsTransport } from '../../src/transport/index.ts';
 import { fileShow } from '@polyforge/workitem';
 import { attrsFromFlags } from '../../src/verbs/file/create.ts';
-import { cannedWI, noIndex, runPf, scratch, fakeStation, writeDevelopLane, type Seen } from '../helpers.ts';
+import { cannedWI, noIndex, runPf, scratch, fakeStation, takeRequests, writeDevelopLane, type Seen, type TakenRequest } from '../helpers.ts';
 
 const hint = 'file create: bundle steps: develop = build -> review -> sync -> verification -> publish -> merge; every acceptance criterion must name the step that carries it, written as <criterion> — carried by <step id>\n';
 const route = (s: Seen): string => `${s.method} ${s.path}`;
@@ -345,6 +345,8 @@ test('file create and edit keep --milestone verbatim without querying or redirec
 });
 
 const cannedDetail = '\npf-42 (wi_abc)\n  status:   ready (priority normal)\n  project:  polyforge\n  goal:     the goal\n  labels:   a\n  bundle:   -\n  created:  2026-10-01T00:00:00Z\n';
+const getProfiles: TakenRequest = { method: 'GET', path: '/profiles' };
+const getStatus: TakenRequest = { method: 'GET', path: '/status' };
 
 test('file edit --parent detaches with empty string, refuses re-parenting locally, and surfaces conflict reasons', { timeout: 20_000 }, async (t) => {
   const sc = await scratch();
@@ -353,16 +355,14 @@ test('file edit --parent detaches with empty string, refuses re-parenting locall
   const st = await fakeStation({ 'GET /profiles': noIndex, 'PATCH /aihub/api/v1/work-items/pf-42': () => patchAnswer });
   t.after(() => st.close());
   const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
-  const ok = await runPf(['file', 'edit', 'pf-42', '--parent', ''], env);
-  assert.deepEqual(ok, { code: 0, stdout: cannedDetail, stderr: '' });
-  assert.equal(st.seen.at(-1)!.body, '{"parent_id":null}');
-  st.seen.length = 0;
-  const reparent = await runPf(['file', 'edit', 'pf-42', '--parent', 'pf-7'], env);
-  assert.deepEqual(reparent, { code: 1, stdout: '', stderr: 'pf: file edit: --parent only detaches (--parent ""); re-parenting pf-42 under pf-7 is not supported\n' });
-  assert.deepEqual(st.seen, []);
+  const detachReq: TakenRequest = { method: 'PATCH', path: '/aihub/api/v1/work-items/pf-42', body: { parent_id: null } };
+  assert.deepEqual(await runPf(['file', 'edit', 'pf-42', '--parent', ''], env), { code: 0, stdout: cannedDetail, stderr: '' });
+  assert.deepEqual(takeRequests(st), [getProfiles, detachReq]);
+  assert.deepEqual(await runPf(['file', 'edit', 'pf-42', '--parent', 'pf-7'], env), { code: 1, stdout: '', stderr: 'pf: file edit: --parent only detaches (--parent ""); re-parenting pf-42 under pf-7 is not supported\n' });
+  assert.deepEqual(takeRequests(st), []);
   patchAnswer = { status: 409, body: '{"code":"CORE-409","detail":"cannot detach a running work item from its parent: end its session first","extra":{"reason":"CHILD_RUNNING"}}' };
-  const busy = await runPf(['file', 'edit', 'pf-42', '--parent', ''], env);
-  assert.deepEqual(busy, { code: 1, stdout: '', stderr: 'pf: CORE-409: CHILD_RUNNING: cannot detach a running work item from its parent: end its session first\n' });
+  assert.deepEqual(await runPf(['file', 'edit', 'pf-42', '--parent', ''], env), { code: 1, stdout: '', stderr: 'pf: CORE-409: CHILD_RUNNING: cannot detach a running work item from its parent: end its session first\n' });
+  assert.deepEqual(takeRequests(st), [getProfiles, detachReq]);
 });
 
 test('file show json passthrough, comment validation, auto-record replies, and create/edit request shapes', { timeout: 20_000 }, async (t) => {
@@ -383,38 +383,34 @@ test('file show json passthrough, comment validation, auto-record replies, and c
   });
   t.after(() => st.close());
   const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
-  const pass = await runPf(['--json', 'file', 'show', 'wi_raw'], env);
-  assert.deepEqual(pass, { code: 0, stdout: rawShow + '\n', stderr: '' });
-  assert.deepEqual(st.seen.map(route), ['GET /profiles', 'GET /aihub/api/v1/work-items/wi_raw']);
-  st.seen.length = 0;
+  assert.deepEqual(await runPf(['--json', 'file', 'show', 'wi_raw'], env), { code: 0, stdout: rawShow + '\n', stderr: '' });
+  assert.deepEqual(takeRequests(st), [getProfiles, { method: 'GET', path: '/aihub/api/v1/work-items/wi_raw' }]);
   assert.deepEqual(await runPf(['file', 'comment', 'wi_abc'], env), { code: 1, stdout: '', stderr: 'pf: file comment: --body is required\n' });
-  assert.equal(st.seen.length, 0);
-  const shown = await runPf(['file', 'show', 'wi_abc'], env);
-  assert.deepEqual(shown, {
+  assert.deepEqual(takeRequests(st), []);
+  assert.deepEqual(await runPf(['file', 'show', 'wi_abc'], env), {
     code: 0,
     stdout: cannedDetail + '  auto records: 2\n    wic_1  2026-11-03T01:00:00Z\n      first note\n    wic_2  2026-11-03T02:00:00Z  reply-to wic_1\n      second note\n  dependencies:\n    after:  -\n    before: -\n',
     stderr: '',
   });
-  const unmapped = await runPf(['file', 'create', '--project', 'ghostproj', '--goal', 'g'], env);
-  assert.deepEqual(unmapped, { code: 1, stdout: '', stderr: 'pf: file create: 这个 AIHub 在这台主机上没有绑项目 ghostproj：核对名字，或去「设置 › 工作空间」绑定。这个 AIHub 在本机绑了：polyforge\n' });
-  const shapes: Array<[string[], string, string]> = [
-    [['file', 'create', '--project', 'polyforge', '--goal', 'g', '--repo', 'app', '--repo', 'lib'], 'POST /aihub/api/v1/work-items', '{"project":"polyforge","goal":"g","repo_inventory":[{"name":"app"},{"name":"lib"}]}'],
-    [['file', 'create', '--project', 'polyforge', '--goal', 'do the thing', '--label', 'infra', '--label', 'urgent', '--priority', 'high', '--bundle', 'b1', '--attr', 'team=x'], 'POST /aihub/api/v1/work-items', '{"project":"polyforge","goal":"do the thing","priority":"high","labels":["infra","urgent"],"attrs":{"team":"x"},"bundle_name":"b1"}'],
-    [['file', 'edit', 'wi_abc', '--priority', 'low'], 'PATCH /aihub/api/v1/work-items/wi_abc', '{"priority":"low"}'],
-    [['file', 'edit', 'wi_abc', '--bundle', 'release'], 'PATCH /aihub/api/v1/work-items/wi_abc', '{"bundle_name":"release"}'],
-    [['file', 'edit', 'wi_abc', '--bundle', ''], 'PATCH /aihub/api/v1/work-items/wi_abc', '{"bundle_name":null}'],
+  assert.deepEqual(takeRequests(st), [getProfiles, { method: 'GET', path: '/aihub/api/v1/work-items/wi_abc' }, { method: 'GET', path: '/aihub/api/v1/work-items/wi_abc/dependencies' }]);
+  assert.deepEqual(await runPf(['file', 'create', '--project', 'ghostproj', '--goal', 'g'], env), { code: 1, stdout: '', stderr: 'pf: file create: 这个 AIHub 在这台主机上没有绑项目 ghostproj：核对名字，或去「设置 › 工作空间」绑定。这个 AIHub 在本机绑了：polyforge\n' });
+  assert.deepEqual(takeRequests(st), [getProfiles]);
+  const shapes: Array<[string[], TakenRequest[]]> = [
+    [['file', 'create', '--project', 'polyforge', '--goal', 'g', '--repo', 'app', '--repo', 'lib'], [getProfiles, { method: 'POST', path: '/aihub/api/v1/work-items', body: { project: 'polyforge', goal: 'g', repo_inventory: [{ name: 'app' }, { name: 'lib' }] } }]],
+    [['file', 'create', '--project', 'polyforge', '--goal', 'do the thing', '--label', 'infra', '--label', 'urgent', '--priority', 'high', '--bundle', 'b1', '--attr', 'team=x'], [getProfiles, getStatus, { method: 'POST', path: '/aihub/api/v1/work-items', body: { project: 'polyforge', goal: 'do the thing', priority: 'high', labels: ['infra', 'urgent'], attrs: { team: 'x' }, bundle_name: 'b1' } }, getStatus]],
+    [['file', 'edit', 'wi_abc', '--priority', 'low'], [getProfiles, { method: 'PATCH', path: '/aihub/api/v1/work-items/wi_abc', body: { priority: 'low' } }]],
+    [['file', 'edit', 'wi_abc', '--bundle', 'release'], [getProfiles, { method: 'PATCH', path: '/aihub/api/v1/work-items/wi_abc', body: { bundle_name: 'release' } }]],
+    [['file', 'edit', 'wi_abc', '--bundle', ''], [getProfiles, { method: 'PATCH', path: '/aihub/api/v1/work-items/wi_abc', body: { bundle_name: null } }]],
   ];
-  for (const [args, expectRoute, expectBody] of shapes) {
-    st.seen.length = 0;
-    const r = await runPf(args, env);
-    assert.deepEqual(r, { code: 0, stdout: cannedDetail, stderr: '' }, args.join(' '));
-    const req = st.seen.find((s) => route(s) === expectRoute);
-    assert.equal(req?.body, expectBody, args.join(' '));
+  for (const [args, expectReqs] of shapes) {
+    assert.deepEqual(await runPf(args, env), { code: 0, stdout: cannedDetail, stderr: '' }, args.join(' '));
+    assert.deepEqual(takeRequests(st), expectReqs, args.join(' '));
   }
   const badEdit = await runPf(['file', 'edit', 'wi_abc', '--attr', 'team=x'], env);
   assert.equal(badEdit.code, 1);
   assert.equal(badEdit.stdout, '');
   assert.match(badEdit.stderr, /^flag provided but not defined: -attr\nUsage of pf file edit:/);
+  assert.deepEqual(takeRequests(st), []);
 });
 
 test('file create --after, file dep actions, cycle conflict reason, and file show waiting-for and dependencies', { timeout: 20_000 }, async (t) => {
@@ -439,21 +435,24 @@ test('file create --after, file dep actions, cycle conflict reason, and file sho
   });
   t.after(() => st.close());
   const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
-  const afterOk = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--after', 'polyforge#3', '--after', 'wi_b'], env);
-  assert.deepEqual(afterOk, { code: 0, stdout: cannedDetail, stderr: '' });
-  assert.equal(st.seen.find((s) => s.method === 'POST')!.body, '{"project":"polyforge","goal":"g","after":["polyforge#3","wi_b"]}');
-  st.seen.length = 0;
+  assert.deepEqual(await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--after', 'polyforge#3', '--after', 'wi_b'], env), { code: 0, stdout: cannedDetail, stderr: '' });
+  assert.deepEqual(takeRequests(st), [getProfiles, { method: 'POST', path: '/aihub/api/v1/work-items', body: { project: 'polyforge', goal: 'g', after: ['polyforge#3', 'wi_b'] } }]);
   assert.deepEqual(await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--after', ' '], env), { code: 1, stdout: '', stderr: 'pf: file create: --after needs a work item id or slug\n' });
-  assert.equal(st.seen.length, 0);
+  assert.deepEqual(takeRequests(st), []);
   createStatus = 400;
   createBody = '{"code":"CORE-400","detail":"blocker polyforge#9 must be an execution ticket","extra":{"reason":"BLOCKER_NOT_EXECUTABLE"}}';
   assert.deepEqual(await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--after', 'polyforge#9'], env), { code: 1, stdout: '', stderr: 'pf: CORE-400: blocker polyforge#9 must be an execution ticket\n' });
+  assert.deepEqual(takeRequests(st), [getProfiles, { method: 'POST', path: '/aihub/api/v1/work-items', body: { project: 'polyforge', goal: 'g', after: ['polyforge#9'] } }]);
   const depOut = 'polyforge#5\n  dependencies:\n    after:  polyforge#3 (failed)\n    before: polyforge#7 (ready)\n';
+  const addReq: TakenRequest = { method: 'POST', path: '/aihub/api/v1/work-items/polyforge%235/dependencies', body: { blocking_wi_id: 'polyforge#3', kind: 'blocks' } };
   assert.deepEqual(await runPf(['file', 'dep', 'add', 'polyforge#3', 'polyforge#5'], env), { code: 0, stdout: depOut, stderr: '' });
-  assert.equal(st.seen.at(-1)!.body, '{"blocking_wi_id":"polyforge#3","kind":"blocks"}');
+  assert.deepEqual(takeRequests(st), [getProfiles, addReq]);
   assert.deepEqual(await runPf(['file', 'dep', 'rm', 'polyforge#3', 'polyforge#5'], env), { code: 0, stdout: depOut, stderr: '' });
+  assert.deepEqual(takeRequests(st), [getProfiles, { method: 'DELETE', path: '/aihub/api/v1/work-items/polyforge%235/dependencies/polyforge%233/blocks' }]);
   assert.deepEqual(await runPf(['file', 'dep', 'list', 'polyforge#5'], env), { code: 0, stdout: depOut, stderr: '' });
+  assert.deepEqual(takeRequests(st), [getProfiles, { method: 'GET', path: '/aihub/api/v1/work-items/polyforge%235/dependencies' }]);
   assert.deepEqual(await runPf(['--json', 'file', 'dep', 'list', 'polyforge#5'], env), { code: 0, stdout: depsBody + '\n', stderr: '' });
+  assert.deepEqual(takeRequests(st), [getProfiles, { method: 'GET', path: '/aihub/api/v1/work-items/polyforge%235/dependencies' }]);
   for (const [args, stderr] of [
     [['file', 'dep'], 'pf: file dep: expected add|rm|list (see `pf help file`)\n'],
     [['file', 'dep', 'frob', 'x'], 'pf: file dep: unknown action "frob" (expected add|rm|list)\n'],
@@ -461,21 +460,24 @@ test('file create --after, file dep actions, cycle conflict reason, and file sho
     [['file', 'dep', 'list'], 'pf: file dep list: expected exactly one work item id\n'],
   ] as Array<[string[], string]>) {
     assert.deepEqual(await runPf(args, env), { code: 1, stdout: '', stderr }, args.join(' '));
+    assert.deepEqual(takeRequests(st), [], args.join(' '));
   }
   const cycle = '{"code":"CORE-409","detail":"edge would close a dependency cycle","extra":{"reason":"DEPENDENCY_CYCLE"}}';
   addAnswer = { status: 409, body: cycle };
   assert.deepEqual(await runPf(['file', 'dep', 'add', 'polyforge#3', 'polyforge#5'], env), { code: 1, stdout: '', stderr: 'pf: CORE-409: DEPENDENCY_CYCLE: edge would close a dependency cycle\n' });
+  assert.deepEqual(takeRequests(st), [getProfiles, addReq]);
   assert.deepEqual(await runPf(['--json', 'file', 'dep', 'add', 'polyforge#3', 'polyforge#5'], env), { code: 1, stdout: '', stderr: cycle + '\n' });
-  const shownBoth = await runPf(['file', 'show', 'pf-42'], env);
-  assert.deepEqual(shownBoth, {
+  assert.deepEqual(takeRequests(st), [getProfiles, addReq]);
+  assert.deepEqual(await runPf(['file', 'show', 'pf-42'], env), {
     code: 0,
     stdout: '\npf-42 (wi_abc)\n  status:   ready (priority normal)\n  project:  polyforge\n  goal:     the goal\n  labels:   a\n  bundle:   -\n  waiting-for: pf-2 (child, running), polyforge#3 (failed) (only a wrapped blocker releases; `pf file dep rm` removes an edge, `pf file edit <child> --parent ""` detaches a child)\n  created:  2026-10-01T00:00:00Z\n  dependencies:\n    after:  polyforge#3 (failed)\n    before: polyforge#7 (ready)\n',
     stderr: '',
   });
-  const shownEdge = await runPf(['file', 'show', 'pf-edge'], env);
-  assert.deepEqual(shownEdge, {
+  assert.deepEqual(takeRequests(st), [getProfiles, { method: 'GET', path: '/aihub/api/v1/work-items/pf-42' }, { method: 'GET', path: '/aihub/api/v1/work-items/pf-42/dependencies' }]);
+  assert.deepEqual(await runPf(['file', 'show', 'pf-edge'], env), {
     code: 0,
     stdout: '\npf-42 (wi_abc)\n  status:   ready (priority normal)\n  project:  polyforge\n  goal:     the goal\n  labels:   a\n  bundle:   -\n  waiting-for: polyforge#3 (failed) (only a wrapped blocker releases; `pf file dep rm` removes an edge)\n  created:  2026-10-01T00:00:00Z\n  dependencies:\n    after:  polyforge#3 (failed)\n    before: polyforge#7 (ready)\n',
     stderr: '',
   });
+  assert.deepEqual(takeRequests(st), [getProfiles, { method: 'GET', path: '/aihub/api/v1/work-items/pf-edge' }, { method: 'GET', path: '/aihub/api/v1/work-items/pf-edge/dependencies' }]);
 });

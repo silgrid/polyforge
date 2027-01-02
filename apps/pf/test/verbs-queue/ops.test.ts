@@ -8,7 +8,7 @@ import type { EngineRequest, EngineResponse } from '@polyforge/contract/host';
 import type { OpContext } from '@polyforge/execution';
 import { queueItems } from '../../src/verbs/queue/index.ts';
 import { decodeMemoryMeta, memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
-import { fakeStation, noIndex, runPf, scratch, type Seen } from '../helpers.ts';
+import { fakeStation, noIndex, runPf, scratch, takeRequests, type TakenRequest } from '../helpers.ts';
 import { queue } from '@polyforge/workitem';
 
 async function memoryShow(ctx: OpContext, input: { id: string }) {
@@ -207,7 +207,9 @@ function planOf(ws: Record<string, string[]>): Plan {
   return Plan.build(Object.entries(ws).map(([workspace, projects]) => ({ workspace, projects })));
 }
 
-const route = (s: Seen): string => `${s.method} ${s.path}`;
+const getProfiles: TakenRequest = { method: 'GET', path: '/profiles' };
+const getStatus: TakenRequest = { method: 'GET', path: '/status' };
+const get = (path: string): TakenRequest => ({ method: 'GET', path });
 
 test('queue refuses invalid or mutually exclusive flag combinations before sending requests', { timeout: 20_000 }, async (t) => {
   const sc = await scratch();
@@ -234,9 +236,8 @@ test('queue refuses invalid or mutually exclusive flag combinations before sendi
     [['queue', '--project', 'p', '--ready', '--bundle', 'lane_x'], 'pf: queue: --bundle/--attr cannot be combined with --ready (they filter the default list mode only)\n'],
   ];
   for (const [args, stderr] of cases) {
-    st.seen.length = 0;
     assert.deepEqual(await runPf(args, env), { code: 1, stdout: '', stderr }, args.join(' '));
-    assert.deepEqual(st.seen, []);
+    assert.deepEqual(takeRequests(st), [], args.join(' '));
   }
 });
 
@@ -247,11 +248,13 @@ test('cancel sends POST /jobs/<id>/cancel with empty body, prints status in huma
   const st = await fakeStation({ 'GET /profiles': noIndex, 'POST /jobs/wi_abc/cancel': { status: 200, body: canceled } });
   t.after(() => st.close());
   const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
+  const cancelReqs: TakenRequest[] = [getProfiles, { method: 'POST', path: '/jobs/wi_abc/cancel' }];
   assert.deepEqual(await runPf(['cancel', 'wi_abc'], env), { code: 0, stdout: 'cancelled pf-42 (status canceled)\n', stderr: '' });
-  assert.deepEqual(st.seen.map(route), ['GET /profiles', 'POST /jobs/wi_abc/cancel']);
-  assert.equal(st.seen[1]!.body, '');
+  assert.deepEqual(takeRequests(st), cancelReqs);
   assert.deepEqual(await runPf(['--json', 'cancel', 'wi_abc'], env), { code: 0, stdout: canceled + '\n', stderr: '' });
+  assert.deepEqual(takeRequests(st), cancelReqs);
   assert.deepEqual(await runPf(['cancel'], env), { code: 1, stdout: '', stderr: 'pf: cancel: expected exactly one work item id\n' });
+  assert.deepEqual(takeRequests(st), []);
 });
 
 test('queue merges all mapped workspaces in human, JSON, and summary modes and supports --after pagination', { timeout: 20_000 }, async (t) => {
@@ -287,8 +290,10 @@ test('queue merges all mapped workspaces in human, JSON, and summary modes and s
     stdout: '2 work item(s)\nSLUG  PROJECT  STATUS  SESSION  PRIORITY  BUNDLE   GOAL\n----  -------  ------  -------  --------  -------  ----------\na-1   alpha    ready   -        normal    develop  alpha goal\nb-1   beta     ready   -        high      -        beta goal\n',
     stderr: '',
   });
+  assert.deepEqual(takeRequests(st), [getProfiles, get('/aihub/api/v1/projects/alpha'), get('/aihub/api/v1/work-items?project=alpha'), get('/aihub/api/v1/projects/beta'), get('/aihub/api/v1/work-items?project=beta'), getStatus, getStatus]);
   const mergedJson = await runPf(['--json', 'queue'], env);
   assert.equal(mergedJson.code, 0, mergedJson.stderr);
+  assert.deepEqual(takeRequests(st), [getProfiles, get('/aihub/api/v1/projects/alpha'), get('/aihub/api/v1/work-items?project=alpha'), get('/aihub/api/v1/projects/beta'), get('/aihub/api/v1/work-items?project=beta'), getStatus, getStatus]);
   const doc = JSON.parse(mergedJson.stdout) as { items: Array<Record<string, unknown>>; total: number };
   assert.equal(doc.total, 2);
   assert.deepEqual(doc.items[0], {
@@ -300,6 +305,7 @@ test('queue merges all mapped workspaces in human, JSON, and summary modes and s
   assert.deepEqual([doc.items[1]!.slug, doc.items[1]!.seq, doc.items[1]!.project_id], ['b-1', 0, '']);
   const sumMerged = await runPf(['--json', 'queue', '--summary'], env);
   assert.equal(sumMerged.code, 0, sumMerged.stderr);
+  assert.deepEqual(takeRequests(st), [getProfiles, get('/aihub/api/v1/projects/alpha'), get('/aihub/api/v1/work-items/summary?project=alpha'), get('/aihub/api/v1/projects/beta'), get('/aihub/api/v1/work-items/summary?project=beta'), getStatus, getStatus]);
   const sumDoc = JSON.parse(sumMerged.stdout) as { items: Array<Record<string, unknown>>; total: number };
   assert.equal(sumDoc.total, 1);
   assert.deepEqual(sumDoc.items[0], {
@@ -313,15 +319,19 @@ test('queue merges all mapped workspaces in human, JSON, and summary modes and s
   }
   const singleSum = await runPf(['--json', 'queue', '--project', 'alpha', '--summary', '--status', 'ready', '--limit', '5'], env);
   assert.deepEqual(singleSum, { code: 0, stdout: rawSummaryPage + '\n', stderr: '' });
+  assert.deepEqual(takeRequests(st), [getProfiles, get('/aihub/api/v1/work-items/summary?limit=5&project=alpha&status=ready')]);
   const sumHuman = await runPf(['queue', '--project', 'alpha', '--summary'], env);
   assert.equal(sumHuman.code, 0, sumHuman.stderr);
   assert.ok(sumHuman.stdout.includes('ready (需要交互：子工单失败)'), sumHuman.stdout);
+  assert.deepEqual(takeRequests(st), [getProfiles, get('/aihub/api/v1/work-items/summary?project=alpha'), getStatus, getStatus]);
   const afterHuman = await runPf(['queue', '--project', 'alpha', '--status', 'ready', '--after', 'CUR1'], env);
   assert.equal(afterHuman.code, 0, afterHuman.stderr);
   assert.ok(afterHuman.stdout.endsWith('\nmore work items: --after CUR2\n'), afterHuman.stdout);
+  assert.deepEqual(takeRequests(st), [getProfiles, get('/aihub/api/v1/work-items?after=CUR1&project=alpha&status=ready'), getStatus, getStatus]);
   const afterJson = await runPf(['--json', 'queue', '--project', 'alpha', '--summary', '--limit', '50', '--after', 'CUR1'], env);
   assert.equal(afterJson.code, 0, afterJson.stderr);
   assert.equal(JSON.parse(afterJson.stdout).next_cursor, 'CUR2');
+  assert.deepEqual(takeRequests(st), [getProfiles, get('/aihub/api/v1/work-items/summary?after=CUR1&limit=50&project=alpha')]);
 });
 
 test('queue renders SESSION column across list and --ready, passes --limit, --bundle, and --attr filters, and lists explicit deactivated projects', { timeout: 20_000 }, async (t) => {
@@ -333,25 +343,40 @@ test('queue renders SESSION column across list and --ready, passes --limit, --bu
   const liveBody = '{"items":[{"id":"wi_l","slug":"live#1","project":"live","status":"ready","priority":"normal","goal":"row of live","created_at":"t"}],"total":1}';
   const extraBody = '{"items":[{"id":"wi_e","slug":"extra#1","project":"extra","status":"ready","priority":"normal","goal":"row of extra","created_at":"t"}],"total":1}';
   const frozenBody = '{"items":[{"id":"wi_f","slug":"frozen#1","project":"frozen","status":"ready","priority":"normal","goal":"row of frozen","created_at":"t"}],"total":1}';
-  const st = await fakeStation((req) => {
-    if (req.path === '/profiles') return noIndex;
-    if (req.path === '/aihub/api/v1/projects/live') return { status: 200, body: '{"name":"live","status":"active"}' };
-    if (req.path === '/aihub/api/v1/projects/extra') return { status: 200, body: '{"name":"extra","status":"active"}' };
-    if (req.path === '/aihub/api/v1/projects/frozen') return { status: 200, body: '{"name":"frozen","status":"deactivated"}' };
-    if (req.path === '/aihub/api/v1/projects/polyforge/ready-queue') return { status: 200, body: readyBody };
-    if (req.path === '/aihub/api/v1/work-items?project=live') return { status: 200, body: liveBody };
-    if (req.path === '/aihub/api/v1/work-items?project=extra') return { status: 200, body: extraBody };
-    if (req.path === '/aihub/api/v1/work-items?project=frozen') return { status: 200, body: frozenBody };
-    if (req.path.startsWith('/aihub/api/v1/work-items?')) return { status: 200, body: twoRows };
-    return { status: 404, body: '404\n' };
+  const filterPaths = [
+    '/aihub/api/v1/work-items?limit=1&project=polyforge',
+    '/aihub/api/v1/work-items?limit=2&project=polyforge',
+    '/aihub/api/v1/work-items?limit=200&project=polyforge&status=ready',
+    '/aihub/api/v1/work-items?bundle=bundle9&project=proj_q',
+    '/aihub/api/v1/work-items?attr=x.y%3Az&bundle=b-2&limit=7&project=proj_q&status=done',
+    '/aihub/api/v1/work-items?attr=q7.k2%3Av%3Aw%3Dx&attr=a.b%3Ac&bundle=lane_x&project=p',
+    '/aihub/api/v1/work-items?attr=m.n%3A&project=p',
+    '/aihub/api/v1/work-items?attr=r_s.t-u%3Ahello+world&attr=k%3A%E5%80%BC&project=p',
+  ];
+  const st = await fakeStation({
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/projects/live': { status: 200, body: '{"name":"live","status":"active"}' },
+    'GET /aihub/api/v1/projects/extra': { status: 200, body: '{"name":"extra","status":"active"}' },
+    'GET /aihub/api/v1/projects/frozen': { status: 200, body: '{"name":"frozen","status":"deactivated"}' },
+    'GET /aihub/api/v1/projects/polyforge/ready-queue': { status: 200, body: readyBody },
+    'GET /aihub/api/v1/work-items?project=live': { status: 200, body: liveBody },
+    'GET /aihub/api/v1/work-items?project=extra': { status: 200, body: extraBody },
+    'GET /aihub/api/v1/work-items?project=frozen': { status: 200, body: frozenBody },
+    'GET /aihub/api/v1/work-items?attr=a.b%3Ac&bundle=lane_x&project=live': { status: 200, body: liveBody },
+    'GET /aihub/api/v1/work-items?attr=a.b%3Ac&bundle=lane_x&project=extra': { status: 200, body: extraBody },
+    ...Object.fromEntries(filterPaths.map((p) => [`GET ${p}`, { status: 200, body: twoRows }])),
   });
   t.after(() => st.close());
   const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
   const table = '2 work item(s)\nSLUG  PROJECT    STATUS   SESSION           PRIORITY  BUNDLE  GOAL\n----  ---------  -------  ----------------  --------  ------  -------------\npf-1  polyforge  running  ab12cd34ef56aa00  high      -       fix the thing\npf-2  polyforge  ready    -                 normal    -       another goal\n';
   assert.deepEqual(await runPf(['queue', '--project', 'polyforge', '--limit', '2'], env), { code: 0, stdout: table, stderr: '' });
+  assert.deepEqual(takeRequests(st), [getProfiles, get('/aihub/api/v1/work-items?limit=2&project=polyforge'), getStatus, getStatus]);
   assert.deepEqual(await runPf(['--json', 'queue', '--project', 'polyforge', '--limit', '2'], env), { code: 0, stdout: twoRows + '\n', stderr: '' });
+  assert.deepEqual(takeRequests(st), [getProfiles, get('/aihub/api/v1/work-items?limit=2&project=polyforge')]);
   assert.deepEqual(await runPf(['queue', '--project', 'polyforge', '--ready'], env), { code: 0, stdout: table, stderr: '' });
+  assert.deepEqual(takeRequests(st), [getProfiles, get('/aihub/api/v1/projects/polyforge/ready-queue'), getStatus, getStatus]);
   assert.deepEqual(await runPf(['--json', 'queue', '--project', 'polyforge', '--ready'], env), { code: 0, stdout: readyBody + '\n', stderr: '' });
+  assert.deepEqual(takeRequests(st), [getProfiles, get('/aihub/api/v1/projects/polyforge/ready-queue')]);
   for (const [args, expectPath] of [
     [['--json', 'queue', '--project', 'polyforge', '--limit', '1'], '/aihub/api/v1/work-items?limit=1&project=polyforge'],
     [['--json', 'queue', '--project', 'polyforge', '--status', 'ready', '--limit', '200'], '/aihub/api/v1/work-items?limit=200&project=polyforge&status=ready'],
@@ -361,25 +386,26 @@ test('queue renders SESSION column across list and --ready, passes --limit, --bu
     [['--json', 'queue', '--project', 'p', '--attr', 'm.n='], '/aihub/api/v1/work-items?attr=m.n%3A&project=p'],
     [['--json', 'queue', '--project', 'p', '--attr', 'r_s.t-u=hello world', '--attr', 'k=值'], '/aihub/api/v1/work-items?attr=r_s.t-u%3Ahello+world&attr=k%3A%E5%80%BC&project=p'],
   ] as Array<[string[], string]>) {
-    st.seen.length = 0;
-    const r = await runPf(args, env);
-    assert.equal(r.code, 0, r.stderr);
-    assert.ok(st.seen.some((s) => route(s) === `GET ${expectPath}`), `GET ${expectPath} not in ${st.seen.map(route).join(', ')}`);
+    assert.deepEqual(await runPf(args, env), { code: 0, stdout: twoRows + '\n', stderr: '' }, args.join(' '));
+    assert.deepEqual(takeRequests(st), [getProfiles, get(expectPath)], args.join(' '));
   }
-  st.seen.length = 0;
   const merged = await runPf(['queue'], env);
   assert.equal(merged.code, 0, merged.stderr);
   assert.ok(merged.stdout.includes('live#1') && merged.stdout.includes('extra#1') && !merged.stdout.includes('frozen#1'), merged.stdout);
-  st.seen.length = 0;
+  assert.deepEqual(takeRequests(st), [
+    getProfiles, get('/aihub/api/v1/projects/live'), get('/aihub/api/v1/work-items?project=live'),
+    get('/aihub/api/v1/projects/extra'), get('/aihub/api/v1/work-items?project=extra'), get('/aihub/api/v1/projects/frozen'),
+    getStatus, getStatus,
+  ]);
   const explicitFrozen = await runPf(['queue', '--project', 'frozen'], env);
   assert.equal(explicitFrozen.code, 0, explicitFrozen.stderr);
   assert.ok(explicitFrozen.stdout.includes('frozen#1'), explicitFrozen.stdout);
-  assert.equal(st.seen.some((s) => s.path === '/aihub/api/v1/projects/frozen'), false);
-  st.seen.length = 0;
+  assert.deepEqual(takeRequests(st), [getProfiles, get('/aihub/api/v1/work-items?project=frozen'), getStatus, getStatus]);
   const mergedFilter = await runPf(['--json', 'queue', '--attr', 'a.b=c', '--bundle', 'lane_x'], env);
   assert.equal(mergedFilter.code, 0, mergedFilter.stderr);
-  const routes = st.seen.map(route);
-  assert.ok(routes.includes('GET /aihub/api/v1/work-items?attr=a.b%3Ac&bundle=lane_x&project=live'), routes.join(', '));
-  assert.ok(routes.includes('GET /aihub/api/v1/work-items?attr=a.b%3Ac&bundle=lane_x&project=extra'), routes.join(', '));
-  assert.equal(routes.some((r) => r.includes('work-items?') && r.includes('project=frozen')), false);
+  assert.deepEqual(takeRequests(st), [
+    getProfiles, get('/aihub/api/v1/projects/live'), get('/aihub/api/v1/work-items?attr=a.b%3Ac&bundle=lane_x&project=live'),
+    get('/aihub/api/v1/projects/extra'), get('/aihub/api/v1/work-items?attr=a.b%3Ac&bundle=lane_x&project=extra'), get('/aihub/api/v1/projects/frozen'),
+    getStatus, getStatus,
+  ]);
 });

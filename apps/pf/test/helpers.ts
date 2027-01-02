@@ -64,6 +64,31 @@ export interface FakeStation {
   close(): Promise<void>;
 }
 
+export interface TakenRequest {
+  method: string;
+  path: string;
+  body?: unknown;
+  profile?: string;
+}
+
+export function takeRequests(st: FakeStation, opts: { profile?: boolean } = {}): TakenRequest[] {
+  return st.seen.splice(0).map((s) => {
+    const req: TakenRequest = { method: s.method, path: s.path };
+    if (s.body !== '') {
+      try {
+        req.body = JSON.parse(s.body);
+      } catch {
+        req.body = s.body;
+      }
+    }
+    if (opts.profile) {
+      const p = s.headers['x-pf-profile'];
+      if (typeof p === 'string') req.profile = p;
+    }
+    return req;
+  });
+}
+
 export async function fakeStation(answers: Handler | Record<string, Answer | Handler>): Promise<FakeStation> {
   const dir = mkdtempSync(join(tmpdir(), 'pf-st-'));
   const socket = join(dir, 'polyforge.sock');

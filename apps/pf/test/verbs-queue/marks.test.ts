@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { inSession, noIndex, repoRoot, runPf, scratch, fakeStation, writeSimpleLane } from '../helpers.ts';
+import { TICKET_LANE_FIELDS } from '@polyforge/contract';
+import { parseHeader } from '@polyforge/workflow/host';
+import { inSession, noIndex, repoRoot, runPf, scratch, fakeStation, takeRequests, writeSimpleLane } from '../helpers.ts';
 import { markNeedsInteraction, renderWITable, summaryRow, type WIView } from '../../src/verbs/queue/render.ts';
 
 const row = (slug: string, waiting: { slug: string; status: string; via?: string }[]): WIView => ({
@@ -97,8 +99,9 @@ test('queue marks missing acceptance and missing analysis only on preparation ti
 });
 
 test('shipped workflows/develop/LANE.md requires acceptance on tickets', { timeout: 20_000 }, async (t) => {
-  const laneText = readFileSync(join(repoRoot, 'workflows', 'develop', 'LANE.md'), 'utf8');
-  assert.doesNotMatch(laneText, /^acceptance:\s*none\b/m);
+  const header = parseHeader(readFileSync(join(repoRoot, 'workflows', 'develop', 'LANE.md'), 'utf8'), 'develop', TICKET_LANE_FIELDS);
+  assert.equal(header.lane, 'develop');
+  assert.ok(header.acceptance === undefined || header.acceptance === 'required', String(header.acceptance));
   const sc = await scratch();
   t.after(() => sc.cleanup());
   const item = { id: 'wi_dev', slug: 'polyforge#1', project: 'polyforge', status: 'draft', priority: 'normal', goal: 'shipped develop', bundle_name: 'develop', content: '## 背景\n\nan idea\n', created_at: 't' };
@@ -110,12 +113,21 @@ test('shipped workflows/develop/LANE.md requires acceptance on tickets', { timeo
   });
   t.after(() => st.close());
   const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
+  const expectReqs = [
+    { method: 'GET', path: '/profiles' },
+    { method: 'GET', path: '/aihub/api/v1/projects/polyforge' },
+    { method: 'GET', path: '/aihub/api/v1/work-items?project=polyforge' },
+    { method: 'GET', path: '/status' },
+    { method: 'GET', path: '/status' },
+  ];
   const human = await runPf(['queue'], env);
   assert.equal(human.code, 0, human.stderr);
   assert.ok(human.stdout.includes('draft (需要交互：缺验收) (需要交互：未分析)'), human.stdout);
+  assert.deepEqual(takeRequests(st), expectReqs);
   const json = await runPf(['--json', 'queue'], env);
   assert.equal(json.code, 0, json.stderr);
   assert.equal(JSON.parse(json.stdout).items[0].acceptance_missing, true);
+  assert.deepEqual(takeRequests(st), expectReqs);
 });
 
 test('queue renders WAITING-FOR column and child_failed mark; submit names waiting blockers and edge or child guidance by via', { timeout: 20_000 }, async (t) => {
