@@ -246,4 +246,9 @@ entry points: `node tools/archlint/archlint.mjs`,
 `node tools/archlint/shape.mjs` and `go run ./tools/commentlint`. The command tiers and their declarations:
 [Verification tiers](docs/contributing.md#verification-tiers).
 
+The full gate is `pf ops exclusive -- bash tools/gate/run.sh`, run on a clean
+checkout and about half an hour long. It runs once for a batch of merged work
+items and before a release, never for each work item: one item's change runs
+what `pf step plan --tier light` lists.
+
 Contributor guide (filing work items, change coverage): docs/contributing.md.
