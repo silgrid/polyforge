@@ -27,7 +27,7 @@ export function useWorkflowLibrary({
   readOnly: boolean;
   reloadTick: number;
   lost: () => void;
-  onEntries: (entries: LaneEntry[], quiet: boolean) => void;
+  onEntries: (entries: LaneEntry[]) => void;
 }) {
   const [list, setList] = useState<{ loading: boolean; entries: LaneEntry[]; error?: string }>({ loading: true, entries: [] });
   const [copies, setCopies] = useState<{ loading: boolean; items: LaneCopySummary[]; error?: string }>({ loading: false, items: [] });
@@ -39,12 +39,15 @@ export function useWorkflowLibrary({
   const readList = useCallback((quiet: boolean, signal?: AbortSignal) => {
     if (!client) return Promise.resolve();
     const mine = ++listReq.current;
-    if (!quiet) setList(previous => ({ ...previous, loading: true, error: undefined }));
+    if (!quiet) {
+      listSettled.current = mine;
+      setList(previous => ({ ...previous, loading: true, error: undefined }));
+    }
     return client.list().then(entries => {
       if (signal?.aborted || mine < listSettled.current) return;
       listSettled.current = mine;
       setList({ loading: false, entries });
-      onEntries(entries, quiet);
+      onEntries(entries);
     }, error => {
       if (signal?.aborted || mine < listSettled.current) return;
       if (connectionLost(error)) {
@@ -60,7 +63,10 @@ export function useWorkflowLibrary({
   const readCopies = useCallback((quiet: boolean, signal?: AbortSignal) => {
     if (!client || readOnly) return Promise.resolve();
     const mine = ++copiesReq.current;
-    if (!quiet) setCopies(previous => ({ ...previous, loading: true, error: undefined }));
+    if (!quiet) {
+      copiesSettled.current = mine;
+      setCopies(previous => ({ ...previous, loading: true, error: undefined }));
+    }
     return client.copies().then(rows => {
       if (signal?.aborted || mine < copiesSettled.current) return;
       copiesSettled.current = mine;
