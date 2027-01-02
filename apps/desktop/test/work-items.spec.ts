@@ -3494,12 +3494,13 @@ test('绑着已去掉的工作流、还没开跑的票在详情里写清原因�
 
 for (const zeroBindings of [false, true]) {
   test(`直接打开已删除项目的工单链接显示「项目已删除」（${zeroBindings ? '零绑定' : '保留其他绑定'}）`, async ({ page }) => {
+    let deletedUnbound = false;
     await mock(page, { team: { aboutWi: 'deleted#9', text: '请看 deleted#9。' } });
     await page.route('**/api/workspaces', route => route.fulfill({
       json: {
         ...index,
         cells: [{ profile: 'public', state: 'serving', configHash: null }],
-        workspaces: zeroBindings
+        workspaces: zeroBindings && deletedUnbound
           ? [{ path: home, name: 'polyforge', bindings: [] }]
           : index.workspaces,
       },
@@ -3513,10 +3514,12 @@ for (const zeroBindings of [false, true]) {
     await tools.getByRole('button', { name: '团队消息', exact: true }).click();
     const team = page.getByRole('complementary', { name: '团队消息', exact: true });
     await team.getByRole('button', { name: '周遥', exact: true }).click();
+    deletedUnbound = true;
     await team.locator('.team-messages-actions').getByRole('button', { name: 'deleted#9', exact: true }).click();
     const notice = page.locator('.work-notice');
     await expect(notice.getByRole('alert')).toHaveText('项目已删除。');
     if (zeroBindings) {
+      await expect(page.getByText('工作空间「polyforge」未配置 AIHub · 项目')).toBeVisible();
       await notice.getByRole('button', { name: '关闭', exact: true }).click();
       await expect(notice).toHaveCount(0);
     }
