@@ -71,7 +71,6 @@
 }
 .wf-graph-group-title {
   fill: var(--blue);
-  font-size: calc(11px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-bold);
 }
 .wf-graph-edge,
@@ -90,7 +89,6 @@
   fill: var(--amber);
 }
 .wf-graph-label {
-  font-size: calc(11px * var(--pf-ui-scale, 1));
   fill: var(--text);
 }
 .wf-graph-label-back {
