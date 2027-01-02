@@ -1108,6 +1108,7 @@ test('面板的步骤浮框: 点一步弹出它的会话和模型设置，没有
   await expect(box).toHaveCount(0);
   await expect(review).toBeFocused();
   await build.click();
+  await expect(box).toContainText('用时 10 分钟');
   await box.getByRole('button', { name: '关闭步骤浮框' }).click();
   await expect(box).toHaveCount(0);
   await expect(build).toBeFocused();

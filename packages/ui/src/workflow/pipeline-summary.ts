@@ -44,3 +44,12 @@ export function pipelineSummaryText(
   const parts = [...counts.entries()].map(([label, n]) => `${n} 个${label}`);
   return `${units.length} 个单元：${parts.join('、')}`;
 }
+
+export function unitDependencyText(
+  unit: PipelineUnit,
+  labelOf: ReadonlyMap<string, string>,
+): string | undefined {
+  if (!unit.waiting_for?.length) return undefined;
+  const names = unit.waiting_for.map(id => labelOf.get(id) ?? id).join('、');
+  return unit.state === 'waiting' ? `等待 ${names}` : `前置 ${names}`;
+}

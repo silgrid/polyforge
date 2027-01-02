@@ -1,5 +1,5 @@
 import type { PipelineProgressView } from '@polyforge/contract';
-import { pipelineSummaryText, unitBadge } from './pipeline-summary.ts';
+import { pipelineSummaryText, unitBadge, unitDependencyText } from './pipeline-summary.ts';
 import './pipeline-run-graph.css';
 
 export { pipelineSummaryText, unitBadge };
@@ -28,9 +28,7 @@ export function PipelineRunGraph({ pipeline, stepLabel = id => id }: PipelineRun
   return <div className="wf-pipe-grid" role="list" aria-label={pipeline.label ?? '流水线单元进度'}>
     {units.map(unit => {
       const badge = unitBadge(unit);
-      const deps = unit.waiting_for?.length
-        ? `等待 ${unit.waiting_for.map(id => labelOf.get(id) ?? id).join('、')}`
-        : undefined;
+      const deps = unitDependencyText(unit, labelOf);
       return <div
         key={unit.id}
         className="wf-pipe-row"

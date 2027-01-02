@@ -70,12 +70,13 @@ function stepsWithRuntimeBacks(
 function pipelineToggleHeight(
   pipe: PipelineProgressView | undefined,
   direction: DagDirection,
+  containerWidth: number,
   labels: WorkLabels,
 ): number {
   const minH = direction === 'TB' ? 44 : 30;
   if (!pipe) return minH;
   const summary = pipelineSummaryText(pipe, labels.stepLabel);
-  const lineW = direction === 'TB' ? 148 : 80;
+  const lineW = direction === 'TB' ? 148 : Math.max(66, Math.round(containerWidth * 0.145));
   const lines = Math.max(1, Math.ceil(estimateTextWidth(summary, 11) / lineW));
   return Math.max(minH, 28 + lines * 15);
 }
@@ -144,7 +145,7 @@ function computeMetrics(layout: DagLayout, containerWidth: number, direction: Da
   const rawH = Math.max(1, maxY - minY);
   const availW = Math.max(200, containerWidth - 8);
   const fitScale = rawW > availW ? availW / rawW : 1;
-  const scaleX = direction === 'LR' ? Math.max(0.58, fitScale) : fitScale;
+  const scaleX = direction === 'LR' ? Math.max(0.49, fitScale) : fitScale;
   return {
     ox: minX,
     oy: minY,
@@ -267,14 +268,16 @@ export function RunStepGraph({
   const stepMap = useMemo(() => new Map(view.steps.map(item => [item.id, item])), [view.steps]);
   const pipelines = snapshot.pipelines ?? [];
   const toggleHeights = useMemo(
-    () => (snapshot.header.pipelines ?? []).map((_, idx) => pipelineToggleHeight(pipelines[idx], direction, labels)),
-    [snapshot.header.pipelines, pipelines, direction, labels],
+    () => (snapshot.header.pipelines ?? []).map((_, idx) => pipelineToggleHeight(pipelines[idx], direction, containerWidth, labels)),
+    [snapshot.header.pipelines, pipelines, direction, containerWidth, labels],
   );
   const graphSteps = useMemo(
     () => stepsWithRuntimeBacks(snapshot.header.steps, view.steps),
     [snapshot.header.steps, view.steps],
   );
   const layout = useMemo(() => {
+    const estScale = Math.min(1, Math.max(0.49, (containerWidth - 8) / 920));
+    const innerW = Math.max(24, Math.floor(76 * estScale) - 12);
     const raw = layoutLaneDag({
       steps: graphSteps,
       pipelines: snapshot.header.pipelines,
@@ -284,16 +287,20 @@ export function RunStepGraph({
         const waiting = stepSpec.id === waitingId;
         const awake = Boolean(step && step.state === 'running' && step.id !== view.running);
         const waits = stepSpec.id === view.running ? (snapshot.members?.waits ?? 0) : 0;
-        const noteLen = step ? stepMeta(step, waiting, awake, waits, labels).note.length : 0;
-        if (direction === 'TB') return { width: 156, height: noteLen > 12 ? 64 : 48 };
-        const extraH = noteLen > 10 ? Math.ceil((noteLen - 8) / 3) * 16 : 0;
-        return { width: 76, height: 80 + extraH };
+        const note = step ? stepMeta(step, waiting, awake, waits, labels).note : '';
+        if (direction === 'TB') return { width: 156, height: note.length > 12 ? 64 : 48 };
+        const titleLines = Math.max(1, Math.ceil(estimateTextWidth(labels.stepLabel(stepSpec.id), 11.5) / innerW));
+        const noteLines = Math.max(1, Math.ceil(estimateTextWidth(note, 11) / innerW));
+        return { width: 76, height: Math.max(76, 28 + titleLines * 14 + noteLines * 14) };
       },
       nodesep: direction === 'TB' ? 14 : 10,
       ranksep: direction === 'TB' ? 14 : 18,
     });
     return expandGroupHeaders(raw, toggleHeights);
-  }, [graphSteps, snapshot.header.pipelines, direction, stepMap, waitingId, view.running, snapshot.members?.waits, labels, toggleHeights]);
+  }, [
+    graphSteps, snapshot.header.pipelines, direction, containerWidth,
+    stepMap, waitingId, view.running, snapshot.members?.waits, labels, toggleHeights,
+  ]);
 
   const metrics = useMemo(() => computeMetrics(layout, containerWidth, direction), [layout, containerWidth, direction]);
 
