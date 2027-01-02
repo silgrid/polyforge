@@ -170,6 +170,34 @@ test('a new read replaces a clean edit and keeps an unsaved one; edits are per f
   assert.deepEqual([edits.dirtyFiles(), edits.anyDirty()], [[b], true]);
 });
 
+test('renaming a file or folder moves edits below it to the new path and notifies subscribers', quick, () => {
+  const edits = createFileEdits(async () => ({ kind: 'changed' }));
+  let notified = 0;
+  edits.subscribe(() => notified++);
+  edits.load('/w/one/docs/a.txt', base('a'));
+  edits.edit('/w/one/docs/a.txt', 'a!');
+  edits.load('/w/one/docs/sub/b.txt', base('b'));
+  edits.edit('/w/one/docs/sub/b.txt', 'b!');
+  edits.load('/w/one/other.txt', base('c'));
+  edits.edit('/w/one/other.txt', 'c!');
+  notified = 0;
+
+  edits.rename('/w/one/docs/a.txt', '/w/one/docs/a2.txt');
+  assert.equal(edits.get('/w/one/docs/a.txt'), undefined);
+  assert.equal(edits.get('/w/one/docs/a2.txt')?.text, 'a!');
+  assert.deepEqual(edits.dirtyFiles(), ['/w/one/docs/sub/b.txt', '/w/one/other.txt', '/w/one/docs/a2.txt']);
+  assert.equal(notified, 1);
+
+  edits.rename('/w/one/docs', '/w/one/manual');
+  assert.equal(edits.get('/w/one/docs/a2.txt'), undefined);
+  assert.equal(edits.get('/w/one/docs/sub/b.txt'), undefined);
+  assert.equal(edits.get('/w/one/manual/a2.txt')?.text, 'a!');
+  assert.equal(edits.get('/w/one/manual/sub/b.txt')?.text, 'b!');
+  assert.equal(edits.get('/w/one/other.txt')?.text, 'c!');
+  assert.deepEqual(edits.dirtyFiles(), ['/w/one/other.txt', '/w/one/manual/sub/b.txt', '/w/one/manual/a2.txt']);
+  assert.equal(notified, 2);
+});
+
 test('a save is a PUT of the text with If-Match; its answer maps to saved, changed or a reason', quick, async t => {
   const calls: { url: string; init: RequestInit }[] = [];
   let reply: Response = Response.json({ path: 'd/a b.txt', version: v2, size: 3 });
