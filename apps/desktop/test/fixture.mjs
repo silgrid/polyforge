@@ -403,7 +403,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let agents, agentHistories, agentSerial, agentDrafts, agentTimers, agentListeners, hostHandover, duties;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
-  let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
+  let resourcesLayout, resourcesReads, resourcesUsage, resourcesLastNow, resourcesStartedAt, resourcesClockAhead;
   let loginStreams;
   let backgrounds;
   let fixtureLaneCopy = null;
@@ -672,6 +672,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     resourcesLayout = options.resources ?? 'linux';
     resourcesReads = 0;
     resourcesUsage = 0;
+    resourcesLastNow = undefined;
     resourcesClockAhead = options.resourcesNow === undefined ? 0 : options.resourcesNow - Date.now();
     resourcesStartedAt = Date.now() + resourcesClockAhead - (options.resourcesUptimeMs ?? 8 * 3_600_000);
     previewPorts = options.previewPorts ?? [];
@@ -722,7 +723,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       };
     }
     const bare = resourcesLayout === 'bare';
-    resourcesUsage += Math.round(5_000 * (6.2 + 1.4 * Math.sin(n / 2)));
+    const elapsedMs = resourcesLastNow === undefined ? 5_000 : Math.max(0, now - resourcesLastNow);
+    resourcesLastNow = now;
+    resourcesUsage += Math.round(elapsedMs * (6.2 + 1.4 * Math.sin(n / 2)));
     return {
       version: 1, now, inContainer: !bare,
       cpu: { totalCores: 16, limitCores: bare ? null : 4, usageMs: resourcesUsage },
@@ -743,7 +746,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const from = Math.max(now - span, resourcesStartedAt);
     const point = (at, seconds) => {
       const wave = Math.sin(at / 600_000) + 0.4 * Math.sin(at / 47_000);
-      return { at, seconds, cpuCores: Math.round((6.2 + 1.8 * wave) * 1000) / 1000, rxPerSec: Math.round(300_000 + 120_000 * wave),
+      return { at, seconds, cpuCores: Math.round((6.2 + 1.2 * wave) * 1000) / 1000, rxPerSec: Math.round(300_000 + 120_000 * wave),
         txPerSec: Math.round(80_000 + 40_000 * Math.cos(at / 900_000)), readPerSec: Math.round(180_000 + 90_000 * wave),
         writePerSec: Math.round(420_000 - 150_000 * wave) };
     };
