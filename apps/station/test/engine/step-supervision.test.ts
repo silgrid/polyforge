@@ -62,20 +62,12 @@ const piTurnWork = () => [
   JSON.stringify({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'working' } }),
 ];
 
-async function ticketWorld(t: TestContext, opts: {
-  silenceWindowMs?: number;
-  stepTimeoutMs?: number;
-  buildModel?: string;
-} = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'step-supervision-'));
-  for (const dir of ['data', 'config', 'host', 'remote']) await mkdir(join(root, dir), { recursive: true });
-  await writeFile(
-    join(root, 'config', 'config.toml'),
-    `[hub.default]\nserver = "http://127.0.0.1:9"\n[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`,
-    { mode: 0o600 },
-  );
-  const controlled = new Map<string, Controllable>();
-  const makeAdapter = (harness: 'pi' | 'antigravity', protocol?: Adapter['protocol']): Adapter => ({
+function makeControllableAdapter(
+  controlled: Map<string, Controllable>,
+  harness: 'pi' | 'antigravity',
+  protocol?: Adapter['protocol'],
+): Adapter {
+  return {
     ...(protocol && { protocol }),
     available: async () => true,
     catalog: async () => ({ models: [{ provider: 'fixture', id: 'model', name: 'model' }] }),
@@ -111,9 +103,24 @@ async function ticketWorld(t: TestContext, opts: {
         },
       };
     },
-  });
-  const pi = makeAdapter('pi');
-  const antigravity = makeAdapter('antigravity', 'acp');
+  };
+}
+
+async function ticketWorld(t: TestContext, opts: {
+  silenceWindowMs?: number;
+  stepTimeoutMs?: number;
+  buildModel?: string;
+} = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'step-supervision-'));
+  for (const dir of ['data', 'config', 'host', 'remote']) await mkdir(join(root, dir), { recursive: true });
+  await writeFile(
+    join(root, 'config', 'config.toml'),
+    `[hub.default]\nserver = "http://127.0.0.1:9"\n[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`,
+    { mode: 0o600 },
+  );
+  const controlled = new Map<string, Controllable>();
+  const pi = makeControllableAdapter(controlled, 'pi');
+  const antigravity = makeControllableAdapter(controlled, 'antigravity', 'acp');
   const station = stationServices(
     { state: join(root, 'state'), workspace: root, adapters: { pi, claude: pi, antigravity } },
     undefined,
@@ -215,6 +222,41 @@ test('build stays alive when review is between turns with a running background s
   await until(
     () => build.prompts.some(text => text.includes('unit A approved')) || build.delivers.some(text => text.includes('unit A approved')),
     'build woke on review reply',
+  );
+  assert.deepEqual(w.endedEntries(), []);
+});
+
+test('build command ending during review background wake grace does not close review or end build', async t => {
+  const w = await ticketWorld(t);
+  const build = await w.startStep('build');
+  const sent = await w.stepSend('build', build.id, 'review', 'please review unit A grace');
+  await until(() => Boolean(w.connection.guard.members('wi1').woken.review?.live), 'review woken');
+  const reviewSession = w.connection.guard.members('wi1').woken.review!.session;
+  const review = w.controlled.get(reviewSession)!;
+  await until(() => w.heard(review, 'please review unit A grace'), 'review received mail');
+
+  const principal = { kind: 'step', wi: 'wi1', session: build.id } as const;
+  const started = await w.connection.tools.call(principal, '/step/run', { phase: 'begin', argv: ['true'] }) as { id: string };
+  const startedAt = Date.now();
+  review.emit({ type: 'background_task', taskId: 'sub-grace', kind: 'agent', label: 'Review unit A', status: 'running', startedAt });
+  review.settle();
+  build.settle();
+
+  review.emit({ type: 'background_task', taskId: 'sub-grace', kind: 'agent', label: 'Review unit A', status: 'completed', startedAt });
+  await tick(40);
+  await w.connection.tools.call(principal, '/step/run', { phase: 'end', id: started.id, exit: 0 });
+  await tick(150);
+
+  assert.equal(w.connection.guard.members('wi1').woken.review?.live, true);
+  assert.equal(w.station.sessions.hosts.has(reviewSession), true);
+  assert.deepEqual(w.endedEntries(), []);
+
+  review.emit({ type: 'agent_start' });
+  await w.stepReply('review', reviewSession, sent.id, 'unit A grace approved');
+  review.settle();
+  await until(
+    () => build.prompts.some(text => text.includes('unit A grace approved')) || build.delivers.some(text => text.includes('unit A grace approved')),
+    'build woke on review reply after command end',
   );
   assert.deepEqual(w.endedEntries(), []);
 });
@@ -361,44 +403,8 @@ test('workflow runs wire /step/run command supervision and runningCommand into s
   );
   await writeFile(join(custom, 'work.md'), '# Work\n');
   const controlled = new Map<string, Controllable>();
-  const makeAdapter = (harness: 'pi' | 'antigravity', protocol?: Adapter['protocol']): Adapter => ({
-    ...(protocol && { protocol }),
-    available: async () => true,
-    catalog: async () => ({ models: [{ provider: 'fixture', id: 'model', name: 'model' }] }),
-    async start(input) {
-      const id = input.id!;
-      const ctrl: Controllable = {
-        id,
-        step: (input.dispatch?.env ?? input.env)?.PF_STEP,
-        harness,
-        prompts: [],
-        delivers: [],
-        closed: false,
-        emit: event => input.onEvent(event),
-        record: line => input.onRecord?.(line),
-        settle: () => input.onEvent({ type: 'agent_settled' }),
-      };
-      controlled.set(id, ctrl);
-      return {
-        async prompt(text) {
-          ctrl.prompts.push(text);
-          input.onEvent({ type: 'agent_start' });
-          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
-        },
-        async deliver(text) {
-          ctrl.delivers.push(text);
-          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
-        },
-        async abort() {},
-        close() {
-          ctrl.closed = true;
-          setImmediate(() => input.onExit());
-        },
-      };
-    },
-  });
-  const pi = makeAdapter('pi');
-  const antigravity = makeAdapter('antigravity', 'acp');
+  const pi = makeControllableAdapter(controlled, 'pi');
+  const antigravity = makeControllableAdapter(controlled, 'antigravity', 'acp');
   const station = stationServices(
     { state: join(root, 'state'), workspace: ws, adapters: { pi, claude: pi, antigravity } },
     undefined,

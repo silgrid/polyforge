@@ -14,19 +14,11 @@ import (
 
 func w114ButlerWokeOnStall(t *testing.T, d *v1Daemon, wi, cause string) bool {
 	t.Helper()
-	paths, _ := filepath.Glob(filepath.Join(d.dataDir, "station", "sessions", "*", "meta.json"))
-	for _, path := range paths {
-		raw, err := os.ReadFile(path)
-		var meta struct {
-			Kind   string `json:"kind"`
-			Butler *struct {
-				Wi string `json:"wi"`
-			} `json:"butler"`
-		}
-		if err != nil || json.Unmarshal(raw, &meta) != nil || meta.Kind != "butler" || meta.Butler == nil || meta.Butler.Wi != wi {
+	for id, sessionWI := range butlerSessions(t, filepath.Join(d.dataDir, "station")) {
+		if sessionWI != wi {
 			continue
 		}
-		history, err := os.ReadFile(filepath.Join(filepath.Dir(path), "history.jsonl"))
+		history, err := os.ReadFile(supervisedHistory(d, id))
 		if err != nil {
 			continue
 		}

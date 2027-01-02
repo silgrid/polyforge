@@ -4,7 +4,7 @@ import { answerJSON, type Identity, type RouteHandler } from '@polyforge/contrac
 import { topics } from '@polyforge/events';
 import {
   butlerPass, butlerPick, directoryButler, directoryExecution, memberMailboxPort, namedCandidate, programOf, quotaWaitOf,
-  runAddressBook, runQuota, sessionStepParts, stepCandidate, stepDispatch, ticketOnly, type ToolOptions,
+  runAddressBook, runQuota, sessionStepParts, stepCandidate, stepCommandWatcher, stepDispatch, ticketOnly, type ToolOptions,
 } from '@polyforge/execution';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
@@ -57,13 +57,7 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
     },
     home: workspace => join(workspace, CapsulesDir), reap: wi => reapOrphans({ wi, daemonID }),
     waitsFor: services.waitsFor, stopStarted: services.stopStarted,
-    onStepCommand(session, active) {
-      sessions.stepCommand(session, active);
-      if (active) return;
-      sessions.reconsider(session);
-      const view = runs.guard.view(session);
-      if (view) services.recheckTicket(hub, view.wi);
-    },
+    onStepCommand: stepCommandWatcher(hub, id => runs.guard.view(id), services),
     admission(workspace) {
       if (slots.snapshot().paused) throw new PfError('DAEMON-409', 'Host is paused');
       if (workspace && services.workspaceState(workspace) !== 'active') throw new PfError('DAEMON-409', '工作空间已停用，启用后再继续');

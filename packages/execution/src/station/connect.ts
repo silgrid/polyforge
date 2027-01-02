@@ -28,6 +28,7 @@ import { projectDrivers } from './projects.ts';
 import { runRecovery } from './recover.ts';
 import { revalidation } from './revalidate.ts';
 import { claimHeld, refusalReason, ticketStarts, type TicketStarts } from './starts.ts';
+import { stepCommandWatcher } from './step-events.ts';
 import { ticketViews } from './views.ts';
 import { inboxLoop } from './watch.ts';
 
@@ -125,16 +126,6 @@ export function taskCandidates(project: string, defaultModels: readonly string[]
   });
   if (!list.length) throw new Error(`task model candidates for project ${project} are not configured: set host.default_models in config.toml`);
   return list;
-}
-
-function stepCommandWatcher(hub: string, guard: Guard, station: Pick<StationWiring, 'sessions' | 'recheckTicket'>) {
-  return (session: string, active: boolean) => {
-    station.sessions.stepCommand(session, active);
-    if (active) return;
-    station.sessions.reconsider(session);
-    const view = guard.view(session);
-    if (view) station.recheckTicket(hub, view.wi);
-  };
 }
 
 export type Connection = ReturnType<typeof connect>;
@@ -292,7 +283,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       starts.cancel(wi);
       claims.forget(wi);
     },
-    waitsFor: station.waitsFor, stopStarted: station.stopStarted, onStepCommand: stepCommandWatcher(hub, guard, station),
+    waitsFor: station.waitsFor, stopStarted: station.stopStarted, onStepCommand: stepCommandWatcher(hub, id => guard.view(id), station),
     stepServices: productionSteps({ root, guard, hub: client, message: (id, project) => mailbox.ownerMessage({ hub, project }, id) }),
     questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
     dispatch: stepDispatch(tokens, () => c, opts.env, {

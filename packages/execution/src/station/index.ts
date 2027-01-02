@@ -14,6 +14,6 @@ export * from './watch.ts';
 export * from './routes.ts';
 export * from './filing.ts';
 export * from './letters.ts';
-export { forwardSessionEvent } from './step-events.ts';
+export { forwardSessionEvent, stepCommandWatcher } from './step-events.ts';
 export * from './step-settings.ts';
 export * from './owner-answers.ts';
