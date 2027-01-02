@@ -84,6 +84,7 @@ export function world(...tickets: Ticket[]) {
 
 export type FakeRun = {
   wi: string; workflow?: string; title?: string; text?: string; state?: 'running' | 'waiting' | 'stopped' | 'done' | 'failed'; at?: string;
+  header?: Change; settings?: Change;
   changes?: Change[]; members?: Change; session?: string | null; reason?: string; more?: Change;
 };
 export const noteHeader = { format: 1, lane: 'note', summary: '写周报', description: '收集材料，写一份周报', ticket: 'none', steps: [{ id: 'write', run: 'session', budget: '30m' }, { id: 'check', run: 'session', budget: '15m' }] };

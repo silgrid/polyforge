@@ -298,3 +298,176 @@ test('a group of row fields lines up with the single-field rows around it', asyn
   const columns = [name, address, key].map(row => `${Math.round(row.inputLeft!)}:${Math.round(row.inputRight!)}`);
   expect(columns).toEqual([columns[0], columns[0], columns[0]]);
 });
+
+test('a single text field shows its Enter/Esc hint while edited without overlapping or overflowing at 390px; secret, group and add stay unchanged', async ({ page }) => {
+  await load(page);
+  const nameRow = dialog(page).locator('.pf-inline-single').filter({ has: page.getByRole('textbox', { name: '显示名称' }) });
+  const name = nameRow.getByRole('textbox', { name: '显示名称' });
+  const hint = nameRow.getByText('Enter 保存 · Esc 撤销');
+  await expect(hint).toHaveCount(0);
+
+  await name.fill('研发网关');
+  await expect(hint).toBeVisible();
+  await name.press('Escape');
+  await expect(hint).toHaveCount(0);
+
+  await name.fill('研发网关');
+  await expect(hint).toBeVisible();
+  await nameRow.getByRole('button', { name: '撤销「显示名称」的修改' }).click();
+  await expect(hint).toHaveCount(0);
+
+  await name.fill('研发网关');
+  await expect(hint).toBeVisible();
+  await name.press('Enter');
+  await expect(hint).toHaveCount(0);
+  await expect(dialog(page).getByRole('status', { name: '已保存' })).toBeVisible();
+  await expect(hint).toHaveCount(0);
+
+  const secretRow = dialog(page).locator('.pf-inline-single').filter({ has: page.getByLabel('AIHub Token', { exact: true }) });
+  const token = secretRow.getByLabel('AIHub Token', { exact: true });
+  await token.fill('hub-secret');
+  await expect(secretRow.getByText('Enter 保存 · Esc 撤销')).toHaveCount(0);
+  await token.press('Escape');
+
+  const group = dialog(page).getByRole('group', { name: '连接' });
+  await group.getByLabel('接口地址').fill('https://gw2.example.com/v1');
+  await expect(group.getByText('Enter 保存 · Esc 撤销')).toHaveCount(1);
+  await expect(group.getByText('Enter 保存 · Esc 撤销')).toBeVisible();
+  await group.getByLabel('接口地址').press('Escape');
+  await expect(group.getByText('Enter 保存 · Esc 撤销')).toHaveCount(0);
+
+  await dialog(page).getByRole('button', { name: '添加条目' }).click();
+  const addGroup = dialog(page).getByRole('group', { name: '添加条目' });
+  await addGroup.getByLabel('条目名称').fill('gamma');
+  await expect(addGroup.getByText('Enter 添加 · Esc 取消')).toHaveCount(1);
+  await expect(addGroup.getByText('Enter 添加 · Esc 取消')).toBeVisible();
+  await expect(addGroup.getByText('Enter 保存 · Esc 撤销')).toHaveCount(0);
+  await addGroup.getByLabel('条目名称').press('Escape');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const disjoint = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+    a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5;
+  const idleRow = (await nameRow.boundingBox())!;
+  const idleSecret = (await secretRow.boundingBox())!;
+  const idleNameInput = (await name.boundingBox())!;
+  await name.fill('窄屏测试名称');
+  await expect(hint).toBeVisible();
+  const [dirtyRow, dirtySecret, inputBox, secretInputBox, hintBox] = await Promise.all([
+    nameRow.boundingBox(), secretRow.boundingBox(), name.boundingBox(), token.boundingBox(), hint.boundingBox(),
+  ]);
+  expect(dirtyRow).not.toBeNull();
+  expect(dirtySecret).not.toBeNull();
+  expect(inputBox).not.toBeNull();
+  expect(secretInputBox).not.toBeNull();
+  expect(hintBox).not.toBeNull();
+  expect(dirtyRow!.height).toBeGreaterThanOrEqual(idleRow.height - 0.5);
+  expect(Math.abs(inputBox!.x - idleNameInput.x)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(inputBox!.width - idleNameInput.width)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(inputBox!.height - idleNameInput.height)).toBeLessThanOrEqual(0.5);
+  expect(hintBox!.y).toBeGreaterThanOrEqual(inputBox!.y + inputBox!.height - 0.5);
+  expect(disjoint(hintBox!, inputBox!)).toBe(true);
+  expect(disjoint(hintBox!, secretInputBox!)).toBe(true);
+  expect(hintBox!.x).toBeGreaterThanOrEqual(dirtyRow!.x - 0.5);
+  expect(hintBox!.x + hintBox!.width).toBeLessThanOrEqual(dirtyRow!.x + dirtyRow!.width + 0.5);
+  expect(hintBox!.x).toBeGreaterThanOrEqual(0);
+  expect(hintBox!.x + hintBox!.width).toBeLessThanOrEqual(390);
+  const overflow = await page.evaluate(() => {
+    const content = document.querySelector('.pf-settings-content')!;
+    return { doc: document.documentElement.scrollWidth, content: content.scrollWidth - content.clientWidth };
+  });
+  expect(overflow.doc).toBeLessThanOrEqual(390);
+  expect(overflow.content).toBeLessThanOrEqual(1);
+  await name.fill('  ');
+  await name.press('Enter');
+  await expect(nameRow.getByRole('alert')).toHaveText('请输入显示名称。');
+  await expect(hint).toHaveCount(0);
+  await name.press('Escape');
+  await expect(hint).toHaveCount(0);
+  const revertedRow = (await nameRow.boundingBox())!;
+  const revertedSecret = (await secretRow.boundingBox())!;
+  expect(Math.abs(revertedRow.height - idleRow.height)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(revertedSecret.y - idleSecret.y)).toBeLessThanOrEqual(0.5);
+
+  await name.fill('已存窄屏名称');
+  await expect(hint).toBeVisible();
+  await name.press('Enter');
+  await expect(hint).toHaveCount(0);
+  await expect(dialog(page).getByRole('status', { name: '已保存' })).toBeVisible();
+  const savedRow = (await nameRow.boundingBox())!;
+  const savedSecret = (await secretRow.boundingBox())!;
+  expect(Math.abs(savedRow.height - idleRow.height)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(savedSecret.y - idleSecret.y)).toBeLessThanOrEqual(0.5);
+
+  const host = dialog(page).getByRole('region', { name: '主机' });
+  const hostNameRow = host.locator('.pf-inline-single').filter({ has: page.getByRole('textbox', { name: '主机名称' }) });
+  const hostNameInput = hostNameRow.getByRole('textbox', { name: '主机名称' });
+  const hostAddrInput = host.getByLabel('主机地址');
+  const hostHint = hostNameRow.getByText('Enter 保存 · Esc 撤销');
+  const idleHostRow = (await hostNameRow.boundingBox())!;
+  await hostNameInput.fill('新主机');
+  await expect(hostHint).toBeVisible();
+  const [dirtyHostRow, hostInputBox, hostAddrBox, hostHintBox] = await Promise.all([
+    hostNameRow.boundingBox(), hostNameInput.boundingBox(), hostAddrInput.boundingBox(), hostHint.boundingBox(),
+  ]);
+  expect(dirtyHostRow!.height).toBeGreaterThanOrEqual(idleHostRow.height - 0.5);
+  expect(hostHintBox!.y).toBeGreaterThanOrEqual(hostInputBox!.y + hostInputBox!.height - 0.5);
+  expect(disjoint(hostHintBox!, hostInputBox!)).toBe(true);
+  expect(disjoint(hostHintBox!, hostAddrBox!)).toBe(true);
+  expect(hostHintBox!.x).toBeGreaterThanOrEqual(dirtyHostRow!.x - 0.5);
+  expect(hostHintBox!.x + hostHintBox!.width).toBeLessThanOrEqual(dirtyHostRow!.x + dirtyHostRow!.width + 0.5);
+  await hostNameInput.press('Escape');
+  await expect(hostHint).toHaveCount(0);
+  const revertedHostRow = (await hostNameRow.boundingBox())!;
+  expect(Math.abs(revertedHostRow.height - idleHostRow.height)).toBeLessThanOrEqual(0.5);
+
+  const limits = dialog(page).getByRole('region', { name: '上限' });
+  const checkBare = async (index: number, label: string, nextLabel: string, sample: string) => {
+    const bareRow = limits.locator('.pf-set-row').nth(index);
+    const nextBareRow = limits.locator('.pf-set-row').nth(index + 1);
+    const bareLabel = bareRow.locator('.pf-set-row-label');
+    const bareInput = bareRow.getByRole('textbox', { name: label });
+    const nextBareInput = nextBareRow.getByRole('textbox', { name: nextLabel });
+    const bareHint = bareRow.getByText('Enter 保存 · Esc 撤销');
+    await expect(bareHint).toHaveCount(0);
+    await nextBareRow.scrollIntoViewIfNeeded();
+    const [idleBareRow, idleNextBare, idleBareInput] = await Promise.all([
+      bareRow.boundingBox(), nextBareRow.boundingBox(), bareInput.boundingBox(),
+    ]);
+    await bareInput.fill(sample);
+    await expect(bareHint).toBeVisible();
+    const [dirtyBareRow, dirtyBareInput, bareLabelBox, nextBareInputBox, bareHintBox] = await Promise.all([
+      bareRow.boundingBox(), bareInput.boundingBox(), bareLabel.boundingBox(), nextBareInput.boundingBox(), bareHint.boundingBox(),
+    ]);
+    expect(dirtyBareRow!.height).toBeGreaterThanOrEqual(idleBareRow!.height - 0.5);
+    expect(Math.abs(dirtyBareInput!.x - idleBareInput!.x)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(dirtyBareInput!.width - idleBareInput!.width)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(dirtyBareInput!.height - idleBareInput!.height)).toBeLessThanOrEqual(0.5);
+    expect(bareHintBox!.y).toBeGreaterThanOrEqual(dirtyBareInput!.y + dirtyBareInput!.height - 0.5);
+    expect(disjoint(bareHintBox!, dirtyBareInput!)).toBe(true);
+    expect(disjoint(bareHintBox!, bareLabelBox!)).toBe(true);
+    expect(disjoint(bareHintBox!, nextBareInputBox!)).toBe(true);
+    expect(bareHintBox!.x).toBeGreaterThanOrEqual(dirtyBareRow!.x - 0.5);
+    expect(bareHintBox!.x + bareHintBox!.width).toBeLessThanOrEqual(dirtyBareRow!.x + dirtyBareRow!.width + 0.5);
+    expect(bareHintBox!.x).toBeGreaterThanOrEqual(0);
+    expect(bareHintBox!.x + bareHintBox!.width).toBeLessThanOrEqual(390);
+    const bareOverflow = await page.evaluate(() => {
+      const content = document.querySelector('.pf-settings-content')!;
+      return { doc: document.documentElement.scrollWidth, content: content.scrollWidth - content.clientWidth };
+    });
+    expect(bareOverflow.doc).toBeLessThanOrEqual(390);
+    expect(bareOverflow.content).toBeLessThanOrEqual(1);
+    await bareInput.press('Escape');
+    await expect(bareHint).toHaveCount(0);
+    const [revertedBareRow, revertedNextBare] = await Promise.all([bareRow.boundingBox(), nextBareRow.boundingBox()]);
+    expect(Math.abs(revertedBareRow!.height - idleBareRow!.height)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(revertedNextBare!.y - idleNextBare!.y)).toBeLessThanOrEqual(0.5);
+  };
+  for (const phone of [false, true]) {
+    await dialog(page).evaluate((el, isPhone) => {
+      if (isPhone) el.setAttribute('data-phone', 'true');
+      else el.removeAttribute('data-phone');
+    }, phone);
+    await checkBare(0, '并发上限', '任务上限', '15');
+    await checkBare(2, '单步超时', '停滞超时', '20m');
+  }
+});

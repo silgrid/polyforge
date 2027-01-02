@@ -117,6 +117,7 @@ test('a 260px tree reads file names whole, and shows 「下载」 and ⋯ on the
   await page.keyboard.press('Escape');
 
   await entry(page, 'app.ts').click();
+  await expect(fileView(page).locator('.file-code-gutter')).toBeVisible();
   const ground = await fileView(page).evaluate(node => {
     const gutter = getComputedStyle(node.querySelector('.file-code-gutter')!);
     let behind = node.querySelector('.file-code-body')!;
