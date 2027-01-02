@@ -85,7 +85,7 @@ not a request. No new network operation is mounted here. Session refusals are
   options `skill` and `home` point at the release's skill bundle and the user home.
 - Page handlers share `store`, `hosts` and `hostFor` with the service. `stepAdapters` selects step binaries independently. Step Pi loads the shared subagents and policy extensions explicitly, never the operator extension tree.
 - `await stop(principal, {id})` waits for the harness to exit, including an already requested stop. Explicit shutdown does not publish a step outcome or delete the session's rows.
-- `step.ended` reports `ended_without_result` for a settled step without a handoff only when nobody can wake it any more: a current step whose reply ends first asks `stayRound` and stays while it has its own background task or undelivered notice, another same-ticket member or the ticket butler is replying, or a same-ticket member letter is still undelivered. A woken member without such pending work settles and exits after its reply. Background-task end, member stop, delivery failure and butler reply end re-evaluate that decision; waiting is not treated as idle output and counts only against the step budget. `exit_other` is an unclassified process loss, or the provider failure class. Only the class, not native stderr, goes to subscribers.
+- `step.ended` reports `ended_without_result` for a settled step without a handoff only when nobody can wake it any more: a current step whose reply ends first asks `stayRound` and stays while it has its own background task, running `pf step run` command, child wait or undelivered notice, another live same-ticket member or the ticket butler is replying, running a background task / child wait / `pf step run` command, or still owes a reply to a current-round letter, or a same-ticket member letter is still undelivered. A woken member stays while it has its own `pf step run` command, child wait or pending mailbox work, and otherwise settles and exits after its reply. Background-task end, step-command end, member stop, delivery failure and butler reply end re-evaluate that decision; waiting is not treated as idle output and counts only against the step budget. `exit_other` is an unclassified process loss, or the provider failure class. Only the class, not native stderr, goes to subscribers.
   `await resume(principal, {id, profile}, signal?)` reopens it; supply fresh
   dispatch inputs for restricted profiles. Send the continuation separately.
 - `history(principal, {id, tail?, before?})` yields a `RecordPage` from
@@ -110,9 +110,14 @@ not a request. No new network operation is mounted here. Session refusals are
   `quotaUntil(id)` is when it goes on, `endQuotaWait(id)` ends the held turn normally, and closing the session drops it.
   Nothing here picks an account. Ordinary sessions and tasks do not wait.
 - `limits.stallWindowMs` sets the silence reminder (negative disables);
-  `limits.stepTimeoutMs` sets the cumulative limit for this turn. `step.stalled`,
-  `step.overtime` and `step.model_wait` are notifications, not workflow decisions.
-  Execution associates the session ID with its run and decides on a continuation.
+  `limits.stepTimeoutMs` sets the cumulative limit for this turn. `stepCommand(id, true)`
+  exempts an active `pf step run` from silence, tool and stall triggers while keeping the
+  step budget intact. Unexplained `model_hung` and `tool_hung` silences notify
+  `step.stalled` with their cause once per silent interval without closing the session
+  (keeping `stepTimeoutMs` and `deadlineCause` intact), whereas `harness_silent` and
+  `model_error` still close immediately. `step.stalled`, `step.overtime` and
+  `step.model_wait` are notifications, not workflow decisions. Execution associates the
+  session ID with its run and decides on a continuation.
 
 Harness accounts (`src/harness/account/`, entered through `createHarnessAccounts`
 alone) list a harness's accounts, sign in and, where the harness can, sign out.

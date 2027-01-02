@@ -45,6 +45,7 @@ export interface Snapshot {
 
   lastError: string;
   exit: ExitInfo | null;
+  externalActive?: boolean;
 
   contextWindows: Map<string, number> | null;
 }
@@ -113,6 +114,8 @@ export class Tracker implements Sink {
 
   #lastError = '';
   #exit: ExitInfo | null = null;
+  #externalActive = false;
+  #externalSince: number | undefined;
 
   constructor(spawn: number, now?: (() => Date) | null) {
     this.#now = now ?? (() => new Date());
@@ -248,6 +251,38 @@ export class Tracker implements Sink {
     this.#exit = { ...info };
   }
 
+  externalActivity(active: boolean): void {
+    const now = this.#clock();
+    if (active) {
+      if (!this.#externalActive) {
+        this.#externalActive = true;
+        this.#externalSince = now;
+        this.#workLocked();
+        this.#closeModelLocked(now);
+      } else {
+        this.#workLocked();
+      }
+      return;
+    }
+    if (!this.#externalActive) return;
+    const extStart = this.#externalSince ?? now;
+    this.#externalActive = false;
+    this.#externalSince = undefined;
+    this.#workLocked();
+    const shift = (ts: number) => ts + Math.max(0, now - Math.max(ts, extStart));
+    for (const run of this.#tools.values()) {
+      run.since = shift(run.since);
+      if (run.lastActive !== undefined) run.lastActive = shift(run.lastActive);
+    }
+    if (this.#tools.size > 0) {
+      this.#closeModelLocked(now);
+    } else if (!this.#turnEnded) {
+      this.#waiting = true;
+      this.#waitingSince = now;
+      this.#lastOutput = now;
+    }
+  }
+
   observeTick(cutoff: Date | undefined, shiftMs: number): void {
     if (shiftMs > 0) {
       const c = cutoff?.getTime();
@@ -257,6 +292,7 @@ export class Tracker implements Sink {
       this.#lastOutput = at(this.#lastOutput);
       this.#turnEndedAt = at(this.#turnEndedAt);
       this.#turnErrAt = at(this.#turnErrAt);
+      this.#externalSince = at(this.#externalSince);
       for (const run of this.#tools.values()) {
         run.since = at(run.since)!;
         run.lastActive = at(run.lastActive);
@@ -306,6 +342,7 @@ export class Tracker implements Sink {
 
       lastError: this.#lastError,
       exit: this.#exit === null ? null : { ...this.#exit },
+      externalActive: this.#externalActive,
 
       contextWindows: this.#contextWindows === null || this.#contextWindows.size === 0 ? null : new Map(this.#contextWindows),
     };
