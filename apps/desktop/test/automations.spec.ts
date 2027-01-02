@@ -21,7 +21,7 @@ const longTopic = 'github.pull-request.review-requested.long-topic-segment-01234
 async function openAutomations(page: Page, options: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data: options })).ok()).toBe(true);
   await signIn(page);
-  await rail(page).getByRole('button', { name: '自动化', exact: true }).click();
+  await rail(page).getByRole('button', { name: /^自动化/ }).click();
   await expect(main(page)).toBeVisible({ timeout: 20_000 });
 }
 
@@ -88,7 +88,7 @@ test('collapsed rail flyout opens the automation page', async ({ page }) => {
   const strip = rail(page).locator('.shell-fold-strip');
   await strip.getByRole('button', { name: '能力', exact: true }).hover();
   const flyout = rail(page).getByRole('group', { name: '能力', exact: true });
-  await flyout.getByRole('button', { name: '自动化', exact: true }).click();
+  await flyout.getByRole('button', { name: /^自动化/ }).click();
   await expect(main(page)).toBeVisible();
 });
 
@@ -516,11 +516,11 @@ test('a list read from before leaving the page does not wipe what is typed in a 
     await held;
     await route.fulfill({ response });
   });
-  await rail(page).getByRole('button', { name: '自动化', exact: true }).click();
+  await rail(page).getByRole('button', { name: /^自动化/ }).click();
   await expect.poll(() => Boolean(release)).toBe(true);
   await rail(page).getByRole('button', { name: '技能', exact: true }).click();
   await expect(main(page)).toHaveCount(0);
-  await rail(page).getByRole('button', { name: '自动化', exact: true }).click();
+  await rail(page).getByRole('button', { name: /^自动化/ }).click();
 
   await itemRow(page, '检查待审 PR').click();
   await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
@@ -1011,4 +1011,343 @@ test('shows automation version history comparison in a two-column red-green diff
   await expect(dialog.locator('.agents-diff-fold').first()).toContainText('其余');
   await expectTwoColumnDiff(page, dialog);
   await shot(page, '电脑-自动化-历史对照');
+});
+
+function sampleRow(
+  id: string,
+  name: string,
+  overrides: Record<string, unknown> = {},
+  runs: Record<string, unknown>[] = [],
+) {
+  return {
+    automation: {
+      id,
+      name,
+      note: `${name}说明`,
+      script: 'console.log("ok");',
+      schedule: { kind: 'repeat', everyMinutes: 5 },
+      topics: ['demo.topic'],
+      enabled: true,
+      running: false,
+      ...overrides,
+    },
+    runs,
+    events: [],
+    pendingEvents: [],
+  };
+}
+
+async function waitAutomationStream(page: Page) {
+  await expect.poll(async () => {
+    const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
+    return streams.some(stream => Object.values(stream).some(({ topics }) => topics?.includes('automations')));
+  }, { timeout: 5_000 }).toBe(true);
+}
+
+async function readClientState(page: Page) {
+  const response = await page.request.get('/api/client-state');
+  expect(response.ok()).toBe(true);
+  return (await response.json() as { state: Record<string, unknown> }).state;
+}
+
+test('shows failure dot from automation events across expanded rail, folded abilities header, and folded strip, opens directly and persists seen', async ({ page }) => {
+  const installed = sampleRow('inst-watch', '已安装巡检', {
+    origin: {
+      hub: 'team',
+      user: 'usr_zhou',
+      by: '周遥',
+      item: 'inst-watch',
+      version: '2026-12-30',
+      hash: 'sha-inst-1',
+      at: '2026-12-30 10:00',
+    },
+  });
+  expect((await page.request.post('/__fixture/reset', {
+    data: {
+      automations: { rows: [installed] },
+      clientState: { automationsInstalledFolded: true },
+    },
+  })).ok()).toBe(true);
+  await signIn(page);
+  await waitAutomationStream(page);
+
+  const autoButton = rail(page).getByRole('button', { name: /^自动化/ });
+  await expect(autoButton).toHaveAccessibleName('自动化');
+  await expect(autoButton.locator('.shell-rail-dot')).toHaveCount(0);
+  await expect(autoButton.locator('.shell-rail-count')).toHaveCount(0);
+
+  const failedAt = Date.now();
+  expect((await page.request.post('/__fixture/automation-run', {
+    data: { id: 'inst-watch', runId: 'run-inst-1', create: true, status: 'failed', startedAt: failedAt, reason: '退出码 1', fullOutput: 'failed output' },
+  })).ok()).toBe(true);
+
+  await expect(autoButton).toHaveAccessibleName('自动化，1 个失败');
+  await expect(autoButton.locator('.shell-rail-dot')).toBeVisible();
+  await expect(autoButton.locator('.shell-rail-count')).toHaveCount(0);
+
+  const abilitiesToggle = rail(page).getByRole('button', { name: '能力', exact: true });
+  await abilitiesToggle.click();
+  await expect(abilitiesToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(abilitiesToggle.locator('.shell-rail-dot')).toBeVisible();
+  await abilitiesToggle.click();
+  await expect(abilitiesToggle.locator('.shell-rail-dot')).toHaveCount(0);
+
+  await rail(page).getByRole('button', { name: '收起侧栏', exact: true }).click();
+  const stripAbilities = rail(page).locator('.shell-fold-strip').getByRole('button', { name: '能力', exact: true });
+  await expect(stripAbilities).toHaveAttribute('aria-description', '自动化，1 个失败');
+  await expect(stripAbilities.locator('.shell-rail-dot')).toBeVisible();
+
+  await stripAbilities.hover();
+  const flyout = rail(page).getByRole('group', { name: '能力', exact: true });
+  const flyoutAuto = flyout.getByRole('button', { name: /^自动化/ });
+  await expect(flyoutAuto).toHaveAccessibleName('自动化，1 个失败');
+  await expect(flyoutAuto.locator('.shell-rail-dot')).toBeVisible();
+  await flyoutAuto.click();
+
+  await expect(main(page)).toBeVisible({ timeout: 20_000 });
+  await expect(detail(page).getByRole('heading', { level: 1, name: '已安装巡检' })).toBeVisible();
+  await expect(group(page, '已安装').getByRole('button', { name: /^已安装/ })).toHaveAttribute('aria-expanded', 'true');
+  await expect(stripAbilities.locator('.shell-rail-dot')).toHaveCount(0);
+  await expect(stripAbilities).not.toHaveAttribute('aria-description');
+  await expect.poll(async () => (await readClientState(page)).automationFailedSeen).toEqual({ 'inst-watch': failedAt });
+
+  await rail(page).getByRole('button', { name: '展开侧栏', exact: true }).click();
+  await page.reload();
+  await expect(rail(page).getByRole('button', { name: '自动化', exact: true })).toBeVisible();
+  await expect(rail(page).locator('.shell-rail-dot')).toHaveCount(0);
+});
+
+test('marks a repeated failure seen only after the open detail actually displays the new run', async ({ page }) => {
+  const firstAt = Date.now() - 60_000;
+  const secondAt = Date.now();
+  const failing = sampleRow('repeat-fail', '重复失败任务', {}, [
+    { id: 'run-1', startedAt: firstAt, endedAt: firstAt + 1_000, durationMs: 1_000, status: 'failed', reason: '退出码 1', outputTail: 'err 1', fullOutput: 'err 1' },
+  ]);
+  expect((await page.request.post('/__fixture/reset', { data: { automations: { rows: [failing] } } })).ok()).toBe(true);
+  await signIn(page);
+  await waitAutomationStream(page);
+
+  const autoButton = rail(page).getByRole('button', { name: /^自动化/ });
+  await expect(autoButton).toHaveAccessibleName('自动化，1 个失败');
+  await autoButton.click();
+  await expect(detail(page).getByRole('heading', { level: 1, name: '重复失败任务' })).toBeVisible();
+  await expect(autoButton).toHaveAccessibleName('自动化');
+  await expect.poll(async () => (await readClientState(page)).automationFailedSeen).toEqual({ 'repeat-fail': firstAt });
+
+  let held = false;
+  let releaseDetail: (() => void) | undefined;
+  await page.route('**/api/automations/repeat-fail', async route => {
+    if (!held) {
+      held = true;
+      await new Promise<void>(resolve => { releaseDetail = resolve; });
+    }
+    return route.fallback();
+  });
+
+  expect((await page.request.post('/__fixture/automation-run', {
+    data: { id: 'repeat-fail', runId: 'run-2', create: true, status: 'failed', startedAt: secondAt, reason: '退出码 2', fullOutput: 'err 2' },
+  })).ok()).toBe(true);
+
+  await expect(autoButton).toHaveAccessibleName('自动化，1 个失败');
+  await expect(autoButton.locator('.shell-rail-dot')).toBeVisible();
+  await expect.poll(() => Boolean(releaseDetail)).toBe(true);
+  await expect.poll(async () => (await readClientState(page)).automationFailedSeen).toEqual({ 'repeat-fail': firstAt });
+  await expect(autoButton.locator('.shell-rail-dot')).toBeVisible();
+
+  releaseDetail!();
+  await expect(autoButton).toHaveAccessibleName('自动化');
+  await expect(autoButton.locator('.shell-rail-dot')).toHaveCount(0);
+  await expect.poll(async () => (await readClientState(page)).automationFailedSeen).toEqual({ 'repeat-fail': secondAt });
+});
+
+test('clears search, puts failed items first in each group, and lands on the first unseen failure without jumping on wide screens', async ({ page }) => {
+  const installedOk = sampleRow('inst-ok', '安装正常任务', {
+    origin: {
+      hub: 'team',
+      user: 'usr_chen',
+      by: '陈嘉',
+      item: 'inst-ok',
+      version: '2026-12-30',
+      hash: 'sha-ok-1',
+      at: '2026-12-30 09:00',
+    },
+  });
+  const customOk = sampleRow('custom-ok', '普通自定义任务');
+  const failA = sampleRow('fail-a', '失败任务甲');
+  const failB = sampleRow('fail-b', '失败任务乙');
+  await openAutomations(page, { automations: { rows: [installedOk, customOk, failA, failB] } });
+  await waitAutomationStream(page);
+
+  const search = list(page).getByRole('searchbox', { name: '搜索自动化' });
+  await search.fill('安装正常任务');
+  await expect(itemRow(page, '安装正常任务')).toBeVisible();
+  await expect(itemRow(page, '普通自定义任务')).toHaveCount(0);
+
+  const at = Date.now();
+  expect((await page.request.post('/__fixture/automation-run', {
+    data: { id: 'fail-a', runId: 'run-fa-1', create: true, status: 'failed', startedAt: at, reason: '退出码 1' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/automation-run', {
+    data: { id: 'fail-b', runId: 'run-fb-1', create: true, status: 'timeout', startedAt: at + 10, reason: '运行超时' },
+  })).ok()).toBe(true);
+
+  const autoButton = rail(page).getByRole('button', { name: /^自动化/ });
+  await expect(autoButton).toHaveAccessibleName('自动化，2 个失败');
+  await autoButton.click();
+
+  await expect(search).toHaveValue('');
+  const customTitles = await group(page, '自定义').locator('.pf-list-row strong').allTextContents();
+  expect(customTitles.slice(0, 2)).toEqual(['失败任务甲', '失败任务乙']);
+  expect(customTitles[2]).toBe('普通自定义任务');
+
+  await expect(detail(page).getByRole('heading', { level: 1, name: '失败任务甲' })).toBeVisible();
+  await expect(autoButton).toHaveAccessibleName('自动化，1 个失败');
+  await expect(autoButton.locator('.shell-rail-dot')).toBeVisible();
+  await expect(detail(page).getByRole('heading', { level: 1, name: '失败任务甲' })).toBeVisible();
+
+  await itemRow(page, '失败任务乙').click();
+  await expect(detail(page).getByRole('heading', { level: 1, name: '失败任务乙' })).toBeVisible();
+  await expect(autoButton).toHaveAccessibleName('自动化');
+  await expect(autoButton.locator('.shell-rail-dot')).toHaveCount(0);
+});
+
+test('syncs seen failures from another client on reconnect while keeping unsaved local client state', async ({ page }) => {
+  const failedAt = Date.now() - 30_000;
+  const failing = sampleRow('sync-fail', '跨端同步任务', {}, [
+    { id: 'run-sync-1', startedAt: failedAt, endedAt: failedAt + 500, durationMs: 500, status: 'failed', reason: '退出码 1' },
+  ]);
+  expect((await page.request.post('/__fixture/reset', { data: { automations: { rows: [failing] } } })).ok()).toBe(true);
+  await signIn(page);
+  await waitAutomationStream(page);
+
+  const autoButton = rail(page).getByRole('button', { name: /^自动化/ });
+  await expect(autoButton).toHaveAccessibleName('自动化，1 个失败');
+
+  let releasePatch: (() => void) | undefined;
+  await page.route('**/api/client-state', async route => {
+    if (route.request().method() === 'PATCH' && !releasePatch) {
+      await new Promise<void>(resolve => { releasePatch = resolve; });
+    }
+    return route.fallback();
+  });
+
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: /^主题/ }).click();
+  await page.getByRole('menu', { name: '主题' }).getByRole('menuitemradio', { name: '深色' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(() => Boolean(releasePatch)).toBe(true);
+
+  expect((await page.request.patch('/api/client-state', {
+    data: { automationFailedSeen: { 'sync-fail': failedAt } },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/drop', { data: { failures: 1 } })).ok()).toBe(true);
+
+  await expect(autoButton).toHaveAccessibleName('自动化', { timeout: 10_000 });
+  await expect(autoButton.locator('.shell-rail-dot')).toHaveCount(0);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+  releasePatch!();
+  await expect.poll(async () => (await readClientState(page)).theme).toBe('dark');
+  await expect.poll(async () => (await readClientState(page)).automationFailedSeen).toEqual({ 'sync-fail': failedAt });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
+test('shows running count across rail states, clears on disable, ignores trials and disabled failures, and does not poll while idle', async ({ page }) => {
+  const runningRow = sampleRow('live-runner', '持续运行任务', {
+    schedule: { kind: 'continuous' },
+    enabled: true,
+    running: true,
+  }, [{ id: 'run-live-1', startedAt: Date.now() - 5_000, status: 'running' }]);
+  const disabledFailed = sampleRow('disabled-failed', '停用失败任务', {
+    enabled: false,
+    running: false,
+  }, [{ id: 'run-dis-1', startedAt: Date.now() - 10_000, endedAt: Date.now() - 9_000, durationMs: 1_000, status: 'failed' }]);
+  const trialFail = sampleRow('trial-fail-auto', '试跑失败任务');
+  const trialRun = sampleRow('trial-run-auto', '试跑运行任务');
+
+  expect((await page.request.post('/__fixture/reset', {
+    data: {
+      automations: {
+        rows: [runningRow, disabledFailed, trialFail, trialRun],
+        failTrials: ['trial-fail-auto'],
+        holdTrials: ['trial-run-auto'],
+      },
+    },
+  })).ok()).toBe(true);
+  await signIn(page);
+  await waitAutomationStream(page);
+
+  const autoButton = rail(page).getByRole('button', { name: /^自动化/ });
+  await expect(autoButton).toHaveAccessibleName('自动化，1 个运行中');
+  await expect(autoButton.locator('.shell-rail-count')).toHaveText('1');
+  await expect(autoButton.locator('.shell-rail-dot')).toHaveCount(0);
+
+  const abilitiesToggle = rail(page).getByRole('button', { name: '能力', exact: true });
+  await abilitiesToggle.click();
+  await expect(abilitiesToggle.locator('.shell-rail-count')).toHaveText('1');
+  await abilitiesToggle.click();
+  await expect(abilitiesToggle.locator('.shell-rail-count')).toHaveCount(0);
+
+  await rail(page).getByRole('button', { name: '收起侧栏', exact: true }).click();
+  const stripAbilities = rail(page).locator('.shell-fold-strip').getByRole('button', { name: '能力', exact: true });
+  await expect(stripAbilities).toHaveAttribute('aria-description', '自动化，1 个运行中');
+  await expect(stripAbilities.locator('.shell-rail-count')).toHaveText('1');
+  await rail(page).getByRole('button', { name: '展开侧栏', exact: true }).click();
+
+  let idleReads = 0;
+  page.on('request', request => {
+    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/automations') idleReads += 1;
+  });
+  await page.waitForTimeout(1_200);
+  expect(idleReads).toBe(0);
+
+  expect((await page.request.post('/api/automations', { data: { action: 'trial', id: 'trial-fail-auto' } })).ok()).toBe(true);
+  expect((await page.request.post('/api/automations', { data: { action: 'trial', id: 'trial-run-auto' } })).ok()).toBe(true);
+  await expect.poll(() => idleReads).toBeGreaterThanOrEqual(1);
+  await expect(autoButton).toHaveAccessibleName('自动化，1 个运行中');
+  await expect(autoButton.locator('.shell-rail-count')).toHaveText('1');
+  await expect(autoButton.locator('.shell-rail-dot')).toHaveCount(0);
+
+  expect((await page.request.post('/api/automations', { data: { action: 'disable', id: 'live-runner' } })).ok()).toBe(true);
+  await expect(autoButton).toHaveAccessibleName('自动化');
+  await expect(autoButton.locator('.shell-rail-count')).toHaveCount(0);
+  await expect(autoButton.locator('.shell-rail-dot')).toHaveCount(0);
+});
+
+async function captureThemes(page: Page, prefix: string) {
+  if (process.env.CLIENT_SHOTS !== '1') return;
+  for (const theme of ['light', 'dark', 'mist'] as const) {
+    await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), theme);
+    await page.screenshot({ path: test.info().outputPath(`${prefix}-${theme}.png`), animations: 'disabled' });
+  }
+}
+
+test('captures rail badge screenshots across 1440 expanded and folded layouts and all three themes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const failedAt = Date.now() - 5_000;
+  const dotRow = sampleRow('shot-fail', '构建失败告警', {}, [
+    { id: 'run-shot-1', startedAt: failedAt, endedAt: failedAt + 1_000, durationMs: 1_000, status: 'failed' },
+  ]);
+  expect((await page.request.post('/__fixture/reset', { data: { automations: { rows: [dotRow] } } })).ok()).toBe(true);
+  await signIn(page);
+  await expect(rail(page).getByRole('button', { name: '自动化，1 个失败', exact: true }).locator('.shell-rail-dot')).toBeVisible();
+  await captureThemes(page, 'automation-rail-1440-dot');
+
+  await rail(page).getByRole('button', { name: '收起侧栏', exact: true }).click();
+  const stripAbilities = rail(page).locator('.shell-fold-strip').getByRole('button', { name: '能力', exact: true });
+  await expect(stripAbilities.locator('.shell-rail-dot')).toBeVisible();
+  await captureThemes(page, 'automation-rail-folded-dot');
+
+  const countRows = Array.from({ length: 3 }, (_, index) => sampleRow(`shot-run-${index}`, `运行任务 ${index + 1}`, {
+    schedule: { kind: 'continuous' },
+    enabled: true,
+    running: true,
+  }, [{ id: `run-live-${index}`, startedAt: failedAt, status: 'running' }]));
+  expect((await page.request.post('/__fixture/reset', { data: { automations: { rows: countRows } } })).ok()).toBe(true);
+  await page.reload();
+  await expect(stripAbilities.locator('.shell-rail-count')).toHaveText('3');
+  await captureThemes(page, 'automation-rail-folded-count');
+
+  await rail(page).getByRole('button', { name: '展开侧栏', exact: true }).click();
+  await expect(rail(page).getByRole('button', { name: '自动化，3 个运行中', exact: true }).locator('.shell-rail-count')).toHaveText('3');
+  await captureThemes(page, 'automation-rail-1440-count');
 });

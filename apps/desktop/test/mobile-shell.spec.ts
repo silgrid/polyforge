@@ -60,7 +60,7 @@ async function fitsWidth(page: Page) {
 }
 
 test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', workspaces: {
+  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', automations: { rows: [] }, workspaces: {
     list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'public', projects: ['polyforge'] }] }],
     cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }],
   } } })).ok()).toBe(true);
@@ -211,7 +211,7 @@ test('智能体 folds away with one tap, and the workspaces do not move it @phon
 });
 
 test('the page links show on a phone though 能力 is folded on a computer, where it stays folded @phone-390-only', async ({ page, request, browser }) => {
-  expect((await request.post('/__fixture/reset', { data: { clientState: { abilitiesFolded: true } } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/reset', { data: { automations: { rows: [] }, clientState: { abilitiesFolded: true } } })).ok()).toBe(true);
   await signIn(page);
   await navButton(page).click();
   for (const name of ['大盘', '工单入口', '记忆', '技能', '智能体', '工作流', '自动化']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();

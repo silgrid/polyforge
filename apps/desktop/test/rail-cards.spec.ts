@@ -10,6 +10,7 @@ const abilities = { name: '能力', pages: ['技能', '智能体', '工作流', 
 test.use({ viewport: { width: 1280, height: 800 } });
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset', { data: {
+    automations: { rows: [] },
     sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }],
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/alpha', name: 'alpha', bindings: [] }] },
   } })).ok()).toBe(true);
