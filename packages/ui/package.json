@@ -63,6 +63,7 @@
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
     "refractor": "5.0.0",
+    "remark-cjk-friendly": "2.3.6",
     "remark-gfm": "4.0.1",
     "uqr": "0.1.3"
   },
