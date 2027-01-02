@@ -8,7 +8,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import { allowAll, presets, sameAccess } from '../access/index.ts';
-import { antigravityPolicy } from '../access/antigravity.ts';
+import { antigravityPolicy } from '../harness/antigravity.ts';
 import { acpStateName, createAcpAdapter, type AcpAdapterOptions, type AcpPolicy } from './acp.ts';
 import type { Runtime } from './types.ts';
 import type { RuntimeInput } from './types.ts';
