@@ -11,7 +11,7 @@ import type {
 import { topics } from '@polyforge/events';
 import { useTopic } from '@polyforge/ui/kit';
 import {
-  connectionLost,
+  createLibrarySync,
   hostJson,
   usePoll,
   usePolledRead,
@@ -61,9 +61,6 @@ export function createAutomationStore(
   write: (input: AutomationChange) => Promise<AutomationsReply> = changeAutomation,
 ) {
   let state: StoreState = { writingIds: new Set(), writeRevs: {} };
-  let turn = 0;
-  let writing = 0;
-  let pendingRead: { lost: () => void; quiet: boolean; waiters: { resolve: () => void; signal?: AbortSignal }[] } | undefined;
   const listeners = new Set<() => void>();
 
   function publish(next: StoreState) {
@@ -80,37 +77,13 @@ export function createAutomationStore(
     return next;
   }
 
-  function versionOf(reply: AutomationsReply | undefined, id?: string): string | undefined {
-    return id ? reply?.automations.find(row => row.id === id)?.version : undefined;
-  }
-
-  async function runRead(lost: () => void, signal?: AbortSignal, quiet = false): Promise<void> {
-    if (signal?.aborted) return;
-    const mine = ++turn;
-    try {
-      const reply = await read(signal);
-      if (signal?.aborted || turn !== mine) return;
-      publish({ ...state, reply, error: undefined });
-    } catch (caught) {
-      if (signal?.aborted || turn !== mine || quiet) return;
-      if (connectionLost(caught)) lost();
-      publish({ ...state, error: errorText(caught) });
-    }
-  }
-
-  function flushPendingRead() {
-    if (writing > 0 || !pendingRead) return;
-    const queued = pendingRead;
-    pendingRead = undefined;
-    const alive = queued.waiters.some(waiter => !waiter.signal?.aborted);
-    if (!alive) {
-      for (const waiter of queued.waiters) waiter.resolve();
-      return;
-    }
-    void runRead(queued.lost, undefined, queued.quiet).finally(() => {
-      for (const waiter of queued.waiters) waiter.resolve();
-    });
-  }
+  const sync = createLibrarySync<AutomationsReply>({
+    read,
+    versionOf: (reply, id) => (id ? reply?.automations.find(row => row.id === id)?.version : undefined),
+    current: () => state.reply,
+    onRead: reply => publish({ ...state, reply, error: undefined }),
+    onReadError: error => publish({ ...state, error: errorText(error) }),
+  });
 
   return {
     snapshot: () => state,
@@ -119,41 +92,29 @@ export function createAutomationStore(
       return () => { listeners.delete(listener); };
     },
     read(lost: () => void, signal?: AbortSignal, quiet = false): Promise<void> {
-      if (signal?.aborted) return Promise.resolve();
-      if (writing === 0) return runRead(lost, signal, quiet);
-      return new Promise<void>(resolve => {
-        if (pendingRead) {
-          pendingRead.lost = lost;
-          pendingRead.quiet = pendingRead.quiet && quiet;
-          pendingRead.waiters.push({ resolve, signal });
-        } else {
-          pendingRead = { lost, quiet, waiters: [{ resolve, signal }] };
-        }
-      });
+      return sync.read({ lost, signal, quiet });
     },
     async change(input: AutomationChange): Promise<AutomationChangeResult> {
       const id = 'id' in input ? input.id : undefined;
-      const prior = state.reply;
-      writing += 1;
-      turn += 1;
       if (id) publish({ ...state, writingIds: withWriting(id, true) });
+      let outcome!: AutomationChangeResult;
       try {
-        const reply = await write(input);
-        turn += 1;
-        const targetId = reply.saved ?? id;
-        const before = versionOf(prior, targetId);
-        const version = versionOf(reply, targetId);
-        const writeRevs = id
-          ? { ...state.writeRevs, [id]: (state.writeRevs[id] ?? 0) + 1 }
-          : state.writeRevs;
-        publish({ reply, error: undefined, writingIds: withWriting(id, false), writeRevs });
-        return { ...reply, ...(version && { version }), ...(version && version !== before && { newVersion: version }) };
+        await sync.write(
+          () => write(input),
+          (reply, baseline) => {
+            const targetId = reply.saved ?? id;
+            const { version, newVersion } = baseline(reply, targetId);
+            const writeRevs = id
+              ? { ...state.writeRevs, [id]: (state.writeRevs[id] ?? 0) + 1 }
+              : state.writeRevs;
+            publish({ reply, error: undefined, writingIds: withWriting(id, false), writeRevs });
+            outcome = { ...reply, ...(version && { version }), ...(newVersion && { newVersion }) };
+          },
+        );
+        return outcome;
       } catch (caught) {
         if (id) publish({ ...state, writingIds: withWriting(id, false) });
         throw caught;
-      } finally {
-        writing -= 1;
-        flushPendingRead();
       }
     },
   };

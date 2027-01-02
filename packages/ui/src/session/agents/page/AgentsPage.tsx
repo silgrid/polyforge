@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Agent, AgentChange, AgentDraft, Workspace } from '@polyforge/contract';
-import { agentTypeRank, hasOnlineShare, libraryTags, partitionLibrary, pickLibraryItem, shareAuthor, useShares } from '@polyforge/ui/kit/browser';
+import { agentTypeRank, hasOnlineShare, libraryTags, partitionLibrary, pickLibraryItem, savedEditingStates, shareAuthor, useShares } from '@polyforge/ui/kit/browser';
 import { Button, ConfirmActionDialog, ErrorDetail, LibraryEditingRow, LibraryEditingTag, LibraryList, LibraryTags, SafeSessionMarkdown, savedToast, ShareScopeTabs, SharedPage, toast, useAction, useConfirmAction, useInstalledFold, useShareTab } from '@polyforge/ui/kit/components';
 import type { DraftEditorHost } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
@@ -106,17 +106,16 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   const edited = agents.find(row => row.id === editing);
   const { builtin = false, fixed } = edited ?? {};
   const unsaved = agentTexts.useUnsaved(drafts);
-  const unsavedIds = new Set(unsaved.map(row => row.id));
-  const savedEditing = new Map(
-    drafts
-      .filter(item => item.editing && !unsavedIds.has(item.id))
-      .map(item => [item.id, item.editing!]),
-  );
+  const savedEditing = savedEditingStates(drafts, unsaved);
   const edit = (id?: string) => void opening.run(async () => {
     if (id && agentTexts.holds(id)) return setEditing(id);
     const opened = await change({ action: 'draft', id });
     setEditing(opened?.saved);
   });
+
+  useEffect(() => {
+    if (editing && !draft) setEditing(undefined);
+  }, [editing, draft]);
 
   useEffect(() => {
     if (!asked) return;
@@ -237,6 +236,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
       ]}
       confirmLabel={dropping.subject ? dropLabel(dropping.subject) : ''}
       onConfirm={({ id }) => change({ action: 'draft-drop', id })}
+      done={({ id }) => { if (editing === id) setEditing(undefined); }}
     />
     <ConfirmActionDialog action={restarting} title={`重新编辑「${restarting.subject && draftName(restarting.subject)}」？`} confirmLabel="重新编辑"
       points={['未保存的修改会删除，将从当前使用的版本重新开始。对话保留。']}

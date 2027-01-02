@@ -6,6 +6,7 @@ import {
   isCustom,
   partitionLibrary,
   pickLibraryItem,
+  savedEditingStates,
   shareAuthor,
   useHighlightedCode,
   useShares,
@@ -129,18 +130,6 @@ function AutomationDraftRow({
   </div>;
 }
 
-function editingByRow(
-  drafts: readonly AutomationDraft[],
-  unsaved: readonly AutomationDraft[],
-): ReadonlyMap<string, LibraryEditingState> {
-  const unsavedIds = new Set(unsaved.map(row => row.id));
-  return new Map(
-    drafts
-      .filter(item => item.editing && !unsavedIds.has(item.id))
-      .map(item => [item.id, item.editing!]),
-  );
-}
-
 function EmptyAutomations() {
   return <EmptyState className="automation-empty-page" title="暂无自动化任务">
     自动化任务按计划在主机上运行 TypeScript 脚本，可单独执行，也可通过 <code>pf event send</code> 发出事件由智能体监听处理。
@@ -177,6 +166,7 @@ function AutomationConfirmDialogs({
   restarting,
   change,
   onDeleted,
+  onDropped,
   onRestarted,
 }: {
   automations: readonly Automation[];
@@ -187,6 +177,7 @@ function AutomationConfirmDialogs({
   restarting: ReturnType<typeof useConfirmAction<AutomationDraft & { writesDone: () => Promise<void> }>>;
   change: (input: AutomationChange) => Promise<AutomationChangeResult>;
   onDeleted: () => void;
+  onDropped: (id: string) => void;
   onRestarted: (id: string) => void;
 }) {
   const deletingShared = Boolean(
@@ -212,7 +203,8 @@ function AutomationConfirmDialogs({
       onConfirm={async ({ id }) => {
         await change({ action: 'draft-drop', id });
         automationDraftStore.clear(id);
-      }} />
+      }}
+      done={({ id }) => onDropped(id)} />
     <ConfirmActionDialog action={restarting}
       title={`重新编辑「${restarting.subject ? automationDraftName(restarting.subject, automations) : ''}」？`}
       confirmLabel="重新编辑" points={['未保存的修改会删除，将从当前使用的版本重新开始。对话保留。']}
@@ -278,6 +270,11 @@ export function AutomationsPage({
     if (askedTarget?.origin) setInstalledFolded(false);
   }, [askedTarget?.id, Boolean(askedTarget?.origin)]);
 
+  const draft = drafts.find(row => row.id === editing);
+  useEffect(() => {
+    if (editing && !draft) setEditing(undefined);
+  }, [editing, draft]);
+
   if (blocked !== undefined) {
     return <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>
       {blocked}
@@ -285,9 +282,8 @@ export function AutomationsPage({
   }
 
   const edited = automations.find(row => row.id === editing);
-  const draft = drafts.find(row => row.id === editing);
   const unsaved = automationDraftStore.useUnsavedDrafts(drafts);
-  const savedEditing = editingByRow(drafts, unsaved);
+  const savedEditing = savedEditingStates(drafts, unsaved);
 
   const edit = (id?: string) => void opening.run(async () => {
     if (id && automationDraftStore.hasPending(id)) {
@@ -389,6 +385,6 @@ export function AutomationsPage({
     </div>}
     <AutomationConfirmDialogs automations={automations} drafts={drafts} shares={shares}
       deleting={deleting} dropping={dropping} restarting={restarting} change={change}
-      onDeleted={clearSelection} onRestarted={edit} />
+      onDeleted={clearSelection} onDropped={id => { if (editing === id) setEditing(undefined); }} onRestarted={edit} />
   </main>;
 }

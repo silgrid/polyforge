@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HostUnavailable } from '@polyforge/contract';
 import { createDraftStore } from '../src/kit/library/draft-store.ts';
+import { savedEditingStates } from '../src/kit/library/library.ts';
 
 type Item = { id: string; version?: string };
 type Draft = { id: string; editing?: 'running' | 'awaiting' };
@@ -188,4 +189,20 @@ test('createDraftStore silent read registers outage recovery without clearing co
   assert.equal(lostCalls, 1);
   assert.equal(store.snapshot().error, undefined);
   assert.equal(store.snapshot().reply.drafts[0]?.editing, 'running');
+});
+
+test('savedEditingStates maps only editing drafts outside the unsaved list', () => {
+  const states = savedEditingStates(
+    [
+      { id: 'saved-running', editing: 'running' },
+      { id: 'saved-awaiting', editing: 'awaiting' },
+      { id: 'unsaved-running', editing: 'running' },
+      { id: 'idle' },
+    ],
+    [{ id: 'unsaved-running' }],
+  );
+  assert.deepEqual([...states.entries()], [
+    ['saved-running', 'running'],
+    ['saved-awaiting', 'awaiting'],
+  ]);
 });
