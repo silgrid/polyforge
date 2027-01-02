@@ -91,6 +91,7 @@ test('the sampler uses whole-machine proc/stat and diskstats, ignoring cgroup in
   };
   const writeSnapshot = async () => {
     await atomicWrite(join(root, 'proc', 'stat'), `cpu  ${ticks} 0 0 90000 0 0 0 0 0 0\ncpu0 1 0 0 1 0 0 0 0 0 0\n`);
+    await new Promise(resolve => setTimeout(resolve, 40));
     await atomicWrite(join(root, 'proc', 'diskstats'),
       ` 259 0 nvme0n1 1 0 ${readSectors} 2 3 0 ${writeSectors} 4 0 5 6\n` +
       ` 259 1 nvme0n1p1 1 0 ${readSectors * 10} 2 3 0 ${writeSectors * 10} 4 0 5 6\n` +
