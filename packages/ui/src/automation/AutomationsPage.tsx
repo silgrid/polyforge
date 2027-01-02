@@ -256,6 +256,92 @@ function AutomationConfirmDialogs({
   </>;
 }
 
+function useAutomationSelection(options: {
+  automations: readonly Automation[];
+  loaded: boolean;
+  shares: SharesState;
+  wide: boolean | undefined;
+  asked?: AutomationAsk;
+  onAsked?: () => void;
+  reload: () => void;
+  onResetView: () => void;
+}) {
+  const { automations, loaded, shares, wide, asked, onAsked, reload, onResetView } = options;
+  const { state: pageState, store: pageStore } = usePageState();
+  const [installedFolded, setInstalledFolded] = useInstalledFold('automationsInstalledFolded');
+  const [selected, setSelected] = useState<string>();
+  const [askedId, setAskedId] = useState<string>();
+  const [pendingList, setPendingList] = useState(false);
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    if (!asked) return;
+    onResetView();
+    if (asked.clearSearch) setQuery('');
+    if (asked.id !== undefined) {
+      setPendingList(false);
+      setAskedId(asked.id);
+      setSelected(asked.id);
+    } else if (asked.list) {
+      setAskedId(undefined);
+      setSelected(undefined);
+      setPendingList(true);
+    }
+    reload();
+    onAsked?.();
+  }, [asked, reload, onAsked, onResetView]);
+
+  const groups = partitionAutomations(automations, query, installedFolded, shares);
+  const seenFailed = pageState.automationFailedSeen;
+  useEffect(() => {
+    if (!pendingList || !loaded || wide === undefined) return;
+    if (unseenFailedAutomations(groups.allInstalled, seenFailed).length > 0) setInstalledFolded(false);
+    if (wide) {
+      const firstUnseen = unseenFailedAutomations([...groups.allInstalled, ...groups.custom], seenFailed)[0];
+      if (firstUnseen) setSelected(firstUnseen.id);
+    }
+    setPendingList(false);
+  }, [pendingList, loaded, wide, groups.allInstalled, groups.custom, seenFailed, setInstalledFolded]);
+
+  const askedTarget = askedId ? automations.find(row => row.id === askedId) : undefined;
+  const missingAsked = loaded && askedId && !askedTarget ? askedId : undefined;
+  useEffect(() => {
+    if (askedTarget?.origin) setInstalledFolded(false);
+  }, [askedTarget?.id, Boolean(askedTarget?.origin)]);
+
+  const markSeenFailure = useCallback((id: string, seenAt: number) => {
+    const current = pageStore.snapshot().automationFailedSeen;
+    const rows = automationStore.snapshot().reply?.automations ?? [];
+    pageStore.update({ automationFailedSeen: nextSeenFailed(current, rows, id, seenAt) });
+  }, [pageStore]);
+
+  const selectRow = (id: string) => {
+    setPendingList(false);
+    setAskedId(undefined);
+    setSelected(id);
+  };
+
+  const clearSelection = () => {
+    setPendingList(false);
+    setAskedId(undefined);
+    setSelected(undefined);
+  };
+
+  return {
+    ...groups,
+    installedFolded,
+    setInstalledFolded,
+    selected,
+    pendingList,
+    query,
+    setQuery,
+    missingAsked,
+    selectRow,
+    clearSelection,
+    markSeenFailure,
+  };
+}
+
 export function AutomationsPage({
   icon: Icon,
   blocked,
@@ -280,63 +366,26 @@ export function AutomationsPage({
 }) {
   const { automations, drafts, loaded, error, writingIds, writeRevs, change, reload, latestDraft } =
     useAutomations(blocked === undefined);
-  const { state: pageState, store: pageStore } = usePageState();
   const shares = useShares('automation', blocked === undefined);
   const page = useRef<HTMLElement>(null);
   const wide = usePageWide(page, blocked === undefined);
   const [tab, switchTab] = useShareTab(shares);
-  const [installedFolded, setInstalledFolded] = useInstalledFold('automationsInstalledFolded');
-  const [selected, setSelected] = useState<string>();
-  const [askedId, setAskedId] = useState<string>();
-  const [pendingList, setPendingList] = useState(false);
-  const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string>();
   const opening = useAction();
   const deleting = useConfirmAction<Automation>();
   const dropping = useConfirmAction<AutomationDraft>();
   const restarting = useConfirmAction<AutomationDraft & { writesDone: () => Promise<void> }>();
-
-  useEffect(() => {
-    if (!asked) return;
+  const resetView = useCallback(() => {
     setEditing(undefined);
     switchTab('local');
-    if (asked.clearSearch) setQuery('');
-    if (asked.id !== undefined) {
-      setPendingList(false);
-      setAskedId(asked.id);
-      setSelected(asked.id);
-    } else if (asked.list) {
-      setAskedId(undefined);
-      setSelected(undefined);
-      setPendingList(true);
-    }
-    reload();
-    onAsked?.();
-  }, [asked, reload, onAsked]);
+  }, [switchTab]);
 
-  const { allInstalled, installed, custom, visible } = partitionAutomations(automations, query, installedFolded, shares);
-  const seenFailed = pageState.automationFailedSeen;
-  useEffect(() => {
-    if (!pendingList || !loaded || wide === undefined) return;
-    if (unseenFailedAutomations(allInstalled, seenFailed).length > 0) setInstalledFolded(false);
-    if (wide) {
-      const firstUnseen = unseenFailedAutomations([...allInstalled, ...custom], seenFailed)[0];
-      if (firstUnseen) setSelected(firstUnseen.id);
-    }
-    setPendingList(false);
-  }, [pendingList, loaded, wide, allInstalled, custom, seenFailed, setInstalledFolded]);
-
-  const markSeenFailure = useCallback((id: string, seenAt: number) => {
-    const current = pageStore.snapshot().automationFailedSeen;
-    const rows = automationStore.snapshot().reply?.automations ?? [];
-    pageStore.update({ automationFailedSeen: nextSeenFailed(current, rows, id, seenAt) });
-  }, [pageStore]);
-
-  const askedTarget = askedId ? automations.find(row => row.id === askedId) : undefined;
-  const missingAsked = loaded && askedId && !askedTarget ? askedId : undefined;
-  useEffect(() => {
-    if (askedTarget?.origin) setInstalledFolded(false);
-  }, [askedTarget?.id, Boolean(askedTarget?.origin)]);
+  const {
+    allInstalled, installed, custom, visible, installedFolded, setInstalledFolded,
+    selected, pendingList, query, setQuery, missingAsked, selectRow, clearSelection, markSeenFailure,
+  } = useAutomationSelection({
+    automations, loaded, shares, wide, asked, onAsked, reload, onResetView: resetView,
+  });
 
   const draft = drafts.find(row => row.id === editing);
   useEffect(() => {
@@ -361,18 +410,6 @@ export function AutomationsPage({
     const opened = await change({ action: 'draft', id });
     if (opened.saved) setEditing(opened.saved);
   });
-
-  function selectRow(id: string) {
-    setPendingList(false);
-    setAskedId(undefined);
-    setSelected(id);
-  }
-
-  function clearSelection() {
-    setPendingList(false);
-    setAskedId(undefined);
-    setSelected(undefined);
-  }
 
   function saved(target: Automation | undefined, result: AutomationSaved) {
     setEditing(undefined);
