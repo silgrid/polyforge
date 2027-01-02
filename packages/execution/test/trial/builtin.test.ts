@@ -61,11 +61,28 @@ test('built-in develop LANE.md and steps/build.md specify format 1 units.json an
   ]) {
     assert.ok(buildMd.includes(field), `steps/build.md should preserve resume field ${field}`);
   }
-  for (const status of ['待做', '在做', '送审', '通过', '已合入', '没审过']) {
-    assert.ok(buildMd.includes(status), `steps/build.md should document business status ${status}`);
+  const rows = new Map<string, [string, string, string]>();
+  for (const line of buildMd.split('\n')) {
+    const cells = line.trim().match(/^\|(.+)\|$/);
+    if (!cells) continue;
+    const cols = cells[1]!.split('|').map(cell => cell.trim());
+    if (cols.length !== 4 || !cols[0]!.startsWith('`')) continue;
+    rows.set(cols[0]!.replaceAll('`', ''), [cols[1]!, cols[2]!, cols[3]!]);
   }
-  for (const token of ['waiting', 'running', 'rework', 'done', 'failed', '已审过', '已合入', '没审过', 'step', 'state', 'note']) {
-    assert.ok(buildMd.includes(token), `steps/build.md should document progress mapping token ${token}`);
+  const expectedRows: [string, string, RegExp, RegExp][] = [
+    ['待做', '`build`', /`waiting`/, /waiting_for|可省略/],
+    ['在做', '`build`', /`running`[\s\S]*`rework`/, /可省略/],
+    ['送审', '`review`', /`running`/, /可省略/],
+    ['通过', '`review`', /`done`/, /`已审过`/],
+    ['已合入', '`review`', /`done`/, /`已合入`/],
+    ['没审过', '`review`', /`failed`/, /`没审过`/],
+  ];
+  for (const [status, stepCell, stateRe, noteRe] of expectedRows) {
+    const row = rows.get(status);
+    assert.ok(row, `steps/build.md should map status ${status}`);
+    assert.equal(row[0], stepCell, `status ${status} step`);
+    assert.match(row[1], stateRe, `status ${status} state`);
+    assert.match(row[2], noteRe, `status ${status} note`);
   }
 });
 
