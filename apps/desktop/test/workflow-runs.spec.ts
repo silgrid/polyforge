@@ -194,13 +194,20 @@ test('没工单的运行退回到上限时写「退回已经到上限」，不�
   await expect(conversation(page)).not.toContainText('返工');
 });
 
-test('右侧栏把页面挤窄时先收起工作流列表，「返回列表」回得去，关掉右侧栏两栏都在', async ({ page }) => {
+test('打开右侧栏时工作流保持两栏并可横向滚动；窗口收窄到不足 700px 时收起列表并可「返回列表」', async ({ page }) => {
   await openPane(page, withRuns(world(ticket)), [], undefined, { lanes });
   const detail = await openWorkflow(page, 'ship');
   const list = page.getByRole('navigation', { name: '工作流列表' });
   const title = detail.getByRole('heading', { name: 'ship' });
   await expect(list).toBeVisible();
   await tool(page, '工单队列').click();
+  await expect(list).toBeVisible();
+  await expect(title).toBeVisible();
+  expect(await page.locator('.shell-center-scroll').evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+  await tool(page, '工单队列').click();
+
+  await page.getByRole('separator', { name: '调整会话导航宽度', exact: true }).press('End');
+  await page.setViewportSize({ width: 1020, height: 900 });
   await expect(list).toBeHidden();
   await expect(title).toBeVisible();
   expect(await detail.evaluate(node => node.clientWidth === node.parentElement!.clientWidth)).toBe(true);
@@ -209,11 +216,12 @@ test('右侧栏把页面挤窄时先收起工作流列表，「返回列表」�
   await detail.getByRole('button', { name: '返回列表' }).click();
   await expect(list).toBeVisible();
   await expect(detail).toBeHidden();
-  await tool(page, '工单队列').click();
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(title).toBeVisible();
   await expect(list).toBeVisible();
   await detail.getByRole('button', { name: '去工单队列' }).click();
-  await expect(list).toBeHidden();
+  await expect(page.getByRole('complementary', { name: '工单队列', exact: true })).toBeVisible();
+  await expect(list).toBeVisible();
   await expect(title).toBeVisible();
 });
 

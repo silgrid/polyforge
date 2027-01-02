@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Request } from '@playwright/test';
 import { routeFiles } from './file-explorer-fixture.ts';
+import { chooseTheme } from './theme-mist-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 
@@ -52,7 +53,12 @@ test('the terminal button stands right of 端口, under it on a folded rail, and
   expect(Math.abs(foldedTerm.x - foldedPorts.x)).toBeLessThanOrEqual(1);
 });
 
-test('the terminal opens at 30% of the screen, pushes the conversation and the open right panel up, and slides in only where motion is wanted', async ({ page, request }) => {
+const rectOf = async (locator: Locator) => {
+  const { x, y, width, height } = await box(locator);
+  return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+};
+
+test('the terminal opens at 30% of the screen, floats over the conversation and right panel without shifting them, and slides in only where motion is wanted', async ({ page, request }) => {
   const longHistory = Array.from({ length: 24 }, (_, index) => [
     { role: 'user', content: [{ type: 'text', text: `第 ${index + 1} 问` }], timestamp: Date.now() - 60_000 + index * 2 },
     { role: 'assistant', content: [{ type: 'text', text: `第 ${index + 1} 答` }], timestamp: Date.now() - 60_000 + index * 2 + 1 },
@@ -62,26 +68,152 @@ test('the terminal opens at 30% of the screen, pushes the conversation and the o
   } })).ok()).toBe(true);
   await signIn(page);
   await rail(page).getByRole('button', { name: '长对话', exact: false }).click();
-  const lastReply = page.getByText('第 24 答', { exact: true });
-  await expect(lastReply).toBeVisible();
+  await expect(page.getByText('第 24 答', { exact: true })).toBeVisible();
   await expect(page.locator('#workstation-panels')).toBeVisible();
+
+  const pane = page.locator('.conversation-pane[data-selected="true"]');
+  const thread = pane.locator('.session-thread');
+  await thread.evaluate(node => { node.scrollTop = 180; });
+  const before = {
+    main: await rectOf(page.locator('.shell-main')),
+    pane: await rectOf(pane),
+    panel: await rectOf(page.locator('#workstation-panels')),
+    scrollTop: await thread.evaluate(node => node.scrollTop),
+  };
 
   await terminalButton(page).click();
   await expect(shell(page).getByRole('status')).toHaveText('已连接');
   const termRect = await box(terminalSlot(page));
   expect(Math.abs(termRect.height - Math.round(800 * 0.3))).toBeLessThanOrEqual(2);
+  expect(await terminalSlot(page).evaluate(node => parseFloat(getComputedStyle(node).borderTopLeftRadius))).toBeGreaterThan(0);
+  expect(await terminalSlot(page).evaluate(node => getComputedStyle(node).boxShadow)).not.toBe('none');
 
-  const compRect = await box(composer(page));
+  const expectUnshifted = async () => {
+    expect(await rectOf(page.locator('.shell-main'))).toEqual(before.main);
+    expect(await rectOf(pane)).toEqual(before.pane);
+    expect(await rectOf(page.locator('#workstation-panels'))).toEqual(before.panel);
+    expect(await thread.evaluate(node => node.scrollTop)).toBe(before.scrollTop);
+  };
+  await expectUnshifted();
+
   const panelRect = await box(page.locator('#workstation-panels'));
-  expect(compRect.y + compRect.height).toBeLessThanOrEqual(termRect.y + 1);
-  expect(panelRect.y + panelRect.height).toBeLessThanOrEqual(termRect.y + 1);
-  await expect(lastReply).toBeInViewport();
-  const replyRect = await box(lastReply);
-  expect(replyRect.y + replyRect.height).toBeLessThanOrEqual(termRect.y + 1);
+  const overlapHit = await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('#workspace-terminal')),
+    { x: panelRect.x + 40, y: termRect.y + 40 });
+  expect(overlapHit).toBe(true);
+
+  const handle = await box(grip(page));
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2 - 120, { steps: 6 });
+  await page.mouse.up();
+  await expectUnshifted();
+
+  const tallerHandle = await box(grip(page));
+  await page.mouse.move(tallerHandle.x + tallerHandle.width / 2, tallerHandle.y + tallerHandle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(tallerHandle.x + tallerHandle.width / 2, tallerHandle.y + tallerHandle.height / 2 + 80, { steps: 6 });
+  await page.mouse.up();
+  await expectUnshifted();
 
   await expect(terminalSlot(page)).toHaveCSS('animation-name', 'shell-terminal-up');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(terminalSlot(page)).toHaveCSS('animation-name', 'none');
+
+  await collapse(page).click();
+  await expect(shell(page)).toBeHidden();
+  await expectUnshifted();
+
+  await pane.locator('summary[aria-label="窗格布局"]').click();
+  await pane.getByRole('button', { name: '左右分屏', exact: true }).click();
+  await expect(page.locator('.conversation-pane')).toHaveCount(2);
+  const splitBefore = await page.locator('.conversation-pane').evaluateAll(nodes => nodes.map(node => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+  }));
+  await terminalButton(page).click();
+  await expect(shell(page)).toBeVisible();
+  expect(await page.locator('.conversation-pane').evaluateAll(nodes => nodes.map(node => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+  }))).toEqual(splitBefore);
+});
+
+test('the floating terminal stays below topbar menus, dialogs, context menus, rail flyouts, and Top Layer pane menus', async ({ page }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  await terminalButton(page).click();
+  await expect(shell(page).getByRole('status')).toHaveText('已连接');
+
+  await grip(page).focus();
+  await page.keyboard.press('End');
+  const topbar = await box(page.locator('.shell-topbar'));
+  await expect.poll(async () => (await box(terminalSlot(page))).y).toBeLessThanOrEqual(topbar.y + topbar.height + 2);
+
+  const hitAt = (locator: Locator, selector: string) => locator.evaluate((node, target) => {
+    const rect = node.getBoundingClientRect();
+    return Boolean(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)?.closest(target));
+  }, selector);
+
+  await page.getByRole('button', { name: /^主题：/ }).click();
+  const themePop = page.getByRole('menu', { name: '主题', exact: true });
+  await expect(themePop).toBeVisible();
+  expect(await hitAt(themePop, '.shell-theme-popover')).toBe(true);
+  await page.keyboard.press('Escape');
+
+  await page.locator('.shell-station-menu summary').click();
+  const stationPop = page.locator('.shell-station-popover');
+  await expect(stationPop).toBeVisible();
+  expect(await hitAt(stationPop, '.shell-station-popover')).toBe(true);
+  await page.keyboard.press('Escape');
+
+  await rail(page).getByRole('button', { name: '收起侧栏', exact: true }).click();
+  await rail(page).getByRole('button', { name: '工作空间', exact: true }).click();
+  const flyout = page.locator('.shell-flyout');
+  await expect(flyout).toBeVisible();
+  expect(await hitAt(flyout, '.shell-flyout')).toBe(true);
+  await page.keyboard.press('Escape');
+  await rail(page).getByRole('button', { name: '展开侧栏', exact: true }).click();
+
+  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await expect(settings).toBeVisible();
+  expect(await hitAt(settings, '[role="dialog"]')).toBe(true);
+  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+
+  const piItem = rail(page).locator('.shell-session-item').filter({ hasText: 'Pi 历史' }).first();
+  await piItem.hover();
+  await piItem.locator('summary').click();
+  const groupMenu = piItem.locator('.shell-group-popover');
+  await expect(groupMenu).toBeVisible();
+  expect(await hitAt(groupMenu, '.shell-group-popover')).toBe(true);
+  await page.keyboard.press('Escape');
+
+  const handle = await box(grip(page));
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2, 92, { steps: 6 });
+  await page.mouse.up();
+  const tallTerm = await box(terminalSlot(page));
+  expect(tallTerm.y).toBeGreaterThan(76);
+  expect(tallTerm.y).toBeLessThan(120);
+
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true }).click();
+  const pane = page.locator('.conversation-pane[data-selected="true"]');
+  await pane.locator('summary[aria-label="窗格布局"]').click();
+  const panePop = pane.locator('.pane-layout-menu .pane-menu-popover');
+  await expect(panePop).toBeVisible();
+  expect(await panePop.evaluate(node => node.matches(':popover-open'))).toBe(true);
+  await expect(pane.locator('xpath=..')).toHaveCSS('z-index', 'auto');
+  const popBox = await box(panePop);
+  expect(popBox.y + popBox.height).toBeGreaterThan(tallTerm.y + 10);
+  const overlapY = Math.min(popBox.y + popBox.height - 6, tallTerm.y + 12);
+  expect(await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.pane-menu-popover')),
+    { x: popBox.x + popBox.width / 2, y: overlapY })).toBe(true);
+  expect(await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('#workspace-terminal')),
+    { x: popBox.x - 40, y: overlapY })).toBe(true);
+
+  await panePop.getByRole('button', { name: '左右分屏', exact: true }).click();
+  await expect(page.locator('.conversation-pane')).toHaveCount(2);
 });
 
 test('a dragged height stays after closing and after a reload, and stops under the top bar', async ({ page }) => {
@@ -168,8 +300,11 @@ test('Esc and a press outside leave the terminal open, a reload brings it back o
   await expect(shell(page)).toBeVisible();
   await expect(page.getByRole('complementary', { name: '运行中的工作流', exact: true })).toBeVisible();
 
-  await composer(page).click();
+  await page.locator('.conversation-pane[data-selected="true"] .session-thread').click({ position: { x: 40, y: 40 } });
   await expect(shell(page)).toBeVisible();
+  await composer(page).focus();
+  await page.keyboard.type('焦点回到输入框');
+  await expect(composer(page)).toHaveValue('焦点回到输入框');
 
   await page.reload();
   await expect(shell(page)).toBeVisible();
@@ -207,24 +342,31 @@ test('a saved right panel that was the terminal opens the page as if nothing was
   expect(errors).toEqual([]);
 });
 
-test('in a 900 px window the right panel over the conversation ends above the terminal, and at 700 px the top bar, the page and the terminal take the whole width', async ({ page }) => {
+test('in a 900 px window and at 700 px the terminal floats without moving the page or right panel', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 760 });
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
   await topTools(page).getByRole('button', { name: '运行中的工作流', exact: true }).click();
   await expect(page.locator('#workstation-panels')).toBeVisible();
+  const mainBefore = await rectOf(page.locator('.shell-main'));
+  const panelBefore = await rectOf(page.locator('#workstation-panels'));
   await terminalButton(page).click();
   await expect(shell(page).getByRole('status')).toHaveText('已连接');
+  expect(await rectOf(page.locator('.shell-main'))).toEqual(mainBefore);
+  expect(await rectOf(page.locator('#workstation-panels'))).toEqual(panelBefore);
   const panelRect = await box(page.locator('#workstation-panels'));
   const termRect = await box(terminalSlot(page));
-  expect(panelRect.y + panelRect.height).toBeLessThanOrEqual(termRect.y + 1);
+  expect(await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('#workspace-terminal')),
+    { x: panelRect.x + 40, y: termRect.y + 40 })).toBe(true);
 
   await page.setViewportSize({ width: 700, height: 760 });
   for (const part of [page.locator('.shell-topbar'), page.locator('.shell-main'), terminalSlot(page)]) {
     await expect.poll(async () => (await box(part)).width).toBe(700);
   }
-  const [mainRect, narrowRect] = [await box(page.locator('.shell-main')), await box(terminalSlot(page))];
-  expect(mainRect.y + mainRect.height).toBeLessThanOrEqual(narrowRect.y + 1);
+  const narrowMain = await rectOf(page.locator('.shell-main'));
+  await collapse(page).click();
+  await expect(shell(page)).toBeHidden();
+  expect(await rectOf(page.locator('.shell-main'))).toEqual(narrowMain);
 });
 
 test('a reconnecting or reattached terminal leaves the focus in the message being written', async ({ page, request }) => {
@@ -236,7 +378,7 @@ test('a reconnecting or reattached terminal leaves the focus in the message bein
   await expect(shell(page).getByRole('status')).toHaveText('已连接');
 
   const input = composer(page);
-  await input.click();
+  await input.focus();
   await page.keyboard.type('正在写消息');
   await expect(input).toHaveValue('正在写消息');
 
@@ -305,4 +447,16 @@ test('在终端打开 with four terminals says so, and a new connection opens no
   await expect(rail(page).getByRole('button', { name: 'Pi 历史', exact: false })).toBeVisible();
   await page.waitForTimeout(300);
   expect(traffic.opened().length).toBe(openedBefore);
+});
+
+test('floating terminal visual checks across light, dark and misty themes', async ({ page }, info) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  await terminalButton(page).click();
+  await expect(shell(page).getByRole('status')).toHaveText('已连接');
+  for (const [label, slug, attr] of [['浅色', 'light', 'light'], ['深色', 'dark', 'dark'], ['雾青', 'misty', 'mist']] as const) {
+    await chooseTheme(page, label);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', attr);
+    await page.screenshot({ path: info.outputPath(`terminal-float-${slug}.png`), animations: 'disabled' });
+  }
 });

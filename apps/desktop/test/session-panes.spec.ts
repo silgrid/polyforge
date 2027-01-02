@@ -27,7 +27,8 @@ async function expectNoPaneNav(page: Page) {
 
 async function split(pane: Locator, axis: '左右分屏' | '上下分屏') {
   await pane.locator('summary[aria-label="窗格布局"]').click();
-  await expect(pane.locator('xpath=..')).toHaveCSS('z-index', '1');
+  expect(await pane.locator('.pane-layout-menu .pane-menu-popover').evaluate(node => node.matches(':popover-open'))).toBe(true);
+  await expect(pane.locator('xpath=..')).toHaveCSS('z-index', 'auto');
   await pane.getByRole('button', { name: axis, exact: true }).click();
 }
 
@@ -252,8 +253,8 @@ test('distinct panes stream simultaneously while focusing and splitting retain l
 });
 
 test('the pane minimum width preference decides when desktop splits scroll', async ({ page }) => {
-  await page.setViewportSize({ width: 2200, height: 900 });
-  expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '600', rightSidebarWidth: 389 } } })).ok()).toBe(true);
+  await page.setViewportSize({ width: 1800, height: 900 });
+  expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '600', conversationPanel: 'closed' } } })).ok()).toBe(true);
   await page.reload();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   const viewport = page.getByRole('region', { name: '会话分屏区域' });
