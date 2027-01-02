@@ -22,7 +22,7 @@ export { StepStrip } from './StepStrip.tsx';
 export { WorkflowCopyBanner, WorkflowCopyContent } from './copy-content.tsx';
 export { useWorkflowCopy } from './copy-state.ts';
 export {
-  agentAccess, briefFiles, contentDiff, diffContent, isTicketLane, laneBody, laneBodyText, laneVersionName, pendingSave, piDefault,
-  runText, shortHash, stepBriefNote, stepHumanLabel, stepUsesSession, versionKeyLabel, versionText, workflowHasScripts,
+  agentAccess, briefFiles, contentDiff, isTicketLane, laneBody, laneBodyText, laneVersionName, pendingSave, piDefault,
+  runText, shortHash, stepBriefNote, stepHumanLabel, stepUsesSession, versionKeyLabel, versionText, workflowChanges, workflowHasScripts,
   type ContentDiff, type VersionRecord,
 } from './model.ts';

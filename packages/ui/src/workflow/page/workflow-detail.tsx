@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { LANE_AGENT_FILE, TICKET_LANE_FIELDS, errorText, hasNews, onlineMark, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep, type LaneTrial, type LaneVersionView } from '@polyforge/contract';
 import { parseHeader } from '@polyforge/workflow/model';
-import { LaneGraph, TrialResult, briefFiles, contentDiff, diffContent, isTicketLane, laneBody, laneVersionName, runText, shortHash, stepBriefNote, useTrial } from '../index.ts';
+import { LaneGraph, TrialResult, briefFiles, contentDiff, isTicketLane, laneBody, laneVersionName, runText, shortHash, stepBriefNote, useTrial, workflowChanges } from '../index.ts';
 import { budgetText, failedText, hasOnlineShare, isInstalledVersion, isLaneBuiltin, isLaneModified, libraryTags, readShareContent, shareAuthor, usePhone, useScopedRead, type SharesState } from '@polyforge/ui/kit/browser';
-import { Button, ConfirmActionDialog, ErrorDetail, LibraryHead, NewsCompareDialog, SafeSessionMarkdown, ShareNewsNotice, toast, useAction, useConfirmAction, useShareNewsActions } from '@polyforge/ui/kit/components';
+import { Button, ConfirmActionDialog, ErrorDetail, LibraryHead, NewsCompareDialog, SafeSessionMarkdown, ShareNewsNotice, TextDiff, toast, useAction, useConfirmAction, useShareNewsActions } from '@polyforge/ui/kit/components';
 import { WorkflowHistory } from './workflow-history.tsx';
 import { LaneFileList } from './lane-files.tsx';
 import { WorkflowAgent } from './workflow-agent.tsx';
@@ -107,11 +107,6 @@ type DiffCompareState = {
   incoming?: { header: LaneHeader; files: LaneFiles };
   error?: string;
 };
-
-function DiffLines({ lines }: { lines?: string[] }) {
-  if (!lines) return null;
-  return <ul className="wf-diff">{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>;
-}
 
 export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
   onBack, onRetry, onReloadList, onAnalyze, onAskTrial, onEdit, onClone, onDelete, settings, projects, runs, shares }: {
@@ -256,16 +251,19 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     }, { key: 'keep' });
   }
 
-  const upstreamLines = compare.base && compare.incoming
-    ? diffContent(contentDiff(compare.base), contentDiff(compare.incoming))
+  const upstreamChanges = compare.base && compare.incoming
+    ? workflowChanges(contentDiff(compare.base), contentDiff(compare.incoming))
     : undefined;
-  const mineLines = compare.incoming && detail.read
-    ? diffContent(
+  const mineChanges = compare.incoming && detail.read
+    ? workflowChanges(
       contentDiff(compare.incoming),
       contentDiff(detail.read),
       isTicketLane(compare.incoming.header) || isTicketLane(detail.read.header, entry.ticketOnly),
     )
     : undefined;
+  const upstreamBefore = newsMode === 'share' && entry.origin ? `已安装的 ${entry.origin.version}` : '旧版官方';
+  const upstreamAfter = newsMode === 'share' && shareNews ? `新版本 ${shareNews.version}` : '新版官方';
+  const mineBefore = newsMode === 'share' && shareNews ? `新版本 ${shareNews.version}` : '新版官方';
   const usingVersion = versionAction.busy
     ? (versionAction.active ?? '')
     : shareActions.action.busy ? 'share' : '';
@@ -365,8 +363,10 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
         <Button kind="primary" disabled={anyVersionBusy} busy={versionAction.isBusy('official')} onClick={() => void useVersion()}>改用官方</Button>
       </>}
       error={newsMode === 'share' ? shareActions.error : versionAction.error && <ErrorDetail className="desktop-form-error">{versionAction.error}</ErrorDetail>}
-      upstream={<DiffLines lines={upstreamLines} />}
-      mine={newsMode === 'official' || !usingInstalledOfficial ? <DiffLines lines={mineLines} /> : undefined} />}
+      upstream={upstreamChanges && <TextDiff before={upstreamBefore} after={upstreamAfter} changes={upstreamChanges} />}
+      mine={newsMode === 'official' || !usingInstalledOfficial
+        ? (mineChanges ? <TextDiff before={mineBefore} after={label} changes={mineChanges} /> : null)
+        : undefined} />}
     <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name ?? ''}」？`}
       points={deletePoints} confirmLabel="删除" onConfirm={confirmDelete}
       more={deleting.failure && deleteConflict

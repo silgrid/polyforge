@@ -1,6 +1,6 @@
 import {
-  LANE_AGENT_FILE, TICKET_ACTIONS, TICKET_EVIDENCE, TICKET_LANE_FIELDS, scriptOf,
-  type LaneActionMeta, type LaneAgent, type LaneFiles, type LaneHeader, type LaneOwe, type LaneRead, type LaneStep,
+  LANE_AGENT_FILE, TICKET_ACTIONS, TICKET_EVIDENCE, TICKET_LANE_FIELDS, linesBetween, scriptOf,
+  type AgentTextChange, type LaneActionMeta, type LaneAgent, type LaneFiles, type LaneHeader, type LaneOwe, type LaneRead, type LaneStep,
 } from '@polyforge/contract';
 import { oweKey, parseAgent, parseHeader, splitHead } from '@polyforge/workflow/model';
 export { parseHeader };
@@ -112,83 +112,127 @@ const modelsText = (models?: readonly string[]) => {
   if (!models) return '跟随主机';
   return models.join('，再 ') || piDefault;
 };
-const text = (value: unknown) => value === undefined ? '未设置' : typeof value === 'string' ? value : JSON.stringify(value);
-function lineDiff(label: string, before: string, after: string) {
-  if (before === after) return [];
-  const left = before.split('\n'), right = after.split('\n'), lines: string[] = [];
-  for (let i = 0; i < Math.max(left.length, right.length); i++) {
-    if (left[i] === right[i]) continue;
-    if (left[i] && right[i]) lines.push(`${label} 第 ${i + 1} 行：${left[i]} → ${right[i]}`);
-    else if (right[i]) lines.push(`${label} 新增第 ${i + 1} 行：${right[i]}`);
-    else if (left[i]) lines.push(`${label} 删除第 ${i + 1} 行：${left[i]}`);
+const standardStepKeys = new Set(['id', 'run', 'budget', 'back', 'brief', 'owes']);
+const standardHeaderKeys = new Set(['steps', 'lane', 'format', 'summary']);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function flatInline(value: unknown): string {
+  if (Array.isArray(value)) return value.map(flatInline).join('、');
+  if (isPlainRecord(value)) {
+    return Object.keys(value)
+      .sort()
+      .filter(key => value[key] !== undefined)
+      .map(key => `${key}=${flatInline(value[key])}`)
+      .join('，');
   }
-  return lines;
+  return String(value);
 }
-const stepInfo = (step: LaneStep, backLabel: string) => {
-  const parts = [`执行 ${runText(step)}`];
-  if (step.budget) parts.push(`时限 ${budgetText(step.budget)}`);
-  if (step.back?.length) parts.push(`${backLabel} ${step.back.join('、')}`);
-  if (step.brief) parts.push(`说明路径 ${step.brief}`);
-  const extra: Record<string, unknown> = { ...step };
-  for (const key of ['id', 'run', 'budget', 'back', 'brief']) delete extra[key];
-  for (const [key, value] of Object.entries(extra)) parts.push(`${key} ${text(value)}`);
-  return parts.join('；');
-};
-function agentDiff(before = '', after = '') {
-  const read = (md: string): LaneAgent => { try { return parseAgent(md); } catch { return { prompt: md }; } };
-  const [old, now] = [read(before), read(after)];
-  const change = (label: string, say: (agent: LaneAgent) => string) => say(old) === say(now) ? [] : [`启动智能体的${label}：${say(old)} → ${say(now)}`];
-  return [...change('模型', ({ models }) => modelsText(models)), ...change('权限', ({ access }) => agentAccess[access ?? 'allow-all']),
-    ...lineDiff('启动智能体的提示词', old.prompt, now.prompt)];
+
+function formatValueLines(prefix: string, value: unknown): string[] {
+  if (value === undefined) return [];
+  if (Array.isArray(value)) {
+    if (value.length === 0) return [`${prefix}：无`];
+    return value.map(item => `${prefix}：${flatInline(item)}`);
+  }
+  if (isPlainRecord(value)) {
+    const lines: string[] = [];
+    for (const key of Object.keys(value).sort()) {
+      lines.push(...formatValueLines(`${prefix}.${key}`, value[key]));
+    }
+    return lines;
+  }
+  return [`${prefix}：${String(value)}`];
 }
-export function diffContent(
+
+function stepLines(step: LaneStep, backLabel: string): string {
+  const lines = [`执行：${runText(step)}`];
+  if (step.budget) lines.push(`时限：${budgetText(step.budget)}`);
+  if (step.back?.length) lines.push(`${backLabel}：${step.back.join('、')}`);
+  if (step.brief) lines.push(`说明路径：${step.brief}`);
+  for (const item of step.owes ?? []) {
+    lines.push(`要交：${oweKey(item)}`);
+  }
+  const extra = step as Record<string, unknown>;
+  for (const key of Object.keys(extra).sort()) {
+    if (standardStepKeys.has(key)) continue;
+    lines.push(...formatValueLines(key, extra[key]));
+  }
+  return lines.join('\n');
+}
+
+function headerRestLines(header: LaneHeader): string {
+  const lines: string[] = [];
+  const raw = header as Record<string, unknown>;
+  for (const key of Object.keys(raw).sort()) {
+    if (standardHeaderKeys.has(key)) continue;
+    const value = raw[key];
+    if (key === 'done' && Array.isArray(value)) {
+      for (const item of value as LaneOwe[]) {
+        lines.push(`要交：${oweKey(item)}`);
+      }
+      continue;
+    }
+    lines.push(...formatValueLines(key, value));
+  }
+  return lines.join('\n');
+}
+
+function agentLines(md = ''): string {
+  let agent: LaneAgent;
+  try {
+    agent = parseAgent(md);
+  } catch {
+    agent = { prompt: md };
+  }
+  const lines = [
+    `模型：${modelsText(agent.models)}`,
+    `权限：${agentAccess[agent.access ?? 'allow-all']}`,
+  ];
+  if (agent.prompt) lines.push(...agent.prompt.split('\n'));
+  return lines.join('\n');
+}
+
+function pushChange(changes: AgentTextChange[], part: string, before: string | undefined, after: string | undefined) {
+  const lines = linesBetween(before, after);
+  if (lines.some(line => line.change)) changes.push({ part, lines });
+}
+
+export function workflowChanges(
   before: ContentDiff,
   after: ContentDiff,
   ticket = isTicketLane(after.header) || isTicketLane(before.header),
-): string[] {
+): AgentTextChange[] {
   const backLabel = ticket ? '返工' : '退回';
-  const lines: string[] = [];
+  const changes: AgentTextChange[] = [];
+  pushChange(changes, '名称', before.name || '', after.name || '');
+  pushChange(changes, '说明', before.summary || '', after.summary || '');
+  pushChange(
+    changes,
+    '步骤顺序',
+    before.header.steps.map(step => step.id).join('\n'),
+    after.header.steps.map(step => step.id).join('\n'),
+  );
   const oldSteps = new Map(before.header.steps.map(step => [step.id, step]));
   const newSteps = new Map(after.header.steps.map(step => [step.id, step]));
-  if (before.name !== after.name) lines.push(`名称：${before.name || '未命名'} → ${after.name || '未命名'}`);
-  if (before.summary !== after.summary) lines.push(`说明：${before.summary || '（空）'} → ${after.summary || '（空）'}`);
-  for (const [id, step] of newSteps) {
+  for (const id of new Set([...newSteps.keys(), ...oldSteps.keys()])) {
     const prev = oldSteps.get(id);
-    if (!prev) {
-      lines.push(`新增步骤 ${id || '未命名'}：${stepInfo(step, backLabel)}`);
-      continue;
-    }
-    const parts: string[] = [];
-    const left: Record<string, unknown> = { ...prev };
-    const right: Record<string, unknown> = { ...step };
-    if (prev.run !== step.run) parts.push(`执行 ${runText(prev)} → ${runText(step)}`);
-    if ((prev.budget ?? '') !== (step.budget ?? '')) {
-      parts.push(`时限 ${budgetText(prev.budget) || '主机默认'} → ${budgetText(step.budget) || '主机默认'}`);
-    }
-    if ((prev.back ?? []).join(',') !== (step.back ?? []).join(',')) {
-      parts.push(`${backLabel} ${prev.back?.join('、') || '无'} → ${step.back?.join('、') || '无'}`);
-    }
-    if ((prev.brief ?? '') !== (step.brief ?? '')) parts.push(`说明路径 ${prev.brief || '无'} → ${step.brief || '无'}`);
-    for (const key of ['id', 'run', 'budget', 'back', 'brief']) {
-      delete left[key];
-      delete right[key];
-    }
-    for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
-      if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) parts.push(`${key} ${text(left[key])} → ${text(right[key])}`);
-    }
-    if (parts.length) lines.push(`修改步骤 ${id || '未命名'}：${parts.join('；')}`);
+    const next = newSteps.get(id);
+    pushChange(
+      changes,
+      `步骤 ${id || '未命名'}`,
+      prev ? stepLines(prev, backLabel) : '',
+      next ? stepLines(next, backLabel) : '',
+    );
   }
-  for (const [id, prev] of oldSteps) if (!newSteps.has(id)) lines.push(`移除步骤 ${id || '未命名'}：${stepInfo(prev, backLabel)}`);
-  if (before.header.steps.map(step => step.id).join('\n') !== after.header.steps.map(step => step.id).join('\n') && oldSteps.size === newSteps.size
-    && !lines.some(line => line.startsWith('新增步骤') || line.startsWith('移除步骤'))) lines.push('调整步骤顺序');
-  const oldRest: Record<string, unknown> = { ...before.header }, newRest: Record<string, unknown> = { ...after.header };
-  for (const key of ['steps', 'lane', 'format', 'summary']) { delete oldRest[key]; delete newRest[key]; }
-  for (const key of new Set([...Object.keys(oldRest), ...Object.keys(newRest)])) if (JSON.stringify(oldRest[key]) !== JSON.stringify(newRest[key])) lines.push(`高级参数 ${key}：${text(oldRest[key])} → ${text(newRest[key])}`);
-  for (const path of new Set([...Object.keys(before.files), ...Object.keys(after.files)])) {
-    if (!(path in before.files)) { lines.push(`新增说明 ${path}`); lines.push(...lineDiff(`说明 ${path}`, '', after.files[path])); }
-    else if (!(path in after.files)) lines.push(`移除说明 ${path}`); else lines.push(...lineDiff(`说明 ${path}`, before.files[path], after.files[path]));
+  pushChange(changes, '高级参数', headerRestLines(before.header), headerRestLines(after.header));
+  pushChange(changes, '启动智能体', agentLines(before.agent), agentLines(after.agent));
+  pushChange(changes, '正文', before.body ?? '', after.body ?? '');
+  const filePaths = [...new Set([...Object.keys(before.files), ...Object.keys(after.files)])].sort();
+  for (const path of filePaths) {
+    pushChange(changes, `说明文件 ${path}`, before.files[path] ?? '', after.files[path] ?? '');
   }
-  lines.push(...agentDiff(before.agent, after.agent));
-  lines.push(...lineDiff('正文', before.body ?? '', after.body ?? ''));
-  return lines.length ? lines : ['与当前内容没有内容差异'];
+  return changes;
 }

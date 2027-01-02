@@ -2142,6 +2142,9 @@ test('built-in workflow history compares with official in a two-column dialog', 
   await expect(diffCells(dialog, 'remove')).toContainText(['−开发流程']);
   await expect(diffCells(dialog, 'add')).toContainText(['＋自定义开发流程']);
   await expectTwoColumnDiff(page, dialog);
+  if (process.env.WF_SCREENSHOT_DIR) {
+    await page.screenshot({ path: join(process.env.WF_SCREENSHOT_DIR, 'workflow-diff-desktop-1440.png') });
+  }
   await dialog.getByRole('button', { name: '关闭' }).last().click();
   await expect(dialog).toHaveCount(0);
 });
@@ -2211,7 +2214,7 @@ test('workflow list refreshes silently on library/workflow events, shows editing
 
   await awaitingTag.click();
   await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
-  await page.getByRole('button', { name: '返回工作流列表' }).click();
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
   await expect(list(page)).toBeVisible();
 
   const copy = host.copies.get(copyId)!;
@@ -2223,10 +2226,13 @@ test('workflow list refreshes silently on library/workflow events, shows editing
   await expect(unsavedSection.getByRole('button', { name: 'AI 正在编辑', exact: true })).toBeVisible();
   await expect(teamRow.getByRole('button', { name: 'AI 正在编辑', exact: true })).toHaveCount(0);
   await expect(teamRow.getByRole('button', { name: '等你回答', exact: true })).toHaveCount(0);
+  if (process.env.WF_SCREENSHOT_DIR) {
+    await page.screenshot({ path: join(process.env.WF_SCREENSHOT_DIR, 'workflow-editing-tags-1440.png') });
+  }
 
   await unsavedSection.getByRole('button', { name: 'AI 正在编辑', exact: true }).click();
   await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
-  await page.getByRole('button', { name: '返回工作流列表' }).click();
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
   await expect(list(page)).toBeVisible();
 
   copy.hash = copy.baseHash;
@@ -2273,6 +2279,9 @@ test.describe('on a phone, history is readable but copies and edit entries are a
     expect(await page.evaluate(extra => [
       ...document.querySelectorAll(`html, .wf-page, .wf-content, dialog, .desktop-dialog-body, ${extra}`),
     ].filter(el => el.scrollWidth > el.clientWidth).map(el => el.className), diffOverflowSelectors)).toEqual([]);
+    if (process.env.WF_SCREENSHOT_DIR) {
+      await page.screenshot({ path: join(process.env.WF_SCREENSHOT_DIR, 'workflow-diff-phone-390.png') });
+    }
     await diffDialog.getByRole('button', { name: '关闭' }).last().click();
     await expect(diffDialog).toHaveCount(0);
     await page.evaluate(() => (window as unknown as { __wfPublishTopic: (topic: string) => void }).__wfPublishTopic('library/workflow'));

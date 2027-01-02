@@ -1,6 +1,6 @@
 import type { LaneCopySummary, LaneEntry } from '@polyforge/contract';
 import { isInstalledVersion, isLaneBuiltin, isLaneModified, libraryTags, shareAuthor, type SharesState } from '@polyforge/ui/kit/browser';
-import { Button, Dialog, ErrorDetail, Field, LibraryTags } from '@polyforge/ui/kit/components';
+import { Button, Dialog, ErrorDetail, Field, LibraryEditingTag, LibraryTags } from '@polyforge/ui/kit/components';
 import { laneVersionName, shortHash } from '../index.ts';
 
 function entryVersion(entry: Pick<LaneEntry, 'builtin' | 'customized' | 'origin' | 'pending' | 'versionLabel' | 'hash'>) {
@@ -42,12 +42,14 @@ export function freshCopyName(base: string, entries: readonly LaneEntry[], copie
   }
 }
 
-export function WorkflowEntryRow({ entry, selected, readOnly, shares, resaveBusy, onSelect, onResave }: {
+export function WorkflowEntryRow({ entry, selected, readOnly, shares, resaveBusy, editingCopy, onEditCopy, onSelect, onResave }: {
   entry: LaneEntry;
   selected: boolean;
   readOnly: boolean;
   shares: SharesState;
   resaveBusy: string;
+  editingCopy?: LaneCopySummary;
+  onEditCopy?: (copy: LaneCopySummary) => void;
   onSelect: (name: string) => void;
   onResave: (id: string) => void;
 }) {
@@ -81,6 +83,9 @@ export function WorkflowEntryRow({ entry, selected, readOnly, shares, resaveBusy
       <span className="wf-item-meta">{meta}</span>
       {entry.error && <small className="wf-error">{entry.error}</small>}
     </button>
+    {!readOnly && editingCopy && onEditCopy && (
+      <LibraryEditingTag editing={editingCopy.editing} onOpen={() => onEditCopy(editingCopy)} />
+    )}
     {!readOnly && entry.pending && entry.id && <div className="wf-item-side">
       <Button size="small" busy={resaveBusy === entry.id} disabled={!!resaveBusy} onClick={() => onResave(entry.id!)}>重新保存</Button>
     </div>}
@@ -112,6 +117,7 @@ export function WorkflowDraftRows({ copiesError, unsaved, pendingIds, resaveBusy
             <span className="pf-tag">{copyKindText[copy.kind]}</span>
             {pending && <span className="pf-tag" data-tone="amber">待完成保存</span>}
             {(copy.errors?.length ?? 0) > 0 && <span className="pf-tag">不可读</span>}
+            <LibraryEditingTag editing={copy.editing} onOpen={() => onEdit(copy)} />
           </span>
           <span className="wf-item-meta">{copy.summary || '（无简介）'} · {copy.createdAt.slice(0, 10)}</span>
           {copy.errors?.map((message, index) => <small key={index} className="wf-error">{message}</small>)}
