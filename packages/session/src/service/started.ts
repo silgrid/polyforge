@@ -58,13 +58,11 @@ export function createStarted({ options, store, calledOf, refuseChanging, stopFo
 
   async function archive(item: Session): Promise<void> {
     refuseChanging(item.id, '归档');
-    const running = archiving.get(item.id);
-    if (running) return void await running;
     store.update(item, { archived: true });
-    await ending(item, () => stopFor(item.id, '归档').catch(error => {
+    await (archiving.get(item.id) ?? ending(item, () => stopFor(item.id, '归档').catch(error => {
       store.update(item, { archived: undefined });
       throw error;
-    }), taskArchived);
+    }), taskArchived));
   }
 
   async function archiveStarted(item: Session): Promise<void> {
