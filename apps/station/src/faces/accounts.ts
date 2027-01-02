@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Auth as Sessions, createDevices as deviceService, createOrigins } from '@polyforge/identity/host';
 import { createWorkspaces as workspaceService } from '@polyforge/workspace';
-import { createProjects, createUsers, hubRows, projectsGet, projectsList, readRegistry, type DefaultHub } from '@polyforge/hub/host';
+import { createProjects, createUsers, hubRows, projectsGet, projectsList, projectsListDeleted, readRegistry, type DefaultHub, type DeleteProject } from '@polyforge/hub/host';
 import { configFile, resolvePath } from '@polyforge/settings';
 import { matchWorkspace, RunsScope } from '@polyforge/contract';
 import { jsonOf, type Pf } from '@polyforge/contract/host';
@@ -107,6 +107,7 @@ export function createWorkspaces(options: Omit<Parameters<typeof workspaceServic
     check: async (profile, mapping) => pf.engineDown() ? undefined : post(pf, cwd, profile, '/config/check', { mapping }),
     project: (profile, project) => pf.hub('projects get', { profile, cwd }, ctx => projectsGet(ctx, { project }), read),
     projects: profile => pf.hub('projects list', { profile, cwd }, async ctx => jsonOf(await projectsList(ctx, {})), read),
+    deletedProjects: profile => pf.hub('projects list deleted', { profile, cwd }, async ctx => jsonOf(await projectsListDeleted(ctx)), read),
   } });
 }
 
@@ -117,8 +118,8 @@ function query(call: PageCall, ...allowed: string[]) {
 }
 
 export function hubPages(pf: Pf, cwd: string, builtin?: () => Promise<DefaultHub>, machineRemoved?: (profile: string) => void,
-  projectDeleted?: (profile: string, project: string) => Promise<void> | void): PageBindings {
-  const deps = { pf, cwd, builtin, machineRemoved, projectDeleted, registry: () => readRegistry(pf, cwd) };
+  deleteProject?: DeleteProject): PageBindings {
+  const deps = { pf, cwd, builtin, machineRemoved, deleteProject, registry: () => readRegistry(pf, cwd) };
   const projects = createProjects(deps);
   const users = createUsers(deps);
   const change = (operation: typeof projects.write, limit: number): PageHandler => async call => {
@@ -214,9 +215,8 @@ export function accounts(pf: Pf, cwd: string, builtin: () => Promise<DefaultHub>
     if (call.url.search) throw new HttpError(400, 'Device routes do not accept query parameters.');
     return { token: call.token };
   }
-  const unbind = (profile: string, project: string) => workspaces.unbindProject(profile, project);
   return {
-    ...hubPages(pf, cwd, builtin, machineRemoved, unbind), ...workspacePages(workspaces),
+    ...hubPages(pf, cwd, builtin, machineRemoved, workspaces.deleteProject), ...workspacePages(workspaces),
     'GET /api/devices/ca': call => {
       session(call);
       json(call.res, 200, devices.ca());

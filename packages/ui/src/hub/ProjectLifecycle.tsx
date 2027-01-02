@@ -1,9 +1,36 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { ProjectRow, ProjectWrite } from '@polyforge/contract';
+import type { ProjectRow, ProjectsIssue, ProjectWrite } from '@polyforge/contract';
+import { HostError } from '../kit/host-login.ts';
 import { Button, ConfirmActionDialog, ConfirmDialog, ErrorDetail, failureDetail, toast, useConfirmAction } from '../kit/ui/index.ts';
 import { ScrollList, SettingBlock, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
 import { useSettingsAction } from '../kit/settings/ui.tsx';
+
+export function blockedWorkItems(error: unknown): string[] {
+  if (!(error instanceof HostError) || !Array.isArray(error.body.work_items)) return [];
+  return error.body.work_items.filter((item): item is string => typeof item === 'string' && item.length > 0);
+}
+
+function summarizeTruncated(caught: unknown, blockers: readonly string[], verb: string): unknown {
+  if (!blockers.length || !(caught instanceof HostError) || caught.message.length < 2000) return caught;
+  return new HostError(`还有 ${blockers.length} 个未结束的工单，请先处理完再${verb}。`, {
+    status: caught.status,
+    code: caught.code,
+    detail: caught.detail,
+    outcome: caught.outcome,
+    body: caught.body,
+  });
+}
+
+function BlockerList({ items }: { items: readonly string[] }) {
+  if (!items.length) return null;
+  return <div className="pf-project-blockers" role="region" aria-label="未结束的工单">
+    <p className="pf-project-blockers-head">未结束的工单（共 {items.length} 个）</p>
+    <ul className="pf-project-blockers-list">
+      {items.map(id => <li key={id}><code>{id}</code></li>)}
+    </ul>
+  </div>;
+}
 
 export function ProjectLifecycle({ profile, project, canManage, onWrite, onDeleted }: {
   profile: string;
@@ -16,15 +43,50 @@ export function ProjectLifecycle({ profile, project, canManage, onWrite, onDelet
   const remove = useConfirmAction();
   const restore = useSettingsAction();
   const [typed, setTyped] = useState('');
+  const [deactivateBlockers, setDeactivateBlockers] = useState<string[]>([]);
+  const [deleteBlockers, setDeleteBlockers] = useState<string[]>([]);
   const deactivated = project.status === 'deactivated';
+
+  useEffect(() => {
+    if (deactivate.subject === undefined) setDeactivateBlockers([]);
+  }, [deactivate.subject]);
+
+  const openDeactivate = () => {
+    setDeactivateBlockers([]);
+    deactivate.ask(true);
+  };
   const openRemove = () => {
     setTyped('');
+    setDeleteBlockers([]);
     remove.ask(true);
   };
   const cancelRemove = () => {
     setTyped('');
+    setDeleteBlockers([]);
     remove.cancel();
   };
+
+  async function runDeactivate() {
+    setDeactivateBlockers([]);
+    try {
+      await onWrite({ action: 'deactivate', profile, project: project.name });
+    } catch (caught) {
+      const blockers = blockedWorkItems(caught);
+      setDeactivateBlockers(blockers);
+      throw summarizeTruncated(caught, blockers, '停用');
+    }
+  }
+
+  async function runDelete() {
+    setDeleteBlockers([]);
+    try {
+      await onWrite({ action: 'delete', profile, project: project.name });
+    } catch (caught) {
+      const blockers = blockedWorkItems(caught);
+      setDeleteBlockers(blockers);
+      throw summarizeTruncated(caught, blockers, '删除');
+    }
+  }
 
   return <SettingsSection title="项目状态" className="pf-project-lifecycle">
     {canManage && (deactivated ? <SettingRow label="恢复项目" controlId="project-restore" help="恢复后可继续新建和运行工单。">
@@ -37,7 +99,7 @@ export function ProjectLifecycle({ profile, project, canManage, onWrite, onDelet
       </Button>
     </SettingRow> : <SettingRow label="停用项目" controlId="project-deactivate"
       help="停用后不再接受新工单；工作空间绑定保留并标为已停用，已有工单和记忆只读保留。">
-      <Button id="project-deactivate" size="small" onClick={() => deactivate.ask(true)}>停用</Button>
+      <Button id="project-deactivate" size="small" onClick={openDeactivate}>停用</Button>
     </SettingRow>)}
     {canManage && deactivated && restore.error && <SettingBlock>
       <ErrorDetail className="pf-settings-error" detail={restore.detail}>{restore.error}</ErrorDetail>
@@ -48,7 +110,8 @@ export function ProjectLifecycle({ profile, project, canManage, onWrite, onDelet
     </SettingRow>}
     <ConfirmActionDialog action={deactivate} title={`停用项目 ${project.name}？`} confirmLabel="停用"
       result={`已停用项目 ${project.name}。`}
-      onConfirm={() => onWrite({ action: 'deactivate', profile, project: project.name })}
+      onConfirm={runDeactivate}
+      more={deactivateBlockers.length > 0 ? <BlockerList items={deactivateBlockers} /> : undefined}
       points={[
         '工作空间绑定保留，并标为「已停用」。',
         '已有工单和记忆保持只读，不再接受新工单。',
@@ -62,7 +125,7 @@ export function ProjectLifecycle({ profile, project, canManage, onWrite, onDelet
       disabled={typed !== project.name || remove.busy}
       onCancel={cancelRemove}
       onConfirm={() => void remove.confirm(
-        () => onWrite({ action: 'delete', profile, project: project.name }),
+        runDelete,
         { title: `删除项目 ${project.name}？`, confirmLabel: '删除', result: `已删除项目 ${project.name}。`, done: onDeleted },
       )}
       message={<div className="desktop-confirm">
@@ -80,17 +143,19 @@ export function ProjectLifecycle({ profile, project, canManage, onWrite, onDelet
         {remove.failure && <ErrorDetail className="desktop-confirm-error" detail={remove.failure.detail}>
           {remove.failure.message}
         </ErrorDetail>}
+        {deleteBlockers.length > 0 && <BlockerList items={deleteBlockers} />}
       </div>} />}
   </SettingsSection>;
 }
 
-export function DeletedProjectsSection({ projects, onRestore }: {
-  projects: readonly ProjectRow[];
+export function DeletedProjectsSection({ projects = [], issue, onRestore }: {
+  projects?: readonly ProjectRow[];
+  issue?: ProjectsIssue;
   onRestore: (project: string) => Promise<void>;
 }) {
   const [busy, setBusy] = useState<string>();
   const [failure, setFailure] = useState<{ message: string; detail: string }>();
-  if (!projects.length) return null;
+  if (!issue && !projects.length) return null;
   async function restore(name: string) {
     if (busy) return;
     setBusy(name);
@@ -105,7 +170,10 @@ export function DeletedProjectsSection({ projects, onRestore }: {
     }
   }
   return <SettingsSection title="已删除的项目" className="pf-projects-deleted">
-    <ScrollList>
+    {issue && <SettingBlock>
+      <ErrorDetail role="status" className="pf-settings-error" detail={issue.detail}>{issue.error}</ErrorDetail>
+    </SettingBlock>}
+    {projects.length > 0 && <ScrollList>
       <ul className="pf-set-list" aria-label="已删除的项目列表">
         {projects.map(row => <li key={row.id || row.name} aria-label={row.name}>
           <SettingRow label={row.name}>
@@ -115,7 +183,7 @@ export function DeletedProjectsSection({ projects, onRestore }: {
           </SettingRow>
         </li>)}
       </ul>
-    </ScrollList>
+    </ScrollList>}
     {failure && <SettingBlock>
       <ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.message}</ErrorDetail>
     </SettingBlock>}

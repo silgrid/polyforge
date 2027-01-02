@@ -5,7 +5,8 @@ import type {
   ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsHub, ProjectsIssue, ProjectsMe,
 } from '@polyforge/contract';
 import { hubRows, serverUrl } from './cells.ts';
-import { isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
+import { isProfile, record, profileOf, type Accounts, type Data, type DeleteProject, type DeleteRemoteResult, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
+export type { DeleteProject, DeleteRemoteResult };
 import type { Principal } from '@polyforge/contract';
 import { jsonOf, PfRefusal, settled, type api } from '@polyforge/contract/host';
 import type { OpContext } from './verbs/admin/ops.ts';
@@ -273,7 +274,7 @@ function searchText(value: string | null): string {
   return text;
 }
 
-export function createProjects({ pf, cwd, registry: registryRead, builtin, projectDeleted }: Accounts) {
+export function createProjects({ pf, cwd, registry: registryRead, builtin, deleteProject }: Accounts) {
   const writing = new Set<string>();
   const read = (op: string, profile: string, body: (ctx: OpContext) => Promise<Buffer | null>, timeoutMs = readTimeoutMs) =>
     settled(pf.hub(op, { profile, cwd }, async ctx => jsonOf(await body(ctx)), { timeoutMs }));
@@ -299,14 +300,28 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin, proje
     if (!answer) return { ...hub, issue: who.issue ?? { reason: 'unavailable', error: '无法识别此 AIHub 返回的项目列表。' } };
     const projects = (answer.items ?? []).flatMap(raw => projectOf(raw, who.me)?.row ?? []).sort(byStatusThenName);
     let deletedProjects: ProjectRow[] | undefined;
+    let deletedIssue: ProjectsIssue | undefined;
     if (canDelete(who.me)) {
       const deleted = await read('projects list deleted', profile, ctx => projectsListDeleted(ctx), listTimeoutMs);
-      const deletedAnswer = deleted instanceof PfRefusal ? undefined : record(deleted) as { items: api.Project[] | null } | undefined;
-      deletedProjects = (deletedAnswer?.items ?? [])
-        .filter(raw => typeof raw?.deleted_at === 'string' && raw.deleted_at.length > 0)
-        .flatMap(raw => projectOf(raw, who.me)?.row ?? []);
+      if (deleted instanceof PfRefusal) {
+        deletedIssue = issueOf('list', deleted);
+      } else {
+        const deletedAnswer = record(deleted) as { items: api.Project[] | null } | undefined;
+        if (!deletedAnswer) {
+          deletedIssue = { reason: 'unavailable', error: '无法识别此 AIHub 返回的已删除项目列表。' };
+        } else {
+          deletedProjects = (deletedAnswer.items ?? [])
+            .filter(raw => typeof raw?.deleted_at === 'string' && raw.deleted_at.length > 0)
+            .flatMap(raw => projectOf(raw, who.me)?.row ?? []);
+        }
+      }
     }
-    return { ...hub, projects, ...(deletedProjects !== undefined ? { deletedProjects } : {}), ...(who.issue ? { issue: who.issue } : {}) };
+    return {
+      ...hub, projects,
+      ...(deletedProjects !== undefined ? { deletedProjects } : {}),
+      ...(deletedIssue ? { deletedIssue } : {}),
+      ...(who.issue ? { issue: who.issue } : {}),
+    };
   }
 
   async function list(verify: Verify): Promise<Data> {
@@ -403,6 +418,36 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin, proje
           input.action === 'jira-set' ? hub.setProjectJira(input.project, input.jira) : hub.unsetProjectJira(input.project));
         return { ok: true };
       }
+      if (input.action === 'delete') {
+        const call = writeCall(input);
+        const remote = async (): Promise<DeleteRemoteResult<unknown>> => {
+          const result = await read(call.op, input.profile, call.run, writeTimeoutMs);
+          if (result instanceof PfRefusal) return { committed: false, declined: result.declined, value: result };
+          const doc = record(result);
+          const canonical = typeof doc?.name === 'string' && isProject(doc.name) ? doc.name : input.project;
+          return { committed: true, project: canonical, value: result };
+        };
+        let result: unknown;
+        let cleanupError: unknown;
+        try {
+          result = deleteProject ? await deleteProject(input.profile, input.project, remote) : (await remote()).value;
+        } catch (error) {
+          cleanupError = error;
+        }
+        try { verify(); } catch (error) {
+          if (!(error instanceof PfError)) throw error;
+          const extra = cleanupError instanceof PfError && cleanupError.extra ? record(JSON.parse(cleanupError.extra.text)) : undefined;
+          const refused = cleanupError !== undefined
+            ? extra?.outcome !== 'unknown'
+            : wroteNothing(result);
+          throw new PfError(error.code, error.detail, new GoRawJSON(JSON.stringify({
+            ...JSON.parse(error.extra?.text ?? '{}'), ok: false, outcome: refused ? 'refused' : 'unknown',
+          })));
+        }
+        if (cleanupError !== undefined) throw cleanupError;
+        if (result instanceof PfRefusal) throw writeFailure(input.action, result);
+        return { ok: true };
+      }
       const call = isRepoWrite(input) ? await repoPatch(input, verify) : writeCall(input);
       const [result, who] = await Promise.all([read(call.op, input.profile, call.run, writeTimeoutMs), whoami(input.profile)]);
       try { verify(); } catch (error) {
@@ -412,10 +457,6 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin, proje
         })));
       }
       if (result instanceof PfRefusal) throw writeFailure(input.action, result);
-      if (input.action === 'delete') {
-        await projectDeleted?.(input.profile, input.project);
-        return { ok: true };
-      }
       const answer = detailOf(input.profile, result, who);
       return { ok: true, ...(answer ? { detail: answer } : {}) };
     } finally { writing.delete(input.profile); }

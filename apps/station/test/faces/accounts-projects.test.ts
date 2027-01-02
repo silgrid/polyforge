@@ -46,9 +46,14 @@ async function fixture(t: TestContext, world: Record<string, any>,
   await mkdir(root);
   await mkdir(tools);
   const hubs = projectsHub(tools, structuredClone(world));
-  const pages = (hubPages as unknown as (...args: unknown[]) => ReturnType<typeof hubPages>)(
-    hubs.pf, root, undefined, undefined, projectDeleted,
-  );
+  const deleteProject = projectDeleted
+    ? async <T,>(profile: string, project: string, remote: () => Promise<{ committed: boolean; project?: string; value: T }>) => {
+        const result = await remote();
+        if (result.committed) await projectDeleted(profile, result.project ?? project);
+        return result.value;
+      }
+    : undefined;
+  const pages = hubPages(hubs.pf, root, undefined, undefined, deleteProject);
   const served = await serveRoute(t, signedIn(pages));
   const calls = async () => hubs.calls();
   const state = async () => hubs.world;
@@ -811,7 +816,7 @@ async function coordinatedFixture(t: TestContext, initialProjects: string[] = ['
   const service = createWorkspaces({ pf: station.pf, root: home, state });
   const auth = new Auth('pw', state);
   const devices = createDevices({ state, password: 'pw', auth, primary: origin, revoked: () => {} });
-  const pages = accounts(station.pf, home, async () => ({ identity: 'remote' }), service, devices, () => {});
+  const pages = accounts(station.pf, home, async () => ({}), service, devices, () => {});
   const served = await serveRoute(t, signedIn(pages));
   let deleted = false;
   const projectRow = { id: 'prj_l7Q1abcdefgh', name: 'lib', work_items: 0, dry_run: false };

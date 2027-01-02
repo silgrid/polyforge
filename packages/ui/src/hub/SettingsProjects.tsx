@@ -190,7 +190,8 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
       </AddRow>
       {!cell.canCreate && block && <SettingBlock><p className="pf-settings-muted" role="note">{block}</p></SettingBlock>}
     </SettingsCard>
-    {cell.deletedProjects && cell.deletedProjects.length > 0 && <DeletedProjectsSection projects={cell.deletedProjects}
+    {(cell.deletedIssue || (cell.deletedProjects && cell.deletedProjects.length > 0)) && <DeletedProjectsSection
+      projects={cell.deletedProjects} issue={cell.deletedIssue}
       onRestore={async name => {
         await writeProject({ action: 'restore', profile, project: name });
         await loadList(true);

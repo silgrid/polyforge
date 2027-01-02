@@ -28,10 +28,21 @@ export function notFoundText(focus: TicketFocus | TaskFocus, phone: boolean, ind
 }
 
 const isProjectDeletedError = (error: unknown) =>
-  error instanceof HostError && error.status === 410 && (error.body.reason === 'PROJECT_DELETED' || error.body.reason === undefined);
+  error instanceof HostError && error.status === 410 && error.body.reason === 'PROJECT_DELETED';
 
 async function find(asked: TicketFocus, index: WorkspaceIndex | undefined, phone: boolean, from: string | undefined, signal: AbortSignal): Promise<FoundTicket> {
   const spaces = index?.workspaces.filter(row => !row.disabled) ?? [];
+  const probed = new Set<string>();
+  const boundAtOrigin = Boolean(asked.profile && holds(spaces.flatMap(pairsOf), asked).length);
+  if (asked.profile && !boundAtOrigin) {
+    probed.add(asked.profile);
+    try {
+      await hostJson(`/api/polyforge/work-items/${encodeURIComponent(asked.wi)}?${new URLSearchParams({ profile: asked.profile })}`, { signal });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      if (isProjectDeletedError(error)) throw new Error('项目已删除。');
+    }
+  }
   const known = asked.project || holds(index?.workspaces.flatMap(pairsOf) ?? [], asked).length;
   const focus = known ? asked : { ...asked, profile: undefined };
   const profiles = [...new Set(holds(spaces.flatMap(pairsOf), focus).map(({ profile }) => profile))];
@@ -39,7 +50,8 @@ async function find(asked: TicketFocus, index: WorkspaceIndex | undefined, phone
   for (const profile of profiles) {
     try {
       const { item } = await hostJson(`/api/polyforge/work-items/${encodeURIComponent(focus.wi)}?${new URLSearchParams({ profile })}`, { signal });
-      const row = workRow(item, false), at = { wi: row.id, profile, project: row.project };
+      const row = workRow(item, false);
+      const at = { wi: row.id, profile, project: row.project };
       const workspaces = spaces.filter(space => holds(pairsOf(space), at).length).map(({ path }) => path);
       if (workspaces.length) return { row, workspaces };
     } catch (error) {
@@ -47,7 +59,7 @@ async function find(asked: TicketFocus, index: WorkspaceIndex | undefined, phone
       if (!(error instanceof HostError && (error.status === 404 || error.status === 403))) throw new Error(`无法读取工单 ${focus.slug ?? focus.wi}：${errorText(error)}`);
     }
   }
-  const tried = new Set(profiles);
+  const tried = new Set([...probed, ...profiles]);
   const fallbacks = (asked.profile
     ? [asked.profile]
     : (index?.cells ?? []).filter(cell => cell.state === 'serving' || cell.state === 'degraded').map(cell => cell.profile))

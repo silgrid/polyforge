@@ -15,7 +15,7 @@ export type ProjectsHub = {
   profile: string; state: string; server?: string; me?: ProjectsMe;
   builtin?: true;
   canCreate: boolean; createBlock?: string;
-  projects?: ProjectRow[]; deletedProjects?: ProjectRow[]; issue?: ProjectsIssue;
+  projects?: ProjectRow[]; deletedProjects?: ProjectRow[]; issue?: ProjectsIssue; deletedIssue?: ProjectsIssue;
 };
 export type ProjectsList = { cells: ProjectsHub[]; unavailable?: string };
 export type ProjectRepoRow = { name: string; url: string; description?: string };

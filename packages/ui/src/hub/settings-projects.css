@@ -31,4 +31,7 @@
 .pf-project-delete-confirm { display: grid; gap: 6px; margin-top: 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-project-delete-confirm > span { overflow-wrap: anywhere; }
 .pf-project-delete-confirm > input { width: 100%; box-sizing: border-box; }
-.desktop-confirm-error { overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; }
+.desktop-confirm-error { overflow-wrap: anywhere; max-height: 120px; overflow-y: auto; }
+.pf-project-blockers { display: grid; gap: 6px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r8); min-width: 0; }
+.pf-project-blockers-head { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
+.pf-project-blockers-list { display: flex; flex-wrap: wrap; gap: 4px 8px; list-style: none; margin: 0; padding: 0; max-height: 150px; overflow-y: auto; overflow-wrap: anywhere; font-size: calc(12px * var(--pf-ui-scale, 1)); }

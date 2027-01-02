@@ -13,7 +13,7 @@ import { PfRefusal, settled } from '@polyforge/contract/host';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
 import { init } from './layout/workspace.ts';
 import { workspaces } from './service/workspace-settings.ts';
-import { unbindProject } from './unbind.ts';
+import { createProjectUnbinder, type DeleteRemoteResult } from './unbind.ts';
 import type { Pair, WorkspaceActivity, WorkspaceScope } from './workspace-index.ts';
 
 type Data = Record<string, unknown>;
@@ -28,6 +28,7 @@ export interface WorkspaceSource {
   resolvePath(path: string): string;
   project(profile: string, project: string): Promise<unknown>;
   projects(profile: string): Promise<unknown>;
+  deletedProjects?(profile: string): Promise<unknown>;
 }
 
 function validName(value: unknown): value is string {
@@ -483,6 +484,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     }
   }
   const profilesOf = (section: WorkspaceSection) => bindings(section.project).map(({ profile }) => profile);
+  const unbinder = createProjectUnbinder({ file, state, reload: source.reload, invalidate, permitted, deletedProjects: source.deletedProjects });
 
   async function patch({ body, verify }: Change) {
     const keys = Object.keys(body).sort().join(',');
@@ -631,41 +633,39 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
   function registered() {
     try { return ordered(sections()); } catch { return undefined; }
   }
-  function containing(list: Entry[], dir: string) {
-    return matchWorkspace(list, dir) ?? list.find(row => matchWorkspace([{ path: resolvePath(row.path) }], dir))?.path;
-  }
-  function workspaceOf(cwd: string) {
-    return containing(registered() ?? [], resolvePath(cwd));
-  }
+  const containing = (list: Entry[], dir: string) =>
+    matchWorkspace(list, dir) ?? list.find(row => matchWorkspace([{ path: resolvePath(row.path) }], dir))?.path;
+  const workspaceOf = (cwd: string) => containing(registered() ?? [], resolvePath(cwd));
   function removedWorkspace(cwd: string) {
     const list = registered();
     const dir = resolvePath(cwd);
     if (list && !containing(list, dir)) return history.find(dir);
   }
+  async function listWorkspaces() {
+    if (!writing && unbinder.hasPending()) await exclusive(() => unbinder.reconcile()).catch(() => {});
+    return index();
+  }
+  function disabledAt(cwd: string) {
+    const path = workspaceOf(cwd);
+    return !!path && !!sections()[path]?.disabled;
+  }
   return {
-    list: (_p: Principal, _input: unknown, _signal: AbortSignal) => index(),
+    list: (_p: Principal, _input: unknown, _signal: AbortSignal) => listWorkspaces(),
     projects: (_p: Principal, input: { profile: string | null }, _signal: AbortSignal) => candidates(input.profile),
-    browse,
-    createFolder,
+    browse, createFolder, protectedReason, blockedInsideProtected,
     renameFolder: (_p: Principal, input: { path: unknown; name: unknown; hidden?: unknown }, _signal: AbortSignal) =>
       exclusive(() => renameFolder(input)),
-    deleteFolder: (_p: Principal, input: { path: unknown }, _signal: AbortSignal) =>
-      exclusive(() => deleteFolder(input)),
-    protectedReason,
-    blockedInsideProtected,
+    deleteFolder: (_p: Principal, input: { path: unknown }, _signal: AbortSignal) => exclusive(() => deleteFolder(input)),
     verdict: (path: string, all: Record<string, WorkspaceSection> = sections()) => verdict(path, all),
     register: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => register(input)),
     deregister: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => deregister(input)),
     patch: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => patch(input)),
     init: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => initRoute(input)),
     bind: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => bind(input)),
-    unbindProject: (profile: string, project: string) =>
-      exclusive(() => unbindProject(profile, project, { file, reload: source.reload, invalidate })),
-    scope, pairs, invalidate, registered, workspaceOf, removedWorkspace, protectedPath,
-    disabledAt(cwd: string) {
-      const path = workspaceOf(cwd);
-      return !!path && !!sections()[path]?.disabled;
-    },
-    deletedAt(cwd: string) { return removedWorkspace(cwd)?.name; },
+    unbindProject: (profile: string, project: string) => exclusive(() => unbinder.unbindProject(profile, project)),
+    deleteProject: <T>(profile: string, project: string, remote: () => Promise<DeleteRemoteResult<T>>) =>
+      exclusive(() => unbinder.deleteProject(profile, project, remote)),
+    scope, pairs, invalidate, registered, workspaceOf, removedWorkspace, protectedPath, disabledAt,
+    deletedAt: (cwd: string) => removedWorkspace(cwd)?.name,
   };
 }
