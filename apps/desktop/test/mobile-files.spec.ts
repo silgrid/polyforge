@@ -240,3 +240,77 @@ test('in a touch browser a file edited wider than a phone and left unsaved says 
   await expect.poll(() => saves.map(save => [save.path, save.text, save.status])).toEqual([['main.ts', 'export const answer = 43;\n', 200]]);
   await expect(note).toHaveCount(0);
 });
+
+test('in a touch browser closing an unsaved file tab after shrinking to 390px still opens the confirmation dialog @phone-390-only', async ({ page }) => {
+  const files = hostFiles();
+  await editableHost(page, files);
+  await page.setViewportSize({ width: 900, height: 700 });
+  await signIn(page);
+  const rail = page.getByRole('complementary', { name: '会话导航' });
+  await rail.getByRole('button', { name: /^Pi 历史/ }).click();
+  await rail.locator('.shell-projects-heading').getByRole('button', { name: '文件', exact: true }).click();
+  await page.getByRole('dialog', { name: '文件', exact: true }).getByRole('button', { name: 'main.ts', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const pane = page.locator('.conversation-pane[data-selected="true"]');
+  await pane.getByRole('textbox', { name: '编辑 main.ts', exact: true }).fill('export const answer = 99;\n');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await pane.getByRole('button', { name: '关闭 main.ts', exact: true }).click();
+  const ask = page.getByRole('dialog', { name: '关闭 main.ts？' });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(pane.locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: /^main\.ts( 未保存)?$/ })).toBeVisible();
+  await pane.getByRole('button', { name: '关闭 main.ts', exact: true }).click();
+  await ask.getByRole('button', { name: '不保存', exact: true }).click();
+  await expect(pane.locator('.pane-tab[data-kind="file"]')).toHaveCount(0);
+});
+
+test('renaming or deleting a file in the phone panel updates desktop pane file tabs @phone-390-only', async ({ page }) => {
+  const files = hostFiles();
+  await editableHost(page, files);
+  await page.route(/\/api\/sessions\/(?:seed-pi|workspace-\w+)\/file-entry/, route => {
+    const method = route.request().method();
+    if (method === 'PATCH') {
+      const { path, name } = route.request().postDataJSON() as { path: string; name: string };
+      files[name] = files[path];
+      delete files[path];
+      return route.fulfill({ json: { path: name, kind: 'file' } });
+    }
+    const path = new URL(route.request().url()).searchParams.get('path')!;
+    delete files[path];
+    return route.fulfill({ json: { path, kind: 'file' } });
+  });
+
+  await page.setViewportSize({ width: 900, height: 700 });
+  await signIn(page);
+  const rail = page.getByRole('complementary', { name: '会话导航' });
+  await rail.getByRole('button', { name: /^Pi 历史/ }).click();
+  await rail.locator('.shell-projects-heading').getByRole('button', { name: '文件', exact: true }).click();
+  const pop = page.getByRole('dialog', { name: '文件', exact: true });
+  await pop.getByRole('button', { name: 'main.ts', exact: true }).click();
+  await pop.getByRole('button', { name: 'plan.md', exact: true }).click();
+  await page.keyboard.press('Escape');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).click();
+  await expect(tree(page)).toBeVisible();
+  if (await row(page, 'work').getAttribute('aria-expanded') !== 'true') await row(page, 'work').tap();
+
+  await tree(page).getByRole('button', { name: 'main.ts 的操作', exact: true }).tap();
+  await page.getByRole('menu', { name: 'main.ts 的操作' }).getByRole('menuitem', { name: '重命名', exact: true }).tap();
+  const field = explorer(page).getByRole('textbox', { name: 'main.ts 的新名称' });
+  await field.fill('app.ts');
+  await field.press('Enter');
+  await expect(row(page, 'app.ts')).toBeVisible();
+
+  await tree(page).getByRole('button', { name: 'plan.md 的操作', exact: true }).tap();
+  await page.getByRole('menu', { name: 'plan.md 的操作' }).getByRole('menuitem', { name: '删除', exact: true }).tap();
+  await page.getByRole('dialog', { name: '删除 plan.md？' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect(row(page, 'plan.md')).toHaveCount(0);
+
+  await page.setViewportSize({ width: 900, height: 700 });
+  const pane = page.locator('.conversation-pane[data-selected="true"]');
+  await expect(pane.locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: 'app.ts', exact: true })).toHaveAttribute('title', '/fixture/work/app.ts');
+  await expect(pane.locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: 'main.ts', exact: true })).toHaveCount(0);
+  await expect(pane.locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: 'plan.md', exact: true })).toHaveCount(0);
+});

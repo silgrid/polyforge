@@ -6,7 +6,7 @@ import { codeLanguageForPath, highlightLimits, lineCount, useHighlightedCode, wi
 import type { CodeLanguage } from '../kit/code-highlight.ts';
 import { editBase, fileEdits, isDirty, useFileEdit } from './file-edit.ts';
 import { FileEditor } from './FileEditor.tsx';
-import { scrollIntoContainer } from './file-ide-layout.ts';
+import { scrollIntoContainer } from './file-folds.ts';
 import { fileKind, formatJson } from './file-types.ts';
 import { formatBytes } from '../kit/format.ts';
 import { ImageZoom } from '../kit/ImageZoom.tsx';

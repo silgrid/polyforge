@@ -315,7 +315,7 @@ test.describe('1280px pane file editor', () => {
     expect(saves.map(save => save.status)).toEqual([200]);
   });
 
-  test('Ctrl+S on the tabs saves the shown file; an edit stays in its tab when another session is opened', async ({ page }) => {
+  test('Ctrl+S on the tabs or inside the floating file tree saves the shown file; an edit stays in its tab when another session is opened', async ({ page }) => {
     await open(page, 'b.txt');
     await editor(page, 'b.txt').focus();
     await page.keyboard.press('Control+End');
@@ -326,6 +326,19 @@ test.describe('1280px pane file editor', () => {
     expect(files['b.txt'].text).toBe('beta\n1');
 
     await editor(page, 'b.txt').focus();
+    await page.keyboard.type('!');
+    await expect(tab(page, 'b.txt').getByRole('img', { name: '未保存' })).toBeVisible();
+    await fileButton(page).click();
+    await expect(popover(page)).toBeVisible();
+    await popover(page).getByRole('button', { name: 'b.txt', exact: true }).focus();
+    await page.keyboard.press('Control+s');
+    await expect(tab(page, 'b.txt').getByRole('img', { name: '未保存' })).toHaveCount(0);
+    expect(files['b.txt'].text).toBe('beta\n1!');
+    await expect(popover(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(popover(page)).toHaveCount(0);
+
+    await editor(page, 'b.txt').focus();
     await page.keyboard.type('2');
     await expect(tab(page, 'b.txt').getByRole('img', { name: '未保存' })).toBeVisible();
     await rail(page).getByRole('button', { name: 'Claude 历史' }).click();
@@ -333,7 +346,7 @@ test.describe('1280px pane file editor', () => {
     await expect(tab(page, 'b.txt').getByRole('img', { name: '未保存' })).toBeVisible();
     await expect(page.locator('.desktop-toast')).toHaveCount(0);
     await tab(page, 'b.txt').click();
-    await expect(editor(page, 'b.txt')).toHaveValue('beta\n12');
-    expect(files['b.txt'].text).toBe('beta\n1');
+    await expect(editor(page, 'b.txt')).toHaveValue('beta\n1!2');
+    expect(files['b.txt'].text).toBe('beta\n1!');
   });
 });
