@@ -3,9 +3,8 @@ import { Auth as Sessions, createDevices as deviceService, createOrigins } from 
 import { createWorkspaces as workspaceService } from '@polyforge/workspace';
 import { createProjects, createUsers, hubRows, projectsGet, projectsList, projectsListDeleted, readRegistry, type DefaultHub, type DeleteProject } from '@polyforge/hub/host';
 import { configFile, resolvePath } from '@polyforge/settings';
-import { matchWorkspace, RunsScope } from '@polyforge/contract';
 import { jsonOf, type Pf } from '@polyforge/contract/host';
-import { quotaWaitOf } from '@polyforge/execution';
+import { workspaceBusy as stationWorkspaceBusy } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
 import { post, reload } from '../settings/reload.ts';
 import type { StationServices } from '../services.ts';
@@ -87,13 +86,7 @@ export function createDevices(options: Omit<Parameters<typeof deviceService>[0],
 }
 
 export function workspaceBusy(services: StationServices, path: string): string[] {
-  const cell = services.cells().has(RunsScope.hub) ? services.runs() : undefined;
-  const waiting = !cell ? [] : cell.open().flatMap(run => {
-    if (matchWorkspace([{ path }], run.workspace) === undefined) return [];
-    const quota = cell.quotaOf?.(cell.guard.get(run.id));
-    return quota && quotaWaitOf(quota) ? [`工作流 ${run.workflow}（${run.id}）正在等额度，请先停止。`] : [];
-  });
-  return [...services.sessions.busyHolds(path), ...waiting];
+  return stationWorkspaceBusy(services, path);
 }
 
 export function createWorkspaces(options: Omit<Parameters<typeof workspaceService>[0], 'source'> & { pf: Pf }) {
