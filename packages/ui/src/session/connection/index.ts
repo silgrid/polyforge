@@ -11,9 +11,9 @@ const maxWatches = 16;
 
 type Watch = {
   token: string; id: string; stream: PageStream; ready: boolean; readyAt?: number; dialogs: Map<string, Dialog>;
-  epoch?: string; seq?: number; head?: number;
+  attempted: Set<string>; epoch?: string; seq?: number; head?: number; guarded?: Set<string>;
 };
-type Cursor = { id: string; epoch: string; seq: number; dialogs: Map<string, Dialog> };
+type Cursor = { id: string; epoch: string; seq: number; dialogs: Map<string, Dialog>; attempted: Set<string> };
 const maxCursors = 8;
 type Active = {
   host: ConnectedHost;
@@ -35,7 +35,6 @@ export class Workstation {
   private active?: Active;
   private readonly connection: HostConnection;
   private readonly emit: (packet: EventPacket) => void;
-  private readonly attemptedAnswers = new Map<string, Watch>();
   private readonly forking = new Set<string>();
 
   constructor(makeApi: (address: string) => PageConnection, emit: (packet: EventPacket) => void) {
@@ -45,10 +44,7 @@ export class Workstation {
         this.active = { host, api: host.api, sessions: new Map(list.sessions.map(session => [session.id, session])), workflowSessions: new Map(),
           watches: new Map(), sending: new Map(), cursors: new Map() };
       },
-      closed: () => {
-        this.active = undefined;
-        this.attemptedAnswers.clear();
-      },
+      closed: () => { this.active = undefined; },
       emit,
     });
     noteWorkstation(this);
@@ -71,13 +67,8 @@ export class Workstation {
     return this.connection.setHarnessRegistry(...args);
   }
 
-  private answerKey(state: Active, watch: Watch, id: string) {
-    return JSON.stringify([state.api.origin, watch.id, id]);
-  }
-
-  private dialogAttempted(state: Active, watch: Watch, id: string) {
-    const prev = this.attemptedAnswers.get(this.answerKey(state, watch, id));
-    return prev === watch || (watch.head !== undefined && prev !== undefined);
+  private dialogAttempted(watch: Watch, id: string) {
+    return watch.attempted.has(id) || Boolean(watch.guarded?.has(id));
   }
 
   private isCurrent(state: Active, watch: Watch) {
@@ -219,8 +210,10 @@ export class Workstation {
       state.cursors.delete(token);
       const from = cursor?.id === id ? cursor : undefined;
       const stream = this.connection.stream(state.host);
-      const watch: Watch = { token, id, stream, ready: false, dialogs: from?.dialogs ?? new Map(),
-        ...(from && { epoch: from.epoch, seq: from.seq }) };
+      const watch: Watch = {
+        token, id, stream, ready: false, dialogs: from ? new Map(from.dialogs) : new Map(), attempted: new Set(),
+        ...(from && { epoch: from.epoch, seq: from.seq, ...(from.attempted.size && { guarded: new Set(from.attempted) }) }),
+      };
       state.watches.set(token, watch);
       void stream.open('watch', token, { session: id, ...(from && { epoch: from.epoch, since: from.seq }) }, this.watchListener(state, watch))
         .catch(error => {
@@ -351,23 +344,27 @@ export class Workstation {
   private async answer(state: Active, session: Session, input: Record<string, unknown>) {
     const watch = this.watched(state, session.id, input.watch);
     const requestId = input.requestId as string;
-    const attempt = this.answerKey(state, watch, requestId);
     const pending = () => {
       this.watched(state, session.id, input.watch, watch);
       const dialog = watch.dialogs.get(requestId);
       if (!dialog || (dialog.expiresAt !== undefined && dialog.expiresAt <= Date.now())) throw new Error('请求已关闭或过期。');
-      if (this.dialogAttempted(state, watch, requestId)) throw new Error('此请求已提交过答复，请查看会话状态。');
+      if (this.dialogAttempted(watch, requestId)) throw new Error('此请求已提交过答复，请查看会话状态。');
       return dialog;
     };
     const dialog = pending();
     const lease = await state.api.status(session.id);
     if (!lease.awaiting || pending() !== dialog) throw new Error('主机已不再等待此请求。');
-    this.attemptedAnswers.set(attempt, watch);
+    const markedWatches = [...state.watches.values()].filter(item => item.id === session.id && !item.attempted.has(requestId));
+    const markedCursors = [...state.cursors.entries()]
+      .filter(([, cursor]) => cursor.id === session.id && cursor.dialogs.has(requestId) && !cursor.attempted.has(requestId));
+    for (const item of markedWatches) item.attempted.add(requestId);
+    for (const [, cursor] of markedCursors) cursor.attempted.add(requestId);
     try {
       await state.api.command(session.id, { type: 'extension_ui_response', id: requestId, ...(input.answer as Answer) });
     } catch (error) {
-      if (error instanceof WriteRefused && this.isCurrent(state, watch) && this.attemptedAnswers.get(attempt) === watch) {
-        this.attemptedAnswers.delete(attempt);
+      if (error instanceof WriteRefused) {
+        for (const item of markedWatches) if (this.isCurrent(state, item)) item.attempted.delete(requestId);
+        for (const [token, cursor] of markedCursors) if (state.cursors.get(token) === cursor) cursor.attempted.delete(requestId);
       }
       throw error;
     }
@@ -391,7 +388,8 @@ export class Workstation {
   private keepCursor(state: Active, watch: Watch) {
     if (watch.epoch === undefined || watch.seq === undefined) return;
     state.cursors.delete(watch.token);
-    state.cursors.set(watch.token, { id: watch.id, epoch: watch.epoch, seq: watch.seq, dialogs: watch.dialogs });
+    const attempted = new Set([...watch.attempted, ...watch.guarded ?? []]);
+    state.cursors.set(watch.token, { id: watch.id, epoch: watch.epoch, seq: watch.seq, dialogs: new Map(watch.dialogs), attempted });
     for (const token of state.cursors.keys()) {
       if (state.cursors.size <= maxCursors) break;
       state.cursors.delete(token);
@@ -406,8 +404,8 @@ export class Workstation {
     this.emit({ watch: watch.token, event: { type: 'lost', text, ...(refused && { refused: true as const }) } });
   }
 
-  private publishDialog(state: Active, watch: Watch, dialog: Dialog, publish: (event: Event) => void) {
-    const attempted = this.dialogAttempted(state, watch, dialog.id);
+  private publishDialog(watch: Watch, dialog: Dialog, publish: (event: Event) => void) {
+    const attempted = this.dialogAttempted(watch, dialog.id);
     publish({ type: 'dialog', dialog, ...(attempted && { attempted: true as const }) });
   }
 
@@ -420,7 +418,10 @@ export class Workstation {
         const projected = agentEvent(value, watch.id);
         if (seq !== undefined) watch.seq = seq;
         if (projected?.type === 'connected') {
-          if (!projected.resumed) watch.dialogs.clear();
+          if (!projected.resumed) {
+            watch.dialogs.clear();
+            watch.guarded = undefined;
+          }
           watch.ready = true;
           watch.readyAt = Date.now();
           const { epoch, seq: head } = record(value);
@@ -429,28 +430,32 @@ export class Workstation {
             if (!projected.resumed) watch.seq = head as number;
           } else watch.epoch = watch.seq = undefined;
           watch.head = projected.resumed && typeof head === 'number' && (watch.seq ?? 0) < head ? head : undefined;
+          if (watch.head === undefined) watch.guarded = undefined;
           publish(watch.epoch === undefined ? projected : { ...projected, resumable: true });
-          if (projected.resumed) for (const dialog of watch.dialogs.values()) this.publishDialog(state, watch, dialog, publish);
+          if (projected.resumed) for (const dialog of watch.dialogs.values()) this.publishDialog(watch, dialog, publish);
           return;
         }
         if (!watch.ready) return;
         if (projected) {
           if (projected.type === 'dialog') {
             watch.dialogs.set(projected.dialog.id, projected.dialog);
-            this.publishDialog(state, watch, projected.dialog, publish);
+            this.publishDialog(watch, projected.dialog, publish);
           } else {
             if (projected.type === 'dialog-closed') {
               watch.dialogs.delete(projected.id);
-              this.attemptedAnswers.delete(this.answerKey(state, watch, projected.id));
+              watch.attempted.delete(projected.id);
+              watch.guarded?.delete(projected.id);
             }
             publish(projected);
           }
         }
         if (watch.head !== undefined && (watch.seq ?? 0) >= watch.head) {
           watch.head = undefined;
-          for (const dialog of watch.dialogs.values()) {
-            const prev = this.attemptedAnswers.get(this.answerKey(state, watch, dialog.id));
-            if (prev !== undefined && prev !== watch) this.publishDialog(state, watch, dialog, publish);
+          const guarded = watch.guarded;
+          watch.guarded = undefined;
+          for (const id of guarded ?? []) {
+            const dialog = watch.dialogs.get(id);
+            if (dialog && !watch.attempted.has(id)) this.publishDialog(watch, dialog, publish);
           }
         }
       },
