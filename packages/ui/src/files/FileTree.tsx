@@ -324,7 +324,10 @@ export function FileTree({
 
   async function renameEntry(entry: Entry, name: string) {
     if (name === entry.name) return;
-    if (dirty.some(path => within(path, entry.path))) throw new Error('有未保存的改动：先保存或关闭这些文件再重命名。');
+    const target = entry.path.slice(0, -entry.name.length) + name;
+    if (dirty.some(path => within(path, entry.path) || within(path, target))) {
+      throw new Error('有未保存的改动：先保存或关闭这些文件再重命名。');
+    }
     const from = at(entry.path)!;
     const moved = await changeFileEntry(from.place.id, { op: 'rename', path: from.path, name });
     const to = `${from.place.path}/${moved.path}`;

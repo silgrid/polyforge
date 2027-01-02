@@ -156,6 +156,7 @@ export function useDesktopFiles(options: Options) {
   askingPath.current = closingFile?.path;
 
   useEffect(() => { setAnchor(null); }, [phone, railFolded]);
+  useEffect(() => { setFileReveal(undefined); }, [phone]);
   useEffect(() => {
     recentSessions.current = [];
     setAnchor(null);

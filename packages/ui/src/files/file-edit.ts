@@ -122,12 +122,12 @@ export function createFileEdits(send: SaveSender) {
       const { text } = edit;
       changed(file, { ...edit, saving: true, outcome: undefined });
       const outcome = await send(at.id, at.path, fileText(text, edit.base.eol), overwrite ? '*' : edit.base.version);
-      const now = edits.get(file);
-      if (now?.serial !== edit.serial) return;
+      const [path, now] = [...edits].find(([, item]) => item.serial === edit.serial) ?? [];
+      if (!path || !now) return;
       if (outcome.kind === 'saved') {
-        changed(file, { ...now, base: { ...now.base, text, version: outcome.version }, saving: false, outcome: { kind: 'saved' } });
+        changed(path, { ...now, base: { ...now.base, text, version: outcome.version }, saving: false, outcome: { kind: 'saved' } });
       } else {
-        changed(file, { ...now, saving: false, outcome });
+        changed(path, { ...now, saving: false, outcome });
       }
     },
   };

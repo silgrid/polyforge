@@ -258,3 +258,18 @@ test('Tab and Shift+Tab indent the caret, a selection within a line, and whole l
   assert.deepEqual(apply('x\n    y', 7, 7, '  ', true), { text: 'x\n  y', start: 5, end: 5 });
   assert.equal(apply('a\nb', 0, 3, '  ', true), undefined);
 });
+
+for (const order of ['the rename', 'the save'] as const) test(`a file renamed while it is being saved ends saved at its new path: ${order} answers first`, quick, async () => {
+  const sent = Promise.withResolvers<{ kind: 'saved'; version: string }>();
+  const edits = createFileEdits(() => sent.promise);
+  const renamed = '/w/one/b.txt';
+  edits.load(a, base('a'));
+  edits.edit(a, 'a!');
+  const saving = edits.save(a, { id: 'one', path: 'a.txt' });
+  if (order === 'the rename') edits.rename(a, renamed);
+  sent.resolve({ kind: 'saved', version: v2 });
+  await saving;
+  if (order === 'the save') edits.rename(a, renamed);
+  assert.equal(edits.get(a), undefined);
+  assert.deepEqual([edits.get(renamed)?.saving, edits.get(renamed)?.base.version, edits.anyDirty()], [false, v2, false]);
+});
