@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { buildSync } from 'esbuild';
 import type { Automation, AutomationChange, AutomationDraft, AutomationsReply, ShareRow } from '@polyforge/contract';
 import { HostError, partitionLibrary } from '@polyforge/ui/kit/browser';
-import { createAutomationStore, createAutomationTopicHub } from '../src/automation/store.ts';
+import { createAutomationStore } from '../src/automation/store.ts';
 import { createAutomationDraftStore, parseTimeoutText } from '../src/automation/draft/index.ts';
 import {
   automationTags,
@@ -525,35 +525,4 @@ test('automation store reset clears state, discards in-flight reads, and lets th
   third.resolve({ automations: [failed], drafts: [] });
   await dangling;
   assert.equal(store2.snapshot().reply, undefined);
-});
-
-test('shared automation topic hub reads once per event while both sidebar and page are attached', () => {
-  let subscribeCalls = 0;
-  let unsubscribeCalls = 0;
-  let readCalls = 0;
-  let trigger: (() => void) | undefined;
-  const source = (_topic: string, refresh: () => void) => {
-    subscribeCalls += 1;
-    trigger = refresh;
-    return () => {
-      unsubscribeCalls += 1;
-      trigger = undefined;
-    };
-  };
-  const attach = createAutomationTopicHub(async () => { readCalls += 1; });
-
-  const detachRail = attach(source);
-  const detachPage = attach(source);
-  assert.equal(subscribeCalls, 1);
-
-  trigger?.();
-  assert.equal(readCalls, 1);
-
-  detachPage();
-  assert.equal(unsubscribeCalls, 0);
-  trigger?.();
-  assert.equal(readCalls, 2);
-
-  detachRail();
-  assert.equal(unsubscribeCalls, 1);
 });

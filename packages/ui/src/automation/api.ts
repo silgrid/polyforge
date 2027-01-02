@@ -21,7 +21,6 @@ import {
   changeAutomation,
   createAutomationStore,
   readAutomations,
-  useAutomationTopic,
 } from './store.ts';
 import type { AutomationChangeResult } from './store.ts';
 
@@ -82,7 +81,12 @@ export function useAutomations(enabled = true) {
     false,
   );
 
-  useAutomationTopic(enabled, lost);
+  useTopic(
+    enabled ? topics.automations : undefined,
+    () => automationStore.read(lost, true),
+    [lost],
+    false,
+  );
 
   const change = useCallback((input: AutomationChange) => automationStore.change(input), []);
   const latestDraft = useCallback(

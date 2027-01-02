@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { Automation } from '@polyforge/contract';
+import { topics } from '@polyforge/events';
+import { useTopic } from '@polyforge/ui/kit';
 import { connectionRecoveries, subscribeConnection } from '@polyforge/ui/kit/browser';
-import { automationStore, useAutomationTopic } from './store.ts';
+import { automationStore } from './store.ts';
 
 export type AutomationStatusRow = Pick<Automation, 'id' | 'enabled' | 'running' | 'lastRun'>;
 
@@ -126,7 +128,12 @@ export function useAutomationStatus(
     recoverRef.current = onRecover;
   });
 
-  useAutomationTopic(Boolean(connectionKey));
+  useTopic(
+    connectionKey ? topics.automations : undefined,
+    () => automationStore.read(undefined, true),
+    [],
+    false,
+  );
 
   useEffect(() => {
     if (lastKey.current !== connectionKey) {

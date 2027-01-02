@@ -1,8 +1,5 @@
-import { useContext, useEffect } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { AutomationChange, AutomationsReply } from '@polyforge/contract';
-import { topics } from '@polyforge/events';
-import { TopicContext, type TopicSource } from '@polyforge/ui/kit';
 import { createLibrarySync, hostJson } from '@polyforge/ui/kit/browser';
 
 const endpoint = '/api/automations';
@@ -99,51 +96,3 @@ export function createAutomationStore(
 }
 
 export const automationStore = createAutomationStore();
-
-type TopicWatch = { count: number; losts: Set<() => void>; stop: () => void };
-
-export function createAutomationTopicHub(
-  read: (lost: () => void, quiet: boolean) => Promise<void>,
-) {
-  const watches = new WeakMap<TopicSource, TopicWatch>();
-  const noSource = {} as TopicSource;
-  return (subscribe: TopicSource | null, onLost?: () => void) => {
-    const key = subscribe ?? noSource;
-    let watch = watches.get(key);
-    if (!watch) {
-      const losts = new Set<() => void>();
-      const notifyLost = () => { for (const lost of losts) lost(); };
-      const refresh = () => {
-        if (typeof document === 'undefined' || document.visibilityState === 'visible') void read(notifyLost, true);
-      };
-      const stopTopic = subscribe?.(topics.automations, refresh);
-      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', refresh);
-      watch = {
-        count: 0,
-        losts,
-        stop() {
-          stopTopic?.();
-          if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', refresh);
-        },
-      };
-      watches.set(key, watch);
-    }
-    watch.count += 1;
-    if (onLost) watch.losts.add(onLost);
-    return () => {
-      if (onLost) watch.losts.delete(onLost);
-      watch.count -= 1;
-      if (watch.count === 0) {
-        watch.stop();
-        watches.delete(key);
-      }
-    };
-  };
-}
-
-const attachAutomationTopic = createAutomationTopicHub((lost, quiet) => automationStore.read(lost, quiet));
-
-export function useAutomationTopic(enabled: boolean, onLost?: () => void) {
-  const subscribe = useContext(TopicContext);
-  useEffect(() => (enabled ? attachAutomationTopic(subscribe, onLost) : undefined), [subscribe, enabled, onLost]);
-}
