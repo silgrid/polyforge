@@ -75,7 +75,6 @@ export function createLibrarySync<Reply>(options: {
     ): Promise<Result> {
       const prior = options.current();
       writing += 1;
-      turn += 1;
       try {
         const result = await run();
         turn += 1;

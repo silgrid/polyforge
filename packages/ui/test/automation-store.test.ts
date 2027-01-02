@@ -49,8 +49,8 @@ test('createAutomationStore keeps the pre-save version baseline when a read arri
   assert.equal(readCount, 1);
 
   const saving = store.change({ action: 'draft-save', id: 'pr-watch' });
-  const refresh1 = store.read(() => {}, undefined, true);
-  const refresh2 = store.read(() => {}, undefined, true);
+  const refresh1 = store.read(() => {}, true);
+  const refresh2 = store.read(() => {}, true);
   assert.equal(readCount, 1);
 
   saveGate.resolve({
@@ -82,7 +82,7 @@ test('createAutomationStore.change returns no newVersion when the version did no
 
   await store.read(() => {});
   const saving = store.change({ action: 'draft-save', id: 'pr-watch' });
-  const refresh = store.read(() => {}, undefined, true);
+  const refresh = store.read(() => {}, true);
   saveGate.resolve({ saved: 'pr-watch', ...reply });
   const result = await saving;
   await refresh;
@@ -101,7 +101,7 @@ test('createAutomationStore.change reports newVersion for a newly created automa
   await store.read(() => {});
   const saving = store.change({ action: 'draft-save', id: 'fresh-draft' });
   readReply = { automations: [sample('fresh-auto', '2027-01-01 10:01')], drafts: [] };
-  const refresh = store.read(() => {}, undefined, true);
+  const refresh = store.read(() => {}, true);
   saveGate.resolve({ saved: 'fresh-auto', ...readReply });
   const result = await saving;
   await refresh;
@@ -125,13 +125,13 @@ test('createAutomationStore silent read ignores errors and flushes a queued read
 
   await store.read(() => {});
   failRead = true;
-  await store.read(() => {}, undefined, true);
+  await store.read(() => {}, true);
   assert.equal(store.snapshot().error, undefined);
   assert.equal(store.snapshot().reply?.automations[0]?.version, '2026-12-31 10:00');
 
   failRead = false;
   const failing = store.change({ action: 'draft-save', id: 'pr-watch' });
-  const queued = store.read(() => {}, undefined, true);
+  const queued = store.read(() => {}, true);
   saveGate.reject(new Error('保存失败'));
   await assert.rejects(failing, /保存失败/);
   assert.equal(store.snapshot().writingIds.has('pr-watch'), false);
@@ -154,7 +154,7 @@ test('createAutomationStore silent read registers outage recovery without cleari
 
   await store.read(() => { lostCalls += 1; });
   offline = true;
-  await store.read(() => { lostCalls += 1; }, undefined, true);
+  await store.read(() => { lostCalls += 1; }, true);
   assert.equal(lostCalls, 1);
   assert.equal(store.snapshot().error, undefined);
   assert.equal(store.snapshot().reply?.drafts[0]?.editing, 'running');

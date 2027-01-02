@@ -26,8 +26,8 @@ export type AutomationChangeResult = AutomationsReply & {
   newVersion?: string;
 };
 
-export function readAutomations(signal?: AbortSignal): Promise<AutomationsReply> {
-  return hostJson(endpoint, { signal }) as Promise<AutomationsReply>;
+export function readAutomations(): Promise<AutomationsReply> {
+  return hostJson(endpoint, { timeoutMs: 25_000 }) as Promise<AutomationsReply>;
 }
 
 export function changeAutomation(input: AutomationChange): Promise<AutomationsReply> {
@@ -57,7 +57,7 @@ type StoreState = {
 };
 
 export function createAutomationStore(
-  read: (signal?: AbortSignal) => Promise<AutomationsReply> = readAutomations,
+  read: () => Promise<AutomationsReply> = readAutomations,
   write: (input: AutomationChange) => Promise<AutomationsReply> = changeAutomation,
 ) {
   let state: StoreState = { writingIds: new Set(), writeRevs: {} };
@@ -91,7 +91,7 @@ export function createAutomationStore(
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    read(lost: () => void, _signal?: AbortSignal, quiet = false): Promise<void> {
+    read(lost: () => void, quiet = false): Promise<void> {
       return sync.read({ lost, quiet });
     },
     async change(input: AutomationChange): Promise<AutomationChangeResult> {
@@ -133,9 +133,9 @@ export function useAutomations(enabled = true) {
     || drafts.some(row => row.trial?.status === 'running');
 
   usePoll(
-    async signal => {
+    async () => {
       if (!enabled) return;
-      await store.read(lost, signal);
+      await store.read(lost);
     },
     enabled ? (trialRunning ? 2_000 : 15_000) : undefined,
     [enabled, revision, trialRunning],
@@ -144,7 +144,7 @@ export function useAutomations(enabled = true) {
 
   useTopic(
     enabled ? topics.library('automation') : undefined,
-    signal => store.read(lost, signal, true),
+    () => store.read(lost, true),
     [store, lost],
     false,
   );

@@ -320,3 +320,23 @@ test('createDraftStore calls lost for every merged subscriber on outage so all r
   assert.equal(lostB, 1);
   assert.equal(store.snapshot().error, undefined);
 });
+
+test('createDraftStore keeps the read already in flight when the write that started after it fails', async () => {
+  const readGate = deferred<Reply>();
+  const saveGate = deferred<Reply & { saved?: string }>();
+  const store = createDraftStore<Reply, { id: string }>({
+    none: { items: [], drafts: [] },
+    read: () => readGate.promise,
+    change: () => saveGate.promise,
+    rows: reply => reply.items,
+    shown: () => {},
+  });
+
+  const reading = store.read(() => {}, true);
+  const saving = store.change({ id: 'a' });
+  saveGate.reject(new Error('保存失败'));
+  await assert.rejects(saving, /保存失败/);
+  readGate.resolve({ items: [{ id: 'a', version: '20261231.1' }], drafts: [] });
+  await reading;
+  assert.equal(store.snapshot().reply.items[0]?.version, '20261231.1');
+});
