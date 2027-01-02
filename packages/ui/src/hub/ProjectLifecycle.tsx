@@ -17,6 +17,14 @@ export function ProjectLifecycle({ profile, project, canManage, onWrite, onDelet
   const restore = useSettingsAction();
   const [typed, setTyped] = useState('');
   const deactivated = project.status === 'deactivated';
+  const openRemove = () => {
+    setTyped('');
+    remove.ask(true);
+  };
+  const cancelRemove = () => {
+    setTyped('');
+    remove.cancel();
+  };
 
   return <SettingsSection title="项目状态" className="pf-project-lifecycle">
     {canManage && (deactivated ? <SettingRow label="恢复项目" controlId="project-restore" help="恢复后可继续新建和运行工单。">
@@ -36,7 +44,7 @@ export function ProjectLifecycle({ profile, project, canManage, onWrite, onDelet
     </SettingBlock>}
     {project.canDelete && <SettingRow label="删除项目" controlId="project-delete"
       help="数据保留，管理员随时可以恢复；本机工作空间绑定会一起取消，本地文件不动。">
-      <Button id="project-delete" size="small" kind="danger" onClick={() => { setTyped(''); remove.ask(true); }}>删除</Button>
+      <Button id="project-delete" size="small" kind="danger" onClick={openRemove}>删除</Button>
     </SettingRow>}
     <ConfirmActionDialog action={deactivate} title={`停用项目 ${project.name}？`} confirmLabel="停用"
       result={`已停用项目 ${project.name}。`}
@@ -52,7 +60,7 @@ export function ProjectLifecycle({ profile, project, canManage, onWrite, onDelet
       danger
       busy={remove.active === 'confirm'}
       disabled={typed !== project.name || remove.busy}
-      onCancel={() => { setTyped(''); remove.cancel(); }}
+      onCancel={cancelRemove}
       onConfirm={() => void remove.confirm(
         () => onWrite({ action: 'delete', profile, project: project.name }),
         { title: `删除项目 ${project.name}？`, confirmLabel: '删除', result: `已删除项目 ${project.name}。`, done: onDeleted },

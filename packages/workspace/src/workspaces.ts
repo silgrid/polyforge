@@ -659,7 +659,8 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     patch: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => patch(input)),
     init: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => initRoute(input)),
     bind: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => bind(input)),
-    unbindProject: (profile: string, project: string) => exclusive(() => unbindProject(profile, project, { file, reload: source.reload, invalidate })),
+    unbindProject: (profile: string, project: string) =>
+      exclusive(() => unbindProject(profile, project, { file, reload: source.reload, invalidate })),
     scope, pairs, invalidate, registered, workspaceOf, removedWorkspace, protectedPath,
     disabledAt(cwd: string) {
       const path = workspaceOf(cwd);

@@ -214,8 +214,9 @@ export function accounts(pf: Pf, cwd: string, builtin: () => Promise<DefaultHub>
     if (call.url.search) throw new HttpError(400, 'Device routes do not accept query parameters.');
     return { token: call.token };
   }
+  const unbind = (profile: string, project: string) => workspaces.unbindProject(profile, project);
   return {
-    ...hubPages(pf, cwd, builtin, machineRemoved, (profile, project) => workspaces.unbindProject(profile, project)), ...workspacePages(workspaces),
+    ...hubPages(pf, cwd, builtin, machineRemoved, unbind), ...workspacePages(workspaces),
     'GET /api/devices/ca': call => {
       session(call);
       json(call.res, 200, devices.ca());

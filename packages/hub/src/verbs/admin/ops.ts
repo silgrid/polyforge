@@ -28,7 +28,8 @@ export const projectsListDeleted: Op<void, Raw> = (ctx) => ctx.hub.listDeletedPr
 export const projectsGet: Op<{ project: string }, Raw> = (ctx, i) => ctx.hub.getProject(i.project);
 export const projectsDeactivate: Op<{ project: string }, Raw> = (ctx, i) => ctx.hub.deactivateProject(i.project);
 export const projectsRestore: Op<{ project: string }, Raw> = (ctx, i) => ctx.hub.restoreProject(i.project);
-export const projectsDelete: Op<{ project: string; dryRun?: boolean }, Raw> = (ctx, i) => ctx.hub.softDeleteProject(i.project, Boolean(i.dryRun));
+export const projectsDelete: Op<{ project: string; dryRun?: boolean }, Raw> = (ctx, i) =>
+  ctx.hub.softDeleteProject(i.project, Boolean(i.dryRun));
 
 export const projectsPatch: Op<{ project: string; repos?: readonly api.ProjectRepo[]; maxRunning?: number }, Raw> = async (ctx, i) => {
   const req: api.ProjectPatchRequest = {};
