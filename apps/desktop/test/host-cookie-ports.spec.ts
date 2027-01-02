@@ -9,27 +9,11 @@ import type { BrowserContext, Page } from '@playwright/test';
 import type { Adapter } from '@polyforge/session/host';
 import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../../station/src/station.ts';
+import { isolateHome } from './isolate-home.ts';
 
 const fixturePort = Number(process.env.CLIENT_FIXTURE_PORT || 31866);
 const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
 type Host = Awaited<ReturnType<typeof host>>;
-
-const envKeys = ['HOME', 'XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'POLYFORGE_CONFIG_DIR'] as const;
-
-function isolateHome(home: string): () => void {
-  const saved = new Map<string, string | undefined>();
-  for (const key of envKeys) {
-    saved.set(key, process.env[key]);
-    delete process.env[key];
-  }
-  process.env.HOME = home;
-  return () => {
-    for (const [key, value] of saved) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  };
-}
 
 async function host(port: number, password: string, outsideHome: string) {
   const root = await mkdtemp(join(tmpdir(), 'pf-cookie-ports-'));

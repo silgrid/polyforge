@@ -9,6 +9,7 @@ import { createMailbox } from '@polyforge/messaging';
 import { readConfig } from '@polyforge/settings/host';
 import { scenario } from '../../station/src/faces/scenario.ts';
 import { createStation } from '../../station/src/station.ts';
+import { isolateHome } from './isolate-home.ts';
 
 const script = (contents: string) => buildSync({
   write: false, bundle: true, jsx: 'automatic', loader: { '.css': 'empty' },
@@ -22,23 +23,6 @@ const laneFiles = (name: string, summary: string, body = '正文') => ({
   'LANE.md': `---\nformat: 1\nlane: ${name}\nsummary: ${summary}\nsteps:\n  - id: build\n    run: session\n    brief: steps/build.md\n---\n${body} ${name}`,
   'steps/build.md': `说明 ${name}`,
 });
-
-const envKeys = ['HOME', 'XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'POLYFORGE_CONFIG_DIR'] as const;
-
-function isolateHome(home: string): () => void {
-  const saved = new Map<string, string | undefined>();
-  for (const key of envKeys) {
-    saved.set(key, process.env[key]);
-    delete process.env[key];
-  }
-  process.env.HOME = home;
-  return () => {
-    for (const [key, value] of saved) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  };
-}
 
 test('real station scenario: built-in and custom workflows, detail, and deleting a custom one of a built-in name', async ({ page }) => {
   const outsideHome = homedir();
