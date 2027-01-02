@@ -121,6 +121,10 @@ test('stays open at its last coordinates when the anchor has display:none, and c
 
   await page.setViewportSize({ width: 420, height: 320 });
   await expect(popover(page)).toBeVisible();
+  await expect.poll(async () => {
+    const box = await popover(page).boundingBox();
+    return box ? box.x + box.width : Infinity;
+  }).toBeLessThanOrEqual(420);
   const clamped = (await popover(page).boundingBox())!;
   expect(clamped.x).toBeGreaterThanOrEqual(0);
   expect(clamped.y).toBeGreaterThanOrEqual(0);
