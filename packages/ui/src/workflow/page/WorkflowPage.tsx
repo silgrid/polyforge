@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead } from '@polyforge/contract';
 import { connectionLost, failedText, isLaneBuiltin, partitionLibrary, pickLibraryItem, shareAuthor, useNarrow, usePhone, useReadAgain, useShares } from '@polyforge/ui/kit/browser';
 import { Button, ConfirmActionDialog, EmptyState, ErrorDetail, LibraryList, ShareScopeTabs, shareSearchIcon, SharedPage, useConfirmAction, useInstalledFold, useScope, useShareTab, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
@@ -89,30 +89,44 @@ function useWorkflowDetailRead({ client, activeName, activeSig, reloadTick, lost
   return { detail, reread };
 }
 
-type LibraryViewProps = {
-  phone: boolean; readOnly: boolean; folded: boolean; browsing: boolean; tab: 'local' | 'hub';
-  switchTab: (next: 'local' | 'hub') => void; shares: ReturnType<typeof useShares>;
-  list: ReturnType<typeof useWorkflowLibrary>['list']; copies: ReturnType<typeof useWorkflowLibrary>['copies'];
-  installed: LaneEntry[]; custom: LaneEntry[]; installedFolded: boolean; setInstalledFolded: (next: boolean) => void;
-  query: string; onQuery: (next: string) => void; selectedEntry?: LaneEntry; detail: DetailState;
-  places: { project: string; profile: string; label: string }[]; analyzeNote?: string; client: LaneClient;
-  settings: OwnSettings; projects: ReturnType<typeof WorkflowProjects> | false | undefined;
-  runs?: Omit<RunsPort, 'workspaces'>; workspaces: ScopeWorkspaces; resaveBusy: string; discardBusy: boolean;
-  onOpenHubs: () => void; onNew: () => void; onReload: () => void; onReread: () => void; onSelect: (name: string) => void;
-  onBack: () => void; onResave: (id: string) => void; onEditCopy: (copy: LaneCopySummary) => void;
-  onOpenEditor: (place: WorkflowEditorPlace) => void; onDiscard: (copy: LaneCopySummary) => void;
-  onAnalyze: (name: string) => void; onEdit: (name: string) => void;
-  onAskTrial?: (trial: Parameters<typeof trialPrompt>[0]) => void; onClone: (name: string) => void;
-  onDelete: (target: LaneEntry) => Promise<void>;
+function useWorkflowFolded(page: { current: HTMLElement | null }) {
+  const [browsing, setBrowsing] = useState(false);
+  const [folded, setFolded] = useState(false);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.borderBoxSize[0]!.inlineSize;
+      if (!width) return;
+      const fold = width < 700;
+      setFolded(fold);
+      if (!fold) setBrowsing(false);
+    });
+    observer.observe(page.current!);
+    return () => observer.disconnect();
+  }, [page]);
+  return { folded, browsing, setBrowsing };
+}
+
+type CopyRowActions = {
+  resaveBusy: string; discardBusy: boolean; onResave: (id: string) => void;
+  onEditCopy: (copy: LaneCopySummary) => void; onDiscard: (copy: LaneCopySummary) => void;
 };
 
-function WorkflowLibraryView({
-  phone, readOnly, folded, browsing, tab, switchTab, shares, list, copies, installed, custom,
-  installedFolded, setInstalledFolded, query, onQuery, selectedEntry, detail, places, analyzeNote,
-  client, settings, projects, runs, workspaces, resaveBusy, discardBusy, onOpenHubs, onNew, onReload,
-  onReread, onSelect, onBack, onResave, onEditCopy, onOpenEditor, onDiscard, onAnalyze, onEdit,
-  onAskTrial, onClone, onDelete,
-}: LibraryViewProps) {
+type LibraryListProps = {
+  library: ReturnType<typeof useWorkflowLibrary>;
+  selection: ReturnType<typeof selectWorkflowEntries>;
+  shares: ReturnType<typeof useShares>;
+  readOnly: boolean; folded: boolean; hasSelection: boolean;
+  installedFolded: boolean; onToggleFold: () => void;
+  query: string; onQuery: (next: string) => void;
+  onReload: () => void; onSelect: (name: string) => void;
+  copyActions: CopyRowActions;
+  detail: ReactNode;
+};
+
+function WorkflowLibraryList({
+  library: { list, copies }, selection: { installed, custom, selectedEntry }, shares, readOnly, folded, hasSelection,
+  installedFolded, onToggleFold, query, onQuery, onReload, onSelect, copyActions, detail,
+}: LibraryListProps) {
   const pendingIds = new Set(list.entries.filter(entry => entry.pending && entry.id).map(entry => entry.id!));
   const unsaved = copies.items.filter(copy => pendingIds.has(copy.id) || !copy.lastSavedName || copy.hash !== copy.baseHash);
   const unsavedIds = new Set(unsaved.map(copy => copy.id));
@@ -128,66 +142,27 @@ function WorkflowLibraryView({
   const listLoading = list.loading && !list.entries.length;
   const emptyCustom = readOnly ? '暂无自定义工作流，请在电脑上新建。' : '暂无自定义工作流，点右上角「新建工作流」创建。';
   const draftRows = showDrafts ? <WorkflowDraftRows copiesError={copies.error} unsaved={unsaved} pendingIds={pendingIds}
-    resaveBusy={resaveBusy} discardBusy={discardBusy} onReload={onReload} onResave={onResave}
-    onEdit={onEditCopy} onDiscard={onDiscard} /> : undefined;
+    resaveBusy={copyActions.resaveBusy} discardBusy={copyActions.discardBusy} onReload={onReload}
+    onResave={copyActions.onResave} onEdit={copyActions.onEditCopy} onDiscard={copyActions.onDiscard} /> : undefined;
 
-  return <>
-    <header className="work-page-head wf-head">
-      <h1>工作流</h1>
-      {phone && <ShareScopeTabs className="wf-head-tabs" tab={tab} localCount={list.entries.length} shares={shares} onChange={switchTab} />}
-      {!readOnly && <Button kind="primary" onClick={onNew}>新建工作流</Button>}
-    </header>
-    {!phone && <ShareScopeTabs tab={tab} localCount={list.entries.length} shares={shares} onChange={switchTab} />}
-    {tab === 'hub' ? <SharedPage kind="workflow" shares={shares} onOpenSettings={onOpenHubs}
-      localItems={list.entries.map(entry => ({ id: entry.name, name: entry.name, origin: entry.origin, shared: entry.shared }))}
-      onInstalled={() => onReload()}
-      onGoLocal={id => {
-        switchTab('local');
-        setInstalledFolded(false);
-        onSelect(id);
-      }}
-      installNotice={content => workflowHasScripts(content.files)
-        ? '里面的脚本会以你的身份在此主机上运行。'
-        : undefined}
-      renderContent={content => <WorkflowSharePreview files={content.files} settings={settings} />} />
-      : listLoading ? <p role="status" className="wf-muted">正在读取工作流…</p>
-      : <div data-folded={folded || undefined} className={`wf-layout${selectedEntry && !browsing ? ' has-selection' : ''}`}>
-        <LibraryList className="wf-list" ariaLabel="工作流列表" searchLabel="搜索工作流" query={query}
-          onQuery={onQuery}
-          searchIcon={shareSearchIcon}
-          beforeGroups={list.error && <div className="wf-list-error" role="alert">
-            <ErrorDetail>{list.error}</ErrorDetail>
-            <Button size="small" onClick={onReload}>重试</Button>
-          </div>}
-          drafts={draftRows} installed={installed} custom={custom}
-          folded={installedFolded} onToggleFold={() => setInstalledFolded(!installedFolded)}
-          renderRow={entry => <WorkflowEntryRow key={entry.name} entry={entry} selected={entry === selectedEntry}
-            readOnly={readOnly} shares={shares} resaveBusy={resaveBusy}
-            editingCopy={editingBySaved.get(entry.name)} onEditCopy={onEditCopy}
-            onSelect={onSelect} onResave={onResave} />}
-          emptyCustom={emptyCustom} emptySearch="没有匹配的工作流。" />
-        {selectedEntry ? <WorkflowDetail entry={selectedEntry} detail={detail} readOnly={readOnly}
-          canAnalyze={places.length > 0} analyzeNote={analyzeNote}
-          showBack={readOnly || folded} client={client} copies={copies.items}
-          settings={settings} projects={projects} shares={shares}
-          runs={runs && {
-            ...runs,
-            workspaces: workspaces.index?.workspaces.filter(({ disabled }) => !disabled) ?? [],
-          }}
-          copiesLoading={copies.loading} copiesUnknown={Boolean(copies.error)}
-          onEditCopy={onOpenEditor}
-          onBack={onBack}
-          onRetry={onReread}
-          onReloadList={() => {
-            onReload();
-            onReread();
-          }}
-          onAnalyze={() => onAnalyze(selectedEntry.name)} onEdit={() => onEdit(selectedEntry.name)}
-          onAskTrial={onAskTrial}
-          onClone={() => onClone(selectedEntry.name)} onDelete={onDelete} />
-          : null}
+  if (listLoading) return <p role="status" className="wf-muted">正在读取工作流…</p>;
+  return <div data-folded={folded || undefined} className={`wf-layout${hasSelection ? ' has-selection' : ''}`}>
+    <LibraryList className="wf-list" ariaLabel="工作流列表" searchLabel="搜索工作流" query={query}
+      onQuery={onQuery}
+      searchIcon={shareSearchIcon}
+      beforeGroups={list.error && <div className="wf-list-error" role="alert">
+        <ErrorDetail>{list.error}</ErrorDetail>
+        <Button size="small" onClick={onReload}>重试</Button>
       </div>}
-  </>;
+      drafts={draftRows} installed={installed} custom={custom}
+      folded={installedFolded} onToggleFold={onToggleFold}
+      renderRow={entry => <WorkflowEntryRow key={entry.name} entry={entry} selected={entry === selectedEntry}
+        readOnly={readOnly} shares={shares} resaveBusy={copyActions.resaveBusy}
+        editingCopy={editingBySaved.get(entry.name)} onEditCopy={copyActions.onEditCopy}
+        onSelect={onSelect} onResave={copyActions.onResave} />}
+      emptyCustom={emptyCustom} emptySearch="没有匹配的工作流。" />
+    {detail}
+  </div>;
 }
 
 function WorkflowPageDialogs({
@@ -247,9 +222,8 @@ export function WorkflowPage({
       return candidate && entries.some(entry => entry.name === candidate) ? candidate : undefined;
     });
   }, []);
-  const { list, copies } = useWorkflowLibrary({ client, readOnly, reloadTick, lost, onEntries: keepSelected });
-  const [browsing, setBrowsing] = useState(false);
-  const [folded, setFolded] = useState(false);
+  const library = useWorkflowLibrary({ client, readOnly, reloadTick, lost, onEntries: keepSelected });
+  const { list, copies } = library;
   const page = useRef<HTMLElement>(null);
   const [analysisName, setAnalysisName] = useState<string>();
   const [editor, setEditor] = useState<WorkflowEditorPlace>();
@@ -260,32 +234,22 @@ export function WorkflowPage({
   const discarding = useConfirmAction<LaneCopySummary>();
   const [discardConflict, setDiscardConflict] = useState(false);
 
-  const { installed, custom, visible, selectedEntry } = selectWorkflowEntries({
+  const selection = selectWorkflowEntries({
     entries: list.entries, query, shares, installedFolded, readOnly, selectedName, lockedName,
   });
+  const { visible, selectedEntry } = selection;
   shownNameRef.current = selectedEntry?.name;
   const activeName = selectedEntry?.name;
   const activeSig = entrySig(selectedEntry);
   const places = scope.options.flatMap(item => item.project ? [{ project: item.project, profile: item.profile, label: item.label }] : []);
   const projectData = useWorkflowProjects(settings, Boolean(client && list.entries.length), lanes, registerUnsaved);
   const reload = () => setReloadTick(value => value + 1);
+  const { folded, browsing, setBrowsing } = useWorkflowFolded(page);
   function selectWorkflow(name: string) {
     setBrowsing(false);
     setLockedName(undefined);
     setSelectedName(name);
   }
-
-  useLayoutEffect(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      const width = entry.borderBoxSize[0]!.inlineSize;
-      if (!width) return;
-      const fold = width < 700;
-      setFolded(fold);
-      if (!fold) setBrowsing(false);
-    });
-    observer.observe(page.current!);
-    return () => observer.disconnect();
-  }, []);
 
   const { detail, reread } = useWorkflowDetailRead({ client, activeName, activeSig, reloadTick, lost });
   const projects = selectedEntry && detail.read && <WorkflowProjects
@@ -299,6 +263,31 @@ export function WorkflowPage({
     setEditor(undefined);
     reload();
   };
+  function handleSaved(read: LaneRead) {
+    selectSaved(read);
+    closeEditor();
+  }
+  function handleDiscarded(error?: string) {
+    closeEditor();
+    if (error) setPageError(error);
+  }
+  function goLocalShare(id: string) {
+    switchTab('local');
+    setInstalledFolded(false);
+    selectWorkflow(id);
+  }
+  function changeQuery(next: string) {
+    setQuery(next);
+    setLockedName(undefined);
+  }
+  function leaveDetail() {
+    if (readOnly) setSelectedName(undefined);
+    else setBrowsing(true);
+  }
+  function reloadBoth() {
+    reload();
+    reread();
+  }
 
   function openEditor(copyId: string, title?: string, lastSavedName?: string) {
     setPageError('');
@@ -442,38 +431,42 @@ export function WorkflowPage({
         : editing ? <WorkflowEditor key={editing.copyId} title={editing.title} copyId={editing.copyId} origin={editingEntry?.origin}
               sessionShare={sessionShare} onSessionShare={onSessionShare}
               registerUnsaved={registerUnsaved} ensureSession={ensureSession} renderSession={renderSession} client={client}
-              settings={settings}
-              onSaved={read => {
-                selectSaved(read);
-                closeEditor();
-              }}
-              onDiscarded={error => {
-                closeEditor();
-                if (error) setPageError(error);
-              }} onBack={closeEditor}
+              settings={settings} onSaved={handleSaved} onDiscarded={handleDiscarded} onBack={closeEditor}
               onRestart={nextCopyId => openEditor(nextCopyId, editing.title, editing.lastSavedName)}
               onAskTrial={addToDraft && ((sessionId, trial) => addToDraft(sessionId, trialPrompt(trial)))} />
-          : <WorkflowLibraryView phone={phone} readOnly={readOnly} folded={folded} browsing={browsing} tab={tab}
-            switchTab={switchTab} shares={shares} list={list} copies={copies} installed={installed} custom={custom}
-            installedFolded={installedFolded} setInstalledFolded={setInstalledFolded} query={query}
-            onQuery={next => {
-              setQuery(next);
-              setLockedName(undefined);
-            }}
-            selectedEntry={selectedEntry} detail={detail} places={places}
-            analyzeNote={'message' in scope.status ? scope.status.message : undefined}
-            client={client} settings={settings} projects={projects} runs={runs} workspaces={workspaces}
-            resaveBusy={resaveBusy} discardBusy={discarding.busy} onOpenHubs={onOpenHubs}
-            onNew={() => openEntryDialog('new')} onReload={reload} onReread={reread} onSelect={selectWorkflow}
-            onBack={() => {
-              if (readOnly) setSelectedName(undefined);
-              else setBrowsing(true);
-            }}
-            onResave={id => void resaveCopy(id)} onEditCopy={openCopyEditor}
-            onOpenEditor={place => openEditor(place.copyId, place.title, place.lastSavedName)} onDiscard={askDiscard}
-            onAnalyze={setAnalysisName} onEdit={name => void editEntry(name)}
-            onAskTrial={ensureSession && addToDraft ? trial => void askInCopy(trialPrompt(trial)) : undefined}
-            onClone={name => openEntryDialog('clone', name)} onDelete={deleteEntry} />}
+          : <>
+            <header className="work-page-head wf-head">
+              <h1>工作流</h1>
+              {phone && <ShareScopeTabs
+                className="wf-head-tabs" tab={tab} localCount={list.entries.length} shares={shares} onChange={switchTab} />}
+              {!readOnly && <Button kind="primary" onClick={() => openEntryDialog('new')}>新建工作流</Button>}
+            </header>
+            {!phone && <ShareScopeTabs tab={tab} localCount={list.entries.length} shares={shares} onChange={switchTab} />}
+            {tab === 'hub' ? <SharedPage kind="workflow" shares={shares} onOpenSettings={onOpenHubs}
+              localItems={list.entries.map(entry => ({ id: entry.name, name: entry.name, origin: entry.origin, shared: entry.shared }))}
+              onInstalled={reload} onGoLocal={goLocalShare}
+              installNotice={content => workflowHasScripts(content.files) ? '里面的脚本会以你的身份在此主机上运行。' : undefined}
+              renderContent={content => <WorkflowSharePreview files={content.files} settings={settings} />} />
+              : <WorkflowLibraryList library={library} selection={selection} shares={shares} readOnly={readOnly}
+                folded={folded} hasSelection={Boolean(selectedEntry && !browsing)} installedFolded={installedFolded}
+                onToggleFold={() => setInstalledFolded(!installedFolded)} query={query} onQuery={changeQuery}
+                onReload={reload} onSelect={selectWorkflow}
+                copyActions={{
+                  resaveBusy, discardBusy: discarding.busy, onResave: id => void resaveCopy(id),
+                  onEditCopy: openCopyEditor, onDiscard: askDiscard,
+                }}
+                detail={selectedEntry ? <WorkflowDetail entry={selectedEntry} detail={detail} readOnly={readOnly}
+                  canAnalyze={places.length > 0} analyzeNote={'message' in scope.status ? scope.status.message : undefined}
+                  showBack={readOnly || folded} client={client} copies={copies.items}
+                  settings={settings} projects={projects} shares={shares}
+                  runs={runs && { ...runs, workspaces: workspaces.index?.workspaces.filter(({ disabled }) => !disabled) ?? [] }}
+                  copiesLoading={copies.loading} copiesUnknown={Boolean(copies.error)}
+                  onEditCopy={place => openEditor(place.copyId, place.title, place.lastSavedName)}
+                  onBack={leaveDetail} onRetry={reread} onReloadList={reloadBoth}
+                  onAnalyze={() => setAnalysisName(selectedEntry.name)} onEdit={() => void editEntry(selectedEntry.name)}
+                  onAskTrial={ensureSession && addToDraft ? trial => void askInCopy(trialPrompt(trial)) : undefined}
+                  onClone={() => openEntryDialog('clone', selectedEntry.name)} onDelete={deleteEntry} /> : null} />}
+          </>}
     </div>
     {client && <WorkflowPageDialogs client={client} analysisName={analysisName} places={places} readOnly={readOnly}
       canImprove={Boolean(ensureSession && addToDraft)} entryDialog={entryDialog} discarding={discarding}

@@ -315,14 +315,19 @@ function useWorkflowVersions({ client, entry, showHistory, shareNews, shares, on
 
 type WorkflowVersions = ReturnType<typeof useWorkflowVersions>;
 
-function WorkflowDetailBody({
-  entry, detail, header, files, error, official, readOnly, trial, ticket, backLabel, runs, settings, projects,
-  client, copies, copiesLoading, copiesUnknown, shares, versionState, onRetry, onAskTrial, onEditCopy, onReloadList,
-}: Pick<DetailProps, 'entry' | 'detail' | 'readOnly' | 'runs' | 'settings' | 'projects' | 'client' | 'copies'
-  | 'copiesLoading' | 'copiesUnknown' | 'shares' | 'onRetry' | 'onAskTrial' | 'onEditCopy' | 'onReloadList'> & {
-  header?: LaneHeader; files: LaneFiles; error?: string; official: boolean;
-  trial: ReturnType<typeof useTrial>; ticket: boolean; backLabel: string; versionState: WorkflowVersions;
+function WorkflowDetailBody({ detailProps, trial, versionState }: {
+  detailProps: DetailProps; trial: ReturnType<typeof useTrial>; versionState: WorkflowVersions;
 }) {
+  const {
+    entry, detail, readOnly, runs, settings, projects, client, copies, copiesLoading, copiesUnknown, shares,
+    onRetry, onAskTrial, onEditCopy, onReloadList,
+  } = detailProps;
+  const header = detail.read?.header;
+  const files = detail.read?.files ?? {};
+  const error = detail.error ?? entry.error;
+  const official = entry.builtin === true;
+  const ticket = header ? isTicketLane(header, entry.ticketOnly) : Boolean(entry.ticketOnly);
+  const backLabel = ticket ? '返工' : '退回';
   if (detail.loading && !header) return <p className="wf-muted" role="status">正在读取工作流…</p>;
   if (error || !header) {
     return <div className="wf-detail-error" role="alert">
@@ -352,10 +357,11 @@ function WorkflowDetailBody({
   </>;
 }
 
-export function WorkflowDetail({
-  entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
-  onBack, onRetry, onReloadList, onAnalyze, onAskTrial, onEdit, onClone, onDelete, settings, projects, runs, shares,
-}: DetailProps) {
+export function WorkflowDetail(props: DetailProps) {
+  const {
+    entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client,
+    onBack, onReloadList, onAnalyze, onEdit, onClone, onDelete, runs, shares,
+  } = props;
   const phone = usePhone();
   const deleting = useConfirmAction<LaneEntry>();
   const [deleteConflict, setDeleteConflict] = useState(false);
@@ -375,7 +381,6 @@ export function WorkflowDetail({
   const usingInstalledOfficial = isInstalledVersion(entry.origin, rawLabel);
   const label = usingInstalledOfficial ? rawLabel : laneVersionName(customized || Boolean(entry.origin), rawLabel);
   const header = detail.read?.header;
-  const files = detail.read?.files ?? {};
   const error = detail.error ?? entry.error;
   const publishedOnline = hasOnlineShare('workflow', entry.name, entry.shared, shareRows, shares?.error);
   const showHistory = Boolean(!error && header);
@@ -426,7 +431,6 @@ export function WorkflowDetail({
     <Button disabled={!canAnalyze} title={!canAnalyze ? analyzeNote : undefined} onClick={onAnalyze}>分析</Button>
   </>;
   const ticket = header ? isTicketLane(header, entry.ticketOnly) : Boolean(entry.ticketOnly);
-  const backLabel = ticket ? '返工' : '退回';
   const deletePoints = [
     ticket ? '删除后，新工单不能再选它。' : '删除后，不能再开新的运行。',
     ...(publishedOnline ? ['AIHub 上公开的版本仍在，如需取消公开请到「AIHub 公开」。'] : []),
@@ -461,11 +465,7 @@ export function WorkflowDetail({
       onCompare={() => openCompare('share')} onAdopt={shareActions.adopt} onKeep={shareActions.keep} />}
     {versionAction.error && newsMode !== 'official' && <ErrorDetail className="desktop-form-error">{versionAction.error}</ErrorDetail>}
     {newsMode !== 'share' && shareActions.error}
-    <WorkflowDetailBody entry={entry} detail={detail} header={header} files={files} error={error} official={official}
-      readOnly={readOnly} trial={trial} ticket={ticket} backLabel={backLabel} runs={runs} settings={settings}
-      projects={projects} client={client} copies={copies} copiesLoading={copiesLoading} copiesUnknown={copiesUnknown}
-      shares={shares} versionState={versionState} onRetry={onRetry} onAskTrial={onAskTrial} onEditCopy={onEditCopy}
-      onReloadList={onReloadList} />
+    <WorkflowDetailBody detailProps={props} trial={trial} versionState={versionState} />
     {newsMode && (newsMode === 'official' || shareNews) && <WorkflowNewsDialog
       mode={newsMode}
       entry={entry}
