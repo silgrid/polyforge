@@ -788,3 +788,174 @@ test('a truncated interactive turn keeps doing and skips auto-handover without r
   assert.equal(service.store.sessions.get(id)?.doing, undefined);
   assert.equal(service.rows(principal).sessions.find(row => row.id === id)?.handover?.step, 'waiting');
 });
+
+async function settleWithin(promise: Promise<unknown>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise.then(
+        () => ({ settled: true as const, rejected: false as const, error: undefined }),
+        error => ({ settled: true as const, rejected: true as const, error }),
+      ),
+      new Promise<{ settled: false }>(resolve => {
+        timer = setTimeout(() => resolve({ settled: false }), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+test('deleting a running session with a queued turn removes it without restarting and rejects the queued turn', { timeout: 30_000 }, async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-erase-queued-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const prompts: string[] = [];
+  const started = Promise.withResolvers<void>();
+  let starts = 0;
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(input) {
+      starts++;
+      return {
+        async prompt(text) {
+          prompts.push(text);
+          input.onEvent({ type: 'agent_start' });
+          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+          started.resolve();
+        },
+        async abort() {},
+        close() { setImmediate(() => input.onExit()); },
+      };
+    },
+  };
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state });
+  t.after(() => { if (service.store.sessions.has(id)) return service.stop(principal, { id }); });
+
+  const running = service.turn(principal, { id, text: 'first' }).catch(() => undefined);
+  await started.promise;
+  const queued = service.turn(principal, { id, text: 'queued' });
+
+  const deleted = await service.erase(principal, { id, removeWorktrees: false });
+  await running;
+
+  assert.deepEqual(deleted, { ok: true, sessionId: id });
+  assert.equal(service.store.sessions.has(id), false);
+  assert.equal(starts, 1);
+  assert.deepEqual(prompts, ['first']);
+
+  const outcome = await settleWithin(queued, 2_000);
+  assert.equal(outcome.settled, true, 'queued turn must reject immediately when session is erased');
+  assert.equal(outcome.rejected, true);
+  assert.ok(
+    outcome.error instanceof PfError
+      && ((outcome.error.httpStatus === 409 && outcome.error.detail === '会话已归档。')
+        || (outcome.error.httpStatus === 404 && outcome.error.detail === 'Session not found.')),
+    `unexpected queued turn error: ${String(outcome.error)}`,
+  );
+});
+
+test('dropping a session via removeUnused or idle erase wakes queued turns and onAvailable waiters immediately', { timeout: 30_000 }, async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-drop-waiters-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(input) {
+      return {
+        async prompt(text) {
+          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+          input.onEvent({ type: 'prompt_done' });
+        },
+        async abort() {},
+        close() { input.onExit(); },
+      };
+    },
+  };
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+
+  const hold = Promise.withResolvers<void>();
+  t.after(() => hold.resolve());
+  const held = await service.start(principal, { harness: 'pi', cwd: state, lifecycle: { hold: hold.promise } });
+  const waiting = service.turn(principal, { id: held.id, text: 'waiting' });
+  service.removeUnused(principal, { id: held.id });
+
+  const heldOutcome = await settleWithin(waiting, 500);
+  assert.equal(heldOutcome.settled, true, 'queued turn must fail before hold resolves when removeUnused drops the session');
+  assert.equal(heldOutcome.rejected, true);
+  assert.ok(
+    heldOutcome.error instanceof PfError
+      && heldOutcome.error.httpStatus === 404
+      && heldOutcome.error.detail === 'Session not found.',
+    `unexpected removeUnused waiter error: ${String(heldOutcome.error)}`,
+  );
+  hold.resolve();
+
+  const idle = service.store.create('pi', state);
+  let seenPresent: boolean | undefined;
+  const off = service.onAvailable(idle.id, 'user', () => {
+    seenPresent = service.store.sessions.has(idle.id);
+    off();
+  });
+  await service.erase(principal, { id: idle.id, removeWorktrees: false });
+  assert.equal(seenPresent, false);
+});
+
+test('deleting a session that fails before removal restores archived for unarchived sessions and preserves archived for archived ones', { timeout: 30_000 }, async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-erase-rollback-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(input) {
+      return {
+        async prompt() {},
+        async abort() {},
+        close() { input.onExit(); },
+      };
+    },
+  };
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+
+  const fresh = await service.start(principal, { harness: 'pi', cwd: state });
+  const freshGate = Promise.withResolvers<void>();
+  const freshLocked = Promise.withResolvers<void>();
+  const freshFork = service.hosts.get(fresh.id)!.fork(async () => {
+    freshLocked.resolve();
+    await freshGate.promise;
+  });
+  await freshLocked.promise;
+  t.after(async () => {
+    freshGate.resolve();
+    await freshFork.catch(() => undefined);
+    if (service.store.sessions.has(fresh.id)) await service.stop(principal, { id: fresh.id });
+  });
+  await assert.rejects(
+    service.erase(principal, { id: fresh.id, removeWorktrees: false }),
+    error => error instanceof PfError && error.httpStatus === 409,
+  );
+  assert.equal(service.store.sessions.get(fresh.id)?.archived, undefined);
+  freshGate.resolve();
+  await freshFork;
+
+  const already = await service.start(principal, { harness: 'pi', cwd: state });
+  await service.patch(principal, { id: already.id, archived: true });
+  assert.equal(service.store.sessions.get(already.id)?.archived, true);
+  const alreadyGate = Promise.withResolvers<void>();
+  const alreadyLocked = Promise.withResolvers<void>();
+  const alreadyFork = service.hostFor(service.store.sessions.get(already.id)!).fork(async () => {
+    alreadyLocked.resolve();
+    await alreadyGate.promise;
+  });
+  await alreadyLocked.promise;
+  t.after(async () => {
+    alreadyGate.resolve();
+    await alreadyFork.catch(() => undefined);
+    if (service.store.sessions.has(already.id)) await service.stop(principal, { id: already.id });
+  });
+  await assert.rejects(
+    service.erase(principal, { id: already.id, removeWorktrees: false }),
+    error => error instanceof PfError && error.httpStatus === 409,
+  );
+  assert.equal(service.store.sessions.get(already.id)?.archived, true);
+  alreadyGate.resolve();
+  await alreadyFork;
+});
