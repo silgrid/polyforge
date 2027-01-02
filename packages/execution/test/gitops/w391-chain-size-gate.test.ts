@@ -8,7 +8,7 @@ import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { GitignoreContent, MaxBlobBytes } from '../../src/gitops/layout.ts';
 import { commitPush, type Opts } from '../../src/gitops/index.ts';
-import { optsEnv } from '../../src/gitops/gitops.ts';
+import { optsEnv } from '../../src/gitops/env.ts';
 import { infoExcludePath, OversizeRefusal } from '../../src/gitops/oversize.ts';
 import { seams } from '../../src/gitops/seams.ts';
 

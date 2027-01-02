@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
 import type { Workspace } from '@polyforge/contract';
 
@@ -131,4 +131,88 @@ export function positionPopoverRight(popup: HTMLElement, anchor: Element, { gap,
 export function placePopoverRight(popup: HTMLElement, anchor: Element, options: PopoverRightOptions) {
   const place = () => positionPopoverRight(popup, anchor, options);
   return followPopover(popup, [anchor, popup], place);
+}
+
+export type RightPopoverClose = 'escape' | 'outside' | 'button';
+
+function clampPopover(popup: HTMLElement, maxWidth: number) {
+  const right = window.innerWidth - margin;
+  const bottom = window.innerHeight - margin;
+  const width = Math.max(0, Math.min(maxWidth, right - margin));
+  popup.style.width = `${width}px`;
+  popup.style.maxHeight = `${Math.max(0, bottom - margin)}px`;
+  const left = parseFloat(popup.style.left) || margin;
+  const top = parseFloat(popup.style.top) || margin;
+  popup.style.left = `${Math.round(Math.max(margin, Math.min(left, right - popup.offsetWidth)))}px`;
+  popup.style.top = `${Math.round(Math.max(margin, Math.min(top, bottom - popup.offsetHeight)))}px`;
+}
+
+export function useRightPopover(
+  anchor: HTMLElement,
+  onClose: (how: RightPopoverClose) => void,
+  { gap, maxWidth, ignoreEscape, focusOnOpen }: {
+    gap: number;
+    maxWidth: number;
+    ignoreEscape?: (target: Element) => boolean;
+    focusOnOpen?: RefObject<HTMLElement | null>;
+  },
+) {
+  const popup = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const ignoreRef = useRef(ignoreEscape);
+  ignoreRef.current = ignoreEscape;
+
+  const dismiss = (how: RightPopoverClose) => {
+    if (how !== 'outside' && anchor.isConnected && anchor.getClientRects().length > 0) {
+      anchor.focus({ preventScroll: true });
+    }
+    closeRef.current(how);
+  };
+
+  const place = () => {
+    const box = popup.current;
+    if (!box) return;
+    if (!anchor.isConnected) {
+      closeRef.current('outside');
+      return;
+    }
+    if (anchor.getClientRects().length > 0) positionPopoverRight(box, anchor, { gap, maxWidth });
+    else clampPopover(box, maxWidth);
+  };
+
+  useLayoutEffect(() => {
+    const box = popup.current;
+    if (!box) return;
+    const stop = followPopover(box, [anchor, box], place);
+    focusOnOpen?.current?.focus({ preventScroll: true });
+    return stop;
+  }, [anchor]);
+
+  useLayoutEffect(place);
+
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (document.querySelector('dialog:modal')) return;
+      if (event.target instanceof Element && ignoreRef.current?.(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss('escape');
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (popup.current?.contains(target) || anchor.contains(target) || target.closest('dialog')) return;
+      dismiss('outside');
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, [anchor]);
+
+  return { popup, dismiss };
 }

@@ -1,16 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachPi, PiCommandError, type PiFrames } from '../frame/index.ts';
 import type { PiRecord } from '../parse/index.ts';
 import { allowAll, compilePiSession, sameAccess } from '../access/index.ts';
-import { label, modelRef, piEfforts, sameModel, sessionCommands } from '@polyforge/contract';
+import { isCount, label, modelRef, object as record, piEfforts, sameModel, sessionCommands } from '@polyforge/contract';
 import type { HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/contract';
-import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { classifyExitFacts } from '../exit-cause.ts';
 import { launchEnvironment, piDispatch } from '../driver.ts';
 import { CallProgress } from './call-progress.ts';
@@ -22,13 +20,13 @@ import type { PiExtensionLaunch, PiExtensions } from '../pi-extensions.ts';
 import { POLICY_ENV, bundleReadOnlyTools } from '../pi-extensions/policy/policy.ts';
 import { STEP_WORKSPACE_RULES_ENV, WORKSPACES_ENV, workspaceRulesArgs } from '../pi-extensions/common.ts';
 import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } from './pi-options.ts';
-import { object as record } from '@polyforge/contract';
+import { bindImageSaver, createProcessStopper, MAX_FRAME_BYTES, type ImageSaver, type ProcessStopper } from './shared.ts';
 import { withUserBin } from '@polyforge/kernel';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { SESSION_RULES, sessionRules } from './session-rules.ts';
 import { argumentDiff, boundToolResult, toolTexts } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
-import type { HistoryImage, RawImage } from '../history-images.ts';
+import type { HistoryImage } from '../history-images.ts';
 import { sessionMarker } from '@polyforge/contract/host';
 
 type RecordValue = Record<string, unknown>;
@@ -58,11 +56,8 @@ const nativeArgs = (
 ];
 const bundledPolicy = fileURLToPath(new URL('../pi-extensions/policy/index.ts', import.meta.url));
 type PolicyLaunch = { extension: string; text: string; builtins: readonly string[] };
-const rpcLineLimit = 32 * 1024 * 1024;
 
-type SaveImage = (image: RawImage) => HistoryImage;
-
-function projectUserMessage(value: unknown, save?: SaveImage): unknown {
+function projectUserMessage(value: unknown, save?: ImageSaver): unknown {
   const message = record(value);
   if (message?.role !== 'user' || !Array.isArray(message.content) ||
       !message.content.some(item => record(item)?.type === 'image')) return value;
@@ -76,12 +71,12 @@ function projectUserMessage(value: unknown, save?: SaveImage): unknown {
   return { ...message, content };
 }
 
-function projectMessageEvent(event: RecordValue, save?: SaveImage): RecordValue {
+function projectMessageEvent(event: RecordValue, save?: ImageSaver): RecordValue {
   const message = projectUserMessage(event.message, event.type === 'message_end' ? save : undefined);
   return message === event.message ? event : { ...event, message };
 }
 
-function liftImages(result: unknown, save?: SaveImage): { result: unknown; images: HistoryImage[] } {
+function liftImages(result: unknown, save?: ImageSaver): { result: unknown; images: HistoryImage[] } {
   const value = record(result);
   if (!value || !Array.isArray(value.content) || !value.content.some(item => record(item)?.type === 'image')) return { result, images: [] };
   const images: HistoryImage[] = [];
@@ -129,7 +124,7 @@ class PiRuntime implements Runtime {
   private ready = false;
   private closing = false;
   private failure?: Error;
-  private killTimer?: NodeJS.Timeout;
+  private readonly stopper: ProcessStopper;
   private running = false;
   private turn?: Turn;
   private nativeToken?: string;
@@ -140,13 +135,13 @@ class PiRuntime implements Runtime {
   private observed: RuntimeOptions = {};
   private readonly policy?: PolicyLaunch;
   private readonly background = new Set<string>();
-  private readonly save?: SaveImage;
+  private readonly save?: ImageSaver;
 
   constructor(input: RuntimeInput, stateDir: string, binary: string, extensions?: PiExtensionLaunch,
     policy?: PolicyLaunch, variables: Readonly<Record<string, string>> = {},
     hostEnv: Readonly<Record<string, string>> = {}, mcp = false) {
     this.input = input;
-    if (input.saveImage) this.save = image => input.saveImage!(image);
+    this.save = bindImageSaver(input.saveImage);
     this.policy = policy;
     const rules = sessionRules(input.kind, input.agentPrompt, undefined, input.agents, input.carried);
     const native = this.policy ? [...nativeArgs(extensions, this.policy.builtins, rules, mcp), '-e', this.policy.extension] : nativeArgs(extensions, nativeTools, rules, mcp);
@@ -171,10 +166,14 @@ class PiRuntime implements Runtime {
       input.onRecord?.(line);
       this.read(record);
     }, {
-      maxLineBytes: rpcLineLimit, stderrBytes: 2048,
+      maxLineBytes: MAX_FRAME_BYTES, stderrBytes: 2048,
       log: text => console.warn(`[pi] ${text}`),
       onOverlong: () => { if (!this.closing) this.shutdown(new Error('Pi RPC record exceeds the size limit')); },
       onExit: info => void this.exited(info.stderrTail),
+    });
+    this.stopper = createProcessStopper({
+      child: this.child, dispatchEnv: this.input.dispatch?.env, closeInput: () => this.frames.closeInput(),
+      graceMs: 3_000, grouped: !!dispatch,
     });
     this.child.once('error', error => this.shutdown(error));
     this.child.stdin.on('error', error => this.shutdown(error));
@@ -183,7 +182,7 @@ class PiRuntime implements Runtime {
   }
 
   private async exited(diagnostic: string) {
-    clearTimeout(this.killTimer);
+    this.stopper.disarm();
     const { code, signal } = this.exitStatus ?? { code: null, signal: null };
     let error = this.failure;
     if (!this.closing && (code !== 0 || !this.ready || this.running || this.turn)) {
@@ -367,13 +366,7 @@ class PiRuntime implements Runtime {
     this.closing = true;
     this.failure = error;
     this.clear(error ?? new Error('Pi RPC closed'));
-    noteStepProcesses(this.input.dispatch?.env, this.child.pid);
-    this.frames.closeInput();
-    this.killTimer = setTimeout(() => {
-      if (this.input.dispatch && this.child.pid) {
-        try { process.kill(-this.child.pid, 'SIGKILL'); } catch {}
-      } else this.child.kill('SIGKILL');
-    }, 3_000);
+    this.stopper.stop();
   }
 
   private clear(error: Error) {

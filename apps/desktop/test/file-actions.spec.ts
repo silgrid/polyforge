@@ -14,15 +14,21 @@ const fileTab = (page: Page, name: string) => selected(page).locator('.pane-tab[
 
 type Change = { method: string; body?: Record<string, unknown>; path?: string | null };
 
-async function fakeTree(page: Page, onChange?: (method: string) => 'fail' | 'abort' | undefined) {
+async function fakeTree(page: Page, onChange?: (method: string) => 'fail' | 'abort' | Promise<void> | undefined) {
   const entries = new Map<string, 'file' | 'directory'>([['docs', 'directory'], ['docs/guide.md', 'file'], ['README.md', 'file'], ['src', 'directory']]);
+  const texts = new Map<string, { text: string; version: string }>([
+    ['docs/guide.md', { text: '# 指南\n', version: 'a'.repeat(64) }],
+    ['README.md', { text: '# 说明\n', version: 'b'.repeat(64) }],
+  ]);
+  let revision = 0;
   const changes: Change[] = [];
   const parentOf = (path: string) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
   const nameOf = (path: string) => path.split('/').at(-1)!;
   await routeFiles(page, async request => {
     if (request.id !== work) return undefined;
     if (request.endpoint === 'file-preview' && entries.get(request.path!) === 'file') {
-      return { json: { path: request.path, text: '# 指南\n', truncated: false, size: 9, version: 'a'.repeat(64), writable: true } };
+      const stored = texts.get(request.path!) ?? { text: `# 新内容 ${request.path}\n`, version: 'c'.repeat(64) };
+      return { json: { path: request.path, text: stored.text, truncated: false, size: Buffer.byteLength(stored.text), version: stored.version, writable: true } };
     }
     if (request.endpoint !== 'files') return undefined;
     const children = [...entries].filter(([path]) => parentOf(path) === request.path)
@@ -36,6 +42,7 @@ async function fakeTree(page: Page, onChange?: (method: string) => 'fail' | 'abo
     const body = method === 'DELETE' ? undefined : route.request().postDataJSON() as Record<string, unknown>;
     changes.push({ method, body, path: url.searchParams.get('path') });
     const mode = onChange?.(method);
+    if (mode instanceof Promise) await mode;
     if (mode === 'abort') return route.abort('failed');
     if (mode === 'fail') return route.fulfill({ status: 500, json: { error: '主机暂时出错。' } });
     const taken = (path: string) => route.fulfill({ status: 409, json: { error: `已有同名的文件或文件夹：${nameOf(path)}` } });
@@ -43,6 +50,9 @@ async function fakeTree(page: Page, onChange?: (method: string) => 'fail' | 'abo
       const path = body!.parent ? `${body!.parent}/${body!.name}` : String(body!.name);
       if (entries.has(path)) return taken(path);
       entries.set(path, body!.kind as 'file' | 'directory');
+      if (body!.kind === 'file') {
+        texts.set(path, { text: `# 重建内容 ${path}\n`, version: String(++revision).padStart(64, '0') });
+      }
       return route.fulfill({ status: 201, json: { path, kind: body!.kind } });
     }
     if (method === 'PATCH') {
@@ -56,11 +66,18 @@ async function fakeTree(page: Page, onChange?: (method: string) => 'fail' | 'abo
           entries.set(to + path.slice(from.length), entryKind);
         }
       }
+      for (const [path, stored] of [...texts]) {
+        if (path === from || path.startsWith(`${from}/`)) {
+          texts.delete(path);
+          texts.set(to + path.slice(from.length), stored);
+        }
+      }
       return route.fulfill({ json: { path: to, kind } });
     }
     const path = url.searchParams.get('path')!;
     const kind = entries.get(path)!;
     for (const key of [...entries.keys()]) if (key === path || key.startsWith(`${path}/`)) entries.delete(key);
+    for (const key of [...texts.keys()]) if (key === path || key.startsWith(`${path}/`)) texts.delete(key);
     return route.fulfill({ json: { path, kind } });
   });
   return changes;
@@ -72,7 +89,7 @@ test.beforeEach(async ({ page, request }) => {
   await signIn(page);
 });
 
-async function openTree(page: Page, onChange?: (method: string) => 'fail' | 'abort' | undefined) {
+async function openTree(page: Page, onChange?: (method: string) => 'fail' | 'abort' | Promise<void> | undefined) {
   const changes = await fakeTree(page, onChange);
   await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();
   await fileButton(page).click();
@@ -180,6 +197,45 @@ test('重命名 of a folder moves the open file tab below it, and failure or dis
   await expect.poll(() => saved).toEqual([`${work} manual/guide.md`]);
 });
 
+test('editing a file while its rename PATCH is in flight moves the unsaved edit and dirty dot to the renamed tab', async ({ page }) => {
+  test.setTimeout(60_000);
+  const renameGate = Promise.withResolvers<void>();
+  let patchStarted = false;
+  await openTree(page, method => {
+    if (method !== 'PATCH') return undefined;
+    patchStarted = true;
+    return renameGate.promise;
+  });
+  try {
+    await popover(page).getByRole('button', { name: 'README.md', exact: true }).click();
+    await expect(fileTab(page, 'README.md')).toHaveAttribute('aria-selected', 'true');
+    await selected(page).getByRole('button', { name: '源码', exact: true }).click();
+    await expect(selected(page).getByRole('textbox', { name: '编辑 README.md', exact: true })).toHaveValue('# 说明\n');
+
+    await fileButton(page).click();
+    await row(page, 'README.md').click({ button: 'right' });
+    await menu(page).getByRole('menuitem', { name: '重命名', exact: true }).click();
+    const field = popover(page).getByRole('textbox', { name: 'README.md 的新名称' });
+    await field.fill('INTRO.md');
+    await field.press('Enter');
+    await expect.poll(() => patchStarted).toBe(true);
+
+    const editor = selected(page).getByRole('textbox', { name: '编辑 README.md', exact: true });
+    await editor.fill('# 改名途中编辑的内容\n');
+    await expect(selected(page).locator('.pane-tab[data-kind="file"]').getByRole('img', { name: '未保存' })).toHaveCount(1);
+
+    renameGate.resolve();
+    const renamedTab = selected(page).locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: /^INTRO\.md( 未保存)?$/ });
+    await expect(renamedTab).toHaveAttribute('title', '/fixture/work/INTRO.md');
+    await expect(renamedTab.getByRole('img', { name: '未保存' })).toBeVisible();
+    await expect(selected(page).locator('.file-view')).toContainText('改名途中编辑的内容');
+    await selected(page).getByRole('button', { name: '源码', exact: true }).click();
+    await expect(selected(page).getByRole('textbox', { name: '编辑 INTRO.md', exact: true })).toHaveValue('# 改名途中编辑的内容\n');
+  } finally {
+    renameGate.resolve();
+  }
+});
+
 test('删除 closes open file tabs and clears unsaved edits, while failure or disconnect keeps them until a retry succeeds', async ({ page }) => {
   test.setTimeout(60_000);
   let nextMode: 'fail' | 'abort' | undefined;
@@ -223,6 +279,24 @@ test('删除 closes open file tabs and clears unsaved edits, while failure or di
   await expect(selected(page).locator('.pane-tab[data-kind="file"] [title="/fixture/work/docs/guide.md"]')).toHaveCount(0);
   await expect(selected(page).locator('.pane-tab[data-kind="file"]').getByRole('img', { name: '未保存' })).toHaveCount(0);
   await expect(fileTab(page, 'README.md')).toBeVisible();
+
+  await row(page, 'work').click({ button: 'right' });
+  await menu(page).getByRole('menuitem', { name: '新建文件夹', exact: true }).click();
+  await popover(page).getByRole('textbox', { name: '新文件夹的名称' }).fill('docs');
+  await popover(page).getByRole('textbox', { name: '新文件夹的名称' }).press('Enter');
+  await expect(row(page, 'docs')).toBeVisible();
+  await row(page, 'docs').click({ button: 'right' });
+  await menu(page).getByRole('menuitem', { name: '新建文件', exact: true }).click();
+  await popover(page).getByRole('textbox', { name: '新文件的名称' }).fill('guide.md');
+  await popover(page).getByRole('textbox', { name: '新文件的名称' }).press('Enter');
+  await popover(page).getByRole('button', { name: 'guide.md', exact: true }).click();
+  await expect(fileTab(page, 'guide.md')).toHaveAttribute('aria-selected', 'true');
+  await expect(selected(page).locator('.pane-tab[data-kind="file"]').getByRole('img', { name: '未保存' })).toHaveCount(0);
+  await expect(selected(page).locator('.file-view').getByRole('img', { name: '未保存' })).toHaveCount(0);
+  await expect(selected(page).locator('.file-view')).toContainText('重建内容 docs/guide.md');
+  await selected(page).getByRole('button', { name: '源码', exact: true }).click();
+  await expect(selected(page).getByRole('textbox', { name: '编辑 guide.md', exact: true })).toHaveValue('# 重建内容 docs/guide.md\n');
+  await fileButton(page).click();
 
   await row(page, 'README.md').click({ button: 'right' });
   await menu(page).getByRole('menuitem', { name: '删除', exact: true }).click();

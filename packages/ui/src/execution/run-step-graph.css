@@ -16,7 +16,7 @@
   overflow-x: hidden;
 }
 .run-pane[data-phone] .run-conv-steps[data-direction='TB'] {
-  max-height: clamp(56px, calc(100dvh - var(--pf-keyboard-inset, 0px) - 430px), 176px);
+  max-height: clamp(56px, 100cqh - 390px, 176px);
 }
 .run-dag-stage {
   position: relative;
@@ -197,10 +197,13 @@
 .run-pipe-body {
   display: grid;
   gap: 6px;
-  max-height: clamp(120px, calc(100dvh - var(--pf-keyboard-inset, 0px) - 480px), 320px);
+  max-height: 320px;
   padding: 6px 10px 8px;
   border-top: var(--hair) solid var(--line);
   background: var(--sub);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.run-pane[data-phone] .run-pipe-body {
+  max-height: clamp(120px, 100cqh - 440px, 320px);
 }

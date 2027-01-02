@@ -38,7 +38,7 @@
 @media (prefers-reduced-motion: reduce) { .run-conv-wait > i { animation: none; } }
 
 .run-pane:not([data-phone]) .run-conv { flex: 1 0 min(600px, 85%); }
-.run-pane[data-phone] .run-conv { border-top: 0; }
+.run-pane[data-phone] .run-conv { container-type: size; border-top: 0; }
 .run-pane[data-phone] .run-conv-head { grid-template-columns: 36px minmax(0, 1fr) auto; padding: 6px 12px 6px 4px; }
 .run-pane[data-phone] .run-conv-head > :is(h2, .run-conv-reason, .run-conv-from) { padding: 0 6px 0 10px; }
 .run-pane[data-phone] .run-conv .run-icon-button { width: var(--phone-button); height: var(--phone-button); }

@@ -17,7 +17,7 @@ const gone = '这个文件所在的目录已经不在此主机上。';
 
 export function FileExplorer({
   places, roots, unread, session, hidden, icon: Icon, onClose, onRefresh, onInsert, expanded: paths, onExpandedChange,
-  tabs, onTabsChange, reveal, onRevealDone, onOpenTerminal,
+  tabs, onTabsChange, reveal, onRevealDone, onOpenTerminal, onRenamed, onDeleted,
 }: {
   places: readonly FilesWorkspace[];
   roots: readonly FilesWorkspace[];
@@ -29,6 +29,8 @@ export function FileExplorer({
   onRefresh: () => void;
   onInsert: (reference: string) => void;
   onOpenTerminal: (place: FilesWorkspace, folder: string) => void;
+  onRenamed?: (from: string, to: string) => void;
+  onDeleted?: (path: string) => void;
   expanded: readonly string[];
   onExpandedChange: (paths: readonly string[]) => void;
   tabs: FileTabs;
@@ -110,6 +112,7 @@ export function FileExplorer({
     }} onOpenTerminal={onOpenTerminal} reveal={reveal} onRenamed={(from, to) => {
       const move = (path: string) => within(path, from) ? to + path.slice(from.length) : path;
       if (open.paths.some(path => within(path, from))) onTabsChange({ paths: open.paths.map(move), active: move(open.active) });
+      onRenamed?.(from, to);
     }} onDeleted={deletedPath => {
       const removed = open.paths.filter(path => within(path, deletedPath));
       if (removed.length) {
@@ -118,6 +121,7 @@ export function FileExplorer({
           active: removed.includes(open.active) ? tree : open.active,
         });
       }
+      onDeleted?.(deletedPath);
     }} />;
   const fileView = active !== tree && <FileView key={active} path={active} place={at(active)?.place} missing={missing} revision={reading}
     onSave={overwrite => void save(active, overwrite)} onInsert={session && (() => onInsert(fileReference(active, cwd)))}

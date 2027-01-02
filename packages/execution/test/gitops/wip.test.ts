@@ -16,7 +16,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DirRepos } from '../../src/gitops/layout.ts';
 import { pushTaskWIP, type Opts } from '../../src/gitops/index.ts';
-import { EventCarrierPushFailed, taskRefName } from '../../src/gitops/gitops.ts';
+import { EventCarrierPushFailed } from '../../src/gitops/env.ts';
+import { taskRefName } from '../../src/gitops/carrier.ts';
 import { EventTaskWIPSkipped, effectiveInfoFile, taskWIPRefName } from '../../src/gitops/wip.ts';
 import { seams } from '../../src/gitops/seams.ts';
 

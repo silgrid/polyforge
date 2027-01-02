@@ -7,7 +7,7 @@ import { PfError } from '@polyforge/kernel';
 import { MaxBlobBytes } from '../../src/gitops/layout.ts';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { commitPush, isLocalGitlink } from '../../src/gitops/index.ts';
-import { refuseGitlink } from '../../src/gitops/gitops.ts';
+import { refuseGitlink } from '../../src/gitops/gitlink.ts';
 
 function mkEmbedded(capsuleDir: string, name: string): string {
   const dir = path.join(capsuleDir, name);

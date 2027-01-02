@@ -1,8 +1,9 @@
-import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
+import { agyManagedEnv, harnessFacts, type HarnessFacts } from '@polyforge/contract';
 import { sessionMarker } from '@polyforge/contract/host';
 import { createAcpAdapter, type AcpCatalogCleanup, type AcpPolicy, type SelectAcp } from '../adapters/acp.ts';
 import { agyAgents } from '../adapters/agy-subagents.ts';
-import { antigravityPolicy } from '../access/antigravity.ts';
+import { ASK_IN_REPLY_RULES, rulesOf, sessionRules } from '../adapters/session-rules.ts';
+import { agyPermission, agySessionRefusal, agyStepRefusal, agyToolCommand } from '../access/antigravity.ts';
 import { agyAccount } from '../agy-account.ts';
 import { launchEnvironment } from '../driver.ts';
 import { agyStepEnv } from '../runtime/proc/stepenv.ts';
@@ -25,6 +26,20 @@ export interface AntigravityRegistration {
   modes: readonly string[];
   adapter: ReturnType<typeof createAcpAdapter>;
 }
+
+export const antigravityPolicy: AcpPolicy = {
+  sessionRefusal: agySessionRefusal,
+  stepRefusal: agyStepRefusal,
+  defaultMode: 'default',
+  sessionParams: ({ dispatch, kind, agentPrompt, agents, carried }) => {
+    const rules = kind === 'butler' ? ASK_IN_REPLY_RULES : rulesOf('antigravity');
+    const append = dispatch ? 'Follow the instructions in the prompt.' : sessionRules(kind, agentPrompt, rules, agents, carried);
+    return { _meta: { antigravity: { systemPrompt: { append } } } };
+  },
+  launch: () => ({ env: { ...agyManagedEnv } }),
+  permission: agyPermission,
+  command: agyToolCommand,
+};
 
 const acpPolicy: AcpPolicy = {
   ...antigravityPolicy,

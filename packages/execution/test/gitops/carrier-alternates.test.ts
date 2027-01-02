@@ -5,7 +5,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DirRepos } from '../../src/gitops/layout.ts';
 import { commitPush, type Opts } from '../../src/gitops/index.ts';
-import { EventCarrierPushFailed, taskRefName } from '../../src/gitops/gitops.ts';
+import { EventCarrierPushFailed } from '../../src/gitops/env.ts';
+import { taskRefName } from '../../src/gitops/carrier.ts';
 
 function mkBorrowedTaskRepo(o: Opts, base: string, name: string): { repoDir: string; head: string; workspace: string } {
   const origin = path.join(base, 'origin', name);

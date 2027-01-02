@@ -1,8 +1,8 @@
-import { readHandoverSettings, saveHandoverSettings } from '@polyforge/settings/host';
+import { parseHandoverChange, readHandoverSettings, saveHandoverSettings } from '@polyforge/settings/host';
 import { butlerHandbookParts, maxHandbookBytes } from '@polyforge/execution';
 import type { workflow } from '@polyforge/workflow/host';
 import { owner, type StationServices } from '../services.ts';
-import { handoverRanges, inRange, isRunID, rangeText, RunsScope } from '@polyforge/contract';
+import { isRunID, RunsScope } from '@polyforge/contract';
 import { HttpError, json, readJson, type Data } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
@@ -70,12 +70,7 @@ export function butlerPages(services: StationServices, state: string, handbook: 
       call.verify();
       json(call.res, 200, { ...readHandoverSettings(state), rows });
     },
-    'PUT /api/butler/settings': post(async input => {
-      const [[key, value] = []] = Object.entries(input), range = handoverRanges[key as keyof typeof handoverRanges];
-      if (key !== 'auto' && !range) throw new HttpError(400, '没有这个设置。');
-      if (range ? !inRange(range, value) : typeof value !== 'boolean') throw new HttpError(400, range ? rangeText(range) : '开关只能开或关。');
-      return saveHandoverSettings(state, { [key!]: value });
-    }),
+    'PUT /api/butler/settings': post(async input => saveHandoverSettings(state, parseHandoverChange(input))),
     'GET /api/butler/handbook': async call => {
       const query = call.url.searchParams;
       const value = await book(row(query.get('cell'), query.get('project')));

@@ -233,6 +233,102 @@ test('split panes open files in the selected pane, insert drafts to the recent s
   expect(trace.filter(call => call.type === 'prompt')).toEqual([]);
 });
 
+test('closing the most recently active session inserts drafts into the previously active open session', async ({ page, request }) => {
+  await page.goto('about:blank');
+  expect((await request.post('/__fixture/reset', { data: {
+    workspaces: twoWorkspaces.workspaces,
+    sessions: [
+      { id: 'seed-claude', harness: 'claude', name: 'Claude 历史', cwd: '/fixture/side' },
+      { id: 'seed-third', harness: 'pi', name: '第三会话', cwd: '/fixture/work' },
+    ],
+    clientState: { conversationPanel: 'closed' },
+  } })).ok()).toBe(true);
+  await routeFiles(page);
+  await signIn(page);
+
+  await openSession(page, 'Pi 历史');
+  await openSession(page, 'Claude 历史');
+  await rail(page).getByRole('button', { name: /^work 未配置项目/ }).click();
+  await rail(page).getByRole('button', { name: '第三会话' }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-third');
+
+  await openFile(page, 'upgrade.md');
+  await page.keyboard.press('Escape');
+  await expect(fileTab(page, 'upgrade.md')).toHaveAttribute('aria-selected', 'true');
+
+  await selected(page).getByRole('tab', { name: '第三会话', exact: true }).hover();
+  await selected(page).getByRole('button', { name: '关闭 第三会话', exact: true }).click();
+  await expect(selected(page).getByRole('tab', { name: '第三会话', exact: true })).toHaveCount(0);
+  await expect(fileTab(page, 'upgrade.md')).toHaveAttribute('aria-selected', 'true');
+
+  await fileView(page).getByRole('button', { name: '插入草稿', exact: true }).click();
+  await selected(page).getByRole('tab', { name: 'Claude 历史', exact: true }).click();
+  await expect(composer(page, 'seed-claude')).toHaveValue('@/fixture/work/docs/upgrade.md ');
+  await selected(page).getByRole('tab', { name: 'Pi 历史', exact: true }).click();
+  await expect(composer(page, 'seed-pi')).toHaveValue('');
+});
+
+test('late directory and file responses stay in their own workspace', async ({ page }) => {
+  const root = Promise.withResolvers<void>();
+  const oldPreview = Promise.withResolvers<void>();
+  let roots = 0;
+  const requests = await routeFiles(page, async request => {
+    if (request.id !== work) return;
+    if (request.endpoint === 'files' && request.path === '' && roots++ === 0) {
+      await root.promise;
+      return { json: { path: '', entries: [{ name: '旧目录', path: '旧目录', kind: 'directory' }], truncated: false } };
+    }
+    if (request.endpoint === 'file-preview') {
+      await oldPreview.promise;
+      return preview('docs/upgrade.md', '旧窗格的迟到预览。');
+    }
+  });
+
+  try {
+    await openSession(page, 'Pi 历史');
+    await openTree(page);
+    await expect.poll(() => roots).toBe(1);
+    const cancelledRoot = page.waitForEvent('requestfailed', request => request.url().endsWith(`/${work}/files?path=`));
+    await split(page);
+    await cancelledRoot;
+    await openSession(page, 'Claude 历史');
+    await openTree(page);
+    await expect(entry(page, 'docs')).toBeVisible();
+    root.resolve();
+    await expect(entry(page, 'docs')).toBeVisible();
+    await expect(entry(page, '旧目录')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    const leftPane = page.locator('.conversation-pane').nth(0);
+    const rightPane = page.locator('.conversation-pane').nth(1);
+    await leftPane.getByRole('tab', { name: 'Pi 历史', exact: true }).click();
+    await openFile(page, 'upgrade.md');
+    await expect.poll(() => requests.some(request => request.id === work && request.endpoint === 'file-preview')).toBe(true);
+    await expect(fileView(page, leftPane).getByText('正在读取文件…', { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    const cancelledPreview = page.waitForEvent('requestfailed', request => request.url().includes(`/${work}/file-preview?`));
+    await rightPane.getByRole('tab', { name: 'Claude 历史', exact: true }).click();
+    await cancelledPreview;
+    await openTree(page);
+    await popover(page).locator('.file-explorer-row[title="/fixture/side/docs"]').click();
+    await popover(page).locator('.file-explorer-row[title="/fixture/side/docs/upgrade.md"]').click();
+    await page.keyboard.press('Escape');
+    await expect(fileView(page, rightPane).locator('.session-markdown')).toHaveText('右侧窗格中的独立文件。');
+
+    oldPreview.resolve();
+    await fileView(page, rightPane).getByRole('button', { name: '插入草稿', exact: true }).click();
+    await expect(fileView(page, rightPane).locator('.session-markdown')).toHaveText('右侧窗格中的独立文件。');
+    await leftPane.getByRole('tab', { name: 'Pi 历史', exact: true }).click();
+    await expect(composer(page, 'seed-pi')).toHaveValue('');
+    await rightPane.getByRole('tab', { name: 'Claude 历史', exact: true }).click();
+    await expect(composer(page, 'seed-claude')).toHaveValue('@docs/upgrade.md ');
+  } finally {
+    root.resolve();
+    oldPreview.resolve();
+  }
+});
+
 test('a collapsed session folder stays collapsed on reopen, and resets when switching sessions while the popover is closed', async ({ page }) => {
   await routeFiles(page);
   await openSession(page, 'Pi 历史');

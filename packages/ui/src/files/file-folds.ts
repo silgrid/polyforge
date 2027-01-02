@@ -27,3 +27,12 @@ export function useFileFolds(session?: { id: string; cwd: string }) {
   const setFolded = useCallback((paths: readonly string[]) => setState({ key: foldKey, paths }), [foldKey]);
   return { folded, setFolded };
 }
+
+export function scrollIntoContainer(element: Element, selector: string): void {
+  const container = element.closest<HTMLElement>(selector);
+  if (!container) return;
+  const box = element.getBoundingClientRect();
+  const frame = container.getBoundingClientRect();
+  if (box.top >= frame.top && box.bottom <= frame.bottom) return;
+  container.scrollTop += box.top - frame.top - (frame.height - box.height) / 2;
+}

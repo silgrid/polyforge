@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { PfError, writeAsync } from '@polyforge/kernel';
+import { isCount, isRecord } from '@polyforge/contract';
 import type { Catalog, CatalogModel, RuntimeOptions, SessionCommand } from '@polyforge/contract';
 import { attachAcp, type AcpFrames, type AcpId, type AcpMessage, type AcpRequest, type AcpResponse } from '../frame/index.ts';
 import {
@@ -12,18 +13,16 @@ import {
 import type { AcpTotals, AcpUpdate } from '../parse/index.ts';
 import { allowAll, sameAccess } from '../access/index.ts';
 import type { Access, StepAccess } from '../access/index.ts';
-import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { stepEnv } from '../runtime/proc/stepenv.ts';
 import { projectImageBlocks } from '../history-images.ts';
-import type { HistoryImage, RawImage } from '../history-images.ts';
+import type { HistoryImage } from '../history-images.ts';
+import { bindImageSaver, createProcessStopper, MAX_FRAME_BYTES, PERMISSION_TIMEOUT_MS, userEchoMessage } from './shared.ts';
 import { markTurn, settledEvent, turnErrorNotice, turnTruncatedNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 
 export const acpStateName = 'acp-session.json';
-const maxFrame = 32 * 1024 * 1024;
 const defaultHandshakeMs = 10_000;
 const defaultOptionMs = 5_000;
-const permissionTimeout = 30 * 60_000;
 const cancelWaitMs = 500;
 const establishedName = 'acp-established';
 const defaultCatalogCleanupMs = 10_000;
@@ -102,15 +101,13 @@ type Approval = {
   turn: Turn;
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 const str = (value: unknown): string => typeof value === 'string' ? value : '';
 
 function readTotals(value: unknown): AcpTotals | undefined {
   if (!isRecord(value)) return undefined;
   const keys = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
-  if (!keys.every(key => typeof value[key] === 'number' && Number.isSafeInteger(value[key]) && (value[key] as number) >= 0)) return undefined;
+  if (!keys.every(key => isCount(value[key]))) return undefined;
   return { input: value.input as number, output: value.output as number, cacheRead: value.cacheRead as number, cacheWrite: value.cacheWrite as number };
 }
 
@@ -232,24 +229,19 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   let totals: AcpTotals | undefined = mapping?.totals;
   let turn: Turn | undefined;
   let segment: Segment | undefined;
-  let stopTimer: ReturnType<typeof setTimeout> | undefined;
-  let killTimer: ReturnType<typeof setTimeout> | undefined;
   let frames: AcpFrames;
   let agents: AcpAgents | undefined;
   const tools = new Map<string, ToolState>();
   const approvals = new Map<string, Approval>();
-  const save = input.saveImage && ((image: RawImage) => input.saveImage!(image));
+  const save = bindImageSaver(input.saveImage);
+  const stopper = createProcessStopper({
+    child, dispatchEnv: input.dispatch?.env, closeInput: () => frames.closeInput(),
+    graceMs: 500, killAfterMs: 1000, unref: true, open: () => !exited,
+  });
 
   function emit(event: Record<string, unknown>): void {
     if (closing || exited) return;
     input.onEvent(event);
-  }
-
-  function clearTimers(): void {
-    if (stopTimer) clearTimeout(stopTimer);
-    if (killTimer) clearTimeout(killTimer);
-    stopTimer = undefined;
-    killTimer = undefined;
   }
 
   function applyModelOption(value: string): void {
@@ -364,14 +356,6 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     }
     const projected = projectImageBlocks([block], save, true).content[0];
     segment.blocks.push({ kind: 'image', image: isRecord(projected) ? projected : { type: 'image' } });
-  }
-
-  function echoUser(text: string, images: readonly ImageAttachment[]): void {
-    const blocks: Record<string, unknown>[] = [];
-    if (text) blocks.push({ type: 'text', text });
-    for (const image of images) blocks.push({ type: 'image', data: image.data, mimeType: image.mimeType });
-    const projected = projectImageBlocks(blocks, save, true);
-    emit({ type: 'message_end', message: { role: 'user', content: projected.content, timestamp: Date.now() } });
   }
 
   function endTool(id: string, state: ToolState, isError: boolean): void {
@@ -528,10 +512,10 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     }
     const subject = str(toolCall.title) || str(toolCall.kind) || '工具';
     const id = `acp-permission:${randomUUID()}`, agent = agents?.takeCall(str(toolCall.toolCallId), true);
-    const expiresAt = Date.now() + permissionTimeout;
+    const expiresAt = Date.now() + PERMISSION_TIMEOUT_MS;
     const approval: Approval = {
       id, requestId: message.id, options: optionMap, offered: parsedOptions, turn,
-      timer: setTimeout(() => { void settleApproval(approval, 'cancelled').catch(() => {}); }, permissionTimeout),
+      timer: setTimeout(() => { void settleApproval(approval, 'cancelled').catch(() => {}); }, PERMISSION_TIMEOUT_MS),
     };
     approval.timer.unref();
     approvals.set(id, approval);
@@ -590,7 +574,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     clearApprovals(undefined, false);
     settleAgents('stopped');
     exited = true;
-    clearTimers();
+    stopper.disarm();
     const active = turn !== undefined;
     if (turn) turn.resolveDone();
     turn = undefined;
@@ -615,7 +599,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     const update = acpUpdateOf(message);
     if (update) handleUpdate(update);
   }, {
-    maxLineBytes: maxFrame,
+    maxLineBytes: MAX_FRAME_BYTES,
     log: text => console.warn(`[acp] ${text}`),
     onExit: exitReported,
     onOverlong: () => { if (!closing && !exited) fail(new Error('ACP frame exceeded workstation read limit')); },
@@ -629,12 +613,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     if (turn) turn.resolveDone();
     turn = undefined;
     segment = undefined;
-    noteStepProcesses(input.dispatch?.env, child.pid);
-    frames.closeInput();
-    stopTimer = setTimeout(() => { if (!exited) child.kill('SIGTERM'); }, 500);
-    killTimer = setTimeout(() => { if (!exited) child.kill('SIGKILL'); }, 1500);
-    stopTimer.unref();
-    killTimer.unref();
+    stopper.stop();
   }
 
   function fail(error: unknown): void {
@@ -645,7 +624,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   async function stopProcess(): Promise<void> {
     close();
     await frames.exited;
-    clearTimers();
+    stopper.disarm();
   }
 
   async function call(method: string, params: unknown, timeoutMs: number): Promise<Record<string, unknown>> {
@@ -792,7 +771,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         current.resolveDone();
       });
       emit({ type: 'agent_start' });
-      echoUser(text, images);
+      emit({ type: 'message_end', message: userEchoMessage(text, images, save) });
     },
     async abort() {
       if (!turn || closing || exited) return;
