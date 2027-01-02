@@ -279,14 +279,13 @@ function buildGroups(
     const labelY = minY + 15;
     const checkBox = (cx: number): DagRect => ({ x: cx - labelW / 2, y: labelY - 9, width: labelW, height: 18 });
     let labelCx = gx + width / 2;
-    const blocked = (box: DagRect) => edgeSegs.some(seg => segmentIntersectsRect(seg.a, seg.b, box, 4));
-    if (blocked(checkBox(labelCx))) {
-      const crossing = edgeSegs.find(seg => segmentIntersectsRect(seg.a, seg.b, checkBox(labelCx), 4));
-      const crossX = crossing ? Math.max(crossing.a.x, crossing.b.x) : gx + width / 2;
-      const rightCx = crossX + 12 + labelW / 2;
-      const rightEnd = rightCx + labelW / 2 + 10;
+    let crossing = edgeSegs.find(seg => segmentIntersectsRect(seg.a, seg.b, checkBox(labelCx), 4));
+    while (crossing) {
+      const crossX = Math.max(crossing.a.x, crossing.b.x);
+      labelCx = crossX + 12 + labelW / 2;
+      const rightEnd = labelCx + labelW / 2 + 10;
       if (rightEnd > gx + width) width = rightEnd - gx;
-      labelCx = rightCx;
+      crossing = edgeSegs.find(seg => segmentIntersectsRect(seg.a, seg.b, checkBox(labelCx), 4));
     }
     return {
       index,

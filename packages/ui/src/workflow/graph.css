@@ -34,9 +34,11 @@
 }
 .wf-graph-node[data-conditional='true'] .wf-graph-box {
   stroke-dasharray: 5 3;
+}
+.wf-graph-node[data-conditional='true']:not([data-trial='stopped']) .wf-graph-box {
   stroke: var(--blue);
 }
-.wf-graph-node[data-kind='session'][data-conditional='true'] .wf-graph-box {
+.wf-graph-node[data-kind='session'][data-conditional='true']:not([data-trial='stopped']) .wf-graph-box {
   stroke: var(--green);
 }
 .wf-graph-title {

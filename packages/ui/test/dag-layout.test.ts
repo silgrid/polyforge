@@ -206,6 +206,20 @@ test('layoutLaneDag lays out seven-step pipeline DAG, legacy linear lane, and di
       pipelines: [{ steps: ['build', 'review'], concurrent: ['build'], progress: 'artifacts/units.json' }],
       direction,
     }), `pipe-entry-${direction}`);
+
+    const pipeJoinSteps: LaneStep[] = [
+      { id: 'define', run: 'session', brief: 'steps/a.md', next: ['prep0', 'prep1'] },
+      { id: 'prep0', run: 'session', brief: 'steps/a.md', next: ['build'] },
+      { id: 'prep1', run: 'session', brief: 'steps/a.md', next: ['build'] },
+      { id: 'build', run: 'session', brief: 'steps/a.md' },
+      { id: 'review', run: 'session', brief: 'steps/a.md' },
+      { id: 'done', run: 'session', brief: 'steps/a.md', next: [] },
+    ];
+    assertCleanGeometry(layoutLaneDag({
+      steps: pipeJoinSteps,
+      pipelines: [{ steps: ['build', 'review'], concurrent: ['build'], progress: 'artifacts/units.json' }],
+      direction,
+    }), `pipe-join-${direction}`);
   }
 });
 

@@ -106,7 +106,7 @@ export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: Lan
     nodeSize: (step, meta) => {
       const sub = subtitleOf(step, meta.pipeline, meta.concurrent);
       const markText = marks.get(step.id)?.text ?? '';
-      const titleLines = titleLinesMap.get(step.id) ?? [step.id || '未命名'];
+      const titleLines = titleLinesMap.get(step.id)!;
       const titleW = Math.max(...titleLines.map(line => estimateTextWidth(line, 13, true))) + 20;
       const width = Math.max(
         112,
@@ -195,7 +195,7 @@ export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: Lan
         const mark = marks.get(node.id);
         const sub = nodeSubtitle(node);
         const cx = node.x + node.width / 2;
-        const titleLines = titleLinesMap.get(node.id) ?? [node.id || '未命名'];
+        const titleLines = titleLinesMap.get(node.id)!;
         const lines = mark?.text ? [sub, mark.text] : [sub];
         const titleStartY = node.y + (lines.length === 2 ? 20 : 21);
         const subStartY = titleStartY + (titleLines.length - 1) * 16 + 17;
