@@ -184,7 +184,8 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   client: LaneClient; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
   onEditCopy: (place: WorkflowEditorPlace) => void;
   onBack: () => void; onRetry: () => void; onReloadList: () => void;
-  onAnalyze: () => void; onAskTrial?: (trial: LaneTrial) => void; onEdit?: () => void; onClone?: () => void; onDelete: () => Promise<void>;
+  onAnalyze: () => void; onAskTrial?: (trial: LaneTrial) => void; onEdit?: () => void; onClone?: () => void;
+  onDelete: (target: LaneEntry) => Promise<void>;
   settings: OwnSettings; projects: ReactNode; runs?: RunsPort; shares?: SharesState;
 }) {
   const phone = usePhone();
@@ -202,14 +203,16 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
 
   const builtin = isLaneBuiltin(entry);
   const official = entry.builtin === true;
-  const customized = Boolean(entry.customized || detail.read?.customized);
-  const hasOfficialNews = Boolean(entry.news || detail.read?.news);
+  const customized = Boolean(entry.customized);
+  const hasOfficialNews = Boolean(entry.news);
   const shareRows = shares?.rows ?? [];
   const shareNews = hasNews('workflow', entry.origin, shareRows, entry.shared);
   const author = entry.origin ? shareAuthor(entry.origin, shares) : undefined;
   const hash = detail.read?.hash;
   const trial = useTrial(hash);
-  const rawLabel = detail.read?.versionLabel || entry.versionLabel || (entry.hash ? `sha256:${shortHash(entry.hash)}` : '');
+  const rawLabel = (entry.pending ? undefined : entry.versionLabel)
+    || detail.read?.versionLabel
+    || (entry.hash ? `sha256:${shortHash(entry.hash)}` : '');
   const usingInstalledOfficial = isInstalledVersion(entry.origin, rawLabel);
   const label = usingInstalledOfficial ? rawLabel : laneVersionName(customized || Boolean(entry.origin), rawLabel);
   const header = detail.read?.header;
@@ -220,7 +223,16 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
 
   const readVersions = useCallback(() => client.versions(entry.name), [client, entry.name]);
   const versionsRead = useScopedRead(entry.name, showHistory, readVersions, errorText);
-  const versionSig = `${entry.hash ?? ''}\0${entry.versionLabel ?? ''}\0${entry.shared?.length ?? 0}`;
+  const versionSig = [
+    entry.hash ?? '',
+    entry.versionLabel ?? '',
+    entry.builtin ? '1' : '0',
+    entry.customized ? '1' : '0',
+    entry.news ? '1' : '0',
+    entry.origin?.version ?? '',
+    entry.origin?.hash ?? '',
+    entry.shared?.length ?? 0,
+  ].join('\0');
   const lastVersion = useRef<{ name: string; sig: string } | undefined>(undefined);
   useEffect(() => {
     if (!showHistory) return;
@@ -245,13 +257,13 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
 
   function askDelete() {
     setDeleteConflict(false);
-    deleting.ask(entry);
+    deleting.ask({ ...entry, hash: entry.hash ?? detail.read?.hash });
   }
 
-  async function confirmDelete() {
+  async function confirmDelete(target: LaneEntry) {
     setDeleteConflict(false);
     try {
-      await onDelete();
+      await onDelete(target);
     } catch (caught) {
       setDeleteConflict(/冲突|变化|changed|conflict/i.test(errorText(caught)));
       throw caught;

@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead } from '@polyforge/contract';
-import { topics } from '@polyforge/events';
-import { useTopic } from '@polyforge/ui/kit';
 import { connectionLost, failedText, isLaneBuiltin, partitionLibrary, pickLibraryItem, shareAuthor, useNarrow, usePhone, useReadAgain, useShares } from '@polyforge/ui/kit/browser';
 import { Button, ConfirmActionDialog, EmptyState, ErrorDetail, LibraryList, ShareScopeTabs, shareSearchIcon, SharedPage, useConfirmAction, useInstalledFold, useScope, useShareTab, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import { pendingSave, workflowHasScripts } from '../index.ts';
@@ -11,98 +9,13 @@ import { readAgent } from './workflow-agent.tsx';
 import { useWorkflowProjects, WorkflowProjects, type OwnSettings } from './workflow-projects.tsx';
 import { WorkflowDetail, WorkflowSharePreview, type DetailState } from './workflow-detail.tsx';
 import { WorkflowEditor, type EnsureWorkflowSession, type RegisterUnsaved, type RenderWorkflowSession, type WorkflowEditorPlace } from './workflow-editor.tsx';
-import { copyDiscardInfo, copyName, freshCopyName, WorkflowDraftRows, WorkflowEntryDialog, WorkflowEntryRow, type EntryDialog } from './workflow-list.tsx';
+import { copyDiscardInfo, copyName, entrySig, freshCopyName, useWorkflowLibrary, WorkflowDraftRows, WorkflowEntryDialog, WorkflowEntryRow, type EntryDialog } from './workflow-list.tsx';
 import type { RunsPort } from './workflow-runs.tsx';
 import './workflow-view.css';
 
 function startModels(read: LaneRead, hostModels?: readonly string[]) {
   const { agent } = readAgent(read.files[LANE_AGENT_FILE]);
   return agent && (agent.models ?? hostModels);
-}
-
-function useWorkflowLibrary({
-  client,
-  readOnly,
-  reloadTick,
-  lost,
-  onEntries,
-}: {
-  client: LaneClient | undefined;
-  readOnly: boolean;
-  reloadTick: number;
-  lost: () => void;
-  onEntries: (entries: LaneEntry[]) => void;
-}) {
-  const [list, setList] = useState<{ loading: boolean; entries: LaneEntry[]; error?: string }>({ loading: true, entries: [] });
-  const [copies, setCopies] = useState<{ loading: boolean; items: LaneCopySummary[]; error?: string }>({ loading: false, items: [] });
-  const listTurn = useRef(0);
-  const copiesTurn = useRef(0);
-
-  const readList = useCallback((quiet: boolean, signal?: AbortSignal) => {
-    if (!client) return Promise.resolve();
-    const mine = ++listTurn.current;
-    if (!quiet) setList(previous => ({ ...previous, loading: true, error: undefined }));
-    return client.list().then(entries => {
-      if (signal?.aborted || listTurn.current !== mine) return;
-      setList({ loading: false, entries });
-      onEntries(entries);
-    }, error => {
-      if (signal?.aborted || listTurn.current !== mine) return;
-      if (quiet) {
-        setList(previous => (previous.loading ? { ...previous, loading: false } : previous));
-        return;
-      }
-      if (connectionLost(error)) lost();
-      else setList(previous => ({ ...previous, loading: false, error: errorText(error) }));
-    });
-  }, [client, lost, onEntries]);
-
-  const readCopies = useCallback((quiet: boolean, signal?: AbortSignal) => {
-    if (!client || readOnly) return Promise.resolve();
-    const mine = ++copiesTurn.current;
-    if (!quiet) setCopies(previous => ({ ...previous, loading: true, error: undefined }));
-    return client.copies().then(rows => {
-      if (signal?.aborted || copiesTurn.current !== mine) return;
-      setCopies({ loading: false, items: Array.isArray(rows) ? rows : [] });
-    }, error => {
-      if (signal?.aborted || copiesTurn.current !== mine) return;
-      if (quiet) {
-        setCopies(previous => (previous.loading ? { ...previous, loading: false } : previous));
-        return;
-      }
-      if (connectionLost(error)) lost();
-      else setCopies(previous => ({ ...previous, loading: false, error: errorText(error) }));
-    });
-  }, [client, readOnly, lost]);
-
-  useEffect(() => {
-    if (!client) {
-      setList({ loading: true, entries: [] });
-      return;
-    }
-    const controller = new AbortController();
-    void readList(false, controller.signal);
-    return () => controller.abort();
-  }, [client, reloadTick, readOnly, readList]);
-
-  useEffect(() => {
-    if (!client || readOnly) {
-      setCopies({ loading: false, items: [] });
-      return;
-    }
-    const controller = new AbortController();
-    void readCopies(false, controller.signal);
-    return () => controller.abort();
-  }, [client, reloadTick, readOnly, readCopies]);
-
-  useTopic(
-    client && !readOnly ? topics.library('workflow') : undefined,
-    signal => Promise.all([readList(true, signal), readCopies(true, signal)]),
-    [readList, readCopies],
-    false,
-  );
-
-  return { list, copies };
 }
 
 export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensureSession, renderSession, addToDraft, sessionShare, onSessionShare, settings,
@@ -130,8 +43,14 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const [reloadTick, setReloadTick] = useState(0);
   const lost = useReadAgain(() => setReloadTick(value => value + 1));
   const [selectedName, setSelectedName] = useState<string>();
-  const keepSelected = useCallback((entries: LaneEntry[]) => {
+  const [lockedName, setLockedName] = useState<string>();
+  const shownNameRef = useRef<string | undefined>(undefined);
+  const keepSelected = useCallback((entries: LaneEntry[], quiet: boolean) => {
     setSelectedName(previous => (previous && entries.some(entry => entry.name === previous) ? previous : undefined));
+    setLockedName(previous => {
+      const candidate = quiet ? (previous ?? shownNameRef.current) : previous;
+      return candidate && entries.some(entry => entry.name === candidate) ? candidate : undefined;
+    });
   }, []);
   const { list, copies } = useWorkflowLibrary({ client, readOnly, reloadTick, lost, onEntries: keepSelected });
   const [browsing, setBrowsing] = useState(false);
@@ -164,9 +83,10 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const visible = [...(needle.length > 0 || !installedFolded ? installed : []), ...custom];
   const selectedEntry = readOnly
     ? (selectedName ? list.entries.find(entry => entry.name === selectedName) : undefined)
-    : pickLibraryItem({ selected: selectedName, keyOf: entry => entry.name, all: list.entries, visible, installed: allInstalled });
+    : pickLibraryItem({ selected: selectedName ?? lockedName, keyOf: entry => entry.name, all: list.entries, visible, installed: allInstalled });
+  shownNameRef.current = selectedEntry?.name;
   const activeName = selectedEntry?.name;
-  const activeHash = selectedEntry?.hash;
+  const activeSig = entrySig(selectedEntry);
   const detail: DetailState = activeName && lastRead.name === activeName ? lastRead : { loading: true };
   const places = scope.options.flatMap(item => item.project ? [{ project: item.project, profile: item.profile, label: item.label }] : []);
   const projectData = useWorkflowProjects(settings, Boolean(client && list.entries.length), lanes, registerUnsaved);
@@ -189,6 +109,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const reread = () => setReadTick(value => value + 1);
   function selectWorkflow(name: string) {
     setBrowsing(false);
+    setLockedName(undefined);
     setSelectedName(name);
   }
 
@@ -234,7 +155,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
     return () => {
       active = false;
     };
-  }, [client, activeName, activeHash, reloadTick, readTick, lost]);
+  }, [client, activeName, activeSig, reloadTick, readTick, lost]);
 
   function openEditor(copyId: string, title?: string, lastSavedName?: string) {
     setPageError('');
@@ -306,17 +227,20 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
     } finally { setImproving(false); }
   }
 
-  async function deleteEntry() {
-    if (!client || !selectedEntry) return;
-    const ifHash = selectedEntry.hash ?? detail.read?.hash;
+  async function deleteEntry(target: LaneEntry) {
+    if (!client) return;
+    const ifHash = target.hash;
     if (!ifHash) {
       reread();
       throw new Error('工作流内容标识缺失或已变化，请重新加载后再删除');
     }
-    const index = visible.findIndex(entry => entry.name === selectedEntry.name);
-    const neighbor = visible[index + 1]?.name ?? visible[index - 1]?.name;
-    await client.remove(selectedEntry.name, { ifHash });
-    setSelectedName(neighbor);
+    const index = visible.findIndex(entry => entry.name === target.name);
+    const neighbor = index >= 0 ? visible[index + 1]?.name ?? visible[index - 1]?.name : undefined;
+    await client.remove(target.name, { ifHash });
+    if (selectedEntry?.name === target.name) {
+      setLockedName(undefined);
+      setSelectedName(neighbor);
+    }
     reload();
   }
 
@@ -412,7 +336,11 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
               renderContent={content => <WorkflowSharePreview files={content.files} settings={settings} />} />
               : listLoading ? <p role="status" className="wf-muted">正在读取工作流…</p>
               : <div data-folded={folded || undefined} className={`wf-layout${selectedEntry && !browsing ? ' has-selection' : ''}`}>
-                <LibraryList className="wf-list" ariaLabel="工作流列表" searchLabel="搜索工作流" query={query} onQuery={setQuery}
+                <LibraryList className="wf-list" ariaLabel="工作流列表" searchLabel="搜索工作流" query={query}
+                  onQuery={next => {
+                    setQuery(next);
+                    setLockedName(undefined);
+                  }}
                   searchIcon={shareSearchIcon}
                   beforeGroups={list.error && <div className="wf-list-error" role="alert">
                     <ErrorDetail>{list.error}</ErrorDetail>

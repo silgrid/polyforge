@@ -232,6 +232,16 @@ export function workflowChanges(
   pushChange(changes, '正文', before.body ?? '', after.body ?? '');
   const filePaths = [...new Set([...Object.keys(before.files), ...Object.keys(after.files)])].sort();
   for (const path of filePaths) {
+    const hadBefore = Object.hasOwn(before.files, path);
+    const hasAfter = Object.hasOwn(after.files, path);
+    if (!hadBefore && hasAfter && !after.files[path]) {
+      changes.push({ part: `说明文件 ${path}`, lines: [{ change: 'add', text: '（空文件）' }] });
+      continue;
+    }
+    if (hadBefore && !hasAfter && !before.files[path]) {
+      changes.push({ part: `说明文件 ${path}`, lines: [{ change: 'remove', text: '（空文件）' }] });
+      continue;
+    }
     pushChange(changes, `说明文件 ${path}`, before.files[path] ?? '', after.files[path] ?? '');
   }
   return changes;
