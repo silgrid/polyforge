@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log"
 
 	"github.com/silgrid/polyforge/internal/aihub/jira"
@@ -27,10 +28,16 @@ func (s *Server) syncJiraComments(ctx context.Context) {
 			text = "回复 " + c.ReplyTo + "：\n" + text
 		}
 		err := s.asJira(ctx, c.Author, c.AuthorName, c.CloudID, c.SiteURL, func(client *jira.Client) error {
+			if err := s.checkJiraLive(c.WorkItemID); err != nil {
+				return err
+			}
 			return client.Say(ctx, c.IssueID, text)
 		})
 		if ctx.Err() != nil {
 			return
+		}
+		if errors.Is(err, errJiraProjectDeleted) {
+			continue
 		}
 		why, retryAt := "", ""
 		if err != nil {
