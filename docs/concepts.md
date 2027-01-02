@@ -84,8 +84,13 @@ check-first per unit, so a re-run files no duplicate.
 A workflow is a reusable way to reach a result. Its lane directory contains
 `LANE.md` and the referenced Markdown briefs. The small versioned header
 lists the steps and what each owes. The body tells the butler when to
-proceed, go back or ask. In the workflow editor, the main path follows
-list order; `back` draws return arrows, not mandatory transitions.
+proceed, go back or ask. In the workflow editor, steps connect in list order unless a step declares
+`next` for explicit forward branches and convergences (steps reachable only
+through conditional branches are shown as dashed branch nodes and excluded from
+main-path step counts). Optional `pipelines` group `session` steps that work
+per unit against a capsule-relative `format: 1` JSON progress file, and `back`
+draws return arrows. All three drive layout, progress display and validation
+rather than mandatory engine transitions.
 
 No AI decides which ticket starts. For each project mapped on a host a
 program reads the ready queue, claims and opens the submitted tickets, and
