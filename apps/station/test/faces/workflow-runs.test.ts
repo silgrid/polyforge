@@ -1,4 +1,4 @@
-// carries: apps/station/src/faces/{execution,items}.ts, apps/station/src/engine/{runs,routes}.ts, apps/station/src/services.ts, packages/contract/src/workflow-run.ts, packages/execution/src/ticket-only.ts, packages/workflow/src/engine/runs.ts
+// carries: apps/station/src/faces/{accounts,execution,items}.ts, apps/station/src/engine/{runs,routes}.ts, apps/station/src/services.ts, packages/contract/src/workflow-run.ts, packages/execution/src/ticket-only.ts, packages/workflow/src/engine/runs.ts
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { test, type TestContext } from 'node:test';
@@ -212,4 +212,51 @@ test('a standalone run waiting on quota projects quota onto its card and members
   held.clear();
   assert.equal((await h.card())?.quota, undefined);
   assert.equal((await h.detail()).members.quota?.butler, undefined);
+});
+
+test('a standalone run waiting on quota blocks workspace deregister until stopped', T, async t => {
+  const h = await world(t), { w } = h;
+  const expected = '工作流 note（run_1）正在等额度，请先停止。';
+  const deregister = () => h.mine.ask('POST', '/api/workspaces/deregister', { path: w.ws });
+  const registered = async () => (await h.ok('GET', '/api/workspaces')).workspaces.some((row: { path: string }) => row.path === w.ws);
+
+  await h.begin({ text: '写周报' });
+  let butler!: ReturnType<typeof w.latest>;
+  await eventually(() => {
+    butler = w.live.findLast(({ env }) => env.PF_BUTLER_WI === 'run_1');
+    assert.ok(butler && butler.prompts.length > butler.seen);
+  });
+  butler!.seen++;
+  butler!.fail('rate limit', Date.now() + 3_600_000);
+  await eventually(() => {
+    assert.notEqual(w.services.sessions.quotaUntil(butler!.id), undefined);
+    assert.deepEqual(w.services.sessions.busyHolds(w.ws), []);
+  });
+  const butlerBlocked = await deregister();
+  assert.equal(butlerBlocked.status, 409);
+  assert.deepEqual(butlerBlocked.body.blockers, [expected]);
+  assert.ok(butlerBlocked.body.error.includes(expected));
+  assert.equal(await registered(), true);
+
+  assert.equal((await h.ok('POST', `${runsPath}/run_1/stop`, {})).state, 'stopped');
+  assert.equal((await h.ok('POST', `${runsPath}/run_1/continue`, {})).state, 'running');
+  await w.turn('run_1', 'run.resumed', dispatch(w, 'run_1', 'write'));
+  const step = await w.step('run_1', 'write');
+  step.fail('rate limit', Date.now() + 3_600_000);
+  await eventually(() => {
+    assert.notEqual(w.services.sessions.quotaUntil(step.id), undefined);
+    assert.deepEqual(w.services.sessions.busyHolds(w.ws), []);
+  });
+  const stepBlocked = await deregister();
+  assert.equal(stepBlocked.status, 409);
+  assert.deepEqual(stepBlocked.body.blockers, [expected]);
+  assert.ok(stepBlocked.body.error.includes(expected));
+  assert.equal(await registered(), true);
+
+  assert.equal((await h.ok('POST', `${runsPath}/run_1/stop`, {})).state, 'stopped');
+  await eventually(() => assert.deepEqual(w.services.sessions.busyHolds(w.ws), []));
+  const done = await deregister();
+  assert.equal(done.status, 200);
+  assert.equal(done.body.deregistered, true);
+  assert.equal(await registered(), false);
 });
