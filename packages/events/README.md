@@ -8,6 +8,7 @@ Use one `createBus()` per station. Pass `bus.publish` to sessions and `bus` to t
 - `mailbox/<address>`: `msg.received`, `msg.status` and `msg.ack` for mailbox state
 - `butler/<hub>/<project>`: `butler.state`, a ticket butler's process state with why it is down
 - `drafts`: `draft.changed`, the `id` and `state` of a chat reply a session drafts
+- `library/<kind>`: `copy.changed` (`kind` is `workflow`, `agent`, `skill` or `automation`), in-memory invalidation when a library copy is written or its editing session changes state (`tool_execution_end` is throttled per kind in station assembly)
 - `host`: `slots.changed`; `hub/<name>`: `hub.heartbeat`
 
 Station assembly calls `bindEventSources(bus, {guard, slots, sessions, principal})` in `apps/station/src/events.ts` for `run`, `host` and `session` snapshots. Call its `submitted(hub, project, wi)` after a submit is accepted, `closed(hub, project, wi)` after a ticket's close and `progress(hub, wi, data)` for step progress. Give `HubPorts.publish` the same `bus.publish` to report heartbeat outcomes. Mailbox registers its source; the project program registers its `wi` topic's claimable tickets.

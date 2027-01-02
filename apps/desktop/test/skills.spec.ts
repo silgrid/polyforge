@@ -4,12 +4,13 @@ import type { Page, Route } from '@playwright/test';
 import { shot } from './run-world.ts';
 import { aiWrites, body, button, changes, content, detail, editor, group, head, history, inUse, list, main, message, open, row, saveAs, saveMenu, shorterReplies,
   state, text, told, update, updated, useElsewhere, version } from './skills-fixture.ts';
+import { diffCells, expectTwoColumnDiff } from './text-diff-assertions.ts';
 
-test.use({ viewport: { width: 1360, height: 900 } });
+test.use({ viewport: { width: 1440, height: 900 } });
 
 const dialog = (page: Page) => page.getByRole('dialog');
 const press = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true }).last().click();
-const changed = (page: Page, change: 'add' | 'remove') => dialog(page).locator(`p[data-change="${change}"]`);
+const changed = (page: Page, change: 'add' | 'remove') => diffCells(dialog(page), change);
 const notice = (page: Page) => editor(page).getByRole('region', { name: '当前使用的版本已更新' });
 const names = (page: Page, kind: string) => group(page, kind).getByRole('button').locator('strong');
 
@@ -111,6 +112,7 @@ test('each save is a version, and any of them or the official one is used again'
   await version(page, '自定义 20261231.1').getByRole('button', { name: '和官方对照' }).click();
   await expect(changed(page, 'add')).toHaveText(['＋先说大概要做多久。']);
   await expect(changed(page, 'remove').first()).toHaveText('−把一件事聊到可以交给别的 AI 独立完成，再写成工单。你不写产品代码。');
+  await expectTwoColumnDiff(page);
   await press(page, '用这个版本');
   await told(page, '当前使用的是自定义 20261231.1。');
   await inUse(page, '自定义 20261231.1');
@@ -151,6 +153,7 @@ test('an official update is told until it is answered', async ({ page }) => {
   await expect(changed(page, 'add')).toHaveText(['＋- 写好再给用户看。']);
   await press(page, '和我的对照');
   await expect(changed(page, 'add')).toHaveText(['＋- 先问清用途、模型和权限。']);
+  await expectTwoColumnDiff(page);
   await shot(page, '电脑-和我的对照');
   await press(page, '继续用我的');
   await told(page, '继续使用当前版本。官方下次更新时仍会提示。');
@@ -350,4 +353,111 @@ test('a list that cannot be read says why, and is read again on request', async 
   await page.unroute(path);
   await main(page).getByRole('button', { name: '重试' }).click();
   await expect(row(page, '聊票')).toBeVisible();
+});
+
+test('updates unsaved list and AI editing tags from library/skill events without losing search, selection, or scroll', async ({ page }) => {
+  const longSkill = `# 写技能\n\n${Array.from({ length: 40 }, (_, i) => `${i + 1}. 第 ${i + 1} 条技能说明。`).join('\n')}`;
+  await open(page, { 'skill-authoring': { versions: [{ at: '2026-12-26 10:12', text: longSkill }] } });
+  await expect.poll(async () => {
+    const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
+    return streams.some(stream => Object.values(stream).some(({ topics }) => topics?.includes('library/skill')));
+  }, { timeout: 5_000 }).toBe(true);
+
+  const search = list(page).getByRole('searchbox', { name: '搜索技能' });
+  await search.fill('写');
+  expect(await list(page).locator('.pf-list-row').count()).toBeGreaterThanOrEqual(2);
+  await expect(list(page).locator('.pf-list-row').first()).not.toContainText('写技能');
+  await row(page, '写技能').click();
+  await body(page).getByRole('button', { name: '展开全文' }).click();
+  await expect(row(page, '写技能')).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).locator('.agents-who h1')).toHaveText('写技能');
+  const beforeScroll = await main(page).evaluate(el => {
+    el.scrollTop = 100;
+    return el.scrollTop;
+  });
+  expect(beforeScroll).toBeGreaterThan(0);
+
+  expect((await page.request.post('/__fixture/skill-draft', {
+    data: { id: 'skill-authoring', create: true, editing: 'running' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/skill', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+
+  await expect(group(page, '未保存')).toHaveCount(0);
+  const savedWrap = list(page).locator('.library-row-wrap', { has: page.getByRole('button', { name: /^写技能/ }) });
+  const runningTag = savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true });
+  await expect(runningTag).toBeVisible();
+  await expect(runningTag).toHaveAttribute('data-tone', 'blue');
+  await expect(row(page, '写技能').locator('.library-editing-tag')).toHaveCount(0);
+  await expect(search).toHaveValue('写');
+  await expect(row(page, '写技能')).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).locator('.agents-who h1')).toHaveText('写技能');
+  const afterScroll = await main(page).evaluate(el => el.scrollTop);
+  expect(Math.abs(afterScroll - beforeScroll)).toBeLessThanOrEqual(1);
+  const [nameBox, rowBox, tagBox, listBox] = await Promise.all([
+    row(page, '写技能').locator('strong').boundingBox(),
+    row(page, '写技能').boundingBox(),
+    runningTag.boundingBox(),
+    list(page).boundingBox(),
+  ]);
+  expect(nameBox!.width).toBeGreaterThanOrEqual(40);
+  expect(nameBox!.height).toBeLessThanOrEqual(30);
+  expect(tagBox!.x >= rowBox!.x + rowBox!.width - 1 || tagBox!.y >= rowBox!.y + rowBox!.height - 1).toBe(true);
+  expect(tagBox!.x + tagBox!.width).toBeLessThanOrEqual(listBox!.x + listBox!.width + 1);
+
+  await search.fill('');
+  await expect(row(page, '写技能')).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).locator('.agents-who h1')).toHaveText('写技能');
+
+  expect((await page.request.post('/__fixture/skill-draft', {
+    data: { id: 'skill-authoring', editing: 'awaiting' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/skill', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  const awaitingTag = savedWrap.getByRole('button', { name: '等你回答', exact: true });
+  await expect(awaitingTag).toBeVisible();
+  await expect(awaitingTag).toHaveAttribute('data-tone', 'amber');
+
+  await awaitingTag.click();
+  await expect(editor(page).getByRole('heading', { name: '编辑「写技能」' })).toBeVisible();
+  await head(page, '返回列表').click();
+  await expect(editor(page)).toHaveCount(0);
+
+  expect((await page.request.post('/__fixture/skill-draft', {
+    data: { id: 'skill-authoring', text: `${longSkill}\n41. 补一条。`, editing: 'running' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/skill', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  const draftGroup = group(page, '未保存').getByRole('group', { name: '写技能' });
+  await expect(draftGroup).toBeVisible();
+  await expect(draftGroup.getByRole('button', { name: 'AI 正在编辑', exact: true })).toBeVisible();
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+  await shot(page, '电脑-技能-未保存AI编辑中');
+
+  expect((await page.request.post('/__fixture/skill-draft', {
+    data: { id: 'skill-authoring', text: longSkill, editing: null },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/skill', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  await expect(group(page, '未保存')).toHaveCount(0);
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+
+  await button(page, '编辑').click();
+  await expect(editor(page).getByRole('heading', { name: '编辑「写技能」' })).toBeVisible();
+  await head(page, '放弃修改').click();
+  await press(page, '放弃修改');
+  await expect(editor(page)).toHaveCount(0);
+
+  expect((await page.request.post('/__fixture/skill-draft', {
+    data: { id: 'skill-authoring', create: true, editing: 'running' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/skill', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  await expect(savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true })).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
 });

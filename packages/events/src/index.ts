@@ -4,6 +4,8 @@ export type Reset = Cursor & { reset: true; snapshot: Record<string, unknown> };
 export type Message = Event | Reset;
 export type Snapshot = (topic: string) => Promise<unknown>;
 
+export type LibraryTopicKind = 'workflow' | 'agent' | 'skill' | 'automation';
+
 export const topics = {
   wi: (hub: string, project: string) => `wi/${hub}/${project}`,
   run: (hub: string, wi: string) => `run/${hub}/${wi}`,
@@ -12,6 +14,7 @@ export const topics = {
   butler: (hub: string, project: string) => `butler/${hub}/${project}`,
   drafts: 'drafts',
   automations: 'automations',
+  library: (kind: LibraryTopicKind) => `library/${kind}`,
   host: 'host',
   hub: (name: string) => `hub/${name}`,
 } as const;

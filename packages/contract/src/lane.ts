@@ -1,6 +1,7 @@
 import { workedBySession } from './session-lane.ts';
 import type { ShareMark, ShareOrigin } from './shares.ts';
 import type { WorkflowSessionView } from './workflow-session.ts';
+import type { LibraryEditingState } from './wire/client/contract.ts';
 import { isRecord } from './wire/client/wire.ts';
 
 export const LANE_FORMAT = 1;
@@ -219,6 +220,7 @@ export type LaneCopySummary = {
   summary?: string;
   hash?: string;
   errors?: string[];
+  editing?: LibraryEditingState;
 };
 export type LaneSaveOptions = { overwrite?: boolean; ifHash?: string };
 export type LaneOpenCopyInput = { kind: LaneCopyKind; name: string; source?: string; summary?: string };

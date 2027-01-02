@@ -1,5 +1,5 @@
 import { hasNews, onlineMark } from '@polyforge/contract';
-import type { LaneEntry, ShareKind, ShareMark, ShareOrigin, ShareRow } from '@polyforge/contract';
+import type { LaneEntry, LibraryEditingState, ShareKind, ShareMark, ShareOrigin, ShareRow } from '@polyforge/contract';
 
 export type LibrarySource = {
   builtin?: boolean;
@@ -172,6 +172,18 @@ export function pickLibraryItem<T>(options: {
   const { selected, keyOf, all, visible, installed } = options;
   const chosen = selected !== undefined ? all.find(item => keyOf(item) === selected) : undefined;
   return chosen ?? visible[0] ?? installed[0] ?? all[0];
+}
+
+export function savedEditingStates<T extends { id: string; editing?: LibraryEditingState }>(
+  drafts: readonly T[],
+  unsaved: readonly { id: string }[],
+): ReadonlyMap<string, LibraryEditingState> {
+  const unsavedIds = new Set(unsaved.map(row => row.id));
+  return new Map(
+    drafts
+      .filter((item): item is T & { editing: LibraryEditingState } => Boolean(item.editing) && !unsavedIds.has(item.id))
+      .map(item => [item.id, item.editing]),
+  );
 }
 
 export const isInstalledVersion = (origin: ShareOrigin | undefined, label: string | undefined): boolean =>

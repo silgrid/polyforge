@@ -16,12 +16,14 @@ import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, failure, PfError } from '@polyforge/kernel';
 import type { workflowRuns } from '@polyforge/workflow/host';
 import { bindEventSources } from './events.ts';
+import { createLibraryEvents, wrapAutomations } from './library-events.ts';
 
 export type AutomationRunMeta = { automationId?: string; trial: boolean };
 export type RunsCell = MailCell & Pick<Connected, 'quotaOf'> & Omit<ReturnType<typeof workflowRuns>, keyof MailCell>;
 
 function createStationEvents(state: string, bus: ReturnType<typeof createBus>, log: (line: string) => void) {
   let resolver: ((runId: string) => AutomationRunMeta | undefined) | undefined;
+  const libraryEvents = createLibraryEvents(bus);
   const events: EventStore = createEventStore(state, {
     log,
     onLiveEvent(event) {
@@ -30,6 +32,7 @@ function createStationEvents(state: string, bus: ReturnType<typeof createBus>, l
   });
   return {
     events,
+    libraryEvents,
     resolveAutomationRun(runId: string) { return resolver?.(runId); },
     setAutomationRunResolver(fn: ((runId: string) => AutomationRunMeta | undefined) | undefined) { resolver = fn; },
   };
@@ -57,16 +60,19 @@ function recordDeliveryFailureNotice(
   }).catch(err => log(errorText(err)));
 }
 
-function stationListenerOptions(
+function stationEventSessionOptions(
   options: SessionOptions,
-  events: EventStore,
+  stationEvents: ReturnType<typeof createStationEvents>,
   mailbox: () => ReturnType<typeof createMailbox>,
   log: (line: string) => void,
 ) {
   return {
-    events: options.listeners?.events ?? events,
-    onDeliveryFailed: (notice: ListenerFailureNotice) => recordDeliveryFailureNotice(mailbox(), log, notice),
-    options: options.listeners?.options,
+    listeners: {
+      events: options.listeners?.events ?? stationEvents.events,
+      onDeliveryFailed: (notice: ListenerFailureNotice) => recordDeliveryFailureNotice(mailbox(), log, notice),
+      options: options.listeners?.options,
+    },
+    onLibraryChange: stationEvents.libraryEvents.notify,
   };
 }
 
@@ -111,11 +117,15 @@ function createStationAutomation({ options, stationEvents, service, mailbox, bus
     },
     onChange(detail) {
       bus.publish(topics.automations, detail.kind, detail);
+      stationEvents.libraryEvents.notify('automation');
     },
     log,
   });
   stationEvents.setAutomationRunResolver(automations.resolveRun);
-  return { ...stationEvents, automations };
+  return {
+    ...stationEvents,
+    automations: wrapAutomations(automations, () => service.libraryEditing('automation')),
+  };
 }
 
 function gateTryoutCleanup(mailbox: ReturnType<typeof createMailbox>, service: Sessions) {
@@ -190,7 +200,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     hubs, runs: () => runs, service: () => service, mailbox: () => mailbox, waitsFor, workspaceState, protocolOf, log,
     moved: (hub, wi) => bus.publish(topics.run(hub, wi), 'member.changed', { wi }) });
   const service: Sessions = sessions({ ...options, log, limits: sessionLimits,
-    listeners: stationListenerOptions(options, stationEvents.events, () => mailbox, log),
+    ...stationEventSessionOptions(options, stationEvents, () => mailbox, log),
     lettersWait: id => mailbox.awaits(`session:${id}`),
     wordOf: (id, letter) => mailbox.wordOf(id, letter),
     onChange() { options.onChange?.(); office.sessionsChanged(); },
@@ -216,6 +226,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         mailbox.sessionRow(id, data);
         progress.row(id, data);
         handBack.row(id, data);
+        stationEvents.libraryEvents.onSessionRow(service.store.sessions.get(id), data);
         void overviews.row(id, data);
         if (data.type === 'agent_settled' || data.type === 'prompt_done') queueMicrotask(() => recheckForSession(id));
         return;

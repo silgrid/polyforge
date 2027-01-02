@@ -31,7 +31,12 @@ async function productionFace(t: TestContext) {
       if (options.ifHash !== undefined) throw new LaneError('lane-conflict', `lane ${name} changed since it was read; refresh and retry`);
     },
   };
-  const pages = executionPages({ hubs: new Map() } as unknown as StationServices, { lanes: lanes as never });
+  const stub = {
+    hubs: new Map(),
+    libraryEvents: { notify: () => {} },
+    sessions: { libraryEditing: () => new Map() },
+  };
+  const pages = executionPages(stub as unknown as StationServices, { lanes: lanes as never });
   return serveRoute(t, signedIn(pages));
 }
 

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
-import type { Automation, AutomationChange, AutomationDraft, SharedAutomationContent } from '@polyforge/contract';
+import type { Automation, AutomationChange, AutomationDraft, LibraryEditingState, SharedAutomationContent } from '@polyforge/contract';
 import {
   hasOnlineShare,
   isCustom,
   partitionLibrary,
   pickLibraryItem,
+  savedEditingStates,
   shareAuthor,
   useHighlightedCode,
   useShares,
@@ -17,6 +18,8 @@ import {
   ConfirmActionDialog,
   EmptyState,
   ErrorDetail,
+  LibraryEditingRow,
+  LibraryEditingTag,
   LibraryList,
   LibraryTags,
   savedToast,
@@ -81,21 +84,27 @@ function AutomationRow({
   row,
   selected,
   shares,
+  editing,
   onSelect,
+  onOpenEditing,
 }: {
   row: Automation;
   selected: boolean;
   shares: SharesState;
+  editing?: LibraryEditingState;
   onSelect: (id: string) => void;
+  onOpenEditing: (id: string) => void;
 }) {
   const author = row.origin ? shareAuthor(row.origin, shares) : undefined;
   const tags = automationTags(row, { author, shareRows: shares.rows });
   const sub = [scheduleSummary(row.schedule), row.note].filter(Boolean).join(' · ');
-  return <button type="button" className="pf-list-row" aria-pressed={selected} onClick={() => onSelect(row.id)}>
-    <span className="agents-face" data-face={[...row.name][0]} data-own={isCustom(row) || undefined} aria-hidden="true" />
-    <span className="agents-row-name"><strong>{row.name}</strong><LibraryTags tags={tags} /></span>
-    <small>{sub}</small>
-  </button>;
+  return <LibraryEditingRow editing={editing} onOpen={() => onOpenEditing(row.id)}>
+    <button type="button" className="pf-list-row" aria-pressed={selected} onClick={() => onSelect(row.id)}>
+      <span className="agents-face" data-face={[...row.name][0]} data-own={isCustom(row) || undefined} aria-hidden="true" />
+      <span className="agents-row-name"><strong>{row.name}</strong><LibraryTags tags={tags} /></span>
+      <small>{sub}</small>
+    </button>
+  </LibraryEditingRow>;
 }
 
 function AutomationDraftRow({
@@ -111,10 +120,39 @@ function AutomationDraftRow({
 }) {
   const label = automationDraftName(row, automations);
   return <div className="agents-draft" role="group" aria-label={label}>
-    <span className="agents-row-name"><strong>{label}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>
+    <span className="agents-row-name">
+      <strong>{label}</strong>
+      <span className="pf-tag">{row.fresh ? '新建' : '修改'}</span>
+      <LibraryEditingTag editing={row.editing} onOpen={() => onContinue(row.id)} />
+    </span>
     <Button size="small" onClick={() => onContinue(row.id)}>继续编辑</Button>
     <Button size="small" kind="danger-outline" onClick={() => onDrop(row)}>{automationDropLabel(row)}</Button>
   </div>;
+}
+
+function partitionAutomations(
+  automations: readonly Automation[],
+  query: string,
+  installedFolded: boolean,
+  shares: SharesState,
+) {
+  const options = {
+    name: (row: Automation) => row.name,
+    builtin: () => false,
+    origin: (row: Automation) => row.origin,
+    author: (origin: NonNullable<Automation['origin']>) => shareAuthor(origin, shares),
+  };
+  const { installed: allInstalled } = partitionLibrary(automations, options);
+  const { installed, custom } = partitionLibrary(filterAutomations(automations, query), options);
+  const visible = [...(query.trim().length > 0 || !installedFolded ? installed : []), ...custom];
+  return { allInstalled, installed, custom, visible };
+}
+
+function EmptyAutomations() {
+  return <EmptyState className="automation-empty-page" title="暂无自动化任务">
+    自动化任务按计划在主机上运行 TypeScript 脚本，可单独执行，也可通过 <code>pf event send</code> 发出事件由智能体监听处理。
+    点击右上角「新建自动化」和 AI 聊清楚触发条件与脚本逻辑即可创建，也可以从「AIHub 公开」安装。
+  </EmptyState>;
 }
 
 function MissingAutomationView({
@@ -146,6 +184,7 @@ function AutomationConfirmDialogs({
   restarting,
   change,
   onDeleted,
+  onDropped,
   onRestarted,
 }: {
   automations: readonly Automation[];
@@ -156,6 +195,7 @@ function AutomationConfirmDialogs({
   restarting: ReturnType<typeof useConfirmAction<AutomationDraft & { writesDone: () => Promise<void> }>>;
   change: (input: AutomationChange) => Promise<AutomationChangeResult>;
   onDeleted: () => void;
+  onDropped: (id: string) => void;
   onRestarted: (id: string) => void;
 }) {
   const deletingShared = Boolean(
@@ -181,7 +221,8 @@ function AutomationConfirmDialogs({
       onConfirm={async ({ id }) => {
         await change({ action: 'draft-drop', id });
         automationDraftStore.clear(id);
-      }} />
+      }}
+      done={({ id }) => onDropped(id)} />
     <ConfirmActionDialog action={restarting}
       title={`重新编辑「${restarting.subject ? automationDraftName(restarting.subject, automations) : ''}」？`}
       confirmLabel="重新编辑" points={['未保存的修改会删除，将从当前使用的版本重新开始。对话保留。']}
@@ -247,6 +288,11 @@ export function AutomationsPage({
     if (askedTarget?.origin) setInstalledFolded(false);
   }, [askedTarget?.id, Boolean(askedTarget?.origin)]);
 
+  const draft = drafts.find(row => row.id === editing);
+  useEffect(() => {
+    if (editing && !draft) setEditing(undefined);
+  }, [editing, draft]);
+
   if (blocked !== undefined) {
     return <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>
       {blocked}
@@ -254,8 +300,8 @@ export function AutomationsPage({
   }
 
   const edited = automations.find(row => row.id === editing);
-  const draft = drafts.find(row => row.id === editing);
   const unsaved = automationDraftStore.useUnsavedDrafts(drafts);
+  const savedEditing = savedEditingStates(drafts, unsaved);
 
   const edit = (id?: string) => void opening.run(async () => {
     if (id && automationDraftStore.hasPending(id)) {
@@ -287,15 +333,7 @@ export function AutomationsPage({
     if ((page.current?.clientWidth ?? listWidth) < listWidth) clearSelection();
   }
 
-  const groupOptions = {
-    name: (row: Automation) => row.name,
-    builtin: () => false,
-    origin: (row: Automation) => row.origin,
-    author: (origin: NonNullable<Automation['origin']>) => shareAuthor(origin, shares),
-  };
-  const { installed: allInstalled } = partitionLibrary(automations, groupOptions);
-  const { installed, custom } = partitionLibrary(filterAutomations(automations, query), groupOptions);
-  const visible = [...(query.trim().length > 0 || !installedFolded ? installed : []), ...custom];
+  const { allInstalled, installed, custom, visible } = partitionAutomations(automations, query, installedFolded, shares);
   const automation = missingAsked
     ? undefined
     : pickLibraryItem({ selected, keyOf: row => row.id, all: automations, visible, installed: allInstalled });
@@ -336,18 +374,15 @@ export function AutomationsPage({
           <Button onClick={reload}>重试</Button>
         </div>}
         {!loaded && !error && <p className="agents-empty" role="status">正在读取自动化…</p>}
-        {loaded && !error && automations.length === 0 && !unsaved.length && (missingView || <EmptyState
-          className="automation-empty-page" title="暂无自动化任务">
-          自动化任务按计划在主机上运行 TypeScript 脚本，可单独执行，也可通过 <code>pf event send</code> 发出事件由智能体监听处理。
-          点击右上角「新建自动化」和 AI 聊清楚触发条件与脚本逻辑即可创建，也可以从「AIHub 公开」安装。
-        </EmptyState>)}
+        {loaded && !error && automations.length === 0 && !unsaved.length && (missingView || <EmptyAutomations />)}
         {(automations.length > 0 || unsaved.length > 0) && <div className="agents-layout" data-detail={inDetail ? '' : undefined}>
           <LibraryList ariaLabel="自动化列表"
             intro={<p className="agents-note">主机按计划运行 TypeScript 脚本，可发出事件交由智能体处理。</p>}
             searchLabel="搜索自动化" query={query} onQuery={setQuery} searchIcon={<Icon name="search" />}
             drafts={draftRows} installed={installed} custom={custom} folded={installedFolded}
             onToggleFold={() => setInstalledFolded(!installedFolded)}
-            renderRow={row => <AutomationRow key={row.id} row={row} selected={row === automation} shares={shares} onSelect={selectRow} />}
+            renderRow={row => <AutomationRow key={row.id} row={row} selected={row === automation} shares={shares}
+              editing={savedEditing.get(row.id)} onSelect={selectRow} onOpenEditing={setEditing} />}
             emptyCustom="暂无自定义自动化任务，点击右上角「新建自动化」创建。" emptySearch="没有匹配的自动化任务。" />
           {missingView || (automation && <AutomationDetail key={automation.id} automation={automation}
             draft={drafts.find(row => row.id === automation.id)} writing={writingIds.has(automation.id)}
@@ -360,6 +395,6 @@ export function AutomationsPage({
     </div>}
     <AutomationConfirmDialogs automations={automations} drafts={drafts} shares={shares}
       deleting={deleting} dropping={dropping} restarting={restarting} change={change}
-      onDeleted={clearSelection} onRestarted={edit} />
+      onDeleted={clearSelection} onDropped={id => { if (editing === id) setEditing(undefined); }} onRestarted={edit} />
   </main>;
 }

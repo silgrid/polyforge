@@ -1,4 +1,5 @@
 import type { SkillChange, SkillDraft, SkillsReply, SkillText, Versions } from '@polyforge/contract';
+import { topics } from '@polyforge/events';
 import { createDraftStore, createHeldTexts, hostJson, useDraftStore } from '@polyforge/ui/kit/browser';
 
 export type { SkillText };
@@ -16,14 +17,14 @@ export const skillTextUnsaved = skillTexts.anyUnsaved;
 
 const store = createDraftStore<SkillsReply, SkillChange>({
   none,
-  read: () => hostJson(path) as Promise<SkillsReply>,
+  read: () => hostJson(path, { timeoutMs: 25_000 }) as Promise<SkillsReply>,
   change: input => hostJson(path, { method: 'POST', body: input }) as Promise<SkillsReply>,
   rows: ({ skills }) => skills,
   shown: ({ drafts }) => skillTexts.dropReplaced(drafts),
 });
 
 export function useSkills() {
-  const { reply, ...rest } = useDraftStore(store, store.snapshot());
+  const { reply, ...rest } = useDraftStore(store, store.snapshot(), topics.library('skill'));
   return { ...reply, ...rest };
 }
 

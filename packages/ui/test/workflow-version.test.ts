@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { diffContent, laneBody, latestVersionForHash, versionKeyLabel, versionLabelForHash } from '../src/workflow/model.ts';
+import { laneBody, latestVersionForHash, versionKeyLabel, versionLabelForHash, workflowChanges } from '../src/workflow/model.ts';
 
 const hash = (char: string) => `sha256:${char.repeat(64)}`;
 const versions = [
@@ -25,15 +25,21 @@ test('an analysis version key shows its version number, or the short hash when t
   assert.equal(versionKeyLabel('builtin', versions), 'builtin');
 });
 
-test('laneBody strips the header and diffContent names equal content', () => {
+test('laneBody strips the header and workflowChanges returns empty for equal content', () => {
   assert.equal(laneBody({ 'LANE.md': '---\nformat: 1\n---\n正文' }), '正文');
   assert.equal(laneBody({ 'LANE.md': '---\n---\n正文\n\n---\n尾' }), '正文\n\n---\n尾');
   const header = { format: 1 as const, lane: 'a', summary: 's', steps: [] };
-  assert.deepEqual(diffContent({ name: 'a', summary: 's', header, body: '正文', files: {} },
-    { name: 'a', summary: 's', header, body: '正文', files: {} }), ['与当前内容没有内容差异']);
+  assert.deepEqual(workflowChanges({ name: 'a', summary: 's', header, body: '正文', files: {} },
+    { name: 'a', summary: 's', header, body: '正文', files: {} }), []);
 });
 
-test('diffContent tells an empty model chain of the start agent from following the host', () => {
+test('workflowChanges tells an empty model chain of the start agent from following the host', () => {
   const content = (agent: string) => ({ header: { format: 1 as const, lane: 'a', summary: 's', steps: [] }, agent, files: {} });
-  assert.deepEqual(diffContent(content('---\nmodels: []\n---\n先问清。'), content('先问清。')), ['启动智能体的模型：Pi 默认模型 → 跟随主机']);
+  const changes = workflowChanges(content('---\nmodels: []\n---\n先问清。'), content('先问清。'));
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0]!.part, '启动智能体');
+  assert.deepEqual(changes[0]!.lines.filter(line => line.change), [
+    { change: 'remove', text: '模型：Pi 默认模型' },
+    { change: 'add', text: '模型：跟随主机' },
+  ]);
 });

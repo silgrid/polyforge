@@ -379,7 +379,7 @@ export function NewsCompareDialog({
   error?: ReactNode;
 }) {
   const [showingMine, setShowingMine] = useState(false);
-  return <Dialog size="large" title={title} onClose={() => { if (!busy) onClose(); }} footer={footer}>
+  return <Dialog size="large" className="agents-diff-dialog" title={title} onClose={() => { if (!busy) onClose(); }} footer={footer}>
     {mine !== undefined && <div className="pf-inline-segments share-news-side" role="group" aria-label="选择对比内容">
       <button type="button" aria-pressed={!showingMine} onClick={() => setShowingMine(false)}>{upstreamLabel}</button>
       <button type="button" aria-pressed={showingMine} onClick={() => setShowingMine(true)}>和我的对照</button>
