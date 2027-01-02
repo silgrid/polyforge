@@ -384,8 +384,10 @@ export function WorkflowHistory(props: WorkflowHistoryProps) {
   const versionContent = state?.content;
   const versionTicket = versionContent ? isTicketLane(versionContent.header) : Boolean(entry.ticketOnly);
   const comparing = selected?.mode === 'diff' || selected?.mode === 'official-diff';
-  const compareView = comparing && selected
-    ? buildCompareView({ selected, entry, current, state, officialState, officialTitle, displayLabel })
+  const compareView = selected && selected.mode !== 'view'
+    ? buildCompareView({
+      selected: { label: selected.label, mode: selected.mode }, entry, current, state, officialState, officialTitle, displayLabel,
+    })
     : undefined;
   const selectedRow = selected ? rows.find(row => row.label === selected.label) : undefined;
   const totalCount = rows.length + (hasOfficial ? 1 : 0);
