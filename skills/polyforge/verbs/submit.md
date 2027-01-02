@@ -251,6 +251,7 @@ came back on the spot or at a later claim.
 | (no code) `submit: <slug> is <status> and moving it to ready failed, …` | AIHub refused the move; the line ends with its reason (`CORE-409 CONTENT_STALE` or `STATUS_CHANGED`: the ticket changed meanwhile; `AUTH-403`: not yours to decide) | Nothing was claimed and the status is unchanged; dependency edges already written stay. Read the ticket again, then submit again. |
 | `DAEMON-409` | The work item is already active or queued on this daemon, or a `pf wrap` / `pf pause` landed while this submit's claim was materializing | Wait for the running attempt; after a wrap or pause, `pf watch <id> --once` shows where it stands. |
 | `DAEMON-409` `execution is disabled on this Cell: <reason>` | This Cell's execution is closed — the reason names why: no `[workspace]` mapping (`no workspace configured …`), or its last workspace was removed while the submit was on its way (exit 1; nothing was claimed or kept queued) | Nothing was submitted. Relay the reason and its fix as it reads (add the mapping and reload); `pf doctor` checks the mapping. Submit again once the Cell admits work; queries, cancel and running work go on meanwhile. |
+| `DAEMON-409` `Workspace is disabled` | The work item's target workspace is disabled in memory before a config reload (refused before any capsule or claim state exists, including `--session`) | Nothing was submitted or claimed. Re-enable the workspace in Settings › Workspaces, then submit again. |
 | `DAEMON-410` (`SHUTTING_DOWN`) | The daemon is shutting down | Wait for the shutdown to finish and the daemon to restart, then submit again. |
 | `CORE-409` `CLAIM_HELD` `… waits for the primary host <m> of its executor …` | This host is not the primary host of the ticket's executor, so it could never start it. Checked once the predecessors are done: before that the ticket is queued, and its card names the host afterwards (exit 1; `<slug> was not submitted — aihub refused the claim; nothing stays queued: …`) | Nothing was submitted or kept queued. Submit it on that host, or change the executor (`pf file edit <id> --assignee <usr>`) when the owner says so. |
 | `CORE-409` `DEPENDENCY_BLOCKED` (`--session`, or a predecessor added after the host last read the queue) | aihub refused the claim: a blocker of the work item (an `--after` edge, or a child of a bundle-bound parent — `waiting_for` entries with `via: "child"`) is not done. An ordinary submit does not end here: it is queued behind the blocker | Tell the user which blocker or child it waits for and its status; submit or claim again once it is done, or — only if the owner says the dependency is wrong — `pf file dep rm <blocker> <id>` for an edge, or — only if the owner says the child no longer belongs to it — `pf file edit <child> --parent ""` for a child. |
@@ -379,9 +380,13 @@ one of the project's places for running tickets. Then:
   done. `pf pause <id>` / `pf answer <id>` keep the claim; there is no `--fail`
   — to abandon it, `pf pause` then `pf cancel`.
 
-Refusals: `DAEMON-409` when this station already runs or queued the ticket
-as a lane run; AIHub's own refusal (`CORE-409`, not claimable or already held)
-passes through with the next move; `DAEMON-403` from a step. A refused claim
+Refusals: the host and workspace admission checks in "Failure branches" above
+apply before AIHub is asked to claim (`DAEMON-409` when the host is paused, the
+Cell's execution is disabled, or the target workspace is disabled in memory
+before reload; `DAEMON-412` when the project is unmapped or its workspace is
+disabled after reload); `DAEMON-409` when this station already runs or queued
+the ticket as a lane run; AIHub's own refusal (`CORE-409`, not claimable or
+already held) passes through with the next move; `DAEMON-403` from a step. A refused claim
 puts the ticket back from `ready` to its earlier status unless someone moved it
 meanwhile; a `session` written into its workflow field stays. When the project
 has no free place, or a predecessor is not done, run the same command again
