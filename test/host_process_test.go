@@ -26,7 +26,51 @@ type hostProc struct {
 
 var spawnedHosts sync.Map
 
-const noSession = "00000000-0000-4000-8000-000000000000"
+const (
+	noSession            = "00000000-0000-4000-8000-000000000000"
+	stationListenError   = "Could not listen on the configured workstation address"
+	stationListenRetries = 5
+)
+
+func retryStationListen(try func(last bool) bool) {
+	for attempt := 1; attempt <= stationListenRetries; attempt++ {
+		if !try(attempt == stationListenRetries) {
+			return
+		}
+	}
+}
+
+func (p *hostProc) startWithPortRetry(bound time.Duration, spawn func()) {
+	p.t.Helper()
+	retryStationListen(func(last bool) bool {
+		spawn()
+		answered, exited, werr := awaitAnsweredFace(p.sock, time.Now().Add(bound), p.exit)
+		if answered {
+			return false
+		}
+		if !exited {
+			p.stop()
+			p.t.Fatalf("daemon never answered on %s within %v (log tail: %s)", p.sock, bound, p.logTail())
+		}
+		p.cmd = nil
+		log := p.logTail()
+		if !last && strings.Contains(log, stationListenError) {
+			return true
+		}
+		p.t.Fatalf("daemon exited during startup: %v (log tail: %s)", werr, log)
+		return false
+	})
+}
+
+func (p *hostProc) bootWithPortRetry(bound time.Duration, spawn func()) (served bool, output string, code int) {
+	p.t.Helper()
+	retryStationListen(func(last bool) bool {
+		spawn()
+		served, output, code = p.awaitStarted(bound)
+		return !served && code != exitDegraded && !last && strings.Contains(output, stationListenError)
+	})
+	return served, output, code
+}
 
 func (p *hostProc) setting(name string) string {
 	for _, list := range [][]string{p.cmd.Args, p.cmd.Env} {
