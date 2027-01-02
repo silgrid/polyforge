@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -698,6 +699,72 @@ func TestSoftDeleteJiraBatchStopsAfterDelete(t *testing.T) {
 			t.Fatalf("comments after restore = %d (%v), want 2", got, e.fake.Said(key))
 		}
 	})
+
+	for _, tc := range []struct{ before, after string }{
+		{"search", "create"},
+		{"transitions", "move"},
+		{"token", "create"},
+		{"token", "say"},
+	} {
+		t.Run(tc.before+"-"+tc.after, func(t *testing.T) {
+			e := newJiraEnv(t)
+			_, k := e.member(t, "zhang")
+			e.pick(t, "alpha", platform(nil))
+			wi := e.files(t, k, "ticket")
+			e.moves(t, wi, "done")
+			if tc.before == "search" {
+				e.fake.Fault(func(c jiratest.Call) *jiratest.Answer {
+					if c.Op == "create" {
+						return &jiratest.Answer{Status: 500, Body: "{}"}
+					}
+					return nil
+				})
+				e.sync()
+				e.fake.Heal()
+				e.wait(jiraRetry)
+			}
+			if tc.after == "say" {
+				e.sync()
+				e.says(t, k, wi, "kept comment", "")
+			}
+			if tc.before == "token" {
+				e.wait(2 * time.Hour)
+			}
+			var deleted, sentAfterDelete atomic.Bool
+			e.fake.Fault(func(c jiratest.Call) *jiratest.Answer {
+				if c.Op == tc.before && !deleted.Load() {
+					e.call(t, http.StatusOK, "POST", "/api/v1/projects/alpha/delete", e.key, nil, nil)
+					deleted.Store(true)
+				}
+				if c.Op == tc.after && deleted.Load() {
+					sentAfterDelete.Store(true)
+				}
+				return nil
+			})
+			e.sync()
+			if !deleted.Load() {
+				t.Fatal("fixture did not trigger deletion")
+			}
+			if sentAfterDelete.Load() {
+				t.Fatalf("new Jira %s issued after project deletion committed during %s", tc.after, tc.before)
+			}
+
+			e.fake.Heal()
+			e.call(t, http.StatusOK, "POST", "/api/v1/projects/alpha/restore", e.key, nil, nil)
+			var afterRestore atomic.Int32
+			e.fake.Fault(func(c jiratest.Call) *jiratest.Answer {
+				if c.Op == tc.after {
+					afterRestore.Add(1)
+				}
+				return nil
+			})
+			e.sync()
+			e.sync()
+			if got := afterRestore.Load(); got != 1 {
+				t.Fatalf("Jira %s after restore = %d, want 1", tc.after, got)
+			}
+		})
+	}
 }
 
 func TestSoftDeleteSlackQuestionMutationsBlocked(t *testing.T) {
