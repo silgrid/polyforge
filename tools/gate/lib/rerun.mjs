@@ -70,7 +70,14 @@ export function goReds(text) {
 }
 
 const commands = (reds, argv, passed, how) => [...Map.groupBy(reds, (red) => argv(red).join('\0')).values()]
-  .map((group) => ({ names: group.map(({ name }) => name).join('、'), argv: argv(group[0]), runs: TIMES, passed: (out) => passed(out, group), ...how }));
+  .map((group) => ({
+    names: group.map(({ name }) => name).join('、'),
+    argv: argv(group[0]),
+    runs: TIMES,
+    passed: (out) => passed(out, group),
+    file: group[0].file,
+    ...how,
+  }));
 
 function plan(item, log) {
   const { GATE_OUT } = process.env;
@@ -86,7 +93,7 @@ function plan(item, log) {
     const alone = ({ title, file, top }) => [...node, ...(title === file ? [] : [`--test-name-pattern=^${escape(top)}$`]), file];
     return reds && { reds, reruns: [...commands(reds, alone, passed, { cwd }),
       // the red log does not tell when a crash of the file kept the tests after the red one from running
-      ...commands(reds, ({ file }) => [...node, file], passed, { cwd, runs: 1 })] };
+      ...commands(reds, ({ file }) => [...node, file], passed, { cwd, runs: 1, whole: true })] };
   };
   const acceptance = (mode, logs) => {
     const reds = acceptanceReds(logs);
@@ -127,19 +134,30 @@ function main(item, log, tests) {
   if (!reds) { console.log('日志里取不全红的测试'); return 1; }
   if (reds.length > MOST) { console.log(`红了 ${reds.length} 条，超过 ${MOST} 条`); return 1; }
   const source = join(process.env.GATE_OUT, 'g8/source');
-  for (const { names, cwd, env, argv, runs, passed } of reruns) {
+  const failed = [];
+  const failedFiles = new Set();
+  for (const { names, cwd, env, argv, runs, passed, file, whole } of reruns) {
+    if (whole && failedFiles.has(file)) continue;
     // npm's own path: a program of the other copy would load its own Playwright beside the one the specs import
     const bin = [cwd, cwd.startsWith(source) ? source : '.'].map((dir) => resolve(dir, 'node_modules/.bin'));
+    let ok = true;
     for (let i = 1; i <= runs; i++) {
       const r = spawnSync(argv[0], argv.slice(1), { cwd, encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, ...env, PATH: [...bin, process.env.PATH].join(delimiter) } });
       if (r.error) throw r.error;
       if (r.status !== 0 || !passed(r.stdout)) {
         console.log(`${r.stdout}${r.stderr}\n${names}：复跑没过（${argv.join(' ')}，第 ${i} 次）`);
-        return 1;
+        failed.push(names);
+        if (file) failedFiles.add(file);
+        ok = false;
+        break;
       }
     }
-    console.log(`${names}：复跑全过（${argv.join(' ')}，${runs} 次）`);
+    if (ok) console.log(`${names}：复跑全过（${argv.join(' ')}，${runs} 次）`);
+  }
+  if (failed.length > 0) {
+    console.log(`${failed.join('、')}：复跑没过`);
+    return 1;
   }
   writeFileSync(tests, reds.map(({ name }) => `${name.replaceAll('\t', ' ')}\n`).join(''));
   return 0;
