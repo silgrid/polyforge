@@ -1,6 +1,6 @@
 package server
 
-// carries: internal/aihub/core/claimhold.go, internal/aihub/core/admin.go, internal/aihub/core/queue.go, internal/aihub/core/workitem.go
+// carries: internal/aihub/core/claimhold.go, internal/aihub/core/admin.go, internal/aihub/core/admin_machines.go, internal/aihub/core/queue.go, internal/aihub/core/workitem.go, internal/aihub/core/workitem_patch.go, internal/aihub/server/machines.go, internal/aihub/server/session.go, internal/aihub/server/workitem.go
 
 import (
 	"net/http"

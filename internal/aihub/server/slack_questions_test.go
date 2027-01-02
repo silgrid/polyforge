@@ -1,6 +1,6 @@
 package server
 
-// carries: internal/aihub/server/slack_questions.go, internal/aihub/server/machineinbox.go, internal/aihub/server/server.go, internal/aihub/core/slack_questions.go, internal/aihub/core/slack.go
+// carries: internal/aihub/server/slack_questions.go, internal/aihub/server/machineinbox.go, internal/aihub/server/server.go, internal/aihub/server/auth.go, internal/aihub/server/machines.go, internal/aihub/core/slack_questions.go, internal/aihub/core/slack.go
 
 import (
 	"context"

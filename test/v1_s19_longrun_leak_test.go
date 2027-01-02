@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
 // The fd count is the minimum of several reads: a transient fd is not in all of them, a leak is.
@@ -136,7 +134,7 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 			continue
 		}
 		lines++
-		var e protocol.EventEntry
+		var e EventEntry
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			t.Fatalf("events line %d is not a valid protocol.EventEntry: %v (%q)", lines, err, line)
 		}

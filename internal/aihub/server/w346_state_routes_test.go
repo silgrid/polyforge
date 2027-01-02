@@ -1,6 +1,6 @@
 package server
 
-// carries: internal/aihub/server/server.go, internal/aihub/server/machineface.go, internal/aihub/core/wistatus.go
+// carries: internal/aihub/server/server.go, internal/aihub/server/auth.go, internal/aihub/server/workitem.go, internal/aihub/server/machineface.go, internal/aihub/core/wistatus.go, internal/aihub/core/workitem.go, internal/aihub/core/workitem_lifecycle.go
 
 import (
 	"net/http"

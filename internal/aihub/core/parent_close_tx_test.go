@@ -1,4 +1,4 @@
-// carries: internal/aihub/core/settle.go, internal/aihub/core/workitem.go, internal/aihub/core/session.go
+// carries: internal/aihub/core/settle.go, internal/aihub/core/workitem.go, internal/aihub/core/workitem_patch.go, internal/aihub/core/workitem_lifecycle.go, internal/aihub/core/session.go
 
 package core
 

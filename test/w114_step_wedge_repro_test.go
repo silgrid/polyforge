@@ -1,4 +1,4 @@
-// carries: packages/session/src/supervise/*, packages/session/src/service/watch.ts, apps/station/src/services.ts
+// carries: packages/session/src/supervise/*, packages/session/src/service/watch.ts, apps/station/src/services.ts, packages/execution/src/station/session-directory.ts, packages/execution/src/station/session-restart.ts, packages/execution/src/station/delivery-failure.ts
 
 package test
 
