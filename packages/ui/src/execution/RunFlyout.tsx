@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { CSSProperties } from 'react';
 import { errorText, taskElapsed, workRow } from '@polyforge/contract';
 import type { CardRow, CellRef, TaskRow } from '@polyforge/contract';
@@ -48,8 +49,8 @@ function TaskDetail({ row, cells, catalogs, onOpenTask, labels }: {
   </>;
 }
 
-export function RunFlyout({ row, cells, anchor, phone, catalogs, onClose, onOpenWorkItem, onOpenTask, labels, asks, onAnswered, renderStep }: {
-  row: CardRow; cells?: readonly CellRef[]; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
+export function RunFlyout({ row, cells, anchor, phone, inert, catalogs, onClose, onOpenWorkItem, onOpenTask, labels, asks, onAnswered, renderStep }: {
+  row: CardRow; cells?: readonly CellRef[]; anchor: React.RefObject<HTMLElement | null>; phone: boolean; inert?: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
   onOpenWorkItem?: OpenWorkItem; onOpenTask?: (task: TaskRow) => void;
   labels: WorkLabels;
   asks?: readonly ButlerPending[];
@@ -76,8 +77,8 @@ export function RunFlyout({ row, cells, anchor, phone, catalogs, onClose, onOpen
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, [key]);
   const ref = cardRef(row), title = cardTitle(row) || ref;
   const openTicket = wi && onOpenWorkItem ? <button type="button" className="shell-button run-flyout-open" data-tap onClick={() => onOpenWorkItem(wi, row)}>打开工单</button> : undefined;
-  return <div ref={box} className="run-flyout" role="dialog" aria-label={`运行详情 ${ref}`} tabIndex={-1}
-    data-phone={phone || undefined} style={place}
+  return createPortal(<div ref={box} className="run-flyout" role="dialog" aria-label={`运行详情 ${ref}`} tabIndex={-1}
+    data-phone={phone || undefined} inert={inert || undefined} style={place}
     onKeyDown={event => {
       if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
       if (!(event.target instanceof Element && event.target.closest('dialog'))) { event.stopPropagation(); onClose(); }
@@ -99,5 +100,5 @@ export function RunFlyout({ row, cells, anchor, phone, catalogs, onClose, onOpen
       : <RunView key={key} hub={row.profile} project={row.project} wi={wi} title={title} labels={labels} renderStep={renderStep} asks={asks} onAnswered={onAnswered}
         takingOver={row.waiting} />}
     {phone && openTicket && <div className="run-actions run-flyout-actions">{openTicket}</div>}
-  </div>;
+  </div>, anchor.current?.closest('.app-shell') ?? document.body);
 }

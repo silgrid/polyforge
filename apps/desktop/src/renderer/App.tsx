@@ -67,8 +67,7 @@ import { Icon } from './pages/ShellIcon.tsx';
 const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadState className="lazy-load-state" what={what} failed={failed} />;
 const workDecision: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) =>
   <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />;
-const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => module.MemoryView),
-  (_props, failed) => <div className="shell-center-page"><LoadState className="lazy-load-state" what="记忆" failed={failed} /></div>);
+const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => module.MemoryView), pageState('记忆'));
 const WorkItemsView = lazyView(() => import('@polyforge/ui/workitem').then(module => module.WorkItemsView), pageState('工单'));
 const WorkflowPage = lazyView(() => import('@polyforge/ui/workflow/page').then(module => module.WorkflowPage), pageState('工作流'));
 const AgentsPage = lazyView(() => import('@polyforge/ui/session/agents/page').then(module => module.AgentsPage), pageState('智能体'));
@@ -151,8 +150,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
     toolButtons, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, dashboardAgent, setDashboardAgent, dashboardLiveAgents, dashboardWaitingSessions, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
-    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, skillsOpen, agentsClient, aihubOpen, panel, panelOpen, runPanel, confirming, butlers, cards, cardProjects, attention, leftWidth,
-    railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex,
+    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, skillsOpen, automationsOpen, agentsClient, aihubOpen, panel, panelOpen, runPanel, confirming, butlers, cards, cardProjects, attention, leftWidth,
+    railFolded, rightMax, rightWidth, rightPanel, shellStyle, workspaceState, workspaceIndex,
     removedWorkspaceTitle, registered, placed, panes, session, groupLabel, placeLabel, narrow,
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionDefaults, root, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
@@ -330,7 +329,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   return <PageStateContext.Provider value={{ state: clientState, store: clientStore, settled: stateSettled }}><UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
   <div ref={shellRef} className="app-shell" data-compact={(compact && !phone) || undefined} data-phone={phone || undefined}
-    data-foot={onConversationPage || panelOpen ? 'surface' : undefined}
+    data-foot={onConversationPage || panelOpen ? 'surface' : undefined} data-panel-full={rightPanel.full || undefined}
     data-rail-folded={railFolded || undefined} data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <ConnectionBar onCheck={checkableRow ? () => openHostCheck(checkableRow) : undefined} />
     <SessionNavigation state={state} updateMark={updateMark}
@@ -364,12 +363,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
       </div>
     </header>
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
-      <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
+      <div className="shell-center" inert={mobileNav || rightPanel.centerInert}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
           <PreviewOriginContext.Provider value={previewOrigin}>
           <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}><WorkRefs.Provider value={refs}>
           <SessionPanes layout={layout} dispatch={dispatchFromPanes} connected={Boolean(connection)} view={phone ? 'phone' : narrow ? 'single' : 'split'}
-            minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
+            minPaneWidth={Number(preferences.paneMinWidth)} panelCover={rightPanel.cover} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={panes.length > 1 ? pane => open('choose', pane) : canCreate ? newSession : undefined}
             renderContent={(pane, row) => { const view = (slots?: ButlerSessionSlots) => connection && row && <SessionView key={`${connection.key}:${row.id}`} {...paneProps(connection, row, pane.id)} {...slots}
               ticketInputs={row.run !== undefined} runs={runsOf(row)}
@@ -407,18 +406,18 @@ export function App({ transport }: { transport: BrowserTransport }) {
           </WorkRefs.Provider></OpenWebTabContext.Provider>
           </PreviewOriginContext.Provider>
         </div>
-        {memoryOpen && <MemoryView key={connection?.key} icon={Icon} blocked={dataBlocked}
-          connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} target={referenceTarget?.title} scope={dataScope}
-          workspaces={scopeWorkspaces}
-          sessionWorkspace={referenceTarget ? placed(referenceTarget).workspace ?? undefined : undefined}
-          referencedIds={referenceTarget ? (composers?.sessions.get(referenceTarget.id) ?? emptyComposer).references.map(item => item.id) : undefined}
-          truncatedIds={referenceTarget ? (composers?.sessions.get(referenceTarget.id) ?? emptyComposer).references.flatMap(item => item.truncated ? [item.id] : []) : undefined}
-          onToggleReference={memory => {
-            if (dataBlocked || !connection || !referenceTarget) return;
-            updateSessionComposer(connection.key, referenceTarget.id, current => toggleReference(current, memory));
-          }} />}
-        {workItemsOpen && <div className="shell-center-page">
-          <WorkItemsView key={connection?.key} blocked={dataBlocked} scope={dataScope}
+        {!onConversationPage && !automationsOpen && <div className="shell-center-scroll"><div className="shell-center-page">
+          {memoryOpen && <MemoryView key={connection?.key} icon={Icon} blocked={dataBlocked}
+            connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} target={referenceTarget?.title} scope={dataScope}
+            workspaces={scopeWorkspaces}
+            sessionWorkspace={referenceTarget ? placed(referenceTarget).workspace ?? undefined : undefined}
+            referencedIds={referenceTarget ? (composers?.sessions.get(referenceTarget.id) ?? emptyComposer).references.map(item => item.id) : undefined}
+            truncatedIds={referenceTarget ? (composers?.sessions.get(referenceTarget.id) ?? emptyComposer).references.flatMap(item => item.truncated ? [item.id] : []) : undefined}
+            onToggleReference={memory => {
+              if (dataBlocked || !connection || !referenceTarget) return;
+              updateSessionComposer(connection.key, referenceTarget.id, current => toggleReference(current, memory));
+            }} />}
+          {workItemsOpen && <WorkItemsView key={connection?.key} blocked={dataBlocked} scope={dataScope}
             workspaces={scopeWorkspaces}
             connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} focusRequest={workItemFocus}
             onFocusDone={() => setWorkItemFocus(undefined)} onFileInSession={canCreate ? (cwd, draft) => newSession(layout.selected, cwd, draft) : undefined}
@@ -430,12 +429,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
               renderStep={renderStep} ticketButler={ticketButler} />}
             decide={workDecision} lanes={availableLanes} projectSettings={projectSettings}
             onOpenRunning={wi => {
-            setCenterPage('conversation');
-            openRun(wi, 'conversation');
-          }} />
-        </div>}
-        {workflowsOpen && <div className="shell-center-page">
-          <WorkflowPage key={connection?.key} blocked={dataBlocked} lanes={pageLanes} registerUnsaved={registerRefreshParticipant}
+              setCenterPage('conversation');
+              openRun(wi, 'conversation');
+            }} />}
+          {workflowsOpen && <WorkflowPage key={connection?.key} blocked={dataBlocked} lanes={pageLanes}
+            registerUnsaved={registerRefreshParticipant}
             workspaces={scopeWorkspaces} configure={dataConnectionAction} onOpenHubs={() => openSettings('cells')}
             runs={{ status: workLabels.workStatus, onOpen: openRun, onQueue: () => openPanel('queue') }}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
@@ -446,10 +444,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
               ({ ...current, draft: appendedDraft(current.draft, text) })) : undefined}
             sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
             renderSession={(session, _copyId, { onBusy, onChanged, onBeforeSend, statusTick, reopen }) => connection && <EditingSessionSlot title="工作流编辑会话" {...editingProps(connection, session, reopen)} statusTick={statusTick} onBusy={onBusy} onToolEnd={onChanged} onBeforeSend={onBeforeSend}
-              onRefresh={() => void refresh(connection.key)} onList={() => void readList(connection.key)} />} />
-        </div>}
-        {agentsOpen && <div className="shell-center-page">
-          {agentsClient ? <AgentsPage key={connection?.key} icon={Icon} client={agentsClient} workspaces={registered}
+              onRefresh={() => void refresh(connection.key)} onList={() => void readList(connection.key)} />} />}
+          {agentsOpen && (agentsClient ? <AgentsPage key={connection?.key} icon={Icon} client={agentsClient} workspaces={registered}
             harnessCatalogs={workstationSettings.harnessCatalogs} sessionDefaults={sessionDefaults.harnessDefaults}
             publicSessions={workstationSettings.publicSessions === true} onOpenHubs={() => openSettings('cells')}
             sessions={{ rows: all, running: connection?.list.running ?? [], activity, renderRow: (row, summary, describedBy) => <ListedSession state={state} row={row} summary={summary} describedBy={describedBy} />,
@@ -460,21 +456,16 @@ export function App({ transport }: { transport: BrowserTransport }) {
             onTalk={() => { talkToLiaison(true); setPanel('messages'); }} asked={askedAgent} onAsked={() => setAskedAgent(undefined)}
             onStart={start => newSession(layout.selected, start.cwd ?? root, undefined, start)} />
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
-              {dataBlocked}</EmptyState>}
-        </div>}
-        {skillsOpen && <div className="shell-center-page">
-          {connection ? <SkillsPage key={connection.key} icon={Icon} onOpenHubs={() => openSettings('cells')}
+              {dataBlocked}</EmptyState>)}
+          {skillsOpen && (connection ? <SkillsPage key={connection.key} icon={Icon} onOpenHubs={() => openSettings('cells')}
             workspaces={registered}
             tryoutHarnesses={harnessOptions.map(({ id, label, blocked }) => ({ id, label, ready: !blocked }))}
             {...draftEditorSessionProps({ kind: 'skill', transport, connection, root, dropComposer, editingProps,
               sessionShare: clientState.workflowSessionShare,
               onSessionShare: share => clientStore.update({ workflowSessionShare: share }) })} />
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
-              {dataBlocked}</EmptyState>}
-        </div>}
-        <AutomationCenterPage state={state} editingProps={editingProps} />
-        {aihubOpen && <div className="shell-center-page">
-          <DashboardView
+              {dataBlocked}</EmptyState>)}
+          {aihubOpen && <DashboardView
             key={connection?.key}
             blocked={dataBlocked}
             connectionAction={dataConnectionAction}
@@ -496,13 +487,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
             quotaAge={quotaAgeText}
             saved={clientState}
             save={saveDashboardState}
-          />
-        </div>}
+          />}
+        </div></div>}
+        <AutomationCenterPage state={state} editingProps={editingProps} />
       </div>
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>
         {panelOpen && <SidebarResize side="right" width={rightWidth} min={rightSidebarMin} max={rightMax} onResize={width => resizeSidebar('right', width)} />}
         <RunPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'}
-          connectionKey={connection?.key} open={panelOpen && runPanel !== undefined} panel={lastRunPanel.current} onPanel={setPanel} focusRequest={runningJobFocus} onSee={wi => void seeStarted(wi)}
+          connectionKey={connection?.key} open={panelOpen && runPanel !== undefined} inert={mobileNav} panel={lastRunPanel.current} onPanel={setPanel} focusRequest={runningJobFocus} onSee={wi => void seeStarted(wi)}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers} cells={workspaceIndex?.cells}
           models={panelModels} ticketButler={ticketButler} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenProjectSettings={(cell, project) => openSettings('projects', { cell, project })}

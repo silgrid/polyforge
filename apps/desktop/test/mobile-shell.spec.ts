@@ -1,6 +1,7 @@
 // carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/ui/toast.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/useHostConnection.ts, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-view.css, packages/ui/src/memory/memory-view.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/execution/jobs-pane.css, apps/desktop/src/renderer/index.html, apps/desktop/src/renderer/main.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/app-hosts.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/files/terminal-connection.ts, packages/ui/src/session/session-place.ts, apps/desktop/src/renderer/ThemeMenu.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/workitem/WorkItemParts.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
+import { rangePreferences } from '@polyforge/ui/kit/state';
 import { presetAgents } from './agents-fixture.ts';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 import { button, expectFinger } from './finger-target.ts';
@@ -175,7 +176,7 @@ test('智能体 folds away with one tap, and the workspaces do not move it @phon
     sessions: [{ id: 'duty', name: '审登录页', cwd: '/fixture/work', agent }, { id: 'plain', name: '普通闲聊', cwd: '/fixture/work' }] } })).ok()).toBe(true);
   await signIn(page);
   await navButton(page).click();
-  const agents = rail(page).getByRole('button', { name: /智能体的会话都在这里/ }), watchRow = rail(page).locator('[data-rail-agent="watch"]');
+  const agents = rail(page).locator('.shell-workspace-groups').getByRole('button', { name: /^智能体/ }), watchRow = rail(page).locator('[data-rail-agent="watch"]');
   const duty = rail(page).getByRole('button', { name: /^审登录页/ });
   const site = rail(page).locator('.shell-directory-toggle[title="/fixture/site"]'), work = rail(page).locator('.shell-directory-toggle[title="/fixture/work"]');
   await expect(watchRow).toBeVisible();
@@ -232,13 +233,59 @@ test('the page links show on a phone though 能力 is folded on a computer, wher
 
 test('紧凑列表 chosen on a computer leaves the phone app\'s sidebar as it is, turned sideways too @phone-390-only', async ({ page, request }) => {
   await page.setViewportSize({ width: 844, height: 390 });
-  expect((await request.post('/__fixture/reset', { data: { clientState: { compact: true } } })).ok()).toBe(true);
-  await signIn(page);
+  const largest = String(rangePreferences.uiFontSizeHighDpi.max) as `${number}`;
   const height = async (locator: Locator) => Math.round((await locator.boundingBox())!.height);
-  await expect(rail(page)).toBeVisible();
-  expect(await height(rail(page).getByRole('button', { name: '工作空间', exact: true }))).toBe(28);
-  expect(await height(rail(page).locator('.shell-workspace .shell-directory-toggle').first())).toBe(36);
-  expect(await height(rail(page).locator('.shell-session-row').first())).toBe(44);
+  for (const uiFontSizeHighDpi of [undefined, largest]) {
+    const clientState = { compact: true, ...(uiFontSizeHighDpi ? { uiFontSizeHighDpi } : {}) };
+    expect((await request.post('/__fixture/reset', { data: { clientState } })).ok()).toBe(true);
+    await signIn(page);
+    await expect(rail(page)).toBeVisible();
+    if (!uiFontSizeHighDpi) {
+      expect(await height(rail(page).getByRole('button', { name: '工作空间', exact: true }))).toBe(28);
+      expect(await height(rail(page).locator('.shell-workspace .shell-directory-toggle').first())).toBe(36);
+      expect(await height(rail(page).locator('.shell-session-row').first())).toBe(44);
+    }
+    const buttons = rail(page).locator('.shell-rail-links .shell-button');
+    await expect(buttons).toHaveCount(7);
+    const railRect = (await rail(page).boundingBox())!;
+    const cells = await buttons.evaluateAll(elements => elements.map(element => {
+      const box = element.getBoundingClientRect();
+      const icon = element.querySelector('svg')!.getBoundingClientRect();
+      const label = element.querySelector('.shell-rail-label')!;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const ink = range.getBoundingClientRect();
+      return {
+        name: label.textContent ?? '',
+        left: box.left, right: box.right, top: box.top, bottom: box.bottom,
+        iconLeft: icon.left, iconRight: icon.right, iconWidth: icon.width, iconHeight: icon.height,
+        inkLeft: ink.left, inkRight: ink.right, inkWidth: ink.width, inkHeight: ink.height,
+        lines: range.getClientRects().length,
+      };
+    }));
+    const tag = uiFontSizeHighDpi ?? 'default';
+    for (const cell of cells) {
+      expect(cell.iconWidth, `${tag} ${cell.name} icon`).toBeGreaterThan(0);
+      expect(cell.iconHeight, `${tag} ${cell.name} icon`).toBeGreaterThan(0);
+      expect(cell.inkWidth, `${tag} ${cell.name} label`).toBeGreaterThan(0);
+      expect(cell.inkHeight, `${tag} ${cell.name} label`).toBeGreaterThan(0);
+      expect(cell.lines, `${tag} ${cell.name} lines`).toBe(1);
+      expect(cell.iconLeft, `${tag} ${cell.name}`).toBeGreaterThanOrEqual(cell.left - 1);
+      expect(cell.iconRight, `${tag} ${cell.name}`).toBeLessThanOrEqual(cell.right + 1);
+      expect(cell.inkLeft, `${tag} ${cell.name}`).toBeGreaterThanOrEqual(cell.left - 1);
+      expect(cell.inkRight, `${tag} ${cell.name}`).toBeLessThanOrEqual(cell.right + 1);
+      expect(cell.iconRight, `${tag} ${cell.name}`).toBeLessThanOrEqual(cell.inkLeft + 1);
+      expect(cell.right, `${tag} ${cell.name} inside rail`).toBeLessThanOrEqual(railRect.x + railRect.width + 0.5);
+    }
+    for (let i = 0; i < cells.length; i++) {
+      for (let j = i + 1; j < cells.length; j++) {
+        const a = cells[i]!, b = cells[j]!;
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        expect(overlapX > 0.5 && overlapY > 0.5, `${tag} overlap ${a.name}/${b.name}`).toBe(false);
+      }
+    }
+  }
 });
 
 test('the Android shell walks through work items: list, detail, and back', async ({ page }, info) => {
@@ -705,4 +752,24 @@ test('the session menu in the drawer reloads plugins and MCP; the toast stands a
   expect(said.y + said.height).toBeLessThanOrEqual(dock.y);
   await expect(page.locator('.session-account-note')).toContainText('已重新加载插件和 MCP：docs 3 个工具');
   await fitsWidth(page);
+});
+
+test('on a landscape phone the right panel stays 460 px, keeps the center inert with no extra scroll, and closes on back @phone-390-only', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+  await expect(page.getByText('Pi 历史回答')).toBeVisible();
+
+  await tool(page, '运行中的工作流').click();
+  const slot = page.locator('#workstation-panels');
+  const center = page.locator('.shell-center');
+  await expect(slot).toBeVisible();
+  expect(Math.round((await slot.boundingBox())!.width)).toBe(460);
+  await expect(center).toHaveAttribute('inert', '');
+  const viewport = page.locator('.pane-viewport');
+  expect(await viewport.evaluate(node => node.scrollWidth === node.clientWidth)).toBe(true);
+
+  expect(await pressBack(page)).toBe(true);
+  await expect(slot).toBeHidden();
+  await expect(center).not.toHaveAttribute('inert', '');
 });

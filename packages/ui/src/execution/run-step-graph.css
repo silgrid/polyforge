@@ -120,7 +120,7 @@
   margin: 0;
   width: 14px;
   height: 14px;
-  font-size: 9px;
+  font-size: calc(9px * var(--pf-ui-scale, 1));
 }
 .run-conv-steps .run-step-tab[data-state='awake'] .run-step-dot {
   border: 2px dashed var(--blue);

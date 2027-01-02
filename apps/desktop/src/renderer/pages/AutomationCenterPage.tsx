@@ -67,7 +67,7 @@ export function AutomationCenterPage({
     )
     : undefined;
 
-  return <div className="shell-center-page">
+  return <div className="shell-center-scroll"><div className="shell-center-page">
     <AutomationsPage
       key={connection?.key}
       icon={Icon}
@@ -86,5 +86,5 @@ export function AutomationCenterPage({
         : undefined}
       renderSession={renderSession}
     />
-  </div>;
+  </div></div>;
 }

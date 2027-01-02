@@ -1806,6 +1806,12 @@ test('工单页运行区的步骤设置经主机连接读写', async ({ page }) 
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
   await conversation(page).getByRole('button', { name: '打开工单' }).click();
   const flyout = detail(page);
+  const [detailBox, jobsBox] = await Promise.all([flyout.boundingBox(), jobs.boundingBox()]);
+  await page.mouse.move(Math.round(Math.min(detailBox!.x + 60, jobsBox!.x - 20)), Math.round(detailBox!.y + 80));
+  await page.mouse.wheel(Math.round(jobsBox!.width + 200), 0);
+  await expect.poll(
+    async () => page.locator('.shell-center-scroll').evaluate(node => node.scrollLeft),
+  ).toBeGreaterThanOrEqual(Math.round(jobsBox!.width) - 1);
   await flyout.getByRole('tablist', { name: '步骤', exact: true }).getByRole('tab', { name: /^合并/ }).click();
   const settings = flyout.getByRole('region', { name: '步骤设置' });
   await expect(settings.locator('[data-step="merge"]')).toBeVisible();
@@ -2745,9 +2751,25 @@ test('桌面工单详情在右边详情栏：列表留在左边，切换只换�
   await page.setViewportSize({ width: 1280, height: 840 });
   await page.goto(url + '?app=1');
   await page.getByRole('button', { name: '工单入口' }).click();
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true }).click();
+  const jobsTool = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true });
+  const wideWidth = (await box(page, '.work-workspace')).width;
+  await jobsTool.click();
   const jobs = page.getByRole('complementary', { name: '运行中的工作流', exact: true });
   await expect(jobs).toBeVisible();
+  expect((await box(page, '.work-workspace')).width).toBe(wideWidth);
+  const listBox = (await list(page).boundingBox())!;
+  const panelBox = (await jobs.boundingBox())!;
+  await page.mouse.move(Math.round(listBox.x + 60), Math.round(listBox.y + 80));
+  await page.mouse.wheel(Math.round(panelBox.width + 200), 0);
+  await expect.poll(async () => page.evaluate(() => {
+    const ws = document.querySelector<HTMLElement>('.work-workspace')!.getBoundingClientRect();
+    const panel = document.querySelector<HTMLElement>('#workstation-panels')!.getBoundingClientRect();
+    return Math.abs(ws.right - panel.left);
+  })).toBeLessThanOrEqual(1);
+  const maxScroll = await page.locator('.shell-center-scroll').evaluate(node => node.scrollWidth - node.clientWidth);
+  expect(Math.abs(maxScroll - panelBox.width)).toBeLessThanOrEqual(1);
+  await jobs.getByRole('button', { name: '关闭运行中的工作流' }).click();
+  await page.setViewportSize({ width: 540, height: 840 });
   expect((await box(page, '.work-workspace')).width).toBeLessThan(560);
   await pickStatuses(page, ['就绪']);
   await expect(workRows(page)).toHaveCount(50);
@@ -2785,6 +2807,9 @@ test('桌面工单详情在右边详情栏：列表留在左边，切换只换�
   await expect(workRows(page)).toHaveCount(50);
   await scrollToEnd(list(page));
   await expect(workRows(page)).toHaveCount(64);
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await jobsTool.click();
+  await expect(jobs).toBeVisible();
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
   await conversation(page).getByRole('button', { name: '打开工单' }).click();
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();

@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/pages/SessionNavigation.tsx
 import { expect, test, type Page } from '@playwright/test';
-import { at, candidate, expectAtRailFoot, expectMark, fakeHostUpdate, interrupted, navButton, offer, openHostPage, progress, summary, unfold } from './host-update-fixture.ts';
+import { at, candidate, expectAtRailFoot, expectCenteredCardHeading, expectMark, fakeHostUpdate, interrupted, navButton, offer, openHostPage, progress, summary, unfold } from './host-update-fixture.ts';
 
 const shots = process.env.HOST_UPDATE_CARD_SHOTS;
 const slow = { timeout: 20_000 };
@@ -112,12 +112,16 @@ test('the buttons stand beside the words where there is room, and fill a line of
     await expect(card(page).getByRole('button')).toHaveText(names);
     for (const wide of [225, 320, 420]) {
       await page.locator('.app-shell').evaluate((shell, width) => (shell as HTMLElement).style.setProperty('--shell-rail-width', `${width}px`), wide);
-      const said = `${state} at ${wide}`, { words, bar, buttons, inner } = await card(page).evaluate(node => {
-        const box = (part: Element) => { const { left, right, top, bottom } = part.getBoundingClientRect(); return { left, right, top, bottom }; };
-        const { paddingLeft } = getComputedStyle(node), { left, right } = node.getBoundingClientRect(), side = parseFloat(paddingLeft) + node.clientLeft;
-        return { words: [...node.querySelectorAll('h2, p, [role="progressbar"]')].map(box), bar: [...node.querySelectorAll('[role="progressbar"]')].map(box)[0], buttons: [...node.querySelectorAll('button')].map(box), inner: { left: left + side, right: right - side } };
+      const said = `${state} at ${wide}`;
+      const { words, bar, buttons, inner } = await expectCenteredCardHeading(card(page), said, {
+        requireWarning: state === 'offer',
+        requireStatus: state === 'blocked',
       });
-      const text = { right: Math.max(...words.map(({ right }) => right)), top: Math.min(...words.map(({ top }) => top)), bottom: Math.max(...words.map(({ bottom }) => bottom)) };
+      const text = {
+        right: Math.max(...words.map(({ right }) => right)),
+        top: Math.min(...words.map(({ top }) => top)),
+        bottom: Math.max(...words.map(({ bottom }) => bottom)),
+      };
       if (!buttons.length) {
         await expect(card(page).getByRole('progressbar'), said).toBeVisible();
         expect(bar!.left, said).toBeCloseTo(inner.left, 0);

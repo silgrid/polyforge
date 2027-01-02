@@ -31,6 +31,7 @@ export type RunStepGraphProps = {
   models?: StepModels;
   renderStep: RenderStep;
   phone: boolean;
+  inert?: boolean;
   panel: RefObject<HTMLElement | null>;
   step?: string;
   onStep: (step?: string) => void;
@@ -248,7 +249,7 @@ function PipelineFrameToggle({ group, pipe, metrics, toggleH, expanded, labels, 
 }
 
 export function RunStepGraph({
-  snapshot, wi, profile, project, labels, models, renderStep, phone, panel, step: shown, onStep,
+  snapshot, wi, profile, project, labels, models, renderStep, phone, inert, panel, step: shown, onStep,
 }: RunStepGraphProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -401,6 +402,6 @@ export function RunStepGraph({
       settings={runEnded(snapshot.run) || run ? undefined
         : <StepSettings client={client} models={models} read={settings} step={open.id} readOnly={false}
           stepLabel={labels.stepLabel} sessionStep={openSpec.run === 'session'} stepAccess={openSpec.access} />}
-      anchor={panel} phone={phone} opener={() => stepCell(panel.current, open.id)} onClose={() => onStep(undefined)} />}
+      anchor={panel} phone={phone} inert={inert} opener={() => stepCell(panel.current, open.id)} onClose={() => onStep(undefined)} />}
   </div>;
 }

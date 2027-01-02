@@ -6,7 +6,7 @@
   --shell-lights-height: 48px;
   display: grid;
   grid-template-columns: var(--shell-rail-width) 0 minmax(0, 1fr);
-  grid-template-rows: var(--shell-toolbar-height) minmax(0, 1fr) auto;
+  grid-template-rows: var(--shell-toolbar-height) minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
   color: var(--text);
@@ -346,11 +346,18 @@
 .shell-polyforge-card { flex: none; margin-bottom: 6px; padding-bottom: 6px; border-bottom: var(--hair) solid var(--line); }
 .shell-polyforge-card .shell-rail-links { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
 .shell-polyforge-card .shell-rail-links .shell-button { padding-inline-start: 15px; }
-.app-shell[data-phone] :is(.shell-rail-top-links, .shell-polyforge-card) { margin-bottom: 0; padding-block: 2px; }
-.shell-card-title { padding: 4px 6px 0; }
-.app-shell[data-phone] .shell-rail-links { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
-.app-shell[data-phone] .shell-polyforge-card .shell-rail-links { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.app-shell[data-phone] .shell-rail-links .shell-button { flex-direction: column; justify-content: center; gap: 2px; min-height: 44px; padding: 4px 0; line-height: 1.2; white-space: nowrap; }
+.app-shell[data-phone] :is(.shell-rail-top-links, .shell-polyforge-card) { margin-bottom: 0; padding-block: 0; }
+.app-shell[data-phone] .shell-rail-links { --rail-link-font-max: 13.5px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
+.app-shell[data-phone] .shell-rail .shell-rail-links .shell-button {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 3px;
+  min-height: 28px;
+  padding: 4px 2px;
+  font-size: min(calc(12px * var(--pf-ui-scale, 1)), var(--rail-link-font-max));
+  line-height: 1.2;
+  white-space: nowrap;
+}
 :is(.shell-workspace, .shell-directory-section .shell-directory, .shell-deleted-section .shell-directory) > .shell-directory-head > .shell-directory-toggle {
   padding-inline-start: 15px; }
 .shell-workspace > .shell-directory-rows { margin-inline-start: 17px; }
@@ -386,7 +393,7 @@
   border-bottom: var(--hair) solid var(--line);
   background: var(--sub);
   position: relative;
-  z-index: 3;
+  z-index: 4;
 }
 .shell-station-menu { position: relative; min-width: 0; max-width: 46%; }
 .shell-station-menu summary { list-style: none; }
@@ -441,7 +448,18 @@
 .shell-center { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
 .shell-conversations { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .shell-conversations[data-page-open='true'] { visibility: hidden; }
-.shell-center-page { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: auto; }
+.shell-center-scroll {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline-end: var(--shell-panel-cover, 0px);
+}
+.shell-center-scroll::after { content: ''; flex: none; width: var(--shell-panel-cover, 0px); }
+.shell-center-page { position: relative; flex: none; width: 100%; height: 100%; display: flex; flex-direction: column; overflow: auto; }
 .shell-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; overflow: auto; padding: min(15vh, 128px) 20px 28px; text-align: center; }
 .shell-empty-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--r8); color: var(--muted); background: var(--nav-active); }
 .shell-empty-icon .shell-icon { width: 19px; height: 19px; }
@@ -449,7 +467,8 @@
 .shell-empty p { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.55; }
 .shell-empty .pane-empty-actions { margin-top: 4px; }
 
-.shell-panel-slot { position: relative; flex: 0 0 var(--shell-panel-width); min-width: 0; }
+.shell-panel-slot { position: absolute; z-index: 2; inset: 0 0 0 auto; width: var(--shell-panel-width); min-width: 0; box-shadow: var(--desktop-menu-shadow); }
+.app-shell > :is(.run-flyout, .step-flyout)[inert] { z-index: 2; }
 .shell-sidepanel { width: 100%; height: 100%; background: var(--surface); border-inline-start: var(--hair) solid var(--line); overflow: auto; }
 :is(.shell-sidepanel, .file-ide-main) > header { display: flex; flex: none; justify-content: space-between; align-items: center; height: var(--shell-tabs-height); min-height: 0; padding-inline: 8px 4px; border-bottom: var(--hair) solid var(--line); background: var(--surface); }
 .shell-sidepanel > header > .shell-icon-button { width: 24px; min-height: 24px; border-radius: var(--r6); }
@@ -473,24 +492,25 @@
 .shell-terminal-slot {
   position: relative;
   grid-column: 3;
-  grid-row: 3;
+  grid-row: 2;
+  align-self: end;
+  z-index: 3;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  max-height: 100%;
   border-top: var(--hair) solid var(--line-solid);
+  border-radius: var(--r12) var(--r12) 0 0;
+  box-shadow: var(--desktop-menu-shadow);
 }
 @media (prefers-reduced-motion: no-preference) {
   .shell-terminal-slot { animation: shell-terminal-up .2s cubic-bezier(.2, .8, .3, 1); }
 }
-.shell-terminal-slot > .shell-sidepanel { flex: 1; min-height: 0; border-inline-start: 0; }
+.shell-terminal-slot > .shell-sidepanel { flex: 1; min-height: 0; border-inline-start: 0; border-radius: inherit; }
 @keyframes shell-terminal-up { from { transform: translateY(100%); } }
 .app-shell[data-phone] .shell-terminal-slot {
-  grid-row: 2;
-  align-self: end;
-  z-index: 3;
   border-radius: var(--r16) var(--r16) 0 0;
-  box-shadow: var(--desktop-menu-shadow);
 }
 .app-shell[data-phone] .shell-resize-bottom {
   position: relative;
@@ -512,9 +532,11 @@
 .app-shell[data-phone] .shell-resize-bottom:is(:hover, :focus-visible, :active)::after { background: var(--blue); }
 
 @media (max-width: 1000px) {
-  .shell-panel-slot { position: absolute; z-index: 2; inset: 0 0 0 auto; width: min(460px, 100%); box-shadow: var(--desktop-menu-shadow); }
+  .shell-panel-slot { width: min(460px, 100%); }
   .shell-resize-right { display: none; }
 }
+.app-shell[data-panel-full] .shell-panel-slot { width: 100%; }
+.app-shell[data-panel-full] .shell-panel-slot > .shell-sidepanel { border-inline: 0; }
 @media (max-width: 760px) {
   .app-shell { grid-template-columns: minmax(0, 1fr); }
   .shell-topbar, .shell-main, .shell-terminal-slot { grid-column: 1; }
@@ -525,6 +547,8 @@
   .shell-nav-scrim:hover:not(:disabled) { background: var(--desktop-scrim); }
   .shell-topbar { gap: 5px; padding-inline: 4px; }
   :root[data-titlebar='inset'] .shell-topbar { padding-inline-start: max(4px, var(--titlebar-inset)); }
+  .app-shell[data-phone] .shell-rail-links { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .app-shell[data-phone] .shell-rail .shell-rail-links .shell-button { min-height: 36px; }
 }
 @media (max-width: 700px) {
   .app-shell { --shell-toolbar-height: 42px; }
@@ -591,6 +615,8 @@
   .shell-rail .shell-button { min-height: 36px; }
   .shell-rail .shell-icon-button { width: 44px; }
   .shell-rail :is(.shell-projects-heading, .shell-general-group > .shell-directory-head) > .shell-button { min-height: 32px; }
+  .app-shell[data-phone] .shell-rail .shell-agents-group > .shell-directory-head > .shell-directory-toggle { min-height: 32px; }
+  .app-shell[data-phone] .shell-pins-line { margin-block: 2px; }
   :is(.shell-rail, .pf-settings, .run-conv-tools) :is(.shell-group-popover, .agent-menu) .shell-button { min-height: 44px; }
   .shell-rail :is(.shell-session-row, .shell-workspace .shell-directory-toggle) { padding-block: 2px; }
   .shell-rail .shell-session-item { --row-pad-y: 2px; }
@@ -651,6 +677,7 @@
 
 @media (max-width: 700px) and (pointer: coarse) {
   .rail-agent-row { min-height: 36px; padding-block: 2px; }
+  .app-shell[data-phone] .shell-rail .rail-agent-row { min-height: 28px; padding-block: 2px; }
   .rail-agent-sheet .shell-session-row { padding: 6px 8px; }
   .rail-agent-sheet .shell-group-popover .shell-button { min-height: 44px; }
   .rail-agent-more { min-height: var(--phone-button, 36px); padding-inline: 10px; }

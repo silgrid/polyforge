@@ -21,7 +21,7 @@ import { usePhone } from '../kit/mobile-shell.ts';
 import { usePoll } from '../kit/poll.ts';
 import { useNow } from '../kit/session-time.ts';
 import { call } from '../kit/transport.ts';
-import { clipToPanes } from './SessionPopover.tsx';
+import { clipToPanes, visibleBand } from './SessionPopover.tsx';
 import { dockPopover } from './SessionRunningList.tsx';
 import { WorktreePanel } from './SubagentWorktree.tsx';
 import './session-running-detail.css';
@@ -362,9 +362,9 @@ function detailPlace(box: HTMLElement, view: Element, list: Element | null) {
 
 function placeDetail(box: HTMLElement, view: Element, list: Element | null) {
   const { frame, below, room } = detailPlace(box, view, list);
-  const free = below ? below.getBoundingClientRect().top : frame.bottom;
-  const foot = Math.min(frame.bottom, Math.max(free, frame.top + room));
-  const edges = { left: frame.left, right: window.innerWidth - frame.right, bottom: window.innerHeight - foot, width: frame.width, height: foot - frame.top };
+  const { left, width } = visibleBand(view, frame, 8);
+  const foot = Math.min(frame.bottom, Math.max(below ? below.getBoundingClientRect().top : frame.bottom, frame.top + room));
+  const edges = { left, right: window.innerWidth - left - width, bottom: window.innerHeight - foot, width, height: foot - frame.top };
   for (const [name, value] of Object.entries(edges)) box.style.setProperty(`--frame-${name}`, `${value}px`);
   clipToPanes(box);
 }

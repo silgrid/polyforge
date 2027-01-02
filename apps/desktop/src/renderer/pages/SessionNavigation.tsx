@@ -235,12 +235,13 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: {
     </span>
     : <small className="shell-group-count">{term ? agentRows.length + dutyRows.length : agentGroups.length}</small>;
   const workspaceGroupsView = (flyout?: FlyoutHost) => <section className="shell-workspace-groups" aria-label="工作空间">
-    {connection && (!term || agentRows.length + dutyRows.length > 0) && <section className="shell-directory shell-workspace">
+    {connection && (!term || agentRows.length + dutyRows.length > 0) && <section className="shell-directory shell-workspace shell-agents-group">
       <div className="shell-directory-head">
         <button type="button" className="shell-button shell-directory-toggle" aria-expanded={agentsExpanded}
-          data-current={onConversationPage && sessionPlace && groupKey(sessionPlace) === agentsKey} onClick={() => { if (!term) clientStore.update({ agentsFolded: agentsExpanded }); }}>
+          data-current={onConversationPage && sessionPlace && groupKey(sessionPlace) === agentsKey}
+          onClick={() => { if (!term) clientStore.update({ agentsFolded: agentsExpanded }); }}>
           <Icon name="agent" /><span className="shell-workspace-label"><span className="shell-workspace-name">{agentsLabel}</span>
-            <small className="shell-workspace-tags">智能体的会话都在这里</small></span>
+            {!phone && <small className="shell-workspace-tags">智能体的会话都在这里</small>}</span>
           {agentsBadge}
         </button>
       </div>
@@ -319,10 +320,9 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: {
           name={link.name !== link.label ? link.name : undefined} current={link.current} onOpen={link.onOpen} />)}
       </div>
       <section className="shell-fold-section shell-polyforge-card" aria-label="能力">
-        <div className="shell-projects-heading">{phone ? <span className="shell-card-title">能力</span>
-          : <button type="button" className="shell-button shell-section-toggle" aria-expanded={abilitiesOpen}
-            onClick={() => clientStore.update({ abilitiesFolded: abilitiesOpen })}>
-            <Icon name={abilitiesOpen ? 'chevron' : 'arrow'} /><span>能力</span></button>}</div>
+        {!phone && <div className="shell-projects-heading"><button type="button" className="shell-button shell-section-toggle"
+          aria-expanded={abilitiesOpen} onClick={() => clientStore.update({ abilitiesFolded: abilitiesOpen })}>
+          <Icon name={abilitiesOpen ? 'chevron' : 'arrow'} /><span>能力</span></button></div>}
         {(phone || abilitiesOpen) && <div className="shell-rail-links">{abilityPages}</div>}
       </section>
       <div className="shell-projects-heading">

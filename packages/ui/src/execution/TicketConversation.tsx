@@ -26,6 +26,7 @@ type StepParts = {
   labels: WorkLabels; models?: StepModels;
   renderStep: RenderStep;
   phone: boolean;
+  inert?: boolean;
   panel: RefObject<HTMLElement | null>;
   step?: string; onStep: (step?: string) => void;
 };

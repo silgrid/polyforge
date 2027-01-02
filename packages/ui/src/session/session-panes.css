@@ -5,11 +5,24 @@
   min-width: 0;
   min-height: 0;
 }
-.pane-viewport { flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.pane-viewport {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  scroll-padding-inline-end: var(--shell-panel-cover, 0px);
+}
+.pane-viewport::after { content: ''; flex: none; width: var(--shell-panel-cover, 0px); }
+.pane-viewport:not([data-pane-overflow-x]):not([data-pane-overflow-y]) { scrollbar-width: none; }
+.pane-viewport[data-pane-overflow-y]:not([data-pane-overflow-x]) { scrollbar-width: auto; }
+.pane-viewport[data-pane-overflow-y]:not([data-pane-overflow-x])::-webkit-scrollbar { width: 8px; height: 0; }
+.pane-viewport[data-pane-overflow-y]:not([data-pane-overflow-x])::-webkit-scrollbar-thumb { background: var(--line-box); border-radius: var(--r4); }
 .pane-viewport:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
-.pane-canvas { position: relative; }
+.pane-canvas { position: relative; flex: none; }
 .pane-placement { position: absolute; min-width: 0; min-height: 0; }
-.pane-placement:has(> .conversation-pane > .pane-tabbar > .pane-menu[open]) { z-index: 1; }
 .conversation-pane {
   display: grid;
   grid-template-rows: var(--shell-tabs-height) minmax(0, 1fr);
@@ -72,10 +85,9 @@
 .pane-menu summary::-webkit-details-marker { display: none; }
 .pane-menu[open] summary { background: var(--hover); }
 .pane-menu-popover {
-  position: absolute;
-  z-index: 1;
-  inset-block-start: 100%;
-  inset-inline-end: 5px;
+  position: fixed;
+  inset: auto;
+  margin: 0;
   width: max-content;
   min-width: 132px;
   max-width: calc(100% - 10px);
@@ -88,12 +100,13 @@
   --muted: var(--glass-muted);
   background: var(--glass);
   backdrop-filter: var(--glass-blur);
+  color: var(--text);
   box-shadow: var(--desktop-menu-shadow);
 }
 .pane-menu-popover .shell-button { width: 100%; padding: 4px 7px; }
 .pane-switcher { border-inline-end: var(--hair) solid var(--line); }
 .pane-switcher summary { width: 36px; }
-.pane-switcher .pane-menu-popover { inset-inline: 4px auto; width: 230px; }
+.pane-switcher .pane-menu-popover { width: 230px; }
 .pane-switcher .pane-menu-popover .shell-button { min-height: 44px; justify-content: space-between; overflow-wrap: anywhere; }
 .pane-switcher .pane-menu-popover [aria-current]:hover { background: var(--hover); }
 
@@ -203,8 +216,9 @@
 .pane-session-picker .shell-button small { overflow: hidden; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
 .pane-session-picker .shell-button:focus-visible { outline-offset: -2px; }
 
-.pane-workspace[data-single='true'] .pane-viewport { position: relative; overflow: hidden; }
-.pane-workspace[data-single='true'] .pane-canvas, .pane-workspace[data-single='true'] .pane-placement { position: absolute; inset: 0; }
+.pane-workspace[data-single='true'] .pane-viewport { position: relative; overflow-x: auto; overflow-y: hidden; }
+.pane-workspace[data-single='true'] .pane-canvas { position: relative; inset: auto; width: 100%; height: 100%; }
+.pane-workspace[data-single='true'] .pane-placement { position: absolute; inset: 0; }
 @media (prefers-reduced-motion: reduce) { .pane-tab { transition: none; } }
 @media (pointer: coarse) {
   .shell-button.pane-tab-close { width: 28px; }
