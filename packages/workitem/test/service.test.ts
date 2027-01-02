@@ -183,7 +183,7 @@ test('cardFactsFor forwards a gated reason string verbatim to deriveCardStatus',
   };
   const item = { id: 'wi_gated', status: 'running', project: 'one' };
   const gatedFacts = cardFactsFor(item, {
-    runs: [{ ...baseRun, gated: reason as never }], manual: [], submitted: [], questions: [],
+    runs: [{ ...baseRun, gated: reason }], manual: [], submitted: [], questions: [],
   });
   assert.deepEqual([gatedFacts.run?.gated, deriveCardStatus(gatedFacts)?.reason], [reason, reason]);
   const plainFacts = cardFactsFor(item, {
