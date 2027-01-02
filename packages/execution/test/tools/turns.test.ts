@@ -120,7 +120,7 @@ test('a caller that hangs up as its turn comes holds nothing', async t => {
 test('a wait past its limit answers what it waits for, holds nothing and leaves no evidence', async t => {
   const { begin, end, gate, guard, outside, until, dir } = await turns(t);
   await gate.acquire('session/1', outside);
-  assert.deepEqual(await begin({ wait: 50 }), { id: '1', waiting: '还在等全套门禁' });
+  assert.deepEqual(await begin({ wait: 50 }), { id: '1', waiting: '还在等独占检查结束' });
   await until([1, 0, 0]);
   gate.release('session/1');
   const running = await begin({ wait: 50 });

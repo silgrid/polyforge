@@ -12,6 +12,6 @@ export const ticketWords: Words = {
   beforeTurn: '还没轮到你时：可以读、跑检查、回信、建自己的检出目录、写自己的 `artifacts/` 记录；不改被审的代码，不提交。',
   stale: '这是旧版本的结果',
   waitBusy: '还在等运行中的测试收尾',
-  waitExclusive: '还在等全套门禁',
+  waitExclusive: '还在等独占检查结束',
   notReply: id => `不能放行：${id} 不是用户对这张工单的正式答复`,
 };

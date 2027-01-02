@@ -44,7 +44,7 @@ export type LocalRunFacts = {
   returnedToDraft: boolean; claimed: boolean; ownerPaused: boolean;
   stuck?: boolean;
   unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string; opener?: string; openerName?: string;
-  gated?: boolean;
+  gated?: string;
   quota?: QuotaWait;
   butler?: { state: string; reason?: string; sessionId?: string };
 };
@@ -95,6 +95,15 @@ function readyState({ workflow, waitsOnOwner, closed, blockers, read, listed, un
   const held = waitingWords(blockers) ?? listed?.reason ?? (read ? undefined : unread ?? '正在读就绪队列');
   return { status: 'ready', group: 'queue', ...(held ? { reason: held } : {}) };
 }
+export function gatedReason(holder?: { who?: string; wi?: string }, state: 'held' | 'waiting' = 'held'): string {
+  const who = holder?.who?.trim();
+  if (!who) return state === 'held' ? '排队等机器：有独占检查在跑' : '排队等机器：有独占检查在排队';
+  if (holder?.wi) {
+    const slug = who.split(' ', 1)[0];
+    return state === 'held' ? `排队等机器：${slug} 的检查正独占` : `排队等机器：${slug} 的检查也在排队等独占`;
+  }
+  return state === 'held' ? `排队等机器：${who} 正独占` : `排队等机器：${who} 也在排队等独占`;
+}
 export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined {
   if (facts.manualState) return undefined;
   const run = facts.run;
@@ -119,7 +128,12 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
     if (run.status === 'active' && (run.butler?.state === 'starting' || run.butler?.state === 'restarting')) {
       return { status: 'butler_starting', group: 'running' };
     }
-    if (run.status === 'active') return { status: 'running', group: 'running', ...(run.gated ? { reason: '等待全套门禁完成' } : {}), ...(run.quota ? { quota: run.quota } : {}) };
+    if (run.status === 'active') {
+      return {
+        status: 'running', group: 'running',
+        ...(run.gated ? { reason: run.gated } : {}), ...(run.quota ? { quota: run.quota } : {}),
+      };
+    }
   }
   const unstarted = facts.ready !== undefined || facts.aiStatus === 'draft'
     || facts.aiStatus === 'needs_owner' || facts.aiStatus === 'ready';
