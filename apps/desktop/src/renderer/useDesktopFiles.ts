@@ -40,6 +40,20 @@ type Options = {
   openTerminalAt: (place: FilesWorkspace, folder: string) => void;
 };
 
+type LinkContext = {
+  connected: boolean;
+  phone: boolean;
+  selected: number;
+  panes: Pane[];
+  treeOpen: boolean;
+  dispatchPanes: Dispatch<PaneAction>;
+  showPhoneFiles: () => void;
+  openTreeAnchor: () => void;
+  openFileTab: (path: string, openOptions?: { pane?: number; line?: number }) => void;
+  reloadWorkspaces: () => Promise<unknown>;
+  reveal: (path: string, kind: 'file' | 'directory', line?: number) => void;
+};
+
 function resolveFileSession(panes: readonly Pane[], session: Session | undefined, rememberedId: string | undefined) {
   if (session) return session;
   const openSessions = panes.flatMap(pane => pane.tabs.filter(isSessionTab));
@@ -70,6 +84,48 @@ function buildFilePlaces(
     ...registered.filter(place => !place.disabled && place.path !== home),
   ];
   return { places, roots };
+}
+
+function findSessionPane(ctx: LinkContext, sessionId: string) {
+  if (!ctx.connected) return undefined;
+  for (const pane of ctx.panes) {
+    const row = pane.tabs.find(item => item.id === pane.active);
+    if (isSessionTab(row) && row.id === sessionId) return { pane: pane.id, row };
+  }
+}
+
+function useOpenInFilesCallback(context: LinkContext): OpenInFiles {
+  const ref = useRef(context);
+  ref.current = context;
+  return useCallback<OpenInFiles>(async request => {
+    const found = findSessionPane(ref.current, request.sessionId);
+    const result = await resolveOpenInFiles(request, found && { id: found.row.id, cwd: found.row.cwd }, probeSessionPath);
+    if (!result.ok) return result;
+    const ctx = ref.current;
+    const now = findSessionPane(ctx, request.sessionId);
+    if (!now) return openInFilesFailure('no-session', request.path);
+    const root = request.workspace?.path ?? now.row.cwd.replace(/\/+$/, '');
+    const fullPath = result.path ? `${root}/${result.path}` : root;
+    const line = targetLine(request.line);
+    if (ctx.phone) {
+      if (now.pane !== ctx.selected) ctx.dispatchPanes({ type: 'select', pane: now.pane });
+      ctx.showPhoneFiles();
+      if (request.workspace) void ctx.reloadWorkspaces();
+      ctx.reveal(fullPath, result.kind, line);
+      return result;
+    }
+    if (request.workspace) await ctx.reloadWorkspaces();
+    const latest = ref.current;
+    if (result.kind === 'file') {
+      latest.openFileTab(fullPath, { pane: now.pane, line });
+      if (latest.treeOpen) latest.reveal(fullPath, 'file', line);
+    } else {
+      if (now.pane !== latest.selected) latest.dispatchPanes({ type: 'select', pane: now.pane });
+      latest.reveal(fullPath, 'directory');
+      latest.openTreeAnchor();
+    }
+    return result;
+  }, []);
 }
 
 export function useDesktopFiles(options: Options) {
@@ -127,6 +183,13 @@ export function useDesktopFiles(options: Options) {
   function openTreeAnchor() {
     const button = railFolded ? foldButton.current : railButton.current;
     if (button) setAnchor(button);
+  }
+  function showPhoneFiles() {
+    setMobileNav(false);
+    setPanel('files');
+  }
+  function revealPath(path: string, kind: 'file' | 'directory', line?: number) {
+    setFileReveal({ path, kind, line, serial: ++revealSerial.current });
   }
   function refreshFiles() {
     setFileRevision(value => value + 1);
@@ -207,52 +270,10 @@ export function useDesktopFiles(options: Options) {
     setFileTarget(current => current && within(current.path, prefix) ? undefined : current);
   }
 
-  const linkCtx = useRef({
+  const openInFiles = useOpenInFilesCallback({
     connected: Boolean(connection), phone, selected: selectedPane, panes, treeOpen: Boolean(anchor),
-    showPhoneFiles: () => { setMobileNav(false); setPanel('files'); },
-    openTreeAnchor, openFileTab, reloadWorkspaces,
+    dispatchPanes, showPhoneFiles, openTreeAnchor, openFileTab, reloadWorkspaces, reveal: revealPath,
   });
-  linkCtx.current = {
-    connected: Boolean(connection), phone, selected: selectedPane, panes, treeOpen: Boolean(anchor),
-    showPhoneFiles: () => { setMobileNav(false); setPanel('files'); },
-    openTreeAnchor, openFileTab, reloadWorkspaces,
-  };
-  const openInFiles = useCallback<OpenInFiles>(async request => {
-    const find = () => {
-      const ctx = linkCtx.current;
-      if (!ctx.connected) return undefined;
-      for (const pane of ctx.panes) {
-        const row = pane.tabs.find(item => item.id === pane.active);
-        if (isSessionTab(row) && row.id === request.sessionId) return { pane: pane.id, row };
-      }
-    };
-    const found = find();
-    const result = await resolveOpenInFiles(request, found && { id: found.row.id, cwd: found.row.cwd }, probeSessionPath);
-    if (!result.ok) return result;
-    const ctx = linkCtx.current;
-    const now = find();
-    if (!now) return openInFilesFailure('no-session', request.path);
-    const root = request.workspace?.path ?? now.row.cwd.replace(/\/+$/, '');
-    const fullPath = result.path ? `${root}/${result.path}` : root;
-    const line = targetLine(request.line);
-    if (ctx.phone) {
-      if (now.pane !== ctx.selected) dispatchPanes({ type: 'select', pane: now.pane });
-      ctx.showPhoneFiles();
-      if (request.workspace) void ctx.reloadWorkspaces();
-      setFileReveal({ path: fullPath, kind: result.kind, line, serial: ++revealSerial.current });
-      return result;
-    }
-    if (request.workspace) await ctx.reloadWorkspaces();
-    if (result.kind === 'file') {
-      ctx.openFileTab(fullPath, { pane: now.pane, line });
-      if (linkCtx.current.treeOpen) setFileReveal({ path: fullPath, kind: 'file', line, serial: ++revealSerial.current });
-    } else {
-      if (now.pane !== linkCtx.current.selected) dispatchPanes({ type: 'select', pane: now.pane });
-      setFileReveal({ path: fullPath, kind: 'directory', serial: ++revealSerial.current });
-      linkCtx.current.openTreeAnchor();
-    }
-    return result;
-  }, []);
 
   return {
     fileSession, filePlaces, fileRoots, folded, setFolded, unread, missing, placeOf, activeFilePath,
