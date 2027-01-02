@@ -176,6 +176,33 @@ test('memory comment writes the thread of a memory and is refused inside a task'
   }
 });
 
+test('remember passes literal --help after -- as memory content instead of printing help', { timeout: 20_000 }, async () => {
+  const sc = await scratch();
+  const ws = { workspace: sc.ws };
+  await sc.file.update(ws, { name: 'ws', project: { p: { hub: 'default' } } }, sc.file.read(ws));
+  const st = await fakeStation({
+    'GET /profiles': noIndex,
+    'POST /aihub/api/v1/memories': { status: 201, body: JSON.stringify({ id: 'mem_1', type: 'fact.note', visibility: 'project' }) },
+  });
+  const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
+  try {
+    const res = await runPf(['remember', '--project', 'p', '--type', 'fact.note', '--', '--help'], env);
+    assert.equal(res.code, 0);
+    assert.equal(res.stderr, '');
+    assert.ok(!/usage:/i.test(res.stdout));
+    assert.match(res.stdout, /stored mem_1/);
+    const post = st.seen.find((r) => r.method === 'POST' && r.path === '/aihub/api/v1/memories');
+    assert.ok(post, 'expected POST /aihub/api/v1/memories');
+    const body = JSON.parse(post.body) as { content?: string; project?: string; type?: string };
+    assert.equal(body.content, '--help');
+    assert.equal(body.project, 'p');
+    assert.equal(body.type, 'fact.note');
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});
+
 function planOf(ws: Record<string, string[]>): Plan {
   return Plan.build(Object.entries(ws).map(([workspace, projects]) => ({ workspace, projects })));
 }

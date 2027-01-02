@@ -176,9 +176,7 @@ export class FlagSet {
       } else if (t.kind === 'positional') {
         this.#args.push(args[t.index]!);
       } else {
-        const before = this.#args;
-        this.parse(args.slice(t.index + 1), true);
-        this.#args = [...before, ...this.#args];
+        this.#args.push(...args.slice(t.index + 1));
         return;
       }
     }
