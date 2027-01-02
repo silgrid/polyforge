@@ -653,6 +653,7 @@ type v1Daemon struct {
 	serverURL      string
 	entry          engineHost
 	sessionFixture bool
+	registered     bool
 }
 
 type daemonOpt func(*v1Daemon)
@@ -781,8 +782,8 @@ func newV1Daemon(t *testing.T, inst *v1Install, opts ...daemonOpt) *v1Daemon {
 
 func (d *v1Daemon) start() {
 	d.t.Helper()
-	d.launch()
-	d.waitUp()
+	d.startWithPortRetry(20*time.Second, d.launch)
+	d.up = true
 }
 
 func (d *v1Daemon) launch() {
@@ -803,18 +804,21 @@ func (d *v1Daemon) launch() {
 	cmd.Dir = d.dataDir
 	d.launchedAt = time.Now()
 	d.spawn(d.host(), cmd)
-	if d.inst != nil {
-		d.inst.dmu.Lock()
-		d.inst.daemons = append(d.inst.daemons, d)
-		d.inst.dmu.Unlock()
-	}
-	t := d.t
-	t.Cleanup(func() {
-		if t.Failed() {
-			t.Logf("daemon log tail (%s):\n%s", d.logPath, d.logTail())
-			t.Logf("daemon events tail:\n%s", eventsTail(v1CellStateDir(d.dataDir)))
+	if !d.registered {
+		d.registered = true
+		if d.inst != nil {
+			d.inst.dmu.Lock()
+			d.inst.daemons = append(d.inst.daemons, d)
+			d.inst.dmu.Unlock()
 		}
-	})
+		t := d.t
+		t.Cleanup(func() {
+			if t.Failed() {
+				t.Logf("daemon log tail (%s):\n%s", d.logPath, d.logTail())
+				t.Logf("daemon events tail:\n%s", eventsTail(v1CellStateDir(d.dataDir)))
+			}
+		})
+	}
 }
 
 // A bare dial can succeed before startup recovery has finished.
