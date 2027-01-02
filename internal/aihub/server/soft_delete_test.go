@@ -1,19 +1,24 @@
 package server
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/silgrid/polyforge/internal/aihub/core"
+	"github.com/silgrid/polyforge/internal/aihub/jira/jiratest"
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
@@ -578,5 +583,364 @@ func TestSoftDeletedProjectVisibility(t *testing.T) {
 		if code, _ := deleteEnvelope(t, b); code != api.ErrAuthForbidden {
 			t.Errorf("%s GET /projects?deleted=1 code=%q, want AUTH-403", tc.name, code)
 		}
+	}
+}
+
+type hookBody struct {
+	*bytes.Reader
+	once   sync.Once
+	before func()
+}
+
+func (b *hookBody) Read(p []byte) (int, error) {
+	b.once.Do(b.before)
+	return b.Reader.Read(p)
+}
+
+type lockCheckWriter struct {
+	*httptest.ResponseRecorder
+	check func()
+	once  sync.Once
+}
+
+func (w *lockCheckWriter) Write(p []byte) (int, error) {
+	w.once.Do(w.check)
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestSoftDeleteJiraBatchStopsAfterDelete(t *testing.T) {
+	t.Run("issues", func(t *testing.T) {
+		e := newJiraEnv(t)
+		_, k := e.member(t, "zhang")
+		e.pick(t, "alpha", platform(nil))
+		for _, goal := range []string{"one", "two"} {
+			e.moves(t, e.files(t, k, goal), "done")
+		}
+		var once sync.Once
+		e.fake.Fault(func(c jiratest.Call) *jiratest.Answer {
+			if c.Op == "create" {
+				once.Do(func() {
+					e.call(t, http.StatusOK, "POST", "/api/v1/projects/alpha/delete", e.key, nil, nil)
+				})
+			}
+			return nil
+		})
+		e.sync()
+		if got := len(e.fake.Issues()); got != 1 {
+			t.Fatalf("issues created during delete = %d (%s), want 1", got, e.titles())
+		}
+		e.fake.Fault(nil)
+		e.call(t, http.StatusOK, "POST", "/api/v1/projects/alpha/restore", e.key, nil, nil)
+		e.sync()
+		if got := len(e.fake.Issues()); got != 2 {
+			t.Fatalf("issues after restore = %d (%s), want 2", got, e.titles())
+		}
+	})
+
+	t.Run("comments", func(t *testing.T) {
+		e, k, wi := synced(t)
+		e.moves(t, wi, "done")
+		key := e.shown(t, wi).Key
+		for _, body := range []string{"one", "two"} {
+			e.says(t, k, wi, body, "")
+		}
+		var once sync.Once
+		e.fake.Fault(func(c jiratest.Call) *jiratest.Answer {
+			if c.Op == "say" {
+				once.Do(func() {
+					e.call(t, http.StatusOK, "POST", "/api/v1/projects/alpha/delete", e.key, nil, nil)
+				})
+			}
+			return nil
+		})
+		e.sync()
+		if got := len(e.fake.Said(key)); got != 1 {
+			t.Fatalf("comments sent during delete = %d (%v), want 1", got, e.fake.Said(key))
+		}
+		e.fake.Fault(nil)
+		e.call(t, http.StatusOK, "POST", "/api/v1/projects/alpha/restore", e.key, nil, nil)
+		e.sync()
+		if got := len(e.fake.Said(key)); got != 2 {
+			t.Fatalf("comments after restore = %d (%v), want 2", got, e.fake.Said(key))
+		}
+	})
+}
+
+func TestSoftDeleteSlackQuestionMutationsBlocked(t *testing.T) {
+	h := newQuestionHost(t)
+	wi1 := deleteTerminalWI(t, h.srvEnv, "alpha", "answered question")
+	wi2 := deleteTerminalWI(t, h.srvEnv, "alpha", "waiting question")
+	wi3 := deleteTerminalWI(t, h.srvEnv, "alpha", "pending ts")
+	h.asks(t,
+		api.MachineQuestion{ID: "q1", WorkItem: wi1, Text: "ok?", Options: []string{"A"}},
+		api.MachineQuestion{ID: "q2", WorkItem: wi2, Text: "next?", Options: []string{"B"}},
+	)
+	h.sql(t, `INSERT INTO slack_questions(user_id, machine_id, question_id, work_item_id, text, options, ts, answer, state)
+		VALUES (?1, ?2, 'q3', ?3, 'unsent?', '[]', '', '', 'waiting')`, h.user, h.id, wi3)
+
+	qid := func(questionID string) int64 {
+		t.Helper()
+		var id int64
+		if err := h.db.QueryRow(`SELECT id FROM slack_questions WHERE question_id=?1`, questionID).Scan(&id); err != nil {
+			t.Fatalf("question %s: %v", questionID, err)
+		}
+		return id
+	}
+	id1, id2, id3 := qid("q1"), qid("q2"), qid("q3")
+	if kept, err := h.srv.Slack.Answer(id1, "A"); err != nil || !kept {
+		t.Fatalf("seed answer: kept=%v err=%v", kept, err)
+	}
+	if code, raw := h.do(t, "POST", "/api/v1/projects/alpha/delete", h.key, nil, nil); code != http.StatusOK {
+		t.Fatalf("delete: %d %s", code, raw)
+	}
+
+	if refused, err := h.srv.Slack.Refuse(id1); err != nil || refused {
+		t.Fatalf("Refuse while deleted: refused=%v err=%v, want false nil", refused, err)
+	}
+	if kept, err := h.srv.Slack.Answer(id2, "late"); err != nil || kept {
+		t.Fatalf("Answer while deleted: kept=%v err=%v, want false nil", kept, err)
+	}
+	if err := h.srv.Slack.SetQuestionTS(id3, "999.111"); err != nil {
+		t.Fatalf("SetQuestionTS while deleted: %v", err)
+	}
+
+	checkRow := func(id int64, wantState, wantAnswer, wantTS string) {
+		t.Helper()
+		var state, answer, ts string
+		if err := h.db.QueryRow(`SELECT state, answer, ts FROM slack_questions WHERE id=?1`, id).Scan(&state, &answer, &ts); err != nil {
+			t.Fatal(err)
+		}
+		if state != wantState || answer != wantAnswer || (wantTS != "*" && ts != wantTS) {
+			t.Fatalf("row %d = (state=%q answer=%q ts=%q), want (%q %q %q)", id, state, answer, ts, wantState, wantAnswer, wantTS)
+		}
+	}
+	checkRow(id1, "answered", "A", "*")
+	checkRow(id2, core.QuestionWaiting, "", "*")
+	checkRow(id3, core.QuestionWaiting, "", "")
+
+	if code, raw := h.do(t, "POST", "/api/v1/projects/alpha/restore", h.key, nil, nil); code != http.StatusOK {
+		t.Fatalf("restore: %d %s", code, raw)
+	}
+	if err := h.srv.Slack.SetQuestionTS(id3, "999.111"); err != nil {
+		t.Fatalf("SetQuestionTS after restore: %v", err)
+	}
+	if kept, err := h.srv.Slack.Answer(id2, "B"); err != nil || !kept {
+		t.Fatalf("Answer after restore: kept=%v err=%v", kept, err)
+	}
+	if refused, err := h.srv.Slack.Refuse(id1); err != nil || !refused {
+		t.Fatalf("Refuse after restore: refused=%v err=%v", refused, err)
+	}
+	checkRow(id1, core.QuestionRefused, "", "*")
+	checkRow(id2, "answered", "B", "*")
+	checkRow(id3, core.QuestionWaiting, "", "999.111")
+}
+
+func TestSoftDeleteBlocksConcurrentProjectWrites(t *testing.T) {
+	t.Run("jira_put_and_unset", func(t *testing.T) {
+		e := newJiraEnv(t)
+		e.pick(t, "alpha", platform(nil))
+		alphaID := e.adminProjectID(t, "alpha")
+		wi := deleteTerminalWI(t, e.srvEnv, "alpha", "draft")
+		e.sql(t, `INSERT INTO jira_issues(work_item_id, jira_id, issue_id) VALUES (?1, 'c1/10000', '')`, wi)
+
+		raw, _ := json.Marshal(platform(func(p *api.ProjectJira) { p.JiraID = "10001" }))
+		req := httptest.NewRequest("PUT", "/api/v1/projects/alpha/jira", &hookBody{
+			Reader: bytes.NewReader(raw),
+			before: func() { e.call(t, http.StatusOK, "POST", "/api/v1/projects/alpha/delete", e.key, nil, nil) },
+		})
+		req.Header.Set("Authorization", "Bearer "+e.key)
+		rec := httptest.NewRecorder()
+		e.srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("stale PUT /jira = %d %s, want 404", rec.Code, rec.Body.String())
+		}
+		p, err := e.srv.Jira.Project(alphaID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.JiraID != "10000" || deleteCount(t, e.srvEnv, `SELECT COUNT(*) FROM jira_issues`) != 1 {
+			t.Fatalf("stale PUT /jira mutated deleted project: binding=%q drafts=%d", p.JiraID, deleteCount(t, e.srvEnv, `SELECT COUNT(*) FROM jira_issues`))
+		}
+		var ae *api.Error
+		if err := e.srv.Jira.UnsetProject(alphaID); !errors.As(err, &ae) || ae.Code != api.ErrCoreNotFound {
+			t.Fatalf("UnsetProject on deleted project = %v, want CORE-404", err)
+		}
+		p, err = e.srv.Jira.Project(alphaID)
+		if err != nil || p.JiraID != "10000" || deleteCount(t, e.srvEnv, `SELECT COUNT(*) FROM jira_issues`) != 1 {
+			t.Fatalf("UnsetProject mutated deleted project: %+v err=%v", p, err)
+		}
+	})
+
+	t.Run("thread_comment", func(t *testing.T) {
+		e := newSrvEnv(t)
+		wi := deleteTerminalWI(t, e, "alpha", "thread race")
+		var mem struct {
+			ID string `json:"id"`
+		}
+		if c, b := e.do(t, "POST", "/api/v1/memories", e.key, map[string]any{
+			"project": "alpha", "type": "fact.note", "title": "m", "content": "body", "visibility": "project",
+		}, &mem); c != http.StatusCreated {
+			t.Fatalf("create memory: %d %s", c, b)
+		}
+		raw, _ := json.Marshal(api.ThreadCommentRequest{Body: "late"})
+		req := httptest.NewRequest("POST", "/api/v1/work-items/"+wi+"/thread", &hookBody{
+			Reader: bytes.NewReader(raw),
+			before: func() {
+				if c, b := e.do(t, "POST", "/api/v1/projects/alpha/delete", e.key, nil, nil); c != http.StatusOK {
+					t.Errorf("delete: %d %s", c, b)
+				}
+			},
+		})
+		req.Header.Set("Authorization", "Bearer "+e.key)
+		rec := httptest.NewRecorder()
+		e.srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusGone {
+			t.Fatalf("stale thread POST = %d %s, want 410", rec.Code, rec.Body.String())
+		}
+		if n := deleteCount(t, e, `SELECT COUNT(*) FROM thread_comments`); n != 0 {
+			t.Fatalf("stale thread POST inserted %d comments", n)
+		}
+		var ae *api.Error
+		if _, err := e.db.AddThreadComment(core.MemoryThread(mem.ID), e.adminID, api.ThreadCommentRequest{Body: "late mem"}, nil); !errors.As(err, &ae) || ae.Code != api.ErrCoreGone {
+			t.Fatalf("memory AddThreadComment on deleted project = %v, want CORE-410", err)
+		}
+		if n := deleteCount(t, e, `SELECT COUNT(*) FROM thread_comments`); n != 0 {
+			t.Fatalf("memory AddThreadComment inserted %d comments", n)
+		}
+	})
+
+	t.Run("settings_put", func(t *testing.T) {
+		e := newSrvEnv(t)
+		raw, _ := json.Marshal(api.ProjectSettingsRequest{Settings: json.RawMessage(`{"k":"v"}`), ExpectedRev: 0})
+		req := httptest.NewRequest("PUT", "/api/v1/projects/alpha/settings", &hookBody{
+			Reader: bytes.NewReader(raw),
+			before: func() {
+				if c, b := e.do(t, "POST", "/api/v1/projects/alpha/delete", e.key, nil, nil); c != http.StatusOK {
+					t.Errorf("delete: %d %s", c, b)
+				}
+			},
+		})
+		req.Header.Set("Authorization", "Bearer "+e.key)
+		rec := httptest.NewRecorder()
+		e.srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("stale PUT /settings = %d %s, want 404", rec.Code, rec.Body.String())
+		}
+		var settings string
+		var rev int
+		if err := e.db.QueryRow(`SELECT settings, settings_rev FROM projects WHERE name='alpha'`).Scan(&settings, &rev); err != nil {
+			t.Fatal(err)
+		}
+		if settings != "{}" || rev != 0 {
+			t.Fatalf("stale PUT /settings mutated deleted project: settings=%s rev=%d", settings, rev)
+		}
+	})
+
+	t.Run("deactivated_not_deleted_still_allows_config_writes", func(t *testing.T) {
+		e := newJiraEnv(t)
+		e.call(t, http.StatusOK, "POST", "/api/v1/projects/alpha/deactivate", e.key, nil, nil)
+		e.call(t, http.StatusOK, "PUT", "/api/v1/projects/alpha/jira", e.key, platform(nil), nil)
+		e.call(t, http.StatusOK, "PUT", "/api/v1/projects/alpha/settings", e.key,
+			api.ProjectSettingsRequest{Settings: json.RawMessage(`{"ok":true}`), ExpectedRev: 0}, nil)
+	})
+}
+
+func TestSoftDeleteHidesMachineLiveWorkItems(t *testing.T) {
+	e := newSrvEnv(t)
+	wi := deleteTerminalWI(t, e, "alpha", "heartbeat ticket")
+	e.sql(t, `INSERT INTO machines(id, operator_id, last_heartbeat_at, live_wi_ids)
+		VALUES ('m-stale', ?1, '2026-01-01T00:00:00Z', json_array(?2, 'wi_unknown'))`, e.adminID, wi)
+	e.srv.live.put("m-stale", e.adminID, time.Now(), api.MachineLive{
+		AsOf: core.Now(),
+		Jobs: []api.MachineLiveJob{{WI: wi}},
+	}, time.Hour)
+	if c, b := e.do(t, "POST", "/api/v1/projects/alpha/delete", e.key, nil, nil); c != http.StatusOK {
+		t.Fatalf("delete: %d %s", c, b)
+	}
+
+	var machines api.MachinesList
+	if c, b := e.do(t, "GET", "/api/v1/machines", e.key, nil, &machines); c != http.StatusOK {
+		t.Fatalf("GET /machines: %d %s", c, b)
+	}
+	found := false
+	for _, m := range machines.Machines {
+		if m.ID != "m-stale" {
+			continue
+		}
+		found = true
+		if slices.Contains(m.LiveWIIDs, wi) {
+			t.Errorf("GET /machines leaked soft-deleted WI %s: %v", wi, m.LiveWIIDs)
+		}
+		if !slices.Contains(m.LiveWIIDs, "wi_unknown") {
+			t.Errorf("GET /machines dropped genuinely unknown WI: %v", m.LiveWIIDs)
+		}
+	}
+	if !found {
+		t.Fatalf("machine m-stale missing from %+v", machines.Machines)
+	}
+
+	var fleet api.FleetLive
+	if c, b := e.do(t, "GET", "/api/v1/fleet/live", e.key, nil, &fleet); c != http.StatusOK {
+		t.Fatalf("GET /fleet/live: %d %s", c, b)
+	}
+	for _, m := range fleet.Machines {
+		for _, j := range m.Jobs {
+			if j.WI == wi {
+				t.Errorf("GET /fleet/live leaked soft-deleted WI %s", wi)
+			}
+		}
+	}
+}
+
+func TestSoftDeleteRecoveryListReturnsAllDeletedProjects(t *testing.T) {
+	e := newSrvEnv(t)
+	if c, b := e.do(t, "POST", "/api/v1/projects/alpha/delete", e.key, nil, nil); c != http.StatusOK {
+		t.Fatalf("delete alpha: %d %s", c, b)
+	}
+	e.sql(t, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<200)
+		INSERT INTO projects(id, name, status, created_at, updated_at, deleted_at)
+		SELECT 'proj_'||i, 'del_'||i, 'deactivated', '2025-01-01T00:00:00Z', '2099-01-01T00:00:00Z', '2099-01-01T00:00:00Z' FROM n`)
+
+	var res api.ListResponse[api.Project]
+	if c, b := e.do(t, "GET", "/api/v1/projects?deleted=1", e.key, nil, &res); c != http.StatusOK {
+		t.Fatalf("GET /projects?deleted=1: %d %s", c, b)
+	}
+	if res.Total != 201 || len(res.Items) != 201 {
+		t.Fatalf("recovery list returned %d items (total %d), want 201", len(res.Items), res.Total)
+	}
+	foundAlpha := false
+	for _, p := range res.Items {
+		if p.Name == "alpha" {
+			foundAlpha = true
+			break
+		}
+	}
+	if !foundAlpha {
+		t.Fatalf("recovery list omitted oldest deleted project alpha")
+	}
+}
+
+func TestDeleteProjectReleasesRepoLockBeforeReply(t *testing.T) {
+	e := newSrvEnv(t)
+	req := httptest.NewRequest("POST", "/api/v1/projects/alpha/delete", nil)
+	req.Header.Set("Authorization", "Bearer "+e.key)
+	checked := false
+	w := &lockCheckWriter{
+		ResponseRecorder: httptest.NewRecorder(),
+		check: func() {
+			checked = true
+			if !e.srv.repoMu.TryLock() {
+				t.Error("hDeleteProject held repoMu across HTTP reply")
+				return
+			}
+			e.srv.repoMu.Unlock()
+		},
+	}
+	e.srv.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", w.Code, w.Body.String())
+	}
+	if !checked {
+		t.Fatal("HTTP reply writer was never invoked")
 	}
 }
