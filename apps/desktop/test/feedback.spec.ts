@@ -432,74 +432,67 @@ test('a phone has 反馈问题 at its drawer\'s foot and the same dialog, within
   }
 });
 
-test('总结 clicked when an outage starts behind the page fails cleanly without queuing or resending on reconnect', async ({ page }) => {
-  test.setTimeout(60_000);
+async function expectSummaryCleared(page: Page) {
+  await expect(page.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-pending]')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
+}
+async function expectReconnectedWithoutSend(page: Page) {
+  const lease = page.waitForResponse(res => res.status() === 200 && /\/api\/agent\/seed-pi\/lease$/.test(res.url()));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await lease;
+  await sessionFeedback(page).click();
+  await expect(sessionPopover(page).getByRole('button', { name: '总结', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expectSummaryCleared(page);
+  expect(await promptsSent(page)).toEqual([]);
+}
+test('总结 abandoned on disconnect clears pending and queue without resending', async ({ page }) => {
+  test.setTimeout(90_000);
+  const summarize = sessionPopover(page).getByRole('button', { name: '总结', exact: true });
+  const dialog = sessionDialog(page);
+  const failed = dialog.getByText('没有总结出来，可以自己写', { exact: true });
+  const close = async () => {
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  };
   await openSession(page);
   await sessionFeedback(page).click();
-  const popover = sessionPopover(page);
-  const summarize = popover.getByRole('button', { name: '总结', exact: true });
   await expect(summarize).toBeEnabled();
   try {
     expect((await page.request.post(`${host.origin}/__fixture/outage`, { data: { offline: true } })).ok()).toBe(true);
     await summarize.click();
-    const dialog = sessionDialog(page);
-    await expect(dialog.getByText('没有总结出来，可以自己写', { exact: true })).toBeVisible();
-    await dialog.getByRole('button', { name: '取消', exact: true }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
-    expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
+    await expect(failed).toBeVisible();
+    await close();
+    await expectSummaryCleared(page);
   } finally {
     expect((await page.request.post(`${host.origin}/__fixture/outage`, { data: { offline: false } })).ok()).toBe(true);
   }
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(page.locator('.connection-bar')).toHaveCount(0, { timeout: 10_000 });
-  await page.waitForTimeout(300);
-  expect(await promptsSent(page)).toEqual([]);
-});
-
-test('总结 abandoned by a fresh watch stream clears the queue immediately and does not requeue when the old request fails', async ({ page }) => {
-  test.setTimeout(60_000);
-  await openSession(page);
+  await expectReconnectedWithoutSend(page);
+  await freshSession(page);
   await sessionFeedback(page).click();
-  const popover = sessionPopover(page);
-  const summarize = popover.getByRole('button', { name: '总结', exact: true });
   await expect(summarize).toBeEnabled();
   let watches = 0;
-  page.on('request', req => {
-    if (req.method() === 'POST' && /\/api\/stream\/[\w-]+\/watch$/.test(req.url()) && req.postDataJSON()?.session === 'seed-pi') {
-      watches += 1;
-    }
-  });
   let held: Route | undefined;
   let promptRequests = 0;
+  page.on('request', req => {
+    if (req.method() === 'POST' && /\/watch$/.test(req.url()) && req.postDataJSON()?.session === 'seed-pi') watches += 1;
+  });
   await page.route(/\/api\/agent\/seed-pi$/, route => {
-    if (route.request().method() === 'POST' && route.request().postDataJSON()?.type === 'prompt') {
-      promptRequests += 1;
-      if (!held) {
-        held = route;
-        return;
-      }
-    }
-    return route.fallback();
+    if (route.request().method() !== 'POST' || route.request().postDataJSON()?.type !== 'prompt') return route.fallback();
+    promptRequests += 1;
+    if (held) return route.fallback();
+    held = route;
   });
   await summarize.click();
-  const dialog = sessionDialog(page);
-  await expect(dialog).toBeVisible();
   await expect.poll(() => held).toBeDefined();
   expect(watches).toBe(1);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect.poll(() => watches).toBeGreaterThanOrEqual(2);
-  await expect(dialog.getByText('没有总结出来，可以自己写', { exact: true })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
-  await expect(page.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
+  await expect(failed).toBeVisible();
+  await expectSummaryCleared(page);
   await held!.abort('connectionreset');
-  await dialog.getByRole('button', { name: '取消', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(page.locator('.connection-bar')).toHaveCount(0, { timeout: 10_000 });
-  await page.waitForTimeout(300);
-  expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
-  await expect(page.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
+  await close();
+  await expectReconnectedWithoutSend(page);
   expect(promptRequests).toBe(1);
-  expect(await promptsSent(page)).toEqual([]);
 });

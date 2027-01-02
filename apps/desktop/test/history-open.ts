@@ -110,13 +110,7 @@ export async function returnShowsLastContent(page: Page, request: APIRequestCont
   await expect(thread(page).getByText('第 59 条回答', { exact: true })).toBeVisible();
 }
 
-export async function composerLineBesideHistory(page: Page, request: APIRequestContext) {
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem('queue-seeded')) return;
-    sessionStorage.setItem('queue-seeded', '1');
-    localStorage.setItem('polyforge.sendQueue.v2', JSON.stringify([{ session: 'seed-pi', requestId: 'queued-before-open',
-      text: '打开前排好的消息', images: [], kind: 'prompt', state: 'held', queuedAt: Date.now(), seq: 1 }]));
-  });
+async function openHeldHistory(page: Page, request: APIRequestContext) {
   const history = await connect(page, request);
   await page.route(/\/api\/agent\/seed-pi$/, route => route.request().postDataJSON()?.type === 'get_harness_options'
     ? route.fulfill({ json: { requested: { model: { id: 'pi-standard', provider: 'fixture' } }, runtime: {}, locked: false } })
@@ -137,6 +131,17 @@ export async function composerLineBesideHistory(page: Page, request: APIRequestC
   const permission = page.locator('.session-chip.session-permission');
   await expect(model).not.toHaveText('模型 —', { timeout: 5_000 });
   await expect(permission).not.toHaveText('权限 —');
+  return { history, sent, asked, model, permission };
+}
+
+export async function composerLineBesideHistory(page: Page, request: APIRequestContext) {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('queue-seeded')) return;
+    sessionStorage.setItem('queue-seeded', '1');
+    localStorage.setItem('polyforge.sendQueue.v2', JSON.stringify([{ session: 'seed-pi', requestId: 'queued-before-open',
+      text: '打开前排好的消息', images: [], kind: 'prompt', state: 'held', queuedAt: Date.now(), seq: 1 }]));
+  });
+  const { history, sent, asked } = await openHeldHistory(page, request);
   expect(asked.lease! - asked.history!).toBeLessThan(1_000);
   await expect(thread(page).locator('.history-skeleton')).toBeVisible();
   await page.waitForTimeout(500);
@@ -147,23 +152,7 @@ export async function composerLineBesideHistory(page: Page, request: APIRequestC
 }
 
 export async function sendWhileHistoryLoads(page: Page, request: APIRequestContext) {
-  const history = await connect(page, request);
-  await page.route(/\/api\/agent\/seed-pi$/, route => route.request().postDataJSON()?.type === 'get_harness_options'
-    ? route.fulfill({ json: { requested: { model: { id: 'pi-standard', provider: 'fixture' } }, runtime: {}, locked: false } })
-    : route.fallback());
-  await page.route('**/api/sessions/seed-pi/permissions', route => route.fulfill({ json: permissionView({ requested: 'guard' }) }));
-  const sent: string[] = [];
-  page.on('request', item => {
-    const body = item.method() === 'POST' && /\/api\/agent\/seed-pi$/.test(item.url()) ? item.postDataJSON() : undefined;
-    if (body?.type === 'prompt') sent.push(body.message);
-  });
-  history.state.mode = 'hold';
-  await open(page, 'Pi 历史');
-  await expect(thread(page).locator('.history-skeleton')).toBeVisible();
-  const model = page.locator('.session-chip[data-picker="model"]');
-  const permission = page.locator('.session-chip.session-permission');
-  await expect(model).not.toHaveText('模型 —', { timeout: 5_000 });
-  await expect(permission).not.toHaveText('权限 —');
+  const { history, sent, model, permission } = await openHeldHistory(page, request);
   await expect(model).toBeDisabled();
   await expect(permission).toBeDisabled();
   const input = page.getByRole('textbox', { name: '消息', exact: true });
