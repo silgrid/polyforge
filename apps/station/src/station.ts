@@ -12,7 +12,7 @@ import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/host';
 import { authorize } from '@polyforge/identity';
 import { accountProviders, createHarnessAccounts, createHarnessQuota, createAntigravityAdapter, createCodexAdapter } from '@polyforge/session/host';
-import { createClientState, type Config, createHarnessEnv, createModelConnections, piVariables, readPublicSessions } from '@polyforge/settings/host';
+import { createClientState, type Config, createHarnessEnv, createModelConnections, piVariables, readHandoverSettings, readPublicSessions } from '@polyforge/settings/host';
 import { createSettingsService } from './settings/settings-service.ts';
 import { agentDraftRoot, createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings, isInternalSession } from '@polyforge/session/host';
 import { type WorkspacePlace, hostPorts, isPreviewTarget, isFilesPath } from '@polyforge/files';
@@ -207,6 +207,8 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     onEnd: id => events.endSession(id),
     onHost: id => events.follow(id),
     onFork: fork => { forks.add(fork); void fork.finally(() => forks.delete(fork)).catch(() => {}); },
+    disabled: path => workspaces.disabledAt(path), handbook: butlerPf(pf).handbook,
+    threshold: () => readHandoverSettings(state).handoverThreshold,
   }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);
   const { store, hosts, hostFor } = services.sessions;
   const { lanes, shares: workflowShares, handbook } = stationWorkflow(factory, custom, services.sessions);
@@ -227,8 +229,6 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     workspaceShell.revokeInactive();
     if (eventsToo) events.revokeInactive();
   }
-  services.disabled = path => workspaces.disabledAt(path);
-  services.handbook = butlerPf(pf).handbook;
   let butlerAlign: ReturnType<typeof setTimeout> | undefined;
   const alignButlers = () => {
     if (closing || butlerAlign) return;
