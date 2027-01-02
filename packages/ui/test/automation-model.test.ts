@@ -1,11 +1,11 @@
-// carries: packages/ui/src/automation/model.ts, packages/ui/src/automation/api.ts, packages/ui/src/automation/status.ts, packages/ui/src/workitem/labels.tsx, packages/ui/src/workflow/model.ts
+// carries: packages/ui/src/automation/model.ts, packages/ui/src/automation/api.ts, packages/ui/src/automation/store.ts, packages/ui/src/automation/status.ts, packages/ui/src/workitem/labels.tsx, packages/ui/src/workflow/model.ts
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { buildSync } from 'esbuild';
 import type { Automation, AutomationChange, AutomationDraft, AutomationsReply, ShareRow } from '@polyforge/contract';
 import { HostError, partitionLibrary } from '@polyforge/ui/kit/browser';
-import { createAutomationStore } from '../src/automation/api.ts';
+import { createAutomationStore, createAutomationTopicHub } from '../src/automation/store.ts';
 import { createAutomationDraftStore, parseTimeoutText } from '../src/automation/draft/index.ts';
 import {
   automationTags,
@@ -21,11 +21,9 @@ import {
   automationRailBadge,
   automationRailLabel,
   automationRailSummary,
-  automationStatusSnapshot,
   isAutomationFailed,
   nextSeenFailed,
   orderAutomationsFailedFirst,
-  syncAutomationStatus,
   unseenFailedAutomations,
 } from '../src/automation/status.ts';
 import { budgetText } from '../src/kit/format.ts';
@@ -368,19 +366,19 @@ test('automation rail summary tracks unseen failures, running count with 99+ cap
   assert.deepEqual(automationRailBadge(initial), { kind: 'dot' });
   assert.equal(automationRailLabel(initial), '自动化，2 个失败');
 
-  const partial = automationRailSummary(rows, { a: 'r-a1' });
+  const partial = automationRailSummary(rows, { a: 1 });
   assert.deepEqual(partial, { failedIds: ['b'], runningCount: 1 });
   assert.deepEqual(automationRailBadge(partial), { kind: 'dot' });
   assert.equal(automationRailLabel(partial), '自动化，1 个失败');
 
-  const allSeen = automationRailSummary(rows, { a: 'r-a1', b: 'r-b1' });
+  const allSeen = automationRailSummary(rows, { a: 1, b: 2 });
   assert.deepEqual(allSeen, { failedIds: [], runningCount: 1 });
   assert.deepEqual(automationRailBadge(allSeen), { kind: 'count', text: '1' });
   assert.equal(automationRailLabel(allSeen), '自动化，1 个运行中');
 
   const refailed = automationRailSummary(
     [sample({ id: 'a', lastRun: { id: 'r-a2', startedAt: 4, status: 'failed' } }), runningLive],
-    { a: 'r-a1' },
+    { a: 1 },
   );
   assert.deepEqual(refailed, { failedIds: ['a'], runningCount: 1 });
   assert.deepEqual(automationRailBadge(refailed), { kind: 'dot' });
@@ -406,25 +404,25 @@ test('automation rail summary tracks unseen failures, running count with 99+ cap
   assert.equal(automationRailLabel(ninetyNine), '自动化，99 个运行中');
 });
 
-test('nextSeenFailed records the viewed failure and prunes resolved, disabled, running, deleted, and superseded entries', () => {
+test('nextSeenFailed records startedAt and prunes resolved, disabled, running, deleted, and superseded entries', () => {
   const rows = [
-    sample({ id: 'keep', lastRun: { id: 'r-keep', startedAt: 1, status: 'failed' } }),
-    sample({ id: 'target', lastRun: { id: 'r-target', startedAt: 2, status: 'timeout' } }),
-    sample({ id: 'recovered', lastRun: { id: 'r-ok', startedAt: 3, status: 'ok' } }),
-    sample({ id: 'disabled', enabled: false, lastRun: { id: 'r-dis', startedAt: 4, status: 'failed' } }),
-    sample({ id: 'running', running: true, lastRun: { id: 'r-run', startedAt: 5, status: 'failed' } }),
-    sample({ id: 'refailed', lastRun: { id: 'r-new', startedAt: 6, status: 'failed' } }),
+    sample({ id: 'keep', lastRun: { id: 'r-keep', startedAt: 100, status: 'failed' } }),
+    sample({ id: 'target', lastRun: { id: 'r-target', startedAt: 200, status: 'timeout' } }),
+    sample({ id: 'recovered', lastRun: { id: 'r-ok', startedAt: 300, status: 'ok' } }),
+    sample({ id: 'disabled', enabled: false, lastRun: { id: 'r-dis', startedAt: 400, status: 'failed' } }),
+    sample({ id: 'running', running: true, lastRun: { id: 'r-run', startedAt: 500, status: 'failed' } }),
+    sample({ id: 'refailed', lastRun: { id: 'r-new', startedAt: 600, status: 'failed' } }),
   ];
   const current = {
-    keep: 'r-keep',
-    recovered: 'r-old-fail',
-    disabled: 'r-dis',
-    running: 'r-run',
-    deleted: 'r-gone',
-    refailed: 'r-old',
+    keep: 100,
+    recovered: 50,
+    disabled: 400,
+    running: 500,
+    deleted: 90,
+    refailed: 150,
   };
-  const next = nextSeenFailed(current, rows, 'target', 'r-target');
-  assert.deepEqual(next, { keep: 'r-keep', target: 'r-target' });
+  const next = nextSeenFailed(current, rows, 'target', 200);
+  assert.deepEqual(next, { keep: 100, target: 200 });
   assert.deepEqual(unseenFailedAutomations(rows, next).map(row => row.id), ['refailed']);
 });
 
@@ -452,21 +450,110 @@ test('automationAskFor builds direct, list, and plain open targets with monotoni
   assert.ok(one!.seq < two!.seq && two!.seq < notice!.seq);
 });
 
-test('createAutomationStore syncs read and write replies into the shared automation status store', async () => {
-  syncAutomationStatus([]);
-  const failed = sample({ id: 'ci-watch', lastRun: { id: 'r1', startedAt: 1, status: 'failed' } });
-  const disabled = sample({ id: 'ci-watch', enabled: false, lastRun: { id: 'r1', startedAt: 1, status: 'failed' } });
+test('single automation store keeps failure badge when a slow page read settles beside a sidebar refresh or write', async () => {
+  let reads = 0;
+  const slowPageRead = Promise.withResolvers<AutomationsReply>();
+  const freshFailRead = Promise.withResolvers<AutomationsReply>();
+  const ok = sample({ id: 'ci-watch', lastRun: { id: 'r1', startedAt: 100, status: 'ok' } });
+  const failed = sample({ id: 'ci-watch', lastRun: { id: 'r2', startedAt: 200, status: 'failed' } });
   const store = createAutomationStore(
+    async () => {
+      reads += 1;
+      return reads === 1 ? slowPageRead.promise : freshFailRead.promise;
+    },
     async () => ({ automations: [failed], drafts: [] }),
-    async () => ({ automations: [disabled], drafts: [] }),
   );
-  await store.read(() => {});
-  assert.deepEqual(automationStatusSnapshot().map(row => ({ id: row.id, enabled: row.enabled })), [
-    { id: 'ci-watch', enabled: true },
-  ]);
-  await store.change({ action: 'disable', id: 'ci-watch' });
-  assert.deepEqual(automationStatusSnapshot().map(row => ({ id: row.id, enabled: row.enabled })), [
-    { id: 'ci-watch', enabled: false },
-  ]);
-  syncAutomationStatus([]);
+
+  const pageRead = store.read(() => {});
+  const railRead = store.read(() => {}, true);
+  assert.equal(reads, 1, 'concurrent reads share one in-flight request');
+
+  slowPageRead.resolve({ automations: [ok], drafts: [] });
+  freshFailRead.resolve({ automations: [failed], drafts: [] });
+  await Promise.all([pageRead, railRead]);
+  assert.equal(reads, 2);
+  assert.deepEqual(automationRailSummary(store.snapshot().reply!.automations).failedIds, ['ci-watch']);
+
+  const staleAfterWrite = Promise.withResolvers<AutomationsReply>();
+  const store2 = createAutomationStore(
+    () => staleAfterWrite.promise,
+    async () => ({ automations: [failed], drafts: [] }),
+  );
+  const pending = store2.read(() => {});
+  await store2.change({ action: 'enable', id: 'ci-watch' });
+  staleAfterWrite.resolve({ automations: [ok], drafts: [] });
+  await pending;
+  assert.deepEqual(automationRailSummary(store2.snapshot().reply!.automations).failedIds, ['ci-watch']);
+});
+
+test('automation store reset clears state, discards in-flight reads, and lets the new host read immediately', async () => {
+  let calls = 0;
+  const oldHostRead = Promise.withResolvers<AutomationsReply>();
+  const newHostRead = Promise.withResolvers<AutomationsReply>();
+  const failed = sample({ id: 'old-fail', lastRun: { id: 'r1', startedAt: 100, status: 'failed' } });
+  const freshOk = sample({ id: 'new-ok', lastRun: { id: 'r2', startedAt: 200, status: 'ok' } });
+  const store = createAutomationStore(
+    async () => {
+      calls += 1;
+      return calls === 1 ? oldHostRead.promise : newHostRead.promise;
+    },
+    async () => ({ automations: [], drafts: [] }),
+  );
+
+  const stale = store.read(() => {});
+  store.reset();
+  assert.equal(store.snapshot().reply, undefined);
+
+  const next = store.read(() => {});
+  assert.equal(calls, 2, 'new host read starts without waiting for invalidated read');
+  newHostRead.resolve({ automations: [freshOk], drafts: [] });
+  await next;
+  assert.deepEqual(automationRailSummary(store.snapshot().reply!.automations).failedIds, []);
+
+  oldHostRead.resolve({ automations: [failed], drafts: [] });
+  await stale;
+  assert.deepEqual(store.snapshot().reply?.automations.map(row => row.id), ['new-ok']);
+  assert.deepEqual(automationRailSummary(store.snapshot().reply!.automations).failedIds, []);
+
+  const third = Promise.withResolvers<AutomationsReply>();
+  const store2 = createAutomationStore(
+    () => third.promise,
+    async () => ({ automations: [], drafts: [] }),
+  );
+  const dangling = store2.read(() => {});
+  store2.reset();
+  third.resolve({ automations: [failed], drafts: [] });
+  await dangling;
+  assert.equal(store2.snapshot().reply, undefined);
+});
+
+test('shared automation topic hub reads once per event while both sidebar and page are attached', () => {
+  let subscribeCalls = 0;
+  let unsubscribeCalls = 0;
+  let readCalls = 0;
+  let trigger: (() => void) | undefined;
+  const source = (_topic: string, refresh: () => void) => {
+    subscribeCalls += 1;
+    trigger = refresh;
+    return () => {
+      unsubscribeCalls += 1;
+      trigger = undefined;
+    };
+  };
+  const attach = createAutomationTopicHub(async () => { readCalls += 1; });
+
+  const detachRail = attach(source);
+  const detachPage = attach(source);
+  assert.equal(subscribeCalls, 1);
+
+  trigger?.();
+  assert.equal(readCalls, 1);
+
+  detachPage();
+  assert.equal(unsubscribeCalls, 0);
+  trigger?.();
+  assert.equal(readCalls, 2);
+
+  detachRail();
+  assert.equal(unsubscribeCalls, 1);
 });
