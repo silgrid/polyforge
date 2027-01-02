@@ -73,8 +73,8 @@ export function AutomationCenterPage({
       icon={Icon}
       blocked={state.dataBlocked}
       connectionAction={state.dataConnectionAction}
-      asked={state.askedAutomation}
-      onAsked={state.clearAskedAutomation}
+      asked={state.automations.asked}
+      onAsked={state.automations.clearAsked}
       onOpenHubs={() => state.openSettings('cells')}
       agentNames={agentNames}
       activeListeners={activeListeners}

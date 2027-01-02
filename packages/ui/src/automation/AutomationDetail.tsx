@@ -1,10 +1,11 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { errorText, hasNews, onlineMark } from '@polyforge/contract';
 import type {
   Automation,
   AutomationChange,
   AutomationDraft,
   AutomationExistingChoice,
+  AutomationRun,
   AutomationTrialEvent,
   ShareRow,
 } from '@polyforge/contract';
@@ -49,6 +50,7 @@ import {
   existingEventsFromError,
   scheduleDetailText,
 } from './model.ts';
+import { isAutomationFailed } from './status/index.ts';
 
 type EnablePrompt =
   | { kind: 'existing'; events: AutomationTrialEvent[] }
@@ -171,32 +173,65 @@ function draftDiffersFromLive(draft: AutomationDraft, live: Automation): boolean
   return view.script !== live.script || JSON.stringify(view.schedule) !== JSON.stringify(live.schedule);
 }
 
+function detailRefreshKey(writeRev: number, automation: Automation): string {
+  const run = automation.lastRun;
+  return [
+    writeRev,
+    automation.version ?? '',
+    automation.origin?.hash ?? '',
+    automation.shared?.length ?? 0,
+    automation.running ? 1 : 0,
+    run?.id ?? '',
+    run?.status ?? '',
+  ].join(':');
+}
+
+function shownFailureStartedAt(input: {
+  visible: boolean;
+  synced: boolean;
+  detailError?: string;
+  automation: Automation;
+  live: Automation;
+  runs: readonly AutomationRun[];
+}): number | undefined {
+  if (!input.visible || !input.synced || input.detailError || !isAutomationFailed(input.live)) return undefined;
+  const latest = input.runs[0];
+  if (!latest || latest.id !== input.live.lastRun?.id || latest.id !== input.automation.lastRun?.id) return undefined;
+  return latest.startedAt;
+}
+
+function useMarkSeenFailure(
+  id: string,
+  shownFailureAt: number | undefined,
+  onSeenFailure?: (id: string, seenAt: number) => void,
+) {
+  useEffect(() => {
+    if (shownFailureAt === undefined || !onSeenFailure) return;
+    const mark = () => {
+      if (document.visibilityState === 'visible') onSeenFailure(id, shownFailureAt);
+    };
+    mark();
+    document.addEventListener('visibilitychange', mark);
+    return () => document.removeEventListener('visibilitychange', mark);
+  }, [id, shownFailureAt, onSeenFailure]);
+}
+
 export function AutomationDetail({
-  automation,
-  draft,
-  writing,
-  writeRev,
-  shares,
-  agentNames,
-  activeListeners,
-  opening,
-  change,
-  onReload,
-  onEdit,
-  onDelete,
-  onBack,
-  onOpenSession,
+  automation, draft, writing, writeRev, detailVisible = true, shares, agentNames, activeListeners,
+  opening, change, onReload, onSeenFailure, onEdit, onDelete, onBack, onOpenSession,
 }: {
   automation: Automation;
   draft?: AutomationDraft;
   writing: boolean;
   writeRev: number;
+  detailVisible?: boolean;
   shares?: SharesState;
   agentNames?: ReadonlyMap<string, string>;
   activeListeners?: ReadonlyMap<string, ActiveListenerInfo>;
   opening?: boolean;
   change: (input: AutomationChange) => Promise<AutomationChangeResult>;
   onReload: () => void;
+  onSeenFailure?: (id: string, seenAt: number) => void;
   onEdit: () => void;
   onDelete: () => void;
   onBack: () => void;
@@ -209,7 +244,7 @@ export function AutomationDetail({
   const [promptError, setPromptError] = useState<string>();
   const trialAction = useAction();
   const switchId = useId();
-  const refreshKey = `${writeRev}:${automation.version ?? ''}:${automation.origin?.hash ?? ''}:${automation.shared?.length ?? 0}`;
+  const refreshKey = detailRefreshKey(writeRev, automation);
   const { detail, synced, error: detailError, reload: reloadDetail } = useAutomationDetail(
     automation.id,
     refreshKey,
@@ -220,6 +255,8 @@ export function AutomationDetail({
   const busy = toggleBusy || writing || syncing;
   const live = !synced ? automation : detail?.automation ?? automation;
   const runs = !synced ? automation.runs ?? detail?.runs ?? [] : detail?.runs ?? live.runs ?? [];
+  const shownFailureAt = shownFailureStartedAt({ visible: detailVisible, synced, detailError, automation, live, runs });
+  useMarkSeenFailure(live.id, shownFailureAt, onSeenFailure);
   const events = detail?.events ?? [];
   const liveTrial = live.trial;
   const liveTrialRunning = liveTrial?.status === 'running';

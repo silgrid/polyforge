@@ -1629,6 +1629,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (!automationsFixture.updateRun(input?.id, input?.runId, input ?? {})) {
           return json(response, { error: 'Fixture automation run not found' }, 404);
         }
+        publish('automations', 'automation.changed');
         return json(response, { ok: true });
       }
       if (pathname === '/__fixture/release' && method === 'POST') {
@@ -1937,6 +1938,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         const automationsAnswer = automationsFixture.route(method, pathname, searchParams, input);
         if (automationsAnswer) {
           const [body, status] = automationsAnswer;
+          if (method === 'POST' && pathname === '/api/automations' && (status === undefined || status === 200)) {
+            publish('automations', 'automation.changed');
+          }
           return json(response, body?.drafts ? { ...body, drafts: attachEditing('automation', body.drafts) } : body, status);
         }
         const sharesAnswer = sharesHost.route(method, pathname, searchParams, input);

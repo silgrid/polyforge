@@ -105,6 +105,9 @@ const footIcon = 40;
 const iconWidth = 44;
 const pageRow = 36;
 const cards = [['大盘', '工单入口', '记忆'], ['技能', '智能体', '工作流', '自动化']];
+const cardButton = (drawer: Locator, name: string) => name === '自动化'
+  ? drawer.getByRole('button', { name: /^自动化/ })
+  : drawer.getByRole('button', { name, exact: true });
 test('the drawer\'s rows: top pages and abilities share a 4-column horizontal grid at 36 px with no 能力 title, agents header 32 px, workspaces and sessions 36 px, section titles 32 px, the foot 40 px', async ({ page }, info) => {
   await signInByTouch(page);
   await navButton(page).click();
@@ -121,7 +124,7 @@ test('the drawer\'s rows: top pages and abilities share a 4-column horizontal gr
   await expect(abilityCard.locator('.shell-projects-heading')).toHaveCount(0);
   await expect(abilityCard.getByText('能力', { exact: true })).toHaveCount(0);
   const rows = await Promise.all(cards.map(pages => Promise.all(pages.map(name =>
-    rect(drawer.getByRole('button', { name, exact: true }))))));
+    rect(cardButton(drawer, name))))));
   for (const [card, cells] of rows.entries()) {
     for (const [at, cell] of cells.entries()) {
       const name = cards[card][at];
@@ -135,7 +138,7 @@ test('the drawer\'s rows: top pages and abilities share a 4-column horizontal gr
     expect(Math.abs(rows[0][col].left - rows[1][col].left), cards[0][col]).toBeLessThanOrEqual(1);
     expect(Math.abs(rows[0][col].width - rows[1][col].width), cards[0][col]).toBeLessThanOrEqual(1);
   }
-  const links = cards.flat().map(name => drawer.getByRole('button', { name, exact: true }));
+  const links = cards.flat().map(name => cardButton(drawer, name));
   for (const link of links) {
     const [icon, label] = await Promise.all([rect(link.locator('svg')), rect(link.locator('.shell-rail-label'))]);
     expect(icon.right, String(link)).toBeLessThanOrEqual(label.left);
@@ -312,7 +315,7 @@ test('the page links at the largest interface font stand in a row for each card,
   await expect(drawer).toBeVisible();
   const edge = await drawer.evaluate(element => element.getBoundingClientRect().right);
   const pages = cards.flat();
-  const links = pages.map(name => drawer.getByRole('button', { name, exact: true }));
+  const links = pages.map(name => cardButton(drawer, name));
   await expect(links[0]).toHaveCSS('font-size', '13.5px');
   const cells = await Promise.all(links.map(link => link.evaluate(element => {
     const { top, left, right, bottom } = element.getBoundingClientRect();

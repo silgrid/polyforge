@@ -99,6 +99,32 @@
 .shell-rail-links .shell-button, .shell-rail-footer { color: var(--muted); }
 .shell-rail-links .shell-button, .shell-rail-footer .shell-button { font-weight: var(--pf-ui-medium); }
 .shell-rail-links .shell-button[aria-current='page'] { color: var(--text); background: var(--nav-active); }
+.shell-rail-dot {
+  flex: none;
+  margin-inline-start: auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--red);
+  box-shadow: 0 0 0 2px var(--red-bg);
+}
+.shell-rail-count {
+  flex: none;
+  margin-inline-start: auto;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--blue-bg);
+  color: var(--blue);
+  font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1)));
+  font-weight: var(--pf-ui-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+}
 .shell-projects-heading { display: flex; align-items: center; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); min-height: 20px; }
 .shell-projects-heading .shell-icon-button { min-height: 20px; }
 .shell-section-toggle { flex: 1; min-width: 0; justify-content: start; gap: 6px; }
@@ -350,6 +376,7 @@
 .app-shell[data-phone] :is(.shell-rail-top-links, .shell-polyforge-card) { margin-bottom: 0; padding-block: 0; }
 .app-shell[data-phone] .shell-rail-links { --rail-link-font-max: 13.5px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
 .app-shell[data-phone] .shell-rail .shell-rail-links .shell-button {
+  position: relative;
   flex-direction: row;
   justify-content: flex-start;
   gap: 3px;
@@ -359,6 +386,26 @@
   line-height: 1.2;
   white-space: nowrap;
 }
+.app-shell[data-phone] .shell-rail .shell-rail-links .shell-button > :is(.shell-rail-dot, .shell-rail-count) {
+  position: absolute;
+  margin-inline-start: 0;
+  pointer-events: none;
+}
+.app-shell[data-phone] .shell-rail .shell-rail-links .shell-button > .shell-rail-dot {
+  top: 5px;
+  inset-inline-start: 11px;
+}
+.app-shell[data-phone] .shell-rail .shell-rail-links .shell-button > .shell-rail-count {
+  --rail-count-font-max: 8.5px;
+  top: 1px;
+  inset-inline-start: 0;
+  min-width: 13px;
+  height: 12px;
+  padding: 0 2px;
+  font-size: min(calc(8.5px * var(--pf-ui-scale, 1)), var(--rail-count-font-max));
+  letter-spacing: -.03em;
+  line-height: 12px;
+}
 :is(.shell-workspace, .shell-directory-section .shell-directory, .shell-deleted-section .shell-directory) > .shell-directory-head > .shell-directory-toggle {
   padding-inline-start: 15px; }
 .shell-workspace > .shell-directory-rows { margin-inline-start: 17px; }
@@ -366,6 +413,26 @@
 .app-shell[data-rail-folded] :is(.shell-rail-top-links, .shell-polyforge-card) { display: none; }
 .shell-fold-strip { display: grid; gap: 2px; justify-items: center; }
 .shell-fold-strip > .shell-icon-button, .shell-fold-card > .shell-icon-button { width: 36px; min-height: 32px; }
+.shell-fold-card > .shell-icon-button { position: relative; }
+.shell-fold-card > .shell-icon-button > :is(.shell-rail-dot, .shell-rail-count) {
+  position: absolute;
+  margin-inline-start: 0;
+  pointer-events: none;
+}
+.shell-fold-card > .shell-icon-button > .shell-rail-dot {
+  top: calc(50% - 11px);
+  left: calc(50% + 4px);
+}
+.shell-fold-card > .shell-icon-button > .shell-rail-count {
+  --rail-fold-count-font-max: 9px;
+  inset-block-start: 1px;
+  inset-inline-end: 0;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  font-size: min(calc(9px * var(--pf-ui-scale, 1)), var(--rail-fold-count-font-max));
+  line-height: 15px;
+}
 .shell-fold-strip > .shell-icon-button:is([aria-current='page'], [aria-expanded='true']), .shell-fold-card > .shell-icon-button[aria-expanded='true'] { color: var(--text); background: var(--nav-active); }
 .shell-fold-strip > .shell-icon-button .shell-icon, .shell-fold-card > .shell-icon-button .shell-icon { width: 16px; height: 16px; }
 .shell-flyout { position: fixed; z-index: 20; left: calc(var(--shell-rail-width) + 4px); width: 264px; max-height: calc(100dvh - 16px);

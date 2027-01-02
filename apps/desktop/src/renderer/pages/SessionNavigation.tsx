@@ -3,6 +3,8 @@ import type { ComponentProps, CSSProperties, ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { useRefreshAsk } from '../refresh-ask.tsx';
 import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
+import { automationRailBadge, automationRailLabel } from '@polyforge/ui/automation/status';
+import type { AutomationRailBadge } from '@polyforge/ui/automation/status';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
 import { agentsKey, agentsLabel, deletedKey, directoryKey, directoryLabel, groupKey, isPinned, startedDoneLimit, workspaceKey, workspaceProjectLabel } from '@polyforge/ui/session/model';
@@ -121,20 +123,41 @@ function RailSessionPopup({
   return null;
 }
 
-function PageLink({ icon, label, name, current, onOpen }: {
-  icon: ComponentProps<typeof Icon>['name']; label: string; name?: string; current: boolean; onOpen: () => void;
+function AutomationBadge({ badge }: { badge?: AutomationRailBadge }) {
+  if (!badge) return null;
+  if (badge.kind === 'dot') return <span className="shell-rail-dot" aria-hidden="true" />;
+  return <span className="shell-rail-count" aria-hidden="true">{badge.text}</span>;
+}
+
+function PageLink({ icon, label, name, badge, current, onOpen }: {
+  icon: ComponentProps<typeof Icon>['name']; label: string; name?: string; badge?: ReactNode; current: boolean; onOpen: () => void;
 }) {
   return <button className="shell-button" aria-label={name} aria-current={current ? 'page' : undefined} onClick={onOpen}>
-    <Icon name={icon} /><span className="shell-rail-label">{label}</span></button>;
+    <Icon name={icon} /><span className="shell-rail-label">{label}</span>{badge}</button>;
 }
 
 function AbilityLinks({ state }: { state: ReturnType<typeof useDesktop> }) {
+  const status = state.automations.status;
   return <>
     <PageLink icon="book" label="技能" current={state.skillsOpen} onOpen={state.showSkills} />
     <PageLink icon="agent" label={agentsLabel} current={state.agentsOpen} onOpen={state.showAgents} />
     <PageLink icon="flow" label="工作流" current={state.workflowsOpen} onOpen={state.showWorkflows} />
-    <PageLink icon="bolt" label="自动化" current={state.automationsOpen} onOpen={() => state.showAutomations()} />
+    <PageLink icon="bolt" label="自动化" name={automationRailLabel(status)}
+      badge={<AutomationBadge badge={automationRailBadge(status)} />}
+      current={state.automationsOpen} onOpen={() => state.automations.open()} />
   </>;
+}
+
+function AbilitiesSection({ state, open, pages }: {
+  state: ReturnType<typeof useDesktop>; open: boolean; pages: ReactNode;
+}) {
+  const badge = !open && <AutomationBadge badge={automationRailBadge(state.automations.status)} />;
+  return <section className="shell-fold-section shell-polyforge-card" aria-label="能力">
+    {!state.phone && <div className="shell-projects-heading"><button type="button" className="shell-button shell-section-toggle"
+      aria-expanded={open} onClick={() => state.clientStore.update({ abilitiesFolded: open })}>
+      <Icon name={open ? 'chevron' : 'arrow'} /><span>能力</span>{badge}</button></div>}
+    {(state.phone || open) && <div className="shell-rail-links">{pages}</div>}
+  </section>;
 }
 
 export function SessionNavigation({ state, hostUpdate, updateMark }: {
@@ -307,7 +330,8 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: {
         {topLinks.map(link => <button key={link.name} type="button" className="shell-button shell-icon-button"
           aria-label={link.name} title={link.label} aria-current={link.current ? 'page' : undefined}
           onClick={link.onOpen}><Icon name={link.icon} /></button>)}
-        <RailFlyout label="能力" icon={<Icon name="book" />}>{close => <>
+        <RailFlyout label="能力" icon={<Icon name="book" />} description={automationRailLabel(state.automations.status)}
+          badge={<AutomationBadge badge={automationRailBadge(state.automations.status)} />}>{close => <>
           <div className="shell-flyout-head"><span>能力</span></div>
           <div className="shell-rail-links" onClick={close}>{abilityPages}</div></>}</RailFlyout>
         <RailFlyout label="工作空间" icon={<Icon name="workspace" />} hold={openPopup?.flyout?.name === 'workspaces'}>{close => <>
@@ -325,12 +349,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: {
         {topLinks.map(link => <PageLink key={link.name} icon={link.icon} label={link.label}
           name={link.name !== link.label ? link.name : undefined} current={link.current} onOpen={link.onOpen} />)}
       </div>
-      <section className="shell-fold-section shell-polyforge-card" aria-label="能力">
-        {!phone && <div className="shell-projects-heading"><button type="button" className="shell-button shell-section-toggle"
-          aria-expanded={abilitiesOpen} onClick={() => clientStore.update({ abilitiesFolded: abilitiesOpen })}>
-          <Icon name={abilitiesOpen ? 'chevron' : 'arrow'} /><span>能力</span></button></div>}
-        {(phone || abilitiesOpen) && <div className="shell-rail-links">{abilityPages}</div>}
-      </section>
+      <AbilitiesSection state={state} open={abilitiesOpen} pages={abilityPages} />
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
           onClick={() => setWorkspacesExpanded(!workspacesExpanded)}><Icon name={workspacesOpen ? 'chevron' : 'arrow'} /><span>工作空间</span></button>

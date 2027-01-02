@@ -1,11 +1,11 @@
-// carries: packages/ui/src/automation/model.ts, packages/ui/src/automation/api.ts, packages/ui/src/workitem/labels.tsx, packages/ui/src/workflow/model.ts
+// carries: packages/ui/src/automation/model.ts, packages/ui/src/automation/api.ts, packages/ui/src/automation/store.ts, packages/ui/src/automation/status.ts, packages/ui/src/workitem/labels.tsx, packages/ui/src/workflow/model.ts
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { buildSync } from 'esbuild';
 import type { Automation, AutomationChange, AutomationDraft, AutomationsReply, ShareRow } from '@polyforge/contract';
 import { HostError, partitionLibrary } from '@polyforge/ui/kit/browser';
-import { createAutomationStore } from '../src/automation/api.ts';
+import { createAutomationStore } from '../src/automation/store.ts';
 import { createAutomationDraftStore, parseTimeoutText } from '../src/automation/draft/index.ts';
 import {
   automationTags,
@@ -16,6 +16,16 @@ import {
   scheduleDetailText,
   scheduleSummary,
 } from '../src/automation/model.ts';
+import {
+  automationAskFor,
+  automationRailBadge,
+  automationRailLabel,
+  automationRailSummary,
+  isAutomationFailed,
+  nextSeenFailed,
+  orderAutomationsFailedFirst,
+  unseenFailedAutomations,
+} from '../src/automation/status/index.ts';
 import { budgetText } from '../src/kit/format.ts';
 
 function loadTsx<T>(relPath: string): T {
@@ -299,4 +309,179 @@ test('createAutomationDraftStore merges rapid edits serially, retains failed wri
   assert.deepEqual(scriptSent, ['B', 'A']);
   assert.equal(scriptDraft.script, 'A');
   assert.equal(store.anyUnsaved(), false);
+});
+
+test('automation status identifies failed and timeout live runs while ignoring trials, disabled, running, and other outcomes', () => {
+  const failed = sample({
+    id: 'failed-one',
+    lastRun: { id: 'r1', startedAt: 100, status: 'failed' },
+  });
+  const timedOut = sample({
+    id: 'timeout-one',
+    lastRun: { id: 'r2', startedAt: 200, status: 'timeout' },
+  });
+  const disabledFailed = sample({
+    id: 'disabled-failed',
+    enabled: false,
+    lastRun: { id: 'r3', startedAt: 300, status: 'failed' },
+  });
+  const runningAfterFail = sample({
+    id: 'running-now',
+    running: true,
+    lastRun: { id: 'r4', startedAt: 400, status: 'failed' },
+  });
+  const trialFailed = sample({
+    id: 'trial-failed',
+    trial: { runId: 't1', status: 'failed', startedAt: 500, events: [] },
+  });
+
+  assert.equal(isAutomationFailed(failed), true);
+  assert.equal(isAutomationFailed(timedOut), true);
+  assert.equal(isAutomationFailed(disabledFailed), false);
+  assert.equal(isAutomationFailed(runningAfterFail), false);
+  assert.equal(isAutomationFailed(trialFailed), false);
+  for (const status of ['ok', 'running', 'skipped', 'missed', 'restarted', 'stopped'] as const) {
+    assert.equal(isAutomationFailed(sample({ lastRun: { id: 'rx', startedAt: 1, status } })), false, status);
+  }
+  assert.deepEqual(
+    automationTags(timedOut).slice(-2),
+    [{ label: '已启用', tone: 'green' }, { label: '最近失败', tone: 'red' }],
+  );
+});
+
+test('automation rail summary tracks unseen failures, running count with 99+ cap, and failure precedence', () => {
+  const failedA = sample({ id: 'a', lastRun: { id: 'r-a1', startedAt: 1, status: 'failed' } });
+  const failedB = sample({ id: 'b', lastRun: { id: 'r-b1', startedAt: 2, status: 'timeout' } });
+  const runningLive = sample({ id: 'c', enabled: true, running: true });
+  const runningDisabled = sample({ id: 'd', enabled: false, running: true });
+  const trialRunning = sample({
+    id: 'e',
+    enabled: true,
+    trial: { runId: 't1', status: 'running', startedAt: 3, events: [] },
+  });
+
+  const rows = [failedA, failedB, runningLive, runningDisabled, trialRunning];
+  const initial = automationRailSummary(rows);
+  assert.deepEqual(initial, { failedIds: ['a', 'b'], runningCount: 1 });
+  assert.deepEqual(automationRailBadge(initial), { kind: 'dot' });
+  assert.equal(automationRailLabel(initial), '自动化，2 个失败');
+
+  const partial = automationRailSummary(rows, { a: 1 });
+  assert.deepEqual(partial, { failedIds: ['b'], runningCount: 1 });
+  assert.deepEqual(automationRailBadge(partial), { kind: 'dot' });
+  assert.equal(automationRailLabel(partial), '自动化，1 个失败');
+
+  const allSeen = automationRailSummary(rows, { a: 1, b: 2 });
+  assert.deepEqual(allSeen, { failedIds: [], runningCount: 1 });
+  assert.deepEqual(automationRailBadge(allSeen), { kind: 'count', text: '1' });
+  assert.equal(automationRailLabel(allSeen), '自动化，1 个运行中');
+
+  const refailed = automationRailSummary(
+    [sample({ id: 'a', lastRun: { id: 'r-a2', startedAt: 4, status: 'failed' } }), runningLive],
+    { a: 1 },
+  );
+  assert.deepEqual(refailed, { failedIds: ['a'], runningCount: 1 });
+  assert.deepEqual(automationRailBadge(refailed), { kind: 'dot' });
+
+  const cleared = automationRailSummary(
+    [
+      sample({ id: 'a', lastRun: { id: 'r-a2', startedAt: 5, status: 'ok' } }),
+      sample({ id: 'b', enabled: false, lastRun: { id: 'r-b1', startedAt: 2, status: 'timeout' } }),
+    ],
+  );
+  assert.deepEqual(cleared, { failedIds: [], runningCount: 0 });
+  assert.equal(automationRailBadge(cleared), undefined);
+  assert.equal(automationRailLabel(cleared), undefined);
+
+  const manyRunning = Array.from({ length: 100 }, (_, index) => sample({ id: `run-${index}`, running: true }));
+  const capped = automationRailSummary(manyRunning);
+  assert.deepEqual(capped, { failedIds: [], runningCount: 100 });
+  assert.deepEqual(automationRailBadge(capped), { kind: 'count', text: '99+' });
+  assert.equal(automationRailLabel(capped), '自动化，100 个运行中');
+
+  const ninetyNine = automationRailSummary(manyRunning.slice(0, 99));
+  assert.deepEqual(automationRailBadge(ninetyNine), { kind: 'count', text: '99' });
+  assert.equal(automationRailLabel(ninetyNine), '自动化，99 个运行中');
+});
+
+test('nextSeenFailed records startedAt and prunes resolved, disabled, running, deleted, and superseded entries', () => {
+  const rows = [
+    sample({ id: 'keep', lastRun: { id: 'r-keep', startedAt: 100, status: 'failed' } }),
+    sample({ id: 'target', lastRun: { id: 'r-target', startedAt: 200, status: 'timeout' } }),
+    sample({ id: 'recovered', lastRun: { id: 'r-ok', startedAt: 300, status: 'ok' } }),
+    sample({ id: 'disabled', enabled: false, lastRun: { id: 'r-dis', startedAt: 400, status: 'failed' } }),
+    sample({ id: 'running', running: true, lastRun: { id: 'r-run', startedAt: 500, status: 'failed' } }),
+    sample({ id: 'refailed', lastRun: { id: 'r-new', startedAt: 600, status: 'failed' } }),
+  ];
+  const current = {
+    keep: 100,
+    recovered: 50,
+    disabled: 400,
+    running: 500,
+    deleted: 90,
+    refailed: 150,
+  };
+  const next = nextSeenFailed(current, rows, 'target', 200);
+  assert.deepEqual(next, { keep: 100, target: 200 });
+  assert.deepEqual(unseenFailedAutomations(rows, next).map(row => row.id), ['refailed']);
+});
+
+test('orderAutomationsFailedFirst stably places failed automations before non-failed ones', () => {
+  const rows = [
+    sample({ id: 'ok-1', lastRun: { id: 'r1', startedAt: 1, status: 'ok' } }),
+    sample({ id: 'fail-1', lastRun: { id: 'r2', startedAt: 2, status: 'failed' } }),
+    sample({ id: 'run-1', running: true }),
+    sample({ id: 'fail-2', lastRun: { id: 'r3', startedAt: 3, status: 'timeout' } }),
+    sample({ id: 'dis-fail', enabled: false, lastRun: { id: 'r4', startedAt: 4, status: 'failed' } }),
+  ];
+  const ordered = orderAutomationsFailedFirst(rows);
+  assert.deepEqual(ordered.map(row => row.id), ['fail-1', 'fail-2', 'ok-1', 'run-1', 'dis-fail']);
+  assert.deepEqual(rows.map(row => row.id), ['ok-1', 'fail-1', 'run-1', 'fail-2', 'dis-fail']);
+});
+
+test('automationAskFor builds direct, list, and plain open targets with monotonic sequence numbers', () => {
+  assert.equal(automationAskFor({ failedIds: [] }), undefined);
+  const one = automationAskFor({ failedIds: ['a'] });
+  const two = automationAskFor({ failedIds: ['a', 'b'] });
+  const notice = automationAskFor({ id: 'notice-id' });
+  assert.deepEqual(one, { id: 'a', clearSearch: true, seq: one!.seq });
+  assert.deepEqual(two, { list: true, clearSearch: true, seq: two!.seq });
+  assert.deepEqual(notice, { id: 'notice-id', seq: notice!.seq });
+  assert.ok(one!.seq < two!.seq && two!.seq < notice!.seq);
+});
+
+test('single automation store keeps failure badge when a slow page read settles beside a sidebar refresh or write', async () => {
+  let reads = 0;
+  const slowPageRead = Promise.withResolvers<AutomationsReply>();
+  const freshFailRead = Promise.withResolvers<AutomationsReply>();
+  const ok = sample({ id: 'ci-watch', lastRun: { id: 'r1', startedAt: 100, status: 'ok' } });
+  const failed = sample({ id: 'ci-watch', lastRun: { id: 'r2', startedAt: 200, status: 'failed' } });
+  const store = createAutomationStore(
+    async () => {
+      reads += 1;
+      return reads === 1 ? slowPageRead.promise : freshFailRead.promise;
+    },
+    async () => ({ automations: [failed], drafts: [] }),
+  );
+
+  const pageRead = store.read(() => {});
+  const railRead = store.read(() => {}, true);
+  assert.equal(reads, 1, 'concurrent reads share one in-flight request');
+
+  slowPageRead.resolve({ automations: [ok], drafts: [] });
+  freshFailRead.resolve({ automations: [failed], drafts: [] });
+  await Promise.all([pageRead, railRead]);
+  assert.equal(reads, 2);
+  assert.deepEqual(automationRailSummary(store.snapshot().reply!.automations).failedIds, ['ci-watch']);
+
+  const staleAfterWrite = Promise.withResolvers<AutomationsReply>();
+  const store2 = createAutomationStore(
+    () => staleAfterWrite.promise,
+    async () => ({ automations: [failed], drafts: [] }),
+  );
+  const pending = store2.read(() => {});
+  await store2.change({ action: 'enable', id: 'ci-watch' });
+  staleAfterWrite.resolve({ automations: [ok], drafts: [] });
+  await pending;
+  assert.deepEqual(automationRailSummary(store2.snapshot().reply!.automations).failedIds, ['ci-watch']);
 });
