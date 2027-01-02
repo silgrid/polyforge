@@ -151,14 +151,7 @@ export async function listing(ctx: WorkCtx, selected: Pair[], view: QueueView, c
 }
 
 export async function tasks(ctx: WorkCtx, cells: Cell[], verify: Verify) {
-  const { source, at, listTimeoutMs } = ctx;
-  const lists = await mapLimited(cells, pairConcurrency, async cell => {
-    const result = await source.tasks(at(cell, listTimeoutMs));
-    verify();
-    const raw = decoded(result)?.tasks;
-    return Array.isArray(raw) ? { rows: projectRows(raw, value => taskRow(value, cell)) }
-      : { failure: readFailure(cell.profile, '读取任务列表', 'task list', cell, listTimeoutMs, result, '任务列表（tasks）') };
-  });
+  const lists = await mapLimited(cells, pairConcurrency, cell => readCellTasks(ctx, cell, verify));
   const failures = lists.flatMap(list => list.failure ? [list.failure] : []);
   const report = failureReport(failures, taskUnavailable);
   if (failures.length === cells.length) return { tasks: [], unavailable: taskUnavailable, ...report };
