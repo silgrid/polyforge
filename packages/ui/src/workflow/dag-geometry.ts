@@ -192,3 +192,22 @@ export function placeBackLabel(
   if (side === 'left') return makeLabelBox(text, Math.min(...allX, ...segX) - boxW / 2 - 12, cy);
   return makeLabelBox(text, Math.max(...allX, ...segX) + boxW / 2 + 12, cy);
 }
+
+export function smoothDagPath(
+  points: readonly DagPoint[],
+  mapPoint: (point: DagPoint) => DagPoint = point => point,
+): string {
+  if (points.length === 0) return '';
+  const mapped = points.map(mapPoint);
+  if (mapped.length === 2) {
+    return `M ${mapped[0]!.x} ${mapped[0]!.y} L ${mapped[1]!.x} ${mapped[1]!.y}`;
+  }
+  let d = `M ${mapped[0]!.x} ${mapped[0]!.y}`;
+  for (let i = 1; i < mapped.length - 1; i++) {
+    const curr = mapped[i]!;
+    const next = mapped[i + 1]!;
+    d += ` Q ${curr.x} ${curr.y} ${(curr.x + next.x) / 2} ${(curr.y + next.y) / 2}`;
+  }
+  const last = mapped[mapped.length - 1]!;
+  return `${d} L ${last.x} ${last.y}`;
+}

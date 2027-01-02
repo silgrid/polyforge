@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { letterText } from '@polyforge/contract';
-import { ask, asks, cardOf, change, composer, conversation, filterOf, lanes, openPane, openWorkflow, pane, panelTitle, queueWorld, stepCell, stepFlyout, thread, tool, toQueue, toRunning, withRuns, world, writes } from './run-world.ts';
+import { ask, asks, cardOf, change, composer, conversation, dagDevelopHeader, filterOf, lanes, openPane, openWorkflow, pane, panelTitle, queueWorld, stepCell, stepFlyout, steps, thread, tool, toQueue, toRunning, withRuns, world, writes } from './run-world.ts';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 60_000 });
@@ -364,4 +364,35 @@ test('票队列：红色数字对，已开跑的能「去看」，在排队的�
   await page.waitForTimeout(500);
   await page.reload();
   await expect(panelTitle(page, '工单队列')).toBeVisible();
+});
+
+test('无票运行带条件支路与流水线进度时展示淡显支路与可展开单元进度', async ({ page }) => {
+  const customHeader = {
+    ...dagDevelopHeader,
+    lane: 'review-flow',
+    steps: dagDevelopHeader.steps.map(step => step.run.startsWith('tool:') ? { ...step, run: 'session' } : step),
+  };
+  await openPane(page, withRuns(world(ticket), {
+    wi: 'run_9',
+    workflow: 'review-flow',
+    title: '文档巡检',
+    header: customHeader,
+    changes: [
+      { kind: 'step.started', step: 'build', session: 'step-write' },
+      { kind: 'step.handed_off', session: 'step-write' },
+      { kind: 'step.started', step: 'publish', session: 'step-pub' },
+    ],
+    pipelines: [{
+      progress: 'artifacts/build/units.json',
+      steps: ['build', 'review'],
+      status: 'ok',
+      units: [{ id: 'u1', label: '章节 1', step: 'review', state: 'done', note: '已合入' }],
+    }],
+  } as never));
+  await cardOf(page, 'review-flow · run_9').click();
+  await expect(steps(page)).toBeVisible();
+  await expect(stepCell(page, '诊断')).toHaveAttribute('data-untriggered', 'true');
+  await expect(stepCell(page, '诊断')).toContainText('没过才走');
+  await conversation(page).locator('.run-pipe-toggle').click();
+  await expect(conversation(page).locator('.wf-pipe-grid')).toContainText('章节 1');
 });

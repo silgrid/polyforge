@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { errorText, frozenWorkflowVersion, isRunID, runRow, type CardRow, type FrozenWorkflowLane } from '@polyforge/contract';
-import { dateMinute, formatDuration, type OpenWorkItem } from '@polyforge/ui/kit/browser';
+import { dateMinute, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { Icon, RailMenu } from '@polyforge/ui/kit/components';
 import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import { continueRun, stopRun, versionText } from '@polyforge/ui/workflow';
@@ -10,13 +10,12 @@ import { restartButler, type ButlerPending } from './butler-client.ts';
 import { useRun } from './LivePanels.tsx';
 import { RetryButton } from './RetryButton.tsx';
 import { readRun } from './run-client.ts';
-import { stateIcon, stateText, stepWord } from './run-steps.ts';
-import { cardRef, cardTitle, cardWorkflowName, moveInRow, runnerOf, workflowDisplayName } from './RunCards.tsx';
-import { runEnded, useRunSteps, useTicketWords, type RenderStep, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
+import { cardRef, cardTitle, cardWorkflowName, runnerOf, workflowDisplayName } from './RunCards.tsx';
+import { RunStepGraph, stepCell } from './RunStepGraph.tsx';
+export { stepCell };
+import { runEnded, useTicketWords, type RenderStep, type RunTicketButler } from './RunView.tsx';
 import { TicketWordsContext } from '@polyforge/ui/session/pane';
-import { dispatchClient } from './dispatch-client.ts';
-import { StepFlyout } from './StepFlyout.tsx';
-import { StepSettings, useStepSettingsRead, type StepModels } from './StepSettings.tsx';
+import type { StepModels } from './StepSettings.tsx';
 import { StoppedElsewhere } from './StoppedElsewhere.tsx';
 import { useAnswers } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
@@ -32,61 +31,12 @@ type StepParts = {
 };
 
 const MoreIcon = () => <Icon name="more" />;
-export const stepCell = (root: HTMLElement | null, step: string) =>
-  root?.querySelector<HTMLElement>(`.run-conv-steps [data-step="${CSS.escape(step)}"]`);
 
-function runSkipped(settings: RunSnapshot['run']['settings']): string[] {
-  const step = settings.step as Record<string, { skip?: boolean }> | undefined;
-  return step ? Object.entries(step).flatMap(([id, config]) => config.skip ? [id] : []) : [];
-}
-
-function Steps({ snapshot, wi, profile, project, labels, models, renderStep, phone, panel, step: shown, onStep }: StepParts & {
-  snapshot: RunSnapshot; wi: string; profile: string; project: string;
-}) {
-  const strip = useRef<HTMLDivElement>(null);
-  const run = isRunID(wi);
-  const client = useMemo(() => dispatchClient(wi, profile), [wi, profile]);
-  const settings = useStepSettingsRead(client, !run);
-  const stepSettings = useMemo(() => run ? { ...settings, skipped: runSkipped(snapshot.run.settings) } : settings,
-    [run, settings, snapshot.run.settings]);
-  const view = useRunSteps(snapshot, stepSettings);
-  const waitingId = snapshot.run.awaiting === 'owner' && !snapshot.run.held ? view.defaultStep : undefined;
-  useLayoutEffect(() => {
-    const box = strip.current!, now = view.defaultStep && stepCell(box.parentElement, view.defaultStep);
-    if (now) box.scrollLeft = now.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;
-  }, []);
-  const open = view.steps.find(step => step.id === shown);
-  const openSpec = snapshot.header.steps.find(step => step.id === shown);
-  return <>
-    <div ref={strip} className="run-conv-steps" role="group" aria-label="步骤" onKeyDown={moveInRow}>{view.steps.map(step => {
-      const waiting = step.id === waitingId, back = step.reworks > 0 && step.state !== 'done';
-      const awake = step.state === 'running' && step.id !== view.running, waits = step.id === view.running && snapshot.members?.waits;
-      const word = awake && step.word === '处理来信' ? '醒着' : waits ? `等 ${waits} 个子代理` : stepWord(step);
-      const endedBad = step.state === 'stopped' || step.state === 'interrupted' || step.state === 'failed';
-      const note = waiting ? '等你' : awake || waits || step.word ? word : step.state === 'skipped' ? '跳过' : back ? `退回 ${step.reworks} 次`
-        : step.durationMs === undefined || endedBad ? word ?? stateText[step.state] : formatDuration(step.durationMs, true);
-      const name = labels.stepLabel(step.id);
-      return <button key={step.id} type="button" className="run-step-tab" data-step={step.id} data-state={awake ? 'awake' : step.state} data-waiting={waiting ? 'owner' : undefined}
-        aria-haspopup="dialog" aria-expanded={step.id === shown}
-        aria-label={[name, waiting ? '等你答复' : word ?? stateText[step.state], step.reworks > 0 && `退回 ${step.reworks} 次`, '看这一步的会话'].filter(Boolean).join('，')}
-        onClick={() => onStep(step.id === shown ? undefined : step.id)}>
-        <span className="run-step-dot" aria-hidden="true">{stateIcon(step.state, waiting)}</span>
-        <strong>{name}</strong>
-        <small data-back={back && !waiting && !word || undefined}>{note}</small>
-      </button>;
-    })}</div>
-    {open && openSpec && <StepFlyout step={open} spec={openSpec} ledger={snapshot.ledger}
-      runTarget={{ hub: profile, project, wi }}
-      waiting={open.id === waitingId} labels={labels} catalogs={models?.catalogs} renderStep={renderStep}
-      settings={runEnded(snapshot.run) || run ? undefined
-        : <StepSettings client={client} models={models} read={settings} step={open.id} readOnly={false}
-          stepLabel={labels.stepLabel} sessionStep={openSpec.run === 'session'} />}
-      anchor={panel} phone={phone} opener={() => stepCell(panel.current, open.id)} onClose={() => onStep(undefined)} />}
-  </>;
-}
-
-export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpenWorkItem, ticketButler, ...steps }: StepParts & {
+export function TicketConversation({
+  row: card, asks, open = true, onAnswered, onBack, onOpenWorkItem, ticketButler, ...steps
+}: StepParts & {
   row: CardRow; asks: readonly ButlerPending[];
+  open?: boolean;
   onAnswered: () => void;
   onBack?: () => void;
   onOpenWorkItem?: OpenWorkItem;
@@ -97,7 +47,7 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
   const read = useCallback((hub: string, id: string, signal: AbortSignal) => readRun(project, hub, id, signal), [project]);
   const butler = useTicketButler(profile, project, wi, ticketButler);
   const { running, target, session, sessionError } = butler;
-  const { known, snapshot, error } = useRun(profile, wi, read, session?.id), about = snapshot?.about;
+  const { known, snapshot, error } = useRun(profile, wi, read, session?.id, open), about = snapshot?.about;
   const row = about && !card.goal ? runRow(about) : card, name = runnerOf(row);
   const asking = useAnswers({ hub: profile, project, wi, slug: row.slug, asks, snapshot, session: session?.id, onAnswered });
   const [moving, setMoving] = useState<{ busy?: true; error?: string }>({});
@@ -164,7 +114,7 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
       </p>}
       {row.reason && !down && <p className="run-conv-reason">{row.reason}</p>}
     </header>
-    {snapshot && <Steps snapshot={snapshot} wi={wi} profile={profile} project={project} {...steps} />}
+    {snapshot && <RunStepGraph snapshot={snapshot} wi={wi} profile={profile} project={project} {...steps} />}
     {[error, butler.read?.error && `无法读取${name}：${butler.read.error}`, butler.restarting.error, butler.publishError, moving.error].map(text => text
       && <p key={text} className="run-error run-conv-error" role="alert">{text}</p>)}
     <div ref={body} className="run-conv-body" tabIndex={-1} data-keyboard-slide={session ? '' : undefined}>
