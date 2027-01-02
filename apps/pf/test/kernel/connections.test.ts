@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { configFile } from '@polyforge/settings';
-import { fakeStation, runPf, type Seen } from '../helpers.ts';
+import { cannedWI, fakeStation, inSession, runPf, type Answer, type Seen } from '../helpers.ts';
 
 async function configured(socket: string) {
   const root = dirname(socket);
@@ -196,4 +196,262 @@ test('agent list names the AIHub of this host\'s rows when there are several', a
   const pf = await host(t, [gmi], () => ({ aihubs: ['hub1', 'hub2'], agents: [{ ...row, scope: { wi: 'wi_1', cell: 'hub2' } }, { ...row, role: 'session', scope: {} }] }));
   assert.equal((await pf('gmi-ws', 'agent', 'list')).stdout,
     'wi_1  step  agent:x@localhost  build  -  gmi-ws  idle  我  本机  now  hub2\n-  session  agent:x@localhost  build  -  gmi-ws  idle  我  本机  now  -\n');
+});
+
+test('combined --server and --api-key overrides are refused with the host AIHub settings hint and zero requests', async t => {
+  const st = await fakeStation(() => ({ body: '{}' }));
+  t.after(() => st.close());
+  const r = await runPf(['--server', 'http://127.0.0.1:1', '--api-key', 'k_flag', 'file', 'show', 'wi_abc'], { PF_DAEMON_SOCKET: st.socket });
+  assert.deepEqual(r, {
+    code: 1,
+    stdout: '',
+    stderr: "pf: --server, --api-key refused: a Cell's AIHub server and api key come from its config file and every business call goes through the daemon to that Cell — configure the Cell in the host page's 设置 › AIHub instead, unset --server, --api-key, and retry; nothing was sent\n",
+  });
+  assert.deepEqual(st.seen, []);
+});
+
+test('explicit --profile routes msg contacts and merged queue to that Cell mapping and refuses an unbound Cell', async t => {
+  const index: { profile: string; workspace: string; projects: string[] }[] = [];
+  const st = await fakeStation((req): Answer => {
+    if (req.path === '/profiles') return { body: JSON.stringify({ profiles: [], index }) };
+    if (req.path === '/status') return { body: '{}' };
+    const p = req.headers['x-pf-profile'];
+    if (req.path === '/aihub/api/v1/projects/aproj/members' && p === 'alpha') {
+      return { body: '{"contacts":[{"id":"u-aproj","display_name":"Member of aproj"}]}' };
+    }
+    if (req.path === '/aihub/api/v1/projects/dproj/members' && p === 'default') {
+      return { body: '{"contacts":[{"id":"u-dproj","display_name":"Member of dproj"}]}' };
+    }
+    if (req.path === '/aihub/api/v1/work-items?project=aproj' && p === 'alpha') {
+      return { body: '{"items":[{"id":"wi_aproj","slug":"aproj-1","project":"aproj","status":"queued","goal":"g-a"}]}' };
+    }
+    if (req.path === '/aihub/api/v1/work-items?project=dproj' && p === 'default') {
+      return { body: '{"items":[{"id":"wi_dproj","slug":"dproj-1","project":"dproj","status":"queued","goal":"g-d"}]}' };
+    }
+    return { status: 404, body: '404 page not found\n' };
+  });
+  t.after(() => st.close());
+  const root = dirname(st.socket);
+  const w1 = join(root, 'w1');
+  const w2 = join(root, 'w2');
+  mkdirSync(w1, { recursive: true });
+  mkdirSync(w2, { recursive: true });
+  index.push({ profile: 'default', workspace: w1, projects: ['dproj'] }, { profile: 'alpha', workspace: w2, projects: ['aproj'] });
+  const cfgPath = join(root, 'config.toml');
+  const cfg = configFile(cfgPath);
+  await cfg.update('host', { socket: st.socket }, cfg.read('host'));
+  for (const hub of ['default', 'alpha', 'beta']) await cfg.update({ hub }, { server: `https://${hub}.invalid` }, cfg.read({ hub }));
+  await cfg.update({ workspace: w1 }, { name: 'w1', project: { dproj: { hub: 'default' } } }, cfg.read({ workspace: w1 }));
+  await cfg.update({ workspace: w2 }, { name: 'w2', project: { aproj: { hub: 'alpha' } } }, cfg.read({ workspace: w2 }));
+
+  const aContacts = await runPf(['--config', cfgPath, '--profile', 'alpha', '--json', 'msg', 'contacts'], {});
+  assert.deepEqual(aContacts, { code: 0, stdout: '{"contacts":[{"id":"u-aproj","display_name":"Member of aproj"}]}\n', stderr: '' });
+  const dContacts = await runPf(['--config', cfgPath, '--profile', 'default', '--json', 'msg', 'contacts'], {});
+  assert.deepEqual(dContacts, { code: 0, stdout: '{"contacts":[{"id":"u-dproj","display_name":"Member of dproj"}]}\n', stderr: '' });
+
+  const aQueue = await runPf(['--config', cfgPath, '--profile', 'alpha', '--json', 'queue'], {});
+  assert.equal(aQueue.code, 0, aQueue.stderr);
+  assert.equal(JSON.parse(aQueue.stdout).items[0].id, 'wi_aproj');
+
+  const cwdQueue = await runPf(['--config', cfgPath, '--json', 'queue'], {}, { cwd: w2 });
+  assert.equal(cwdQueue.code, 0, cwdQueue.stderr);
+  assert.equal(JSON.parse(cwdQueue.stdout).items[0].id, 'wi_aproj');
+
+  const overrideQueue = await runPf(['--config', cfgPath, '--profile', 'default', '--json', 'queue'], {}, { cwd: w2 });
+  assert.equal(overrideQueue.code, 0, overrideQueue.stderr);
+  assert.equal(JSON.parse(overrideQueue.stdout).items[0].id, 'wi_dproj');
+
+  st.seen.length = 0;
+  const unbound = await runPf(['--config', cfgPath, '--profile', 'beta', 'queue'], {});
+  assert.deepEqual(unbound, {
+    code: 1,
+    stdout: '',
+    stderr: 'pf: queue: --project is required — this Cell is unbound (no [workspace] mapping is configured in config.toml), so no project is implied: pass --project P (AIHub decides whether you may use it), or bind a workspace on the host page\n',
+  });
+  assert.deepEqual(st.seen, []);
+});
+
+test('unbound Cell allows any named --project through to AIHub and refuses omitted --project, while bound Cell refuses unmapped projects', async t => {
+  const st = await fakeStation((req): Answer => {
+    if (req.path === '/profiles') return { body: '{"profiles":[],"index":[]}' };
+    if (req.path.includes('denied') || req.body.includes('"denied"')) {
+      return { status: 404, body: '{"code":"CORE-404","detail":"project denied not found"}' };
+    }
+    if (req.path.startsWith('/aihub/api/v1/memories/search')) return { body: '{"items":[],"total":0}' };
+    if (req.path === '/aihub/api/v1/memories') return { body: '{"id":"mem_u1","type":"fact.note","visibility":"project"}' };
+    if (req.path === '/aihub/api/v1/work-items' && req.method === 'POST') return { body: cannedWI };
+    return { status: 404, body: '404' };
+  });
+  t.after(() => st.close());
+  const root = dirname(st.socket);
+  const unboundCfg = join(root, 'unbound.toml');
+  const uc = configFile(unboundCfg);
+  await uc.update('host', { socket: st.socket }, uc.read('host'));
+  await uc.update({ hub: 'default' }, { server: 'https://default.invalid' }, uc.read({ hub: 'default' }));
+
+  const named: readonly [string[], RegExp][] = [
+    [['recall', '--project', 'anyproj', 'probe'], /^0 hit\(s\)\n/],
+    [['remember', '--project', 'anyproj', '--type', 'fact.note', 'probe'], /^stored mem_u1 \(type fact\.note, visibility project\)\n$/],
+    [['file', 'create', '--project', 'anyproj', '--goal', 'g'], /pf-42 \(wi_abc\)/],
+  ];
+  for (const [argv, want] of named) {
+    const ok = await runPf(['--config', unboundCfg, ...argv], {});
+    assert.equal(ok.code, 0, `${argv[0]}: ${ok.stderr}`);
+    assert.match(ok.stdout, want, argv[0]);
+    const denied = await runPf(['--config', unboundCfg, ...argv.map(a => a === 'anyproj' ? 'denied' : a)], {});
+    assert.deepEqual(denied, { code: 1, stdout: '', stderr: 'pf: CORE-404: project denied not found\n' }, `${argv[0]} denied`);
+  }
+
+  const omitted: readonly [string[], string][] = [
+    [['recall', 'probe'], 'recall'],
+    [['remember', '--type', 'fact.note', 'probe'], 'remember'],
+    [['file', 'create', '--goal', 'g'], 'file create'],
+    [['queue'], 'queue'],
+  ];
+  for (const [argv, label] of omitted) {
+    st.seen.length = 0;
+    const r = await runPf(['--config', unboundCfg, ...argv], {});
+    assert.deepEqual(r, {
+      code: 1,
+      stdout: '',
+      stderr: `pf: ${label}: --project is required — this Cell is unbound (no [workspace] mapping is configured in unbound.toml), so no project is implied: pass --project P (AIHub decides whether you may use it), or bind a workspace on the host page\n`,
+    }, label);
+    assert.deepEqual(st.seen.filter(s => s.path.startsWith('/aihub/')), []);
+  }
+
+  const boundCfg = join(root, 'bound.toml');
+  const bc = configFile(boundCfg);
+  const ws = join(root, 'ws');
+  mkdirSync(ws, { recursive: true });
+  await bc.update('host', { socket: st.socket }, bc.read('host'));
+  await bc.update({ hub: 'default' }, { server: 'https://default.invalid' }, bc.read({ hub: 'default' }));
+  await bc.update({ workspace: ws }, { name: 'ws', project: { polyforge: { hub: 'default' } } }, bc.read({ workspace: ws }));
+  for (const [argv, label] of [
+    [['recall', '--project', 'anyproj', 'probe'], 'recall'],
+    [['remember', '--project', 'anyproj', '--type', 'fact.note', 'probe'], 'remember'],
+    [['file', 'create', '--project', 'anyproj', '--goal', 'g'], 'file create'],
+  ] as const) {
+    st.seen.length = 0;
+    assert.deepEqual(await runPf(['--config', boundCfg, ...argv], {}), {
+      code: 1,
+      stdout: '',
+      stderr: `pf: ${label}: 这个 AIHub 在这台主机上没有绑项目 anyproj：核对名字，或去「设置 › 工作空间」绑定。这个 AIHub 在本机绑了：polyforge\n`,
+    }, label);
+    assert.deepEqual(st.seen.filter(s => s.path.startsWith('/aihub/')), []);
+  }
+});
+
+test('shared workspace merges msg contacts, task list, and queue across Cells with a CELL column and narrows with --project', async t => {
+  const st = await fakeStation((req): Answer => {
+    const p = String(req.headers['x-pf-profile'] ?? '');
+    if (req.path === '/profiles') return { body: JSON.stringify({ profiles: null, index }) };
+    if (req.path === '/status') return { body: '{}' };
+    if (req.path.endsWith('/members')) {
+      return { body: JSON.stringify({ contacts: [{ id: 'u1', display_name: `${p} user` }] }) };
+    }
+    if (req.path === '/task/list') {
+      return { body: JSON.stringify({ tasks: [{ id: `task_${p}`, spec: { project: `p-${p}` }, state: 'running' }] }) };
+    }
+    if (req.path.startsWith('/aihub/api/v1/projects/')) return { body: '{"status":"active"}' };
+    const m = req.path.match(/^\/aihub\/api\/v1\/work-items\?project=(.+)$/);
+    if (m) {
+      const proj = m[1]!;
+      return { body: JSON.stringify({ items: [{ id: `wi_${proj}`, slug: `${proj}#1`, project: proj, status: 'queued', goal: `g-${p}` }] }) };
+    }
+    return { status: 404, body: '404' };
+  });
+  t.after(() => st.close());
+  const root = dirname(st.socket);
+  const shared = join(root, 'shared');
+  const extra = join(root, 'extra');
+  mkdirSync(shared, { recursive: true });
+  mkdirSync(extra, { recursive: true });
+  const index = [
+    { profile: 'alpha', workspace: shared, projects: ['a1', 'a2'] },
+    { profile: 'alpha', workspace: extra, projects: ['a3'] },
+    { profile: 'beta', workspace: shared, projects: ['b1'] },
+  ];
+  const cfgPath = join(root, 'config.toml');
+  const cfg = configFile(cfgPath);
+  await cfg.update('host', { socket: st.socket }, cfg.read('host'));
+  for (const hub of ['alpha', 'beta']) await cfg.update({ hub }, { server: `https://${hub}.invalid` }, cfg.read({ hub }));
+  await cfg.update({ workspace: shared }, { name: 'shared', project: { a1: { hub: 'alpha' }, a2: { hub: 'alpha' }, b1: { hub: 'beta' } } }, cfg.read({ workspace: shared }));
+  await cfg.update({ workspace: extra }, { name: 'extra', project: { a3: { hub: 'alpha' } } }, cfg.read({ workspace: extra }));
+  const invoke = (...args: string[]) => runPf(['--config', cfgPath, ...args], {}, { cwd: shared });
+
+  assert.deepEqual(await invoke('msg', 'contacts'), {
+    code: 0, stdout: 'CELL   ID  NAME\n-----  --  ----------\nalpha  u1  alpha user\nbeta   u1  beta user\n', stderr: '',
+  });
+  assert.deepEqual(JSON.parse((await invoke('--json', 'msg', 'contacts')).stdout), {
+    contacts: [{ id: 'u1', display_name: 'alpha user', cell: 'alpha' }, { id: 'u1', display_name: 'beta user', cell: 'beta' }],
+  });
+
+  const tasks = await invoke('task', 'list');
+  assert.equal(tasks.code, 0, tasks.stderr);
+  assert.match(tasks.stdout, /^CELL {3}ID {10}PROJECT {2}STATE {4}AGE\n/);
+  assert.match(tasks.stdout, /\nalpha  task_alpha  p-alpha  running  /);
+  assert.match(tasks.stdout, /\nbeta {3}task_beta {3}p-beta {3}running  /);
+  assert.deepEqual(JSON.parse((await invoke('--json', 'task', 'list')).stdout).tasks.map((row: { id: string; cell: string }) => [row.id, row.cell]),
+    [['task_alpha', 'alpha'], ['task_beta', 'beta']]);
+
+  const q = await invoke('queue');
+  assert.equal(q.code, 0, q.stderr);
+  assert.match(q.stdout, /^4 work item\(s\) across Cells alpha, beta\nCELL   SLUG  PROJECT  STATUS/);
+  assert.match(q.stdout, /\nalpha  a1#1  a1/);
+  assert.match(q.stdout, /\nbeta   b1#1  b1/);
+  const qj = JSON.parse((await invoke('--json', 'queue')).stdout);
+  assert.equal(qj.total, 4);
+  assert.deepEqual(qj.items.map((it: { slug: string; cell: string }) => [it.slug, it.cell]),
+    [['a1#1', 'alpha'], ['a2#1', 'alpha'], ['a3#1', 'alpha'], ['b1#1', 'beta']]);
+
+  const narrow = await invoke('queue', '--project', 'b1');
+  assert.equal(narrow.code, 0, narrow.stderr);
+  assert.match(narrow.stdout, /^1 work item\(s\)\nSLUG  PROJECT  STATUS/);
+  assert.doesNotMatch(narrow.stdout, /CELL/);
+});
+
+test('explicit --profile bypasses an unreadable index while omitted --profile fails closed, and shared cwd disambiguates or refuses', async t => {
+  let indexReply: Answer = { status: 500, body: '{"code":"DAEMON-500","detail":"index unreadable"}' };
+  const st = await fakeStation((req): Answer => {
+    if (req.path === '/profiles') return indexReply;
+    if (req.path === '/workflow/status') return { body: '{"runs":[]}' };
+    if (req.path === '/aihub/api/v1/work-items' && req.method === 'POST') return { body: '{}' };
+    return { body: '{}' };
+  });
+  t.after(() => st.close());
+  const root = dirname(st.socket);
+  const shared = join(root, 'shared');
+  mkdirSync(shared, { recursive: true });
+  const cfgPath = join(root, 'config.toml');
+  const cfg = configFile(cfgPath);
+  await cfg.update('host', { socket: st.socket }, cfg.read('host'));
+  for (const hub of ['alpha', 'beta']) await cfg.update({ hub }, { server: `https://${hub}.invalid` }, cfg.read({ hub }));
+
+  const closed = await runPf(['--config', cfgPath, 'submit', 'wi_x'], inSession);
+  assert.equal(closed.code, 1);
+  assert.match(closed.stderr, /^pf: DAEMON-410: .*GET \/profiles: DAEMON-500: index unreadable/);
+
+  st.seen.length = 0;
+  const bypassed = await runPf(['--config', cfgPath, '--profile', 'alpha', 'submit', 'wi_x'], inSession);
+  assert.equal(bypassed.code, 0, bypassed.stderr);
+  assert.equal(st.seen.some(r => r.path === '/profiles'), false);
+  assert.ok(st.seen.some(r => r.path === '/jobs/wi_x/claim' && r.headers['x-pf-profile'] === 'alpha'));
+
+  indexReply = { body: JSON.stringify({ profiles: null, index: [{ profile: 'alpha', workspace: shared, projects: ['a1', 'a2'] }, { profile: 'beta', workspace: shared, projects: ['b1'] }] }) };
+  const ambig = await runPf(['--config', cfgPath, 'watch', 'wi_x', '--once'], {}, { cwd: shared });
+  assert.equal(ambig.code, 1);
+  assert.match(ambig.stderr, /^pf: DAEMON-400: .*is a workspace of 2 Cells .*names no project/);
+
+  const multiCreate = await runPf(['--config', cfgPath, 'file', 'create', '--goal', 'g'], {}, { cwd: shared });
+  assert.equal(multiCreate.code, 1);
+  assert.match(multiCreate.stderr, /^pf: file create: --project is required — the working directory .*is a workspace of 2 Cells mapping 3 project\(s\) there/);
+
+  indexReply = { body: JSON.stringify({ profiles: null, index: [{ profile: 'alpha', workspace: shared, projects: ['only'] }, { profile: 'beta', workspace: shared, projects: [] }] }) };
+  st.seen.length = 0;
+  const inferred = await runPf(['--config', cfgPath, 'file', 'create', '--goal', 'g'], {}, { cwd: shared });
+  assert.equal(inferred.code, 0, inferred.stderr);
+  const posted = st.seen.find(r => r.method === 'POST' && r.path === '/aihub/api/v1/work-items');
+  assert.ok(posted);
+  assert.equal(posted.headers['x-pf-profile'], 'alpha');
+  assert.deepEqual(JSON.parse(posted.body), { project: 'only', goal: 'g' });
 });
