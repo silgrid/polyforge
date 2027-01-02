@@ -158,7 +158,7 @@ test('a finished call opened while the turn runs stays open when the history is 
   await expect(card).toHaveAttribute('open', '');
 });
 
-test('same-token resume clears an unknown-outcome dialog error in place without unmounting and lets the user resubmit', async ({ page }) => {
+test('same-token resume clears an unknown dialog error without unmounting and lets the user resubmit', async ({ page }) => {
   test.setTimeout(90_000);
   const { id } = await control(page, 'session', { name: '续连答复' }) as { id: string };
   await page.goto(`${base}/app/`);
@@ -170,7 +170,9 @@ test('same-token resume clears an unknown-outcome dialog error in place without 
   await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 续连答复');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   await expect(pane.getByText('hold 续连答复', { exact: true })).toBeVisible();
-  await control(page, 'event', { id, event: { type: 'extension_ui_request', id: 'resume-input', method: 'input', title: '输入续连参数', placeholder: '续连参数值' } });
+  await control(page, 'event', {
+    id, event: { type: 'extension_ui_request', id: 'resume-input', method: 'input', title: '输入续连参数', placeholder: '续连参数值' },
+  });
   const input = pane.getByPlaceholder('续连参数值');
   await expect(input).toBeVisible();
   await input.fill('保留的输入');

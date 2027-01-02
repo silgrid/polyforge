@@ -926,3 +926,88 @@ test('a resumed watch unlocks at head even when the final frame produces no UI e
   mock.command = () => undefined;
   assert.deepEqual(await ws.call('answer', { ...view, ...answer }), watched);
 });
+
+test('two concurrent live watches share duplicate-answer prevention while a reconnected watch can retry', async t => {
+  const { ws, connect, streams, packets, commands, leases, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const child = { key, id: 'pi-a', watch: 'child-view' };
+  const parent = { key, id: 'pi-a', watch: 'parent-view' };
+  await ws.call('watch', child);
+  await ws.call('watch', parent);
+  await settle();
+  streams[0].emit(child.watch, connected(child.id), nativeRequest);
+  streams[0].emit(parent.watch, connected(parent.id), nativeRequest);
+  await settle();
+  leases.set('pi-a', awaiting);
+  mock.command = () => { throw new TypeError('fetch failed'); };
+  const lost = await ws.call('answer', { ...child, ...answer });
+  assert.ok(!lost.ok && lost.outcome === 'unknown');
+  assert.equal(commands.length, 1);
+
+  rejected(await ws.call('answer', { ...parent, ...answer }), /已提交/);
+  rejected(await ws.call('answer', { ...child, ...answer }), /已提交/);
+  assert.equal(commands.length, 1);
+
+  await ws.call('unwatch', { key, watch: child.watch });
+  const retry = { key, id: 'pi-a', watch: 'child-retry' };
+  await ws.call('watch', retry);
+  await settle();
+  streams[0].emit(retry.watch, connected(retry.id), nativeRequest);
+  await settle();
+  const replayed = packets.filter(packet => packet.watch === retry.watch && packet.event.type === 'dialog').at(-1)?.event;
+  assert.ok(replayed?.type === 'dialog' && replayed.attempted === undefined);
+  mock.command = () => undefined;
+  assert.deepEqual(await ws.call('answer', { ...retry, ...answer }), watched);
+  assert.equal(commands.length, 2);
+});
+
+test('a sibling closing an answered dialog does not unguard a detached watch resuming before head', async t => {
+  const { ws, connect, streams, packets, commands, leases, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const detached = { key, id: 'pi-a', watch: 'detached-view' };
+  const sibling = { key, id: 'pi-a', watch: 'sibling-view' };
+  const other = { ...nativeRequest, id: 'other' };
+  await ws.call('watch', detached);
+  await ws.call('watch', sibling);
+  await settle();
+  for (const view of [detached, sibling]) {
+    streams[0].write(
+      { channel: view.watch, event: journaled(view.id, 4) },
+      { channel: view.watch, seq: 5, event: nativeRequest },
+      { channel: view.watch, seq: 6, event: other },
+    );
+  }
+  await settle();
+  leases.set('pi-a', awaiting);
+  mock.command = () => { throw new TypeError('fetch failed'); };
+  const lost = await ws.call('answer', { ...detached, ...answer });
+  assert.ok(!lost.ok && lost.outcome === 'unknown');
+  assert.equal(commands.length, 1);
+
+  await ws.call('unwatch', { key, watch: detached.watch });
+  streams[0].write({ channel: sibling.watch, seq: 7, event: { type: 'extension_ui_closed', id: 'shared' } });
+  await settle();
+
+  await ws.call('watch', { ...detached, resume: true });
+  await settle();
+  const beforeResume = packets.length;
+  streams[0].write({ channel: detached.watch, event: journaled(detached.id, 7, true) });
+  await settle();
+  const resumedDialogs = packets.slice(beforeResume).filter(packet => packet.watch === detached.watch && packet.event.type === 'dialog')
+    .map(({ event }) => event.type === 'dialog' ? [event.dialog.id, event.attempted] : []);
+  assert.deepEqual(resumedDialogs, [['shared', true], ['other', undefined]]);
+  rejected(await ws.call('answer', { ...detached, ...answer }), /已提交/);
+  assert.equal(commands.length, 1);
+
+  const beforeClose = packets.length;
+  streams[0].write({ channel: detached.watch, seq: 7, event: { type: 'extension_ui_closed', id: 'shared' } });
+  await settle();
+  const batch2 = packets.slice(beforeClose).filter(packet => packet.watch === detached.watch).map(({ event }) => event.type);
+  assert.deepEqual(batch2, ['dialog-closed']);
+  rejected(await ws.call('answer', { ...detached, ...answer }), /已关闭/);
+  mock.command = () => undefined;
+  assert.deepEqual(await ws.call('answer', { ...detached, requestId: 'other', answer: { confirmed: true } }), watched);
+  assert.equal(commands.length, 2);
+});

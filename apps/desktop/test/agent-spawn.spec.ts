@@ -891,7 +891,7 @@ test('a started session input dialog re-enables with its draft text after a lost
   await expect(dialogCard).toHaveCount(0);
 });
 
-test('a started session input dialog disappears after reconnect when the host already processed the lost-response answer', async ({ page }) => {
+test('a started session input dialog disappears after reconnect when the host already processed the answer', async ({ page }) => {
   await open(page);
   await row(page, '修登录超时 Claude Code').click();
   const inputDialog = { id: 'spawn-closed', method: 'input', title: '输入测试参数', placeholder: '测试参数值' };
