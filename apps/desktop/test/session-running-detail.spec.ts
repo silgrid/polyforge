@@ -991,6 +991,7 @@ test.describe('on a phone', () => {
 });
 
 test('a detail opens as a panel over the foot of the transcript, right above the composer in the message column; its top edge sets its height, kept on reopen', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { clientState: { conversationPanel: 'closed' } } })).ok()).toBe(true);
   await openRunning(page);
   await page.evaluate(() => localStorage.removeItem('polyforge.session-detail-height'));
   await seed(request, { taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now() - 5_000, detail: 'output' },
@@ -1169,4 +1170,83 @@ test('a Claude sub-agent running in the foreground goes to the background first,
   await input.press('Enter');
   await next;
   expect(moves).toBe(0);
+});
+
+test('with the floating right panel open, the running list and task detail stay inside the visible single-pane band', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { clientState: { conversationPanel: 'jobs' } } })).ok()).toBe(true);
+  await openRunning(page);
+  await expect(page.locator('#workstation-panels')).toBeVisible();
+  await seed(request, { taskId: 'build-float', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now() - 5_000, detail: 'output' },
+    { log: logLines(1, 40) });
+
+  const list = await runningList(page);
+  await list.getByRole('button', { name: /npm run build/ }).click();
+  const drawer = taskDrawer(page);
+  await expect(drawer.getByRole('heading', { level: 2, name: 'npm run build' })).toBeVisible();
+
+  const vp = (await page.locator('.pane-viewport').boundingBox())!;
+  const panel = (await page.locator('#workstation-panels').boundingBox())!;
+  for (const layer of [runningPopover(page), drawer]) {
+    const rect = (await layer.boundingBox())!;
+    expect(rect.x).toBeGreaterThanOrEqual(vp.x - 1);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(panel.x + 1);
+  }
+
+  const heading = drawer.getByRole('heading', { level: 2, name: 'npm run build' });
+  expect(await heading.evaluate(node => {
+    const r = node.getBoundingClientRect();
+    return Boolean(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.session-running-detail'));
+  })).toBe(true);
+
+  const handle = drawer.getByRole('separator', { name: '调整详情高度' });
+  const beforeHeight = (await drawer.boundingBox())!.height;
+  const edge = (await handle.boundingBox())!;
+  await page.mouse.move(edge.x + edge.width / 2, edge.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(edge.x + edge.width / 2, edge.y - 60, { steps: 4 });
+  await page.mouse.up();
+  await expect(drawer).toBeVisible();
+  expect((await drawer.boundingBox())!.height).toBeGreaterThan(beforeHeight + 40);
+  await page.evaluate(() => localStorage.removeItem('polyforge.session-detail-height'));
+});
+
+test('in split panes, a confirmation arriving in an unselected left pane does not scroll the focused right pane away', async ({ page, request }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { conversationPanel: 'closed' } } })).ok()).toBe(true);
+  await signIn(page);
+  await page.locator('.shell-rail').getByRole('button', { name: /Pi 历史/ }).first().click();
+  const panes = page.locator('.conversation-pane');
+  const left = panes.nth(0);
+  const right = panes.nth(1);
+  await left.getByRole('textbox', { name: '消息', exact: true }).fill('左侧任务');
+  await left.getByRole('button', { name: '发送', exact: true }).click();
+  await left.locator('summary[aria-label="窗格布局"]').click();
+  await left.getByRole('button', { name: '左右分屏', exact: true }).click();
+  await right.getByRole('button', { name: '选择会话', exact: true }).click();
+  await page.getByRole('dialog', { name: '在当前窗格打开会话' }).getByRole('button', { name: /Claude 历史/ }).click();
+  await right.getByRole('textbox', { name: '消息', exact: true }).fill('右侧正在编辑');
+  const send = right.getByRole('button', { name: '发送', exact: true });
+  await send.focus();
+  const snap = () => send.evaluate(node => {
+    const r = node.getBoundingClientRect();
+    const vp = document.querySelector<HTMLElement>('.pane-viewport')!;
+    return {
+      x: Math.round(r.left),
+      scroll: Math.round(vp.scrollLeft),
+      focused: document.activeElement === node,
+      hit: node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+    };
+  });
+  const before = await snap();
+  expect(before.focused).toBe(true);
+  expect(before.hit).toBe(true);
+  const dialog = { id: 'ask-in-left', method: 'confirm', title: '左侧需要确认', message: '是否继续' };
+  expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog } })).ok()).toBe(true);
+  await expect(left.getByText(dialog.title)).toBeAttached();
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const after = await snap();
+  expect(after.focused).toBe(true);
+  expect(after.hit).toBe(true);
+  expect(after.scroll).toBe(before.scroll);
+  expect(after.x).toBe(before.x);
 });

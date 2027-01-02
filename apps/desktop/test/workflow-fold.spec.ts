@@ -20,13 +20,19 @@ test('有滚动条占宽度时，两栏还是一栏只定一次，「返回列�
   const detail = await openWorkflow(page, 'ship');
   const list = page.getByRole('navigation', { name: '工作流列表' });
   await tool(page, '工单队列').click();
+  await expect(list).toBeVisible();
+  expect(await page.locator('.shell-center-scroll').evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+  await tool(page, '工单队列').click();
+
+  await page.getByRole('separator', { name: '调整会话导航宽度', exact: true }).press('End');
+  await page.setViewportSize({ width: 1020, height: 900 });
   await expect(list).toBeHidden();
   await detail.getByRole('button', { name: '返回列表' }).click();
   await expect(list).toBeVisible();
   await expect(detail).toBeHidden();
 
   await countFolds(page);
-  await page.setViewportSize({ width: 1490, height: 1300 });
+  await page.setViewportSize({ width: 1060, height: 1300 });
   await expect(detail).toBeVisible();
   await expect(list).toBeVisible();
   await page.waitForTimeout(500);

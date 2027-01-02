@@ -75,7 +75,7 @@ test('work-item navigation opens a full-width central page and the toolbar contr
 
   await memoryNav.click();
   await expect(memoryNav).toHaveAttribute('aria-current', 'page');
-  await expect(workPage).toHaveCount(0);
+  await expect(page.getByRole('main', { name: '工作', exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '记忆', exact: true })).toBeFocused();
   await workNav.click();
   await expect(memoryNav).not.toHaveAttribute('aria-current', 'page');
@@ -152,7 +152,7 @@ test('the host, pane, rail and terminal menus close on Esc (focus back on the bu
     await expect(summary, name).toBeFocused();
     await open();
     await expect(menu, name).toHaveAttribute('open', '');
-    await composer(page).click();
+    await selected(page).locator('.session-thread').click({ position: { x: 40, y: 40 } });
     await expect(menu, name).not.toHaveAttribute('open');
   }
 });
@@ -620,6 +620,13 @@ test('side panels take focus, close with Esc, keep a choice per page, and make c
   await page.setViewportSize({ width: 900, height: 900 });
   const center = page.locator('.shell-center');
   await expect(files).toBeVisible();
+  await expect(center).not.toHaveAttribute('inert');
+  await composer(page).focus();
+  await page.keyboard.press('Escape');
+  await expect(files).toBeVisible();
+
+  await page.getByRole('separator', { name: '调整会话导航宽度', exact: true }).press('End');
+  await page.setViewportSize({ width: 780, height: 900 });
   await expect(center).toHaveAttribute('inert', '');
   await page.keyboard.press('Escape');
   await expect(files).toBeHidden();

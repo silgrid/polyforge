@@ -100,24 +100,28 @@ test('the work page\'s 工单/任务 tabs are 32 px tall and pressed over 44 @ph
 
 const row = 36;
 const titleRow = 32;
+const agentRow = 28;
 const footIcon = 40;
 const iconWidth = 44;
-const pageRow = 44;
+const pageRow = 36;
 const cards = [['大盘', '工单入口', '记忆'], ['技能', '智能体', '工作流', '自动化']];
-test('the drawer\'s rows: top pages and 「能力」 in a row each, icon over name, 44 px, sessions and workspaces 36 px, section titles 32 px, the foot 40 px', async ({ page }, info) => {
+test('the drawer\'s rows: top pages and abilities share a 4-column horizontal grid at 36 px with no 能力 title, agents header 32 px, workspaces and sessions 36 px, section titles 32 px, the foot 40 px', async ({ page }, info) => {
   await signInByTouch(page);
   await navButton(page).click();
   const drawer = rail(page);
   await expect(drawer).toBeVisible();
   const top = async (locator: Locator) => (await box(locator)).top;
+  const rect = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect);
   const brand = await box(drawer.locator('.shell-brand'));
   expect(brand.height).toBe(42);
   await expect(drawer.getByRole('button', { name: 'polyforge', exact: true })).toHaveCount(0);
   await expect(drawer.getByRole('region', { name: 'polyforge', exact: true })).toHaveCount(0);
   await expect(drawer.getByRole('button', { name: '能力', exact: true })).toHaveCount(0);
-  await expect(drawer.getByRole('region', { name: '能力', exact: true }).getByText('能力', { exact: true })).toBeVisible();
+  const abilityCard = drawer.getByRole('region', { name: '能力', exact: true });
+  await expect(abilityCard.locator('.shell-projects-heading')).toHaveCount(0);
+  await expect(abilityCard.getByText('能力', { exact: true })).toHaveCount(0);
   const rows = await Promise.all(cards.map(pages => Promise.all(pages.map(name =>
-    drawer.getByRole('button', { name, exact: true }).evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect)))));
+    rect(drawer.getByRole('button', { name, exact: true }))))));
   for (const [card, cells] of rows.entries()) {
     for (const [at, cell] of cells.entries()) {
       const name = cards[card][at];
@@ -127,17 +131,34 @@ test('the drawer\'s rows: top pages and 「能力」 in a row each, icon over na
       if (at) expect(Math.abs(cell.left - cells[at - 1].right), name).toBeLessThanOrEqual(1);
     }
   }
+  for (let col = 0; col < rows[0].length; col++) {
+    expect(Math.abs(rows[0][col].left - rows[1][col].left), cards[0][col]).toBeLessThanOrEqual(1);
+    expect(Math.abs(rows[0][col].width - rows[1][col].width), cards[0][col]).toBeLessThanOrEqual(1);
+  }
   const links = cards.flat().map(name => drawer.getByRole('button', { name, exact: true }));
   for (const link of links) {
-    const [icon, name] = await Promise.all([box(link.locator('svg')), box(link.locator('.shell-rail-label'))]);
-    expect(icon.bottom, String(link)).toBeLessThanOrEqual(name.top);
+    const [icon, label] = await Promise.all([rect(link.locator('svg')), rect(link.locator('.shell-rail-label'))]);
+    expect(icon.right, String(link)).toBeLessThanOrEqual(label.left);
+    expect(icon.bottom, String(link)).toBeGreaterThan(label.top);
+    expect(label.bottom, String(link)).toBeGreaterThan(icon.top);
   }
-  expect(rows[0][0].top - brand.bottom).toBe(2);
+  const divider = await drawer.locator('.shell-rail-top-links').evaluate(element => {
+    const style = getComputedStyle(element);
+    return { width: parseFloat(style.borderBottomWidth), style: style.borderBottomStyle };
+  });
+  expect(divider.width).toBeGreaterThan(0);
+  expect(divider.width).toBeLessThanOrEqual(1);
+  expect(divider.style).toBe('solid');
+  expect(rows[0][0].top - brand.bottom).toBeGreaterThanOrEqual(0);
+  expect(rows[0][0].top - brand.bottom).toBeLessThanOrEqual(1);
+  expect(rows[1][0].top - rows[0][0].bottom).toBeGreaterThan(0);
+  expect(rows[1][0].top - rows[0][0].bottom).toBeLessThanOrEqual(2);
   expect(await links[0].evaluate(element => getComputedStyle(element).fontSize)).toBe('12px');
   const glyphWidth = (locator: Locator) => locator.locator('svg').first().evaluate(element => element.getBoundingClientRect().width);
   expect(await glyphWidth(links[0])).toBe(await glyphWidth(drawer.locator('.shell-rail-footer').getByRole('button', { name: '设置', exact: true })));
   const heading = drawer.getByRole('button', { name: '工作空间', exact: true });
-  expect(await top(heading) - rows[1][0].bottom).toBe(3);
+  expect(await top(heading) - rows[1][0].bottom).toBeGreaterThanOrEqual(0);
+  expect(await top(heading) - rows[1][0].bottom).toBeLessThanOrEqual(2);
   for (const name of ['工作空间', '筛选会话', '添加工作空间', '对话', '新建对话']) {
     expect(Math.round((await box(drawer.getByRole('button', { name, exact: true }))).height), name).toBe(titleRow);
   }
@@ -148,7 +169,6 @@ test('the drawer\'s rows: top pages and 「能力」 in a row each, icon over na
   const footNames = ['设置', '端口', '终端', '反馈问题'];
   const foot = footNames.map((_, at) => footer.getByRole('button').nth(at));
   await expect(footer.getByRole('button')).toHaveText(['', '', '', '']);
-  const rect = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect);
   for (const [at, button] of foot.entries()) {
     const { width, height } = await rect(button);
     expect([Math.round(width), Math.round(height)], `${at}`).toEqual([iconWidth, footIcon]);
@@ -171,9 +191,20 @@ test('the drawer\'s rows: top pages and 「能力」 in a row each, icon over na
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThanOrEqual(4);
   }
-  const workspace = drawer.locator('.shell-workspace .shell-directory-toggle').first();
+  const agentsGroup = drawer.locator('.shell-agents-group');
+  const agentsToggle = agentsGroup.locator('> .shell-directory-head > .shell-directory-toggle');
+  expect(Math.round((await box(agentsToggle)).height)).toBe(titleRow);
+  expect(Math.round((await box(agentsGroup.locator('> .shell-directory-head'))).height)).toBe(titleRow);
+  await expect(agentsToggle.locator('.shell-workspace-tags')).toHaveCount(0);
+  await expect(agentsToggle.getByText('智能体的会话都在这里')).toHaveCount(0);
+  expect(await agentsToggle.locator('.shell-workspace-name').evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getClientRects().length;
+  })).toBe(1);
+  const workspace = drawer.locator('.shell-workspace:not(.shell-agents-group) .shell-directory-toggle').first();
   expect(Math.round((await box(workspace)).height)).toBe(row);
-  expect(Math.round((await box(drawer.locator('.shell-workspace > .shell-directory-head').first())).height)).toBe(row);
+  expect(Math.round((await box(drawer.locator('.shell-workspace:not(.shell-agents-group) > .shell-directory-head').first())).height)).toBe(row);
   expect(Math.round((await box(drawer.locator('.shell-session-item summary').first())).height)).toBe(row);
   const sessions = drawer.locator('.shell-session-row');
   expect(await sessions.count()).toBeGreaterThanOrEqual(2);
@@ -213,6 +244,65 @@ test('the first session starts high: at most 295 px from the top of a 390 px pho
   expect((await box(first)).top).toBeLessThanOrEqual(295);
 });
 
+test('with 5 agents (plain and with one on duty) on a 390 px phone, agent rows are 28 px, clickable, and the first workspace starts at most 330 px down @phone-390-only', async ({ page, request }, info) => {
+  const baseAgents = [
+    { id: 'watch', name: '代审' },
+    { id: 'coder', name: '写代码' },
+    { id: 'plan', name: '审方案' },
+    { id: 'debug', name: '排查问题' },
+    { id: 'docs', name: '写文档' },
+  ];
+  for (const withDuty of [false, true]) {
+    const agents = baseAgents.map((agent, at) => ({ ...agent, ...(withDuty && at === 0 ? { onDuty: true } : {}) }));
+    const sessions = [
+      ...agents.map((agent, at) => ({ id: `ag-${at}`, name: `${agent.name}会话`, cwd: '/fixture/work', agent: { id: agent.id, name: agent.name } })),
+      { id: 'plain-1', name: '普通会话', cwd: '/fixture/work' },
+    ];
+    expect((await request.post('/__fixture/reset', { data: {
+      empty: true,
+      agents,
+      sessions,
+      workspaces: {
+        list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'public', projects: ['polyforge'] }] }],
+        cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }],
+      },
+    } })).ok()).toBe(true);
+    await signInByTouch(page);
+    await navButton(page).click();
+    const drawer = rail(page);
+    await expect(drawer).toBeVisible();
+    const agentsToggle = drawer.locator('.shell-agents-group > .shell-directory-head > .shell-directory-toggle');
+    await expect(agentsToggle).toBeVisible();
+    expect(Math.round((await box(agentsToggle)).height), `duty=${withDuty}`).toBe(titleRow);
+    await expect(agentsToggle.locator('.shell-workspace-tags')).toHaveCount(0);
+    const rows = drawer.locator('.rail-agent-row');
+    await expect(rows).toHaveCount(5);
+    for (const agent of agents) {
+      const item = drawer.locator(`[data-rail-agent="${agent.id}"]`);
+      expect(Math.round((await box(item)).height), `${agent.id} duty=${withDuty}`).toBe(agentRow);
+      await expect(item.locator('.rail-agent-face')).toBeVisible();
+      await expect(item.locator('.rail-agent-name')).toHaveText(agent.name);
+    }
+    if (withDuty) {
+      const dutyTag = drawer.locator('[data-rail-agent="watch"] .rail-agent-duty');
+      await expect(dutyTag).toBeVisible();
+      await expect(dutyTag).toHaveText('值守');
+      await expect(drawer.locator('.shell-agents-group .shell-pins-line')).toBeVisible();
+    }
+    const firstWorkspace = drawer.locator('.shell-workspace:not(.shell-agents-group)').first();
+    const firstWorkspaceToggle = firstWorkspace.locator('> .shell-directory-head > .shell-directory-toggle');
+    expect(Math.round((await box(firstWorkspaceToggle)).height), `workspace duty=${withDuty}`).toBe(row);
+    expect((await firstWorkspace.boundingBox())!.y, `first workspace top duty=${withDuty}`).toBeLessThanOrEqual(330);
+    if (withDuty) {
+      await page.screenshot({ path: info.outputPath('drawer-5-agents-duty-390.png'), animations: 'disabled' });
+    }
+    await drawer.locator('[data-rail-agent="watch"]').click();
+    await expect(page.getByRole('dialog', { name: '代审的会话' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: '代审的会话' })).toHaveCount(0);
+  }
+});
+
 test('the page links at the largest interface font stand in a row for each card, none cut, inside the drawer', async ({ page, request }, info) => {
   const largest = String(rangePreferences.uiFontSizeHighDpi.max) as `${number}`;
   expect((await request.post('/__fixture/reset', { data: { clientState: { uiFontSizeHighDpi: largest } } })).ok()).toBe(true);
@@ -223,25 +313,35 @@ test('the page links at the largest interface font stand in a row for each card,
   const edge = await drawer.evaluate(element => element.getBoundingClientRect().right);
   const pages = cards.flat();
   const links = pages.map(name => drawer.getByRole('button', { name, exact: true }));
-  await expect(links[0]).toHaveCSS('font-size', `${largest}px`);
+  await expect(links[0]).toHaveCSS('font-size', '13.5px');
   const cells = await Promise.all(links.map(link => link.evaluate(element => {
     const { top, left, right, bottom } = element.getBoundingClientRect();
+    const iconRect = element.querySelector('svg')!.getBoundingClientRect();
     const range = document.createRange();
     range.selectNodeContents(element.querySelector('.shell-rail-label')!);
     const text = range.getBoundingClientRect();
-    return { top, left, right, bottom, lines: range.getClientRects().length, icon: element.querySelector('svg')!.getBoundingClientRect().left,
-      text: { top: text.top, right: text.right, bottom: text.bottom } };
+    return { top, left, right, bottom, lines: range.getClientRects().length, icon: iconRect.left, iconRight: iconRect.right,
+      text: { left: text.left, top: text.top, right: text.right, bottom: text.bottom } };
   })));
   for (const [at, cell] of cells.entries()) {
     expect(cell.lines, pages[at]).toBe(1);
     expect(cell.icon, pages[at]).toBeGreaterThanOrEqual(cell.left);
+    expect(cell.iconRight, pages[at]).toBeLessThanOrEqual(cell.text.left);
     expect(cell.text.right, pages[at]).toBeLessThanOrEqual(cell.right);
     expect(cell.text.top, pages[at]).toBeGreaterThanOrEqual(cell.top);
     expect(cell.text.bottom, pages[at]).toBeLessThanOrEqual(cell.bottom);
     expect(cell.right, pages[at]).toBeLessThanOrEqual(edge);
   }
   const [upper, lower] = [cells.slice(0, 3), cells.slice(3)];
-  for (const row of [upper, lower]) expect(new Set(row.map(cell => cell.top)).size).toBe(1);
+  for (const row of [upper, lower]) {
+    expect(new Set(row.map(cell => cell.top)).size).toBe(1);
+    for (let at = 1; at < row.length; at++) {
+      expect(row[at].left).toBeGreaterThanOrEqual(row[at - 1].right - 0.5);
+    }
+  }
+  for (let col = 0; col < upper.length; col++) {
+    expect(Math.abs(upper[col].left - lower[col].left), pages[col]).toBeLessThanOrEqual(1);
+  }
   expect(lower[0].top).toBeGreaterThanOrEqual(upper[0].bottom);
   await page.screenshot({ path: info.outputPath(`drawer-largest-${page.viewportSize()!.width}.png`), animations: 'disabled' });
 });
