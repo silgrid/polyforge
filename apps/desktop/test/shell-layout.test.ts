@@ -187,7 +187,19 @@ test('a file tab opens in the selected pane, jumps across collapsed panes, and d
 
   let deeper = reducePanes(layout, { type: 'open', row: fileTab('/a/src/index.ts')!, pane: 0 });
   deeper = reducePanes(deeper, { type: 'open', row: fileTab('/b/src/index.ts')!, pane: 1 });
-  assert.deepEqual(titles(deeper), [['a', 'README.md · docs', 'index.ts · a'], ['README.md · gmi-ws', 'index.ts · b']]);
+  deeper = reducePanes(deeper, { type: 'open', row: fileTab('/a/lib/index.ts')!, pane: 0 });
+  deeper = reducePanes(deeper, { type: 'open', row: fileTab('/b/lib/index.ts')!, pane: 1 });
+  assert.deepEqual(titles(deeper), [
+    ['a', 'README.md · docs', 'index.ts · a/src', 'index.ts · a/lib'],
+    ['README.md · gmi-ws', 'index.ts · b/src', 'index.ts · b/lib'],
+  ]);
+  const restoredDeeper = restorePaneLayout(JSON.parse(JSON.stringify(savePaneLayout(deeper))), rows('a'))!;
+  assert.deepEqual(titles(restoredDeeper), titles(deeper));
+  const afterCloseDeeper = reducePanes(deeper, { type: 'close-tab', pane: 1, id: 'file:/b/src/index.ts' });
+  assert.deepEqual(titles(afterCloseDeeper), [
+    ['a', 'README.md · docs', 'index.ts · src', 'index.ts · a/lib'],
+    ['README.md · gmi-ws', 'index.ts · b/lib'],
+  ]);
 
   const collapsed = reducePanes(layout, { type: 'collapse', pane: 0 });
   assert.equal(listPanes(collapsed.tree)[0].collapsed, true);
@@ -216,12 +228,24 @@ test('file tabs move, split, collapse, merge, rename and close by prefix across 
   assert.deepEqual(listPanes(moved.tree)[1].tabs.map(tab => tab.title),
     ['README.md · docs', 'api.md', 'note.md', 'README.md · other']);
 
-  const splitAndMerged = reducePanes(reducePanes(moved, { type: 'split', pane: 1, axis: 'rows' }), { type: 'merge', pane: 3 });
+  const split = reducePanes(moved, { type: 'split', pane: 1, axis: 'rows' });
+  const inThird = reducePanes(split, { type: 'move', id: 'file:/other/README.md', pane: 3, index: 0 });
+  assert.equal(listPanes(inThird.tree).length, 3);
+  assert.deepEqual(listPanes(inThird.tree)[2].tabs.map(tab => tab.id), ['file:/other/README.md']);
+  const splitAndMerged = reducePanes(inThird, { type: 'merge', pane: 3 });
+  assert.equal(listPanes(splitAndMerged.tree).length, 2);
+  assert.equal(splitAndMerged.selected, 1);
   assert.deepEqual(listPanes(splitAndMerged.tree)[1].tabs.map(tab => tab.id),
     ['file:/work/docs/README.md', 'file:/work/docs/sub/api.md', 'file:/work/docs-extra/note.md', 'file:/other/README.md']);
+  assert.equal(listPanes(splitAndMerged.tree)[1].active, 'file:/work/docs/README.md');
 
   const collapsed = reducePanes(moved, { type: 'collapse', pane: 1 });
+  assert.equal(listPanes(collapsed.tree)[1].collapsed, true);
+  assert.equal(collapsed.selected, 0);
+  assert.equal(listPanes(collapsed.tree)[1].active, 'file:/work/docs/README.md');
   const expanded = reducePanes(collapsed, { type: 'expand', pane: 1 });
+  assert.equal(listPanes(expanded.tree)[1].collapsed, undefined);
+  assert.equal(expanded.selected, 1);
   assert.equal(listPanes(expanded.tree)[1].active, 'file:/work/docs/README.md');
 
   const activeApi = reducePanes(expanded, { type: 'open', row: fileTab('/work/docs/sub/api.md')! });
@@ -253,6 +277,41 @@ test('file tabs move, split, collapse, merge, rename and close by prefix across 
   assert.equal(listPanes(closedDir.tree)[1].active, 'file:/other/README.md');
   assert.equal(reducePanes(closedDir, { type: 'close-files', prefix: '/work/none' }), closedDir);
   assert.equal(reducePanes(closedDir, { type: 'rename-file', from: '/work/none', to: '/work/other' }), closedDir);
+});
+
+test('renaming onto an already open file leaves one tab and activates the surviving one, including across panes', () => {
+  let same = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  same = reducePanes(same, { type: 'open', row: fileTab('/work/target.md')! });
+  same = reducePanes(same, { type: 'open', row: fileTab('/work/old.md')! });
+  const sameMerged = reducePanes(same, { type: 'rename-file', from: '/work/old.md', to: '/work/target.md' });
+  assert.deepEqual(listPanes(sameMerged.tree)[0].tabs.map(tab => tab.id), ['a', 'file:/work/target.md']);
+  assert.equal(listPanes(sameMerged.tree)[0].active, 'file:/work/target.md');
+
+  let cross = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  cross = reducePanes(cross, { type: 'open', row: fileTab('/work/old.md')! });
+  cross = reducePanes(cross, { type: 'split', pane: 0, axis: 'columns' });
+  cross = reducePanes(cross, { type: 'open', row: fileTab('/work/target.md')!, pane: 1 });
+  cross = reducePanes(cross, { type: 'open', row: row('b'), pane: 1 });
+  cross = reducePanes(cross, { type: 'collapse', pane: 1 });
+  cross = reducePanes(cross, { type: 'select', pane: 0 });
+  const crossMerged = reducePanes(cross, { type: 'rename-file', from: '/work/old.md', to: '/work/target.md' });
+  const [left, right] = listPanes(crossMerged.tree);
+  assert.deepEqual(left.tabs.map(tab => tab.id), ['a']);
+  assert.equal(left.active, 'a');
+  assert.deepEqual(right.tabs.map(tab => tab.id), ['file:/work/target.md', 'b']);
+  assert.equal(right.active, 'file:/work/target.md');
+  assert.equal(right.collapsed, undefined);
+  assert.equal(crossMerged.selected, 1);
+
+  let dirCross = reducePanes(initialPaneLayout, { type: 'open', row: fileTab('/work/docs/a.md')! });
+  dirCross = reducePanes(dirCross, { type: 'split', pane: 0, axis: 'columns' });
+  dirCross = reducePanes(dirCross, { type: 'open', row: fileTab('/work/guides/a.md')!, pane: 1 });
+  dirCross = reducePanes(dirCross, { type: 'open', row: row('b'), pane: 1 });
+  const dirMerged = reducePanes(dirCross, { type: 'rename-file', from: '/work/docs', to: '/work/guides' });
+  assert.deepEqual(listPanes(dirMerged.tree).map(pane => [pane.tabs.map(tab => tab.id), pane.active]), [
+    [[], undefined],
+    [['file:/work/guides/a.md', 'b'], 'file:/work/guides/a.md'],
+  ]);
 });
 
 test('file tabs persist as file:<path> and restore with pane placement, active tab and disambiguated titles', () => {
