@@ -77,6 +77,16 @@ func (s *Server) syncJira(ctx context.Context) {
 			continue
 		}
 		t.Issue.Error, t.Issue.RetryAt = jiraWhy(err), s.jiraRetryAt(err)
+		if !t.Tried {
+			started, serr := s.Jira.Start(&t)
+			if serr != nil {
+				log.Printf("aihub: jira: %s#%d: %v", t.Project, t.Seq, serr)
+				continue
+			}
+			if !started {
+				continue
+			}
+		}
 		if err := s.Jira.Save(&t); err != nil {
 			log.Printf("aihub: jira: %s#%d: %v", t.Project, t.Seq, err)
 		}
