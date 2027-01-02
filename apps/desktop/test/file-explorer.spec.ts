@@ -256,7 +256,8 @@ test('closing the most recently active session inserts drafts into the previousl
   await page.keyboard.press('Escape');
   await expect(fileTab(page, 'upgrade.md')).toHaveAttribute('aria-selected', 'true');
 
-  await selected(page).getByRole('tab', { name: '第三会话', exact: true }).click({ button: 'middle' });
+  await selected(page).getByRole('tab', { name: '第三会话', exact: true }).hover();
+  await selected(page).getByRole('button', { name: '关闭 第三会话', exact: true }).click();
   await expect(selected(page).getByRole('tab', { name: '第三会话', exact: true })).toHaveCount(0);
   await expect(fileTab(page, 'upgrade.md')).toHaveAttribute('aria-selected', 'true');
 

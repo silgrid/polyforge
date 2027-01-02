@@ -508,6 +508,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {phone && (filesVisible || keptFiles === filesKey) && <FileExplorer key={connection?.key} hidden={!filesVisible}
           places={filePlaces} roots={fileRoots} session={connection && session}
           unread={desktopFiles.unread} onRefresh={scopeWorkspaces.reload} onOpenTerminal={desktopFiles.openTerminalAt}
+          onRenamed={desktopFiles.onRenamed} onDeleted={desktopFiles.onDeleted}
           expanded={clientState.fileTrees} onExpandedChange={fileTrees => clientStore.update({ fileTrees })}
           tabs={clientState.fileTabs} onTabsChange={fileTabs => clientStore.update({ fileTabs })}
           reveal={desktopFiles.fileReveal} onRevealDone={desktopFiles.clearFileReveal} icon={Icon} onClose={closePanel}
@@ -629,7 +630,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       </>} />}
     <ConfirmActionDialog action={closing} title="关闭此会话？" confirmLabel="关闭会话" onConfirm={closeBlank}
       body={<p>未发出或未保存的内容将丢失。</p>} />
-    {!phone && <DesktopFiles state={state} />}
+    <DesktopFiles state={state} />
     <HostMemoryNotice onHostNotice={onHostNotice} />
   </div></FeedbackProvider></UnsentDraftContext.Provider></PageStateContext.Provider>;
 }

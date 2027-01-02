@@ -13,9 +13,8 @@ import { Button, Dialog, toast } from '../kit/ui/index.ts';
 import { fileEdits, useDirtyFiles } from './file-edit.ts';
 import { changeFileEntry, parentPath, within } from './file-entry.ts';
 import type { EntryKind } from './file-entry.ts';
-import { locateFile } from './file-folds.ts';
+import { locateFile, scrollIntoContainer } from './file-folds.ts';
 import type { LocatedFile } from './file-folds.ts';
-import { scrollIntoContainer } from './file-ide-layout.ts';
 import { fileIcon, fileIconPaths } from './file-types.ts';
 import type { FileIconName } from './file-types.ts';
 import './file-explorer.css';
@@ -331,6 +330,7 @@ export function FileTree({
     const to = `${from.place.path}/${moved.path}`;
     const move = (path: string) => within(path, entry.path) ? to + path.slice(entry.path.length) : path;
     if (paths.some(path => within(path, entry.path))) onExpandedChange(paths.map(move));
+    fileEdits.rename(entry.path, to);
     onRenamed?.(entry.path, to);
     focusRow.current = to;
     setLocalRevision(value => value + 1);
@@ -348,7 +348,7 @@ export function FileTree({
       return;
     }
     setDeleting(undefined);
-    for (const path of dirty) {
+    for (const path of fileEdits.dirtyFiles()) {
       if (within(path, entry.path)) fileEdits.discard(path);
     }
     if (paths.some(path => within(path, entry.path))) onExpandedChange(paths.filter(path => !within(path, entry.path)));

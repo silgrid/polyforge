@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { fileIcon, fileIconPaths } from '@polyforge/ui/files/model';
 import type { DownloadFailure } from '@polyforge/ui/files/model';
-import { positionPopoverRight } from '@polyforge/ui/kit/browser';
+import { useRightPopover } from '@polyforge/ui/kit/browser';
+import type { RightPopoverClose } from '@polyforge/ui/kit/browser';
 import { Button, Dialog } from '@polyforge/ui/kit/components';
 import { isFileTab } from '@polyforge/ui/session/model';
 import type { FileTab, Tab } from '@polyforge/ui/session/model';
@@ -10,40 +11,14 @@ import type { useDesktop } from '../useDesktop.tsx';
 import { Icon } from './ShellIcon.tsx';
 
 function FileTreeStandin({ anchor, failed, onClose }: {
-  anchor: HTMLElement; failed: boolean; onClose: (how: 'escape' | 'outside' | 'button') => void;
+  anchor: HTMLElement; failed: boolean; onClose: (how: RightPopoverClose) => void;
 }) {
-  const popup = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const box = popup.current;
-    if (!box) return;
-    box.showPopover();
-    if (anchor.getClientRects().length > 0) positionPopoverRight(box, anchor, { gap: 6, maxWidth: 296 });
-    return () => { if (box.matches(':popover-open')) box.hidePopover(); };
-  }, [anchor]);
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      onClose('escape');
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      if (popup.current?.contains(target) || anchor.contains(target)) return;
-      onClose('outside');
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('pointerdown', onPointerDown, true);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown, true);
-    };
-  }, [anchor, onClose]);
+  const { popup, dismiss } = useRightPopover(anchor, onClose, { gap: 6, maxWidth: 296 });
   return <div ref={popup} popover="manual" role="dialog" aria-label={loadCopy.name('文件', failed)} className="file-tree-pop">
     <header className="file-tree-pop-head">
       <span className="file-tree-pop-title"><strong>文件</strong></span>
       <button type="button" className="shell-button shell-icon-button" aria-label="关闭文件树" title="关闭"
-        onClick={() => onClose('button')}><Icon name="close" /></button>
+        onClick={() => dismiss('button')}><Icon name="close" /></button>
     </header>
     <LoadState className="lazy-load-state" what="文件" failed={failed} />
   </div>;
@@ -95,20 +70,22 @@ function DownloadFailureToast({ failure, onClose }: { failure: DownloadFailure; 
 }
 
 export function DesktopFiles({ state }: { state: ReturnType<typeof useDesktop> }) {
-  const { connection, clientState, clientStore, desktopFiles } = state;
+  const { connection, phone, clientState, clientStore, desktopFiles } = state;
   const {
     anchor, filePlaces, fileRoots, unread, fileSession, activeFilePath, folded, setFolded,
     downloading, downloadNotice, downloadFailure, clearDownloadFailure, downloadPath,
-    openFileTab, openTerminalAt, refreshFiles, onRenamed, onDeleted, fileReveal, clearFileReveal,
+    openFileTab, openTerminalAt, refreshFiles, saveFile, onRenamed, onDeleted, fileReveal, clearFileReveal,
     fileRevision, closeTree, closingFile, cancelClosingFile, discardClosingFile, saveClosingFile,
   } = desktopFiles;
 
   return <>
-    {anchor && <FileTreePopover anchor={anchor} places={filePlaces} roots={fileRoots} unread={unread}
+    {!phone && anchor && <FileTreePopover anchor={anchor} places={filePlaces} roots={fileRoots} unread={unread}
       session={connection && fileSession} activePath={activeFilePath} expanded={clientState.fileTrees}
       onExpandedChange={fileTrees => clientStore.update({ fileTrees })} folded={folded} onFoldedChange={setFolded}
       downloading={downloading} onDownload={downloadPath} onOpenFile={path => openFileTab(path)}
-      onOpenTerminal={openTerminalAt} onRefresh={refreshFiles} onRenamed={onRenamed} onDeleted={onDeleted}
+      onOpenTerminal={openTerminalAt} onRefresh={refreshFiles}
+      onSave={activeFilePath ? () => { void saveFile(activeFilePath); } : undefined}
+      onRenamed={onRenamed} onDeleted={onDeleted}
       reveal={fileReveal} onRevealDone={clearFileReveal} revision={fileRevision} icon={Icon} onClose={closeTree} />}
     {downloadFailure && <DownloadFailureToast key={downloadFailure.serial} failure={downloadFailure} onClose={clearDownloadFailure} />}
     {closingFile && <Dialog size="small" title={`关闭 ${closingFile.label}？`} onClose={cancelClosingFile}
@@ -120,8 +97,8 @@ export function DesktopFiles({ state }: { state: ReturnType<typeof useDesktop> }
       </>}>
       <p className="desktop-dialog-message">{closingFile.path} 有未保存的改动。不保存就关闭会丢掉这些改动。</p>
     </Dialog>}
-    <span className="shell-visually-hidden" role="status">
-      {downloadNotice && <span key={`download-${downloadNotice.serial}`}>{downloadNotice.text}</span>}
-    </span>
+    {downloadNotice && <span className="shell-visually-hidden" role="status">
+      <span key={`download-${downloadNotice.serial}`}>{downloadNotice.text}</span>
+    </span>}
   </>;
 }

@@ -45,7 +45,6 @@ type LinkContext = {
   phone: boolean;
   selected: number;
   panes: Pane[];
-  treeOpen: boolean;
   dispatchPanes: Dispatch<PaneAction>;
   showPhoneFiles: () => void;
   openTreeAnchor: () => void;
@@ -54,11 +53,13 @@ type LinkContext = {
   reveal: (path: string, kind: 'file' | 'directory', line?: number) => void;
 };
 
-function resolveFileSession(panes: readonly Pane[], session: Session | undefined, rememberedId: string | undefined) {
+function resolveFileSession(panes: readonly Pane[], session: Session | undefined, recentIds: readonly string[]) {
   if (session) return session;
   const openSessions = panes.flatMap(pane => pane.tabs.filter(isSessionTab));
-  const remembered = rememberedId ? openSessions.find(row => row.id === rememberedId) : undefined;
-  if (remembered) return remembered;
+  for (const id of recentIds) {
+    const found = openSessions.find(row => row.id === id);
+    if (found) return found;
+  }
   const activeOther = panes.map(pane => pane.tabs.find(tab => tab.id === pane.active)).find(isSessionTab);
   return activeOther ?? openSessions[0];
 }
@@ -118,7 +119,7 @@ function useOpenInFilesCallback(context: LinkContext): OpenInFiles {
     const latest = ref.current;
     if (result.kind === 'file') {
       latest.openFileTab(fullPath, { pane: now.pane, line });
-      if (latest.treeOpen) latest.reveal(fullPath, 'file', line);
+      latest.reveal(fullPath, 'file', line);
     } else {
       if (now.pane !== latest.selected) latest.dispatchPanes({ type: 'select', pane: now.pane });
       latest.reveal(fullPath, 'directory');
@@ -134,9 +135,11 @@ export function useDesktopFiles(options: Options) {
     workspaceIndex, workspaceError, dataBlocked, dispatchPanes, setCenterPage, setMobileNav, setPanel,
     reloadWorkspaces, updateSessionComposer, openTerminalAt,
   } = options;
-  const lastSessionId = useRef<string>(undefined);
-  if (session) lastSessionId.current = session.id;
-  const fileSession = resolveFileSession(panes, session, lastSessionId.current);
+  const recentSessions = useRef<string[]>([]);
+  if (session && recentSessions.current[0] !== session.id) {
+    recentSessions.current = [session.id, ...recentSessions.current.filter(id => id !== session.id)];
+  }
+  const fileSession = resolveFileSession(panes, session, recentSessions.current);
   const { places: filePlaces, roots: fileRoots } = buildFilePlaces(workspaceIndex, registered, all, phone ? session : fileSession);
   const { folded, setFolded } = useFileFolds(connection && fileSession);
   const { downloading, downloadNotice, downloadFailure, download, clearDownloadFailure } = useFileDownload();
@@ -154,7 +157,7 @@ export function useDesktopFiles(options: Options) {
 
   useEffect(() => { setAnchor(null); }, [phone, railFolded]);
   useEffect(() => {
-    lastSessionId.current = undefined;
+    recentSessions.current = [];
     setAnchor(null);
     setFileReveal(undefined);
     setFileTarget(undefined);
@@ -271,7 +274,7 @@ export function useDesktopFiles(options: Options) {
   }
 
   const openInFiles = useOpenInFilesCallback({
-    connected: Boolean(connection), phone, selected: selectedPane, panes, treeOpen: Boolean(anchor),
+    connected: Boolean(connection), phone, selected: selectedPane, panes,
     dispatchPanes, showPhoneFiles, openTreeAnchor, openFileTab, reloadWorkspaces, reveal: revealPath,
   });
 

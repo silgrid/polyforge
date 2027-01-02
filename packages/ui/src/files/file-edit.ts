@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { errorText } from '@polyforge/contract';
 import { fetchWithLogin } from '../kit/host-login.ts';
+import { within } from './file-entry.ts';
 
 export type LineEnding = 'lf' | 'crlf';
 
@@ -75,12 +76,15 @@ export function createFileEdits(send: SaveSender) {
   let serial = 0;
   // Rebuilt on change only: useSyncExternalStore needs a stable snapshot between changes.
   let dirty: readonly string[] = [];
-  const changed = (file: string, edit: FileEdit | undefined) => {
-    if (edit) edits.set(file, edit);
-    else edits.delete(file);
+  const notify = () => {
     const next = [...edits].flatMap(([name, value]) => isDirty(value) ? [name] : []);
     if (next.length !== dirty.length || next.some((name, index) => name !== dirty[index])) dirty = next;
     for (const listener of listeners) listener();
+  };
+  const changed = (file: string, edit: FileEdit | undefined) => {
+    if (edit) edits.set(file, edit);
+    else edits.delete(file);
+    notify();
   };
 
   return {
@@ -102,6 +106,14 @@ export function createFileEdits(send: SaveSender) {
     },
     discard(file: string) {
       if (edits.has(file)) changed(file, undefined);
+    },
+    rename(from: string, to: string) {
+      if (from === to) return;
+      const moved = [...edits].filter(([path]) => within(path, from));
+      if (!moved.length) return;
+      for (const [path] of moved) edits.delete(path);
+      for (const [path, edit] of moved) edits.set(to + path.slice(from.length), edit);
+      notify();
     },
     async save(file: string, at: FileAt, { overwrite = false } = {}) {
       const edit = edits.get(file);
