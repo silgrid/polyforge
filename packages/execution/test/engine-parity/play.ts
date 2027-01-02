@@ -5,7 +5,9 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { LaneHeader, LanePin } from '@polyforge/contract';
 import { createBus } from '@polyforge/events';
-import { Guard, recordOwnerAnswer, runTools, Slots, ticketButler, type ButlerTurn, type ToolInputs, type ToolOptions, type ToolPrincipal } from '@polyforge/execution';
+import {
+  Guard, recordOwnerAnswer, runTools, Slots, ticketButler, type ButlerTurn, type ToolInputs, type ToolOptions, type ToolPrincipal,
+} from '@polyforge/execution';
 import { errorText, PfError } from '@polyforge/kernel';
 import { conciseRule } from '@polyforge/session/host';
 import { contentHash, formatLane, workflow } from '@polyforge/workflow/host';
@@ -29,10 +31,9 @@ const header: LaneHeader = {
   ],
 };
 
-const execFileAsync = promisify(execFile);
 export async function git(cwd: string, ...args: string[]) {
-  const argv = ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args];
-  return (await execFileAsync('git', argv, { cwd, encoding: 'utf8' })).stdout.trim();
+  return (await promisify(execFile)('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args],
+    { cwd, encoding: 'utf8' })).stdout.trim();
 }
 function save(root: string, path: string, content: string) {
   const file = join(root, path);
@@ -51,8 +52,8 @@ async function until(ready: () => boolean, what: string) {
     await new Promise(resolve => setTimeout(resolve, 5));
   }
 }
-
-export async function stage(root: string, kept?: { harness: [string, 'pi' | 'claude'][]; attrs: Record<string, unknown>; forge: { published: string; merged: string } }) {
+export async function stage(root: string,
+  kept?: { harness: [string, 'pi' | 'claude'][]; attrs: Record<string, unknown>; forge: { published: string; merged: string } }) {
   const rows: Row[] = [];
   const note = (channel: Channel, name: string, value?: unknown) => {
     rows.push([channel, name, value === undefined ? null : JSON.parse(JSON.stringify(value))]);
@@ -72,7 +73,6 @@ export async function stage(root: string, kept?: { harness: [string, 'pi' | 'cla
   for (const [path, body] of Object.entries(files)) save(root, `custom-workflows/parity/${path}`, body);
   const pin: LanePin = { source: 'workspace', name: 'parity', version: 0, hash: contentHash(files) };
   const { lanes } = workflow({ factory: join(root, 'factory'), custom: join(root, 'custom-workflows') });
-
   const attrs = kept?.attrs ?? {}, forge = kept?.forge ?? { published: '', merged: '' };
   const leases: (Reply | Promise<Reply> | Error)[] = [];
   const renewals: Error[] = [];

@@ -1,11 +1,11 @@
 // carries: packages/host/src/host-resource-history.ts packages/host/src/host-resources.ts packages/contract/src/resources.ts
 import assert from 'node:assert/strict';
-import { renameSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { hostFineSamples, hostMinuteSamples, hostResourceWindowMs } from '@polyforge/contract';
+import { writeFileAtomic } from '@polyforge/kernel';
 import { createResourceHistory, startResourceSampler } from '../src/host-resource-history.ts';
 import type { HostCounters } from '../src/host-resources.ts';
 
@@ -85,19 +85,14 @@ test('the sampler uses whole-machine proc/stat and diskstats, ignoring cgroup in
   let readSectors = 100;
   let writeSectors = 200;
   let cgroupUsage = 0;
-  const atomicWrite = (target: string, text: string) => {
-    const tmp = `${target}.next`;
-    writeFileSync(tmp, text);
-    renameSync(tmp, target);
-  };
   const writeSnapshot = () => {
-    atomicWrite(join(root, 'proc', 'stat'), `cpu  ${ticks} 0 0 90000 0 0 0 0 0 0\ncpu0 1 0 0 1 0 0 0 0 0 0\n`);
-    atomicWrite(join(root, 'proc', 'diskstats'),
+    writeFileAtomic(join(root, 'proc', 'stat'), `cpu  ${ticks} 0 0 90000 0 0 0 0 0 0\ncpu0 1 0 0 1 0 0 0 0 0 0\n`);
+    writeFileAtomic(join(root, 'proc', 'diskstats'),
       ` 259 0 nvme0n1 1 0 ${readSectors} 2 3 0 ${writeSectors} 4 0 5 6\n` +
       ` 259 1 nvme0n1p1 1 0 ${readSectors * 10} 2 3 0 ${writeSectors * 10} 4 0 5 6\n` +
       ` 7 0 loop0 1 0 ${readSectors * 20} 2 3 0 ${writeSectors * 20} 4 0 5 6\n`);
-    atomicWrite(join(root, 'cgroup', 'cpu.stat'), `usage_usec ${cgroupUsage}\n`);
-    atomicWrite(join(root, 'cgroup', 'io.stat'), `8:0 rbytes=${cgroupUsage} wbytes=${cgroupUsage}\n`);
+    writeFileAtomic(join(root, 'cgroup', 'cpu.stat'), `usage_usec ${cgroupUsage}\n`);
+    writeFileAtomic(join(root, 'cgroup', 'io.stat'), `8:0 rbytes=${cgroupUsage} wbytes=${cgroupUsage}\n`);
   };
   writeSnapshot();
 
@@ -120,7 +115,7 @@ test('the sampler uses whole-machine proc/stat and diskstats, ignoring cgroup in
     },
   );
   for (let poll = 0; poll < 1000 && sampler.history.size().fine < 2; poll++) {
-    await new Promise(resolve => setTimeout(resolve, 5));
+    await new Promise(resolve => setTimeout(resolve, 1));
   }
   sampler.stop();
 
