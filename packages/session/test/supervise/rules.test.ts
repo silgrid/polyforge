@@ -331,3 +331,133 @@ test('TestModelHungEvidenceNamesTheSpanSinceTheLastJudgeableOutput', { timeout: 
   assert.equal(v?.cause, CauseModelHung);
   assert.equal(v?.evidence, 'waiting for the model for 46m54s with no output (bound 10m0s)');
 });
+
+test('externalActivity suppresses silence, model_hung and tool_hung while keeping model_error and step timeout', { timeout: 5_000 }, () => {
+  const c = new FixClock(unix(1000));
+  const silent = newTrackerAt(c, th);
+  silent.externalActivity(true);
+  assert.equal(silent.snapshot().externalActive, true);
+  c.advance(20 * MIN);
+  assert.equal(judgeNow(c, silent), null);
+
+  const model = newTrackerAt(c, th);
+  model.waitingModel();
+  model.externalActivity(true);
+  c.advance(20 * MIN);
+  assert.equal(judgeNow(c, model), null);
+
+  const tool = newTrackerAt(c, { silenceMs: X, toolMs: Y, stepTimeoutMs: T });
+  tool.waitingModel();
+  tool.toolStart('c1', 'bash', '{}');
+  tool.externalActivity(true);
+  c.advance(40 * MIN);
+  assert.equal(judgeNow(c, tool), null);
+  c.advance(55 * MIN);
+  assert.equal(judgeNow(c, tool)?.cause, CauseStepTimeoutLongTask);
+
+  const errored = newTrackerAt(c, th);
+  errored.waitingModel();
+  errored.externalActivity(true);
+  errored.turnEnded(false, 'boom');
+  c.advance(2 * MIN);
+  assert.equal(judgeNow(c, errored)?.cause, CauseModelError);
+});
+
+test('repeated externalActivity keeps the initial start and shifts open tools only by overlap without shifting startedAt', { timeout: 5_000 }, () => {
+  const start = unix(1000);
+  const c = new FixClock(start);
+  const tr = newTrackerAt(c, { silenceMs: 10 * MIN, toolMs: 30 * MIN, stepTimeoutMs: 90 * MIN });
+  tr.waitingModel();
+  c.advance(5 * MIN);
+  tr.toolStart('a', 'bash', '{}');
+  tr.toolStart('c', 'Agent', '{}');
+  c.advance(5 * MIN);
+  tr.externalActivity(true);
+  c.advance(10 * MIN);
+  tr.externalActivity(true);
+  c.advance(5 * MIN);
+  tr.toolStart('b', 'bash', '{}');
+  tr.toolActive('c');
+  c.advance(15 * MIN);
+  tr.externalActivity(false);
+
+  const s = tr.snapshot();
+  assert.equal(s.externalActive, false);
+  assert.equal(s.startedAt.getTime(), start.getTime());
+  assert.equal(s.lastWork?.getTime(), at(start, 40 * MIN).getTime());
+  const byId = new Map(s.tools.map((r) => [r.id, r]));
+  assert.equal(byId.get('a')?.since.getTime(), at(start, 35 * MIN).getTime());
+  assert.equal(byId.get('b')?.since.getTime(), at(start, 40 * MIN).getTime());
+  assert.equal(byId.get('c')?.since.getTime(), at(start, 35 * MIN).getTime());
+  assert.equal(byId.get('c')?.lastActive?.getTime(), at(start, 40 * MIN).getTime());
+
+  c.advance(24 * MIN);
+  assert.equal(judgeNow(c, tr), null);
+  c.advance(1 * MIN);
+  assert.equal(judgeNow(c, tr)?.cause, CauseToolHung);
+
+  const budgetClock = new FixClock(start);
+  const budget = newTrackerAt(budgetClock, { silenceMs: 10 * HOUR, toolMs: 10 * HOUR, stepTimeoutMs: 90 * MIN });
+  budget.waitingModel();
+  budget.externalActivity(true);
+  budgetClock.advance(40 * MIN);
+  budget.externalActivity(false);
+  budgetClock.advance(49 * MIN);
+  assert.equal(judgeNow(budgetClock, budget), null);
+  budgetClock.advance(1 * MIN);
+  assert.equal(judgeNow(budgetClock, budget)?.cause, CauseStepTimeoutLongTask);
+});
+
+test('externalActivity(false) clears stale model waiting while a tool is open and restarts waiting when idle', { timeout: 5_000 }, () => {
+  const start = unix(1000);
+  const c = new FixClock(start);
+  const tr = newTrackerAt(c, th);
+  tr.waitingModel();
+  tr.toolStart('t1', 'bash', '{}');
+  c.advance(MIN);
+  tr.externalActivity(true);
+  c.advance(MIN);
+  tr.modelOutput('text');
+  c.advance(15 * MIN);
+  tr.externalActivity(false);
+  assert.equal(tr.snapshot().waiting, false);
+  assert.equal(judgeNow(c, tr), null);
+  c.advance(MIN);
+  tr.toolEnd('t1', 'bash');
+  tr.waitingModel();
+  c.advance(9 * MIN);
+  assert.equal(judgeNow(c, tr), null);
+  c.advance(MIN);
+  assert.equal(judgeNow(c, tr)?.cause, CauseModelHung);
+
+  const idleClock = new FixClock(start);
+  const idle = newTrackerAt(idleClock, th);
+  idle.waitingModel();
+  idleClock.advance(MIN);
+  idle.externalActivity(true);
+  idleClock.advance(19 * MIN);
+  idle.externalActivity(false);
+  const snapAfter = idle.snapshot();
+  assert.equal(snapAfter.waiting, true);
+  assert.equal(snapAfter.waitingSince?.getTime(), at(start, 20 * MIN).getTime());
+  assert.equal(snapAfter.lastOutput?.getTime(), at(start, 20 * MIN).getTime());
+  idleClock.advance(9 * MIN);
+  assert.equal(judgeNow(idleClock, idle), null);
+  idleClock.advance(MIN);
+  assert.equal(judgeNow(idleClock, idle)?.cause, CauseModelHung);
+});
+
+test('observeTick shifts externalSince so held time is not double-counted when external activity ends', { timeout: 5_000 }, () => {
+  const start = unix(1000);
+  const c = new FixClock(start);
+  const tr = newTrackerAt(c, { silenceMs: 10 * MIN, toolMs: 30 * MIN, stepTimeoutMs: 90 * MIN });
+  tr.waitingModel();
+  tr.toolStart('t1', 'bash', '{}');
+  c.advance(5 * MIN);
+  tr.externalActivity(true);
+  c.advance(10 * MIN);
+  tr.observeTick(at(start, 5 * MIN), 10 * MIN);
+  c.advance(5 * MIN);
+  tr.externalActivity(false);
+  assert.equal(tr.snapshot().tools[0]?.since.getTime(), at(start, 15 * MIN).getTime());
+});

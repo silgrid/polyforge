@@ -137,7 +137,9 @@ test('updating limits keeps a running tool in the tracker', t => {
   assert.deepEqual(events, []);
   t.mock.timers.tick(1);
   assert.equal(events.length, 1);
-  assert.match(events[0]!, /^step\.ended:tool_hung/);
+  assert.match(events[0]!, /^step\.stalled:tool_hung/);
+  t.mock.timers.tick(10_000);
+  assert.equal(events.length, 1);
   watch.close();
 });
 
@@ -182,6 +184,133 @@ test('a Pi sub-agent at work outlasts the tool window, a silent one does not', t
     return events;
   }
   assert.deepEqual(run('Agent', true), []);
-  assert.deepEqual(run('Agent', false), ['step.ended tool_hung']);
-  assert.deepEqual(run('bash', true), ['step.ended tool_hung']);
+  assert.deepEqual(run('Agent', false), ['step.stalled tool_hung']);
+  assert.deepEqual(run('bash', true), ['step.stalled tool_hung']);
+});
+
+test('ACP backgrounded command stays exempt during commandActive including chained commands and keeps step budget', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const events: string[] = [];
+  const watch = watchTurn('acp', { silenceWindowMs: 5000, toolWindowMs: 10_000, stepTimeoutMs: 60_000, stallWindowMs: 4000 },
+    (kind, cause) => events.push(`${kind}:${cause ?? ''}`));
+  const acpUpdate = (update: Record<string, unknown>) => JSON.stringify({
+    jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update },
+  });
+  watch.feed(acpUpdate({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'run_command', rawInput: {} }));
+  watch.feed(acpUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' }));
+  watch.commandActive(true);
+  t.mock.timers.tick(15_000);
+  assert.deepEqual(events, []);
+  watch.commandActive(false);
+  t.mock.timers.tick(3000);
+  assert.deepEqual(events, []);
+  watch.commandActive(true);
+  t.mock.timers.tick(15_000);
+  assert.deepEqual(events, []);
+  t.mock.timers.tick(27_000);
+  assert.equal(events.length, 1);
+  assert.match(events[0]!, /^step\.overtime:step_timeout_/);
+  watch.close();
+});
+
+test('ending a command longer than stallWindowMs refreshes lastWork for a full new window', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const events: string[] = [];
+  const watch = watchTurn('acp', { stallWindowMs: 1000, silenceWindowMs: 5000, stepTimeoutMs: 0 },
+    (kind, cause) => events.push(`${kind}:${cause ?? ''}`));
+  const thought = JSON.stringify({
+    jsonrpc: '2.0', method: 'session/update',
+    params: { sessionId: 's1', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'working' } } },
+  });
+  watch.feed(thought);
+  watch.commandActive(true);
+  t.mock.timers.tick(3000);
+  assert.deepEqual(events, []);
+  watch.commandActive(false);
+  assert.deepEqual(events, []);
+  t.mock.timers.tick(999);
+  assert.deepEqual(events, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(events, ['step.stalled:']);
+  watch.close();
+
+  const noExemption: string[] = [];
+  const plain = watchTurn('acp', { stallWindowMs: 1000, silenceWindowMs: 5000, stepTimeoutMs: 0 },
+    (kind, cause) => noExemption.push(`${kind}:${cause ?? ''}`));
+  plain.feed(thought);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(noExemption, ['step.stalled:']);
+  plain.close();
+});
+
+test('an open tool with model output during commandActive does not fire model_hung on command end and restarts wait on tool end', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const events: string[] = [];
+  const watch = watchTurn('acp', { silenceWindowMs: 1000, toolWindowMs: 10_000, stepTimeoutMs: 0, stallWindowMs: -1 },
+    (kind, cause) => events.push(`${kind}:${cause ?? ''}`));
+  const acpUpdate = (update: Record<string, unknown>) => JSON.stringify({
+    jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update },
+  });
+  watch.feed(acpUpdate({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'bash', rawInput: {} }));
+  watch.commandActive(true);
+  t.mock.timers.tick(100);
+  watch.feed(acpUpdate({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'still running' } }));
+  t.mock.timers.tick(5000);
+  assert.deepEqual(events, []);
+  watch.commandActive(false);
+  assert.deepEqual(events, []);
+  t.mock.timers.tick(500);
+  assert.deepEqual(events, []);
+  watch.feed(acpUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' }));
+  t.mock.timers.tick(999);
+  assert.deepEqual(events, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(events, ['step.stalled:model_hung']);
+  watch.close();
+});
+
+test('model_hung and tool_hung notify step.stalled once without spinning, re-arm on new work and keep stepTimeoutMs and deadlineCause', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const events: string[] = [];
+  const watch = watchTurn('claude', { silenceWindowMs: 1000, toolWindowMs: 3000, stepTimeoutMs: 20_000, stallWindowMs: -1 },
+    (kind, cause) => events.push(`${kind}:${cause ?? ''}`));
+  watch.feed('{"type":"system","subtype":"init"}');
+  t.mock.timers.tick(1000);
+  assert.deepEqual(events, ['step.stalled:model_hung']);
+  assert.equal(watch.deadlineCause(20_000), 'model_hung');
+  t.mock.timers.tick(5000);
+  assert.deepEqual(events, ['step.stalled:model_hung']);
+  watch.feed('{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta"}}}');
+  t.mock.timers.tick(999);
+  assert.deepEqual(events, ['step.stalled:model_hung']);
+  t.mock.timers.tick(1);
+  assert.deepEqual(events, ['step.stalled:model_hung', 'step.stalled:model_hung']);
+  t.mock.timers.tick(13_000);
+  assert.equal(events.length, 3);
+  assert.match(events[2]!, /^step\.overtime:step_timeout_/);
+  watch.close();
+
+  const toolEvents: string[] = [];
+  const toolWatch = watchTurn('pi', { silenceWindowMs: 1000, toolWindowMs: 2000, stepTimeoutMs: 10_000, stallWindowMs: -1 },
+    (kind, cause) => toolEvents.push(`${kind}:${cause ?? ''}`));
+  toolWatch.feed('{"type":"tool_execution_start","toolCallId":"t1","toolName":"bash"}');
+  t.mock.timers.tick(2000);
+  assert.deepEqual(toolEvents, ['step.stalled:tool_hung']);
+  assert.equal(toolWatch.deadlineCause(10_000), 'tool_hung');
+  t.mock.timers.tick(8000);
+  assert.equal(toolEvents.length, 2);
+  assert.match(toolEvents[1]!, /^step\.overtime:step_timeout_/);
+  toolWatch.close();
+});
+
+test('a stall reminder before initial work does not suppress harness_silent', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const events: string[] = [];
+  const watch = watchTurn('pi', { stallWindowMs: 100, silenceWindowMs: 500, stepTimeoutMs: 5000 },
+    (kind, cause) => events.push(`${kind}:${cause ?? ''}`));
+  t.mock.timers.tick(100);
+  assert.deepEqual(events, ['step.stalled:']);
+  t.mock.timers.tick(400);
+  assert.deepEqual(events, ['step.stalled:', 'step.ended:harness_silent']);
+  watch.close();
 });
