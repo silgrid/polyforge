@@ -129,6 +129,25 @@ function AutomationDraftRow({
   </div>;
 }
 
+function editingByRow(
+  drafts: readonly AutomationDraft[],
+  unsaved: readonly AutomationDraft[],
+): ReadonlyMap<string, LibraryEditingState> {
+  const unsavedIds = new Set(unsaved.map(row => row.id));
+  return new Map(
+    drafts
+      .filter(item => item.editing && !unsavedIds.has(item.id))
+      .map(item => [item.id, item.editing!]),
+  );
+}
+
+function EmptyAutomations() {
+  return <EmptyState className="automation-empty-page" title="暂无自动化任务">
+    自动化任务按计划在主机上运行 TypeScript 脚本，可单独执行，也可通过 <code>pf event send</code> 发出事件由智能体监听处理。
+    点击右上角「新建自动化」和 AI 聊清楚触发条件与脚本逻辑即可创建，也可以从「AIHub 公开」安装。
+  </EmptyState>;
+}
+
 function MissingAutomationView({
   id,
   showBack,
@@ -268,12 +287,7 @@ export function AutomationsPage({
   const edited = automations.find(row => row.id === editing);
   const draft = drafts.find(row => row.id === editing);
   const unsaved = automationDraftStore.useUnsavedDrafts(drafts);
-  const unsavedIds = new Set(unsaved.map(row => row.id));
-  const savedEditing = new Map(
-    drafts
-      .filter(item => item.editing && !unsavedIds.has(item.id))
-      .map(item => [item.id, item.editing!]),
-  );
+  const savedEditing = editingByRow(drafts, unsaved);
 
   const edit = (id?: string) => void opening.run(async () => {
     if (id && automationDraftStore.hasPending(id)) {
@@ -354,11 +368,7 @@ export function AutomationsPage({
           <Button onClick={reload}>重试</Button>
         </div>}
         {!loaded && !error && <p className="agents-empty" role="status">正在读取自动化…</p>}
-        {loaded && !error && automations.length === 0 && !unsaved.length && (missingView || <EmptyState
-          className="automation-empty-page" title="暂无自动化任务">
-          自动化任务按计划在主机上运行 TypeScript 脚本，可单独执行，也可通过 <code>pf event send</code> 发出事件由智能体监听处理。
-          点击右上角「新建自动化」和 AI 聊清楚触发条件与脚本逻辑即可创建，也可以从「AIHub 公开」安装。
-        </EmptyState>)}
+        {loaded && !error && automations.length === 0 && !unsaved.length && (missingView || <EmptyAutomations />)}
         {(automations.length > 0 || unsaved.length > 0) && <div className="agents-layout" data-detail={inDetail ? '' : undefined}>
           <LibraryList ariaLabel="自动化列表"
             intro={<p className="agents-note">主机按计划运行 TypeScript 脚本，可发出事件交由智能体处理。</p>}
