@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { groupStopper, writeAsync } from '@polyforge/kernel';
 import { codexAccount, codexHome } from './codex-account.ts';
 import { launchEnvironment } from './driver.ts';
+import { MAX_FRAME_BYTES } from './adapters/shared.ts';
 import { attachAcp, type AcpRequestOptions, type HarnessProcess, type Stdio, type StdioOptions } from './frame/index.ts';
 
 export type CodexParams = Record<string, unknown>;
@@ -34,7 +35,6 @@ export interface CodexRpc extends Stdio {
   notify(method: string, params?: CodexParams): Promise<void>;
 }
 
-const maxLineBytes = 32 * 1024 * 1024;
 const exitMs = 2000;
 const setting = (key: string, value: string) => ['-c', `${key}=${value}`];
 export const codexNoWebSearch = setting('web_search', '"disabled"');
@@ -80,7 +80,7 @@ export function attachCodex(child: HarnessProcess, { onNotify, onRequest, onLine
     const answered = answer ? answer.then(result => frames.respond(message.id, result))
       : frames.fail(message.id, { code: -32601, message: `Unsupported request: ${message.method}` });
     answered.catch(() => {});
-  }, { maxLineBytes, ...o });
+  }, { maxLineBytes: MAX_FRAME_BYTES, ...o });
   return {
     ...frames,
     notify: (method, params) => frames.notify(method, params),

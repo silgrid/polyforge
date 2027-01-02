@@ -14,10 +14,10 @@ import type { CodexFileChange, CodexItem, CodexLimits, CodexParams } from '../co
 import { launchEnvironment } from '../driver.ts';
 import { projectImageBlocks, toolImages } from '../history-images.ts';
 import { CodexFailures, type CodexTurnError } from '../parse/index.ts';
-import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { boundToolResult, toolTexts } from '../tool-projection.ts';
 import { codexThread, saveCodexThread } from './codex-threads.ts';
 import { rulesOf, sessionRules } from './session-rules.ts';
+import { ALLOW_SESSION_LABEL, bindImageSaver, createProcessStopper, PERMISSION_TIMEOUT_MS, userEchoMessage } from './shared.ts';
 import { compactionNotice, DeliveryRefused, markTurn, roundMark, turnErrorNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 
@@ -32,7 +32,6 @@ type Approval = { method: string; threadId: string; answer(choice: 'allow' | 'de
 type Call = { id: string; name: string; args: unknown; diff?: string };
 type ModelRow = { model: string; displayName: string; isDefault: boolean; supportedReasoningEfforts: { reasoningEffort: string }[]; defaultReasoningEffort: string };
 
-const approvalMs = 30 * 60_000;
 const startMs = 60_000;
 const answerMs = 5000;
 const closeMs = 2000;
@@ -40,7 +39,6 @@ const keptOutput = 256 * 1024;
 const keptCommands = 32;
 const toldOutput = 2000;
 const shownOutput = 7000;
-const allowSession = '本会话都允许';
 const seconds = (from: number, to = Date.now()) => ((to - from) / 1000).toFixed(1);
 const statuses = { inProgress: 'running', completed: 'completed', failed: 'failed', interrupted: 'stopped' } as const;
 
@@ -78,11 +76,11 @@ function resultOf(item: CodexItem): unknown[] {
 
 function approvalCard(method: string, params: CodexParams, item: CodexItem | undefined): Frame {
   if (method === codexCommandAsk) {
-    return { title: 'Codex 请求运行命令', message: codexCommand((params.command as string | null) ?? ''), always: allowSession,
+    return { title: 'Codex 请求运行命令', message: codexCommand((params.command as string | null) ?? ''), always: ALLOW_SESSION_LABEL,
       ...(params.reason ? { note: params.reason } : {}) };
   }
   if (method === codexFileAsk) {
-    return { title: 'Codex 请求改文件', always: allowSession, message: (item?.changes ?? [])
+    return { title: 'Codex 请求改文件', always: ALLOW_SESSION_LABEL, message: (item?.changes ?? [])
       .map(change => `${[change.path, change.kind.move_path].filter(Boolean).join(' → ')}\n${patch(change)}`).join('\n\n') };
   }
   const { tool_name: tool, tool_params: args } = params._meta as { tool_name: string; tool_params?: unknown };
@@ -107,12 +105,12 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   const args = dispatch ? codexArgs({ network: dispatch.access?.network ?? 'off' }) : [...codexArgs(), ...(access.network === 'off' ? codexNoWebSearch : []),
     ...(largestContext && !guard.unattended ? codexLargestContext : [])];
   const child = spawn(binary, args, { cwd: input.cwd, env, detached: true, stdio: 'pipe' });
-  const stop = groupStopper(child);
-
+  const save = bindImageSaver(input.saveImage);
+  const stopper = createProcessStopper({ child, dispatchEnv: dispatch?.env, closeInput: () => rpc.closeInput(),
+    graceMs: closeMs, onGrace: groupStopper(child) });
   let started = false, closing = false, exited = false;
   let failure: Error | undefined;
   let transcript: string | undefined;
-  let stopTimer: NodeJS.Timeout | undefined;
   let turn: Turn | undefined;
   let model: string | undefined, effort: string | undefined;
   let retries = 0;
@@ -139,7 +137,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
     onOverlong: () => fail(new Error('Codex frame exceeded workstation read limit')),
     onExit: ({ code, signal, stderrTail }) => {
       exited = true;
-      clearTimeout(stopTimer);
+      stopper.disarm();
       const error = failure ?? (!closing && (code !== 0 || turn) ? new Error(`Codex exited (${signal || code})`) : undefined);
       closing = true;
       turn?.begun.resolve();
@@ -151,9 +149,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
     if (closing) return;
     for (const id of approvals.keys()) settle(id, 'deny');
     closing = true;
-    noteStepProcesses(dispatch?.env, child.pid);
-    rpc.closeInput();
-    stopTimer = setTimeout(stop, closeMs);
+    stopper.stop();
   }
 
   function fail(error: unknown): void {
@@ -281,7 +277,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   }
 
   function endCall({ id, name, diff }: Call, result: unknown[], isError: boolean): void {
-    const { content, images } = projectImageBlocks(result, input.saveImage && (image => input.saveImage!(image)), false);
+    const { content, images } = projectImageBlocks(result, save, false);
     const lifted = toolImages(images);
     emit({ type: 'tool_execution_end', toolCallId: id, toolName: name, result: boundToolResult({ content }, () => toolTexts({ content })), isError,
       ...(diff && !isError && { diff }), ...(lifted.length && { images: lifted }) });
@@ -466,11 +462,13 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
     if (decision !== 'confirm') return Promise.resolve(codexAnswer(method, decision));
     const id = `codex-permission:${randomUUID()}`;
     const { promise, resolve } = Promise.withResolvers<unknown>();
-    const timer = setTimeout(() => settle(id, 'deny'), approvalMs).unref();
+    const timer = setTimeout(() => settle(id, 'deny'), PERMISSION_TIMEOUT_MS).unref();
     const asking = params.threadId as string;
     approvals.set(id, { method, threadId: asking, answer: choice => { clearTimeout(timer); resolve(codexAnswer(method, choice)); } });
-    emit({ type: 'extension_ui_request', id, method: 'confirm', expiresAt: Date.now() + approvalMs, ...approvalCard(method, params, item),
-      ...(asking !== threadId && { agent: agents.get(asking)?.name ?? '子 agent' }) });
+    emit({
+      type: 'extension_ui_request', id, method: 'confirm', expiresAt: Date.now() + PERMISSION_TIMEOUT_MS,
+      ...approvalCard(method, params, item), ...(asking !== threadId && { agent: agents.get(asking)?.name ?? '子 agent' }),
+    });
     return promise;
   }
 
@@ -484,8 +482,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   }
 
   function echo(said: string, images: readonly ImageAttachment[]): void {
-    const { content } = projectImageBlocks([...(said ? [{ type: 'text', text: said }] : []), ...images], input.saveImage && (image => input.saveImage!(image)));
-    emit({ type: 'message_end', message: { role: 'user', content, timestamp: Date.now() } });
+    emit({ type: 'message_end', message: userEchoMessage(said, images, save) });
   }
   const userInput = (said: string, images: readonly ImageAttachment[]) => [...(said ? [text(said)] : []),
     ...images.map(({ mimeType, data }) => ({ type: 'image', url: `data:${mimeType};base64,${data}` }))];
