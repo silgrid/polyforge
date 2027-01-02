@@ -64,31 +64,26 @@ export function createAutomationStore(
     read(lost: () => void = noop, quiet = false): Promise<void> {
       return sync.read({ lost, quiet });
     },
-    reset() {
-      sync.reset();
-      if (state.reply === undefined && state.error === undefined && state.writingIds.size === 0) return;
-      publish({ writingIds: new Set(), writeRevs: {} });
-    },
     async change(input: AutomationChange): Promise<AutomationChangeResult> {
       const id = 'id' in input ? input.id : undefined;
       if (id) publish({ ...state, writingIds: withWriting(id, true) });
-      let outcome: AutomationChangeResult | undefined;
+      let outcome!: AutomationChangeResult;
       try {
-        const reply = await sync.write(
+        await sync.write(
           () => write(input),
-          (saved, baseline) => {
-            const targetId = saved.saved ?? id;
-            const { version, newVersion } = baseline(saved, targetId);
+          (reply, baseline) => {
+            const targetId = reply.saved ?? id;
+            const { version, newVersion } = baseline(reply, targetId);
             const writeRevs = id
               ? { ...state.writeRevs, [id]: (state.writeRevs[id] ?? 0) + 1 }
               : state.writeRevs;
-            publish({ reply: saved, error: undefined, writingIds: withWriting(id, false), writeRevs });
-            outcome = { ...saved, ...(version && { version }), ...(newVersion && { newVersion }) };
+            publish({ reply, error: undefined, writingIds: withWriting(id, false), writeRevs });
+            outcome = { ...reply, ...(version && { version }), ...(newVersion && { newVersion }) };
           },
         );
-        return outcome ?? reply;
+        return outcome;
       } catch (caught) {
-        if (id && state.writingIds.has(id)) publish({ ...state, writingIds: withWriting(id, false) });
+        if (id) publish({ ...state, writingIds: withWriting(id, false) });
         throw caught;
       }
     },

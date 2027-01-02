@@ -121,7 +121,6 @@ export function useAutomationStatus(
 ): AutomationRailSummary {
   const state = useSyncExternalStore(automationStore.subscribe, automationStore.snapshot);
   const recoveries = useSyncExternalStore(subscribeConnection, connectionRecoveries);
-  const lastKey = useRef(connectionKey);
   const lastRecoveries = useRef(recoveries);
   const recoverRef = useRef(onRecover);
   useLayoutEffect(() => {
@@ -136,10 +135,6 @@ export function useAutomationStatus(
   );
 
   useEffect(() => {
-    if (lastKey.current !== connectionKey) {
-      lastKey.current = connectionKey;
-      automationStore.reset();
-    }
     if (connectionKey && document.visibilityState === 'visible') {
       void automationStore.read(undefined, true);
     }
@@ -151,6 +146,6 @@ export function useAutomationStatus(
     if (connectionKey) recoverRef.current?.();
   }, [connectionKey, recoveries]);
 
-  const rows = connectionKey && lastKey.current === connectionKey ? state.reply?.automations ?? emptyRows : emptyRows;
+  const rows = connectionKey ? state.reply?.automations ?? emptyRows : emptyRows;
   return useMemo(() => automationRailSummary(rows, seenFailed), [rows, seenFailed]);
 }
