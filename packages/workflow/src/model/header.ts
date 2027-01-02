@@ -167,6 +167,10 @@ function isSingleLineText(value: unknown): value is string {
   return isNonEmptyText(value) && !/[\r\n]/.test(value);
 }
 
+function isProgressPath(name: unknown): name is string {
+  return typeof name === 'string' && isRelativePath(name) && !name.includes('\0') && !/^[a-zA-Z]:/.test(name);
+}
+
 function validateStepsNext(steps: readonly LaneStep[], ids: ReadonlySet<string>) {
   for (const step of steps) {
     if (!('next' in step)) continue;
@@ -225,7 +229,7 @@ function validatePipelines(header: LaneHeader, stepsById: ReadonlyMap<string, La
         seen.add(id);
       }
     }
-    check(typeof item.progress === 'string' && isRelativePath(item.progress), `${where}.progress 必须是合法相对路径`);
+    check(isProgressPath(item.progress), `${where}.progress 必须是合法相对路径`);
     if ('label' in item) check(isSingleLineText(item.label), `${where}.label 必须是单行非空说明`);
   }
 }

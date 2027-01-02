@@ -41,6 +41,9 @@ export type PipelineProgressParse =
 
 const unitStates = new Set<string>(PIPELINE_UNIT_STATES);
 
+const describeField = (value: unknown): string =>
+  typeof value === 'string' ? value : value === null ? 'null' : typeof value;
+
 export function forwardEdges(steps: readonly LaneGraphStep[]): LaneForwardEdge[] {
   const edges: LaneForwardEdge[] = [];
   for (let i = 0; i < steps.length; i++) {
@@ -96,15 +99,7 @@ function classifyConditionalEdges(edges: readonly LaneForwardEdge[]): Set<LaneFo
     const rest = outs.slice(1);
     const otherWhen = rest.filter(edge => edge.when !== undefined);
     const reconverges = otherWhen.some(edge => reachableFrom([edge.to], byFrom).has(first.to));
-    if (reconverges || first.when === undefined) {
-      for (const edge of rest) {
-        if (edge.when !== undefined) conditional.add(edge);
-      }
-    } else {
-      for (const edge of outs) {
-        if (edge.when !== undefined) conditional.add(edge);
-      }
-    }
+    for (const edge of reconverges ? rest : outs) conditional.add(edge);
   }
   return conditional;
 }
@@ -117,18 +112,30 @@ function entrySteps(steps: readonly LaneGraphStep[], edges: readonly LaneForward
   return [steps[0]!.id];
 }
 
-export function conditionalBranchWhen(steps: readonly LaneGraphStep[]): Map<string, string> {
+function analyzeConditional(steps: readonly LaneGraphStep[]) {
   const edges = forwardEdges(steps);
   const conditionalEdgeSet = classifyConditionalEdges(edges);
-  if (conditionalEdgeSet.size === 0) return new Map();
+  if (conditionalEdgeSet.size === 0) {
+    return { edges, conditionalEdgeSet, conditional: new Set<string>(), mainReachable: new Set<string>() };
+  }
   const entries = entrySteps(steps, edges);
   const allReachable = reachableFrom(entries, adjacency(edges));
   const mainEdges = edges.filter(edge => !conditionalEdgeSet.has(edge));
   const mainReachable = reachableFrom(entries, adjacency(mainEdges));
+  const conditional = new Set<string>();
+  for (const step of steps) {
+    if (allReachable.has(step.id) && !mainReachable.has(step.id)) conditional.add(step.id);
+  }
+  return { edges, conditionalEdgeSet, conditional, mainReachable };
+}
+
+export function conditionalBranchWhen(steps: readonly LaneGraphStep[]): Map<string, string> {
+  const { edges, conditionalEdgeSet, conditional, mainReachable } = analyzeConditional(steps);
   const whenByStep = new Map<string, string>();
+  if (conditional.size === 0) return whenByStep;
   const queue: string[] = [];
   for (const edge of conditionalEdgeSet) {
-    if (mainReachable.has(edge.to) || !allReachable.has(edge.to)) continue;
+    if (!conditional.has(edge.to)) continue;
     if (!whenByStep.has(edge.to) && edge.when !== undefined) {
       whenByStep.set(edge.to, edge.when);
       queue.push(edge.to);
@@ -148,18 +155,7 @@ export function conditionalBranchWhen(steps: readonly LaneGraphStep[]): Map<stri
 }
 
 export function conditionalSteps(steps: readonly LaneGraphStep[]): Set<string> {
-  const edges = forwardEdges(steps);
-  const conditionalEdgeSet = classifyConditionalEdges(edges);
-  if (conditionalEdgeSet.size === 0) return new Set();
-  const entries = entrySteps(steps, edges);
-  const allReachable = reachableFrom(entries, adjacency(edges));
-  const mainEdges = edges.filter(edge => !conditionalEdgeSet.has(edge));
-  const mainReachable = reachableFrom(entries, adjacency(mainEdges));
-  const result = new Set<string>();
-  for (const step of steps) {
-    if (allReachable.has(step.id) && !mainReachable.has(step.id)) result.add(step.id);
-  }
-  return result;
+  return analyzeConditional(steps).conditional;
 }
 
 export function mainPathSteps<T extends LaneGraphStep>(steps: readonly T[]): T[] {
@@ -218,10 +214,10 @@ export function parsePipelineProgress(
     if (seen.has(item.id)) return { ok: false, error: `单元 id 重复：${item.id}` };
     seen.add(item.id);
     if (typeof item.step !== 'string' || !allowed.has(item.step)) {
-      return { ok: false, error: `单元 ${item.id} 的 step 不在流水线段内：${String(item.step)}` };
+      return { ok: false, error: `单元 ${item.id} 的 step 不在流水线段内：${describeField(item.step)}` };
     }
     if (typeof item.state !== 'string' || !unitStates.has(item.state)) {
-      return { ok: false, error: `单元 ${item.id} 的 state 无效：${String(item.state)}` };
+      return { ok: false, error: `单元 ${item.id} 的 state 无效：${describeField(item.state)}` };
     }
     let label = item.id;
     if ('label' in item && item.label !== undefined) {

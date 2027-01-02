@@ -65,6 +65,27 @@ test('conditionalSteps and mainPathSteps identify reconverging branches and dive
   assert.equal(conditionalBranchWhen(diamondSteps).get('publish'), '通过');
   assert.equal(conditionalBranchWhen(diamondSteps).get('archive'), '不通过');
   assert.deepEqual(mainPathSteps(diamondSteps).map(s => s.id), ['define', 'code', 'rival', 'data', 'summary', 'review']);
+
+  const mixedReconverge = [
+    step('verify', [{ to: 'publish', when: 'ok' }, { to: 'diagnose', when: 'failed' }, 'manual']),
+    step('diagnose', ['publish']),
+    step('manual', ['publish']),
+    step('publish', []),
+  ];
+  assert.deepEqual([...conditionalSteps(mixedReconverge)].sort(), ['diagnose', 'manual']);
+  assert.equal(conditionalBranchWhen(mixedReconverge).get('diagnose'), 'failed');
+  assert.equal(conditionalBranchWhen(mixedReconverge).get('manual'), undefined);
+  assert.deepEqual(mainPathSteps(mixedReconverge).map(s => s.id), ['verify', 'publish']);
+
+  const mixedDivergent = [
+    step('review', [{ to: 'publish', when: 'pass' }, 'archive']),
+    step('publish', []),
+    step('archive', []),
+  ];
+  assert.deepEqual([...conditionalSteps(mixedDivergent)].sort(), ['archive', 'publish']);
+  assert.equal(conditionalBranchWhen(mixedDivergent).get('publish'), 'pass');
+  assert.equal(conditionalBranchWhen(mixedDivergent).get('archive'), undefined);
+  assert.deepEqual(mainPathSteps(mixedDivergent).map(s => s.id), ['review']);
 });
 
 test('findForwardCycle returns null for DAGs and names cycle nodes when forward edges loop', () => {
@@ -115,7 +136,9 @@ test('parsePipelineProgress accepts format 1 with resume fields, notes, and empt
     ['wrong format', { format: 2, units: [] }],
     ['non-array units', { format: 1, units: {} }],
     ['unknown step', { format: 1, units: [{ id: 'u1', step: 'sync', state: 'running' }] }],
+    ['non-coercible object step', { format: 1, units: [{ id: 'u1', step: { toString: 'x' }, state: 'running' }] }],
     ['invalid state', { format: 1, units: [{ id: 'u1', step: 'build', state: 'working' }] }],
+    ['non-coercible object state', { format: 1, units: [{ id: 'u1', step: 'build', state: { toString: 'x' } }] }],
     ['duplicate id', {
       format: 1,
       units: [

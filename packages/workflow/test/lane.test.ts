@@ -249,6 +249,8 @@ steps:
     ['duplicate concurrent', dagMd.replace('concurrent: [build]', 'concurrent: [build, build]')],
     ['parent progress path', dagMd.replace('artifacts/build/units.json', '../units.json')],
     ['absolute progress path', dagMd.replace('artifacts/build/units.json', '/tmp/units.json')],
+    ['drive-rooted progress path', dagMd.replace('artifacts/build/units.json', 'C:/units.json')],
+    ['nul progress path', dagMd.replace('artifacts/build/units.json', '"bad\\u0000name"')],
     ['extra pipeline key', dagMd.replace('label: 按单元流水推进', 'unknown: 1')],
     ['multiline label', dagMd.replace('label: 按单元流水推进', 'label: "a\\nb"')],
   ] as const) {
