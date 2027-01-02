@@ -315,8 +315,8 @@ test('在终端打开 opens the terminal beside the files', async ({ page }) => 
   await routeFiles(page);
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  await topTools(page).getByRole('button', { name: '文件', exact: true }).click();
-  const files = page.getByRole('complementary', { name: '文件', exact: true });
+  await rail(page).locator('.shell-projects-heading').getByRole('button', { name: '文件', exact: true }).click();
+  const files = page.getByRole('dialog', { name: '文件', exact: true });
   await expect(files.getByRole('button', { name: 'docs', exact: true })).toBeVisible();
   await files.getByRole('button', { name: 'docs', exact: true }).click({ button: 'right' });
   await page.getByRole('menu').getByRole('menuitem', { name: '在终端打开', exact: true }).click();
@@ -404,9 +404,8 @@ test('在终端打开 with four terminals says so, and a new connection opens no
   const traffic = watchShell(page);
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  await topTools(page).getByRole('button', { name: '文件', exact: true }).click();
-  const files = page.getByRole('complementary', { name: '文件', exact: true });
-  await expect(files.getByRole('button', { name: 'docs', exact: true })).toBeVisible();
+  const fileButton = rail(page).locator('.shell-projects-heading').getByRole('button', { name: '文件', exact: true });
+  const files = page.getByRole('dialog', { name: '文件', exact: true });
 
   await terminalButton(page).click();
   await expect(shell(page).getByRole('tab')).toHaveCount(1);
@@ -417,6 +416,8 @@ test('在终端打开 with four terminals says so, and a new connection opens no
   await collapse(page).click();
   await expect(shell(page)).toBeHidden();
 
+  await fileButton.click();
+  await expect(files.getByRole('button', { name: 'docs', exact: true })).toBeVisible();
   await files.getByRole('button', { name: 'docs', exact: true }).click({ button: 'right' });
   await page.getByRole('menu').getByRole('menuitem', { name: '在终端打开', exact: true }).click();
   await expect(shell(page)).toBeVisible();
@@ -425,6 +426,8 @@ test('在终端打开 with four terminals says so, and a new connection opens no
 
   await shell(page).getByRole('button', { name: '关闭终端 4（结束其中的进程）', exact: true }).click();
   await expect(shell(page).getByRole('tab')).toHaveCount(3);
+  await fileButton.click();
+  await expect(files.getByRole('button', { name: 'docs', exact: true })).toBeVisible();
   await files.getByRole('button', { name: 'docs', exact: true }).click({ button: 'right' });
   await page.getByRole('menu').getByRole('menuitem', { name: '在终端打开', exact: true }).click();
   await expect(shell(page).getByRole('tab')).toHaveCount(4);

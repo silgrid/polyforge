@@ -135,7 +135,7 @@ test('a hidden page reads nothing; another side panel stops the reads', async ({
   const read = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workstation/resources', { timeout: 2_000 });
   await hide(page, false);
   await read;
-  await page.getByRole('button', { name: '文件', exact: true }).click();
+  await page.getByRole('button', { name: '运行中的工作流', exact: true }).click();
   await expect(panel(page)).toHaveCount(0);
   const switchedAt = log.seen.length;
   await page.clock.runFor(6_000);

@@ -31,11 +31,11 @@ import type { SettingsPage, SettingsPlace, SettingsTarget } from '@polyforge/ui/
 import { rightPanelLayout, rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from './sidebar-width.ts';
 import { terminalHeight as shownTerminalHeight, terminalMax, terminalMin, terminalShareOf } from './terminal-height.ts';
 import { useHostConnection } from './useHostConnection.ts';
-import { openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from '@polyforge/ui/kit/browser';
-import type { FileReveal, FilesWorkspace, OpenInFiles, OpenWorkItem } from '@polyforge/ui/kit/browser';
+import type { FilesWorkspace, OpenWorkItem } from '@polyforge/ui/kit/browser';
 import type { SidebarSide } from '@polyforge/ui/kit/components';
-import { addMention, countLiveAgentSessions, draftWith, latestStretchOf, initialPaneLayout, isSessionTab, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, waitingDashboardSessions, webTab } from '@polyforge/ui/session/model';
+import { addMention, countLiveAgentSessions, draftWith, latestStretchOf, initialPaneLayout, isFileTab, isSessionTab, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, waitingDashboardSessions, webTab } from '@polyforge/ui/session/model';
 import type { PaneAction } from '@polyforge/ui/session/model';
+import { useDesktopFiles } from './useDesktopFiles.ts';
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { cellLabel, useHighDpi } from '@polyforge/ui/kit/browser';
 import { useClientState } from '@polyforge/ui/kit/state';
@@ -57,7 +57,7 @@ type Drawer = SidePanelChoice;
 type SidePanel = Exclude<Drawer, 'closed'>;
 const panelLabels = { jobs: '运行中的工作流', queue: '工单队列', messages: '团队消息', files: '文件', debug: '调试' } as const;
 const panelIcons = { jobs: 'flow', queue: 'document', messages: 'message', files: 'folder', debug: 'bug' } as const;
-const deskTools: readonly SidePanel[] = ['jobs', 'queue', 'messages', 'files', 'debug'];
+const deskTools: readonly SidePanel[] = ['jobs', 'queue', 'messages', 'debug'];
 const phoneTools: readonly SidePanel[] = ['jobs', 'queue', 'messages', 'files'];
 
 function stationLabel(origin: string) {
@@ -169,10 +169,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const restoredView = useRef<string>(undefined);
   const [jobsRevision, setJobsRevision] = useState(0);
   const [keptFiles, setKeptFiles] = useState<string>();
-  const [fileReveal, setFileReveal] = useState<FileReveal>();
   const [terminalOpen, setTerminalOpen] = useState(Boolean(reloadPlace?.terminal));
   const [terminalRequest, setTerminalRequest] = useState<{ at: { id: string; cwd: string; path?: string }; serial: number }>();
-  const revealSerial = useRef(0);
   const shellRef = useRef<HTMLDivElement>(null);
   const terminalButton = useRef<HTMLButtonElement>(null);
   const toolButtons = useRef<Partial<Record<SidePanel, HTMLButtonElement>>>({});
@@ -298,7 +296,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const savedPanel: Drawer = onConversationPage ? conversationPanel
     : memoryOpen ? drawerForPage('memory', clientState) ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
       : drawerForPage(centerPage, clientState) ?? 'closed';
-  const panel = phoneShell() ? phonePanel : phone && savedPanel === 'debug' ? 'closed' : savedPanel;
+  const panel = phoneShell() ? phonePanel : phone && savedPanel === 'debug' ? 'closed'
+    : !phone && savedPanel === 'files' ? 'closed' : savedPanel;
   const panelOpen = panel !== 'closed';
   const butlers = useButlers(Boolean(connection));
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
@@ -390,6 +389,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const closing = useConfirmAction<{ row: Session; pane: number }>();
   function dispatchFromPanes(action: PaneAction) {
     const row = action.type === 'close-tab' ? panes.flatMap(pane => pane.tabs).find(tab => tab.id === action.id) : undefined;
+    if (action.type === 'close-tab' && isFileTab(row)) {
+      desktopFiles.closeFileTab(action.pane, row.path);
+      return;
+    }
     if (action.type !== 'close-tab' || !isSessionTab(row) || !saidNothing(row) || sendingIn(row.id) || running.has(row.id) || awaiting.has(row.id)) {
       dispatchPanes(action);
     } else if (unsentIn(row)) closing.ask({ row, pane: action.pane });
@@ -465,45 +468,19 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     jobs: [runningJobs > 0 ? `${runningJobs} 个运行中` : '', attention.jobs > 0 ? `${attention.jobs} 件卡住了，等你` : ''].filter(Boolean).join('，') || undefined,
     queue: attention.queue > 0 ? `${attention.queue} 张等你核对、等你确认或启动失败` : undefined,
   };
-  const filesVisible = panelOpen && panel === 'files';
-  const filePlaces: FilesWorkspace[] = !workspaceIndex ? [] : [...registered,
-    ...[...all.filter(row => row.id === session?.id), ...all].filter(row => row.cwd && !matchWorkspace(registered, row.cwd))
-      .map(row => {
-        const path = directoryPath(row);
-        return { id: row.id, name: session && directoryPath(session) === path ? '会话目录' : path, path };
-      })];
-  const filesHome = session && matchWorkspace(filePlaces, session.cwd);
-  const fileRoots = [...filePlaces.filter(place => place.path === filesHome).slice(0, 1),
-    ...registered.filter(place => !place.disabled && place.path !== filesHome)];
-  const filesKey = JSON.stringify([connection?.key, session?.id]);
-  const openInFilesPlace = useRef<{ connected: boolean; selected: number; panes: typeof panes; showFiles: () => void; readWorkspaces: () => void }>(undefined);
-  openInFilesPlace.current = {
-    connected: Boolean(connection), selected: layout.selected, panes, showFiles: () => { setMobileNav(false); setPanel('files'); },
-    readWorkspaces: scopeWorkspaces.reload,
+  const filesVisible = phone && panelOpen && panel === 'files';
+  const openTerminalAt = (place: FilesWorkspace, folder: string) => {
+    const at = { id: place.id, cwd: folder ? `${place.path}/${folder}` : place.path, ...(folder && { path: folder }) };
+    setTerminalRequest(current => ({ at, serial: (current?.serial ?? 0) + 1 }));
+    openTerminal();
   };
-  const openInFiles = useCallback<OpenInFiles>(async request => {
-    const find = () => {
-      const place = openInFilesPlace.current;
-      if (!place?.connected) return undefined;
-      for (const pane of place.panes) {
-        const row = pane.tabs.find(item => item.id === pane.active);
-        if (isSessionTab(row) && row.id === request.sessionId) return { pane: pane.id, row };
-      }
-    };
-    const found = find();
-    const result = await resolveOpenInFiles(request, found && { id: found.row.id, cwd: found.row.cwd }, probeSessionPath);
-    if (!result.ok) return result;
-    const place = openInFilesPlace.current;
-    const now = find();
-    if (!place || !now) return openInFilesFailure('no-session', request.path);
-    if (now.pane !== place.selected) dispatchPanes({ type: 'select', pane: now.pane });
-    place.showFiles();
-    if (request.workspace) place.readWorkspaces();
-    const root = request.workspace?.path ?? directoryPath(now.row);
-    setFileReveal({ path: result.path ? `${root}/${result.path}` : root, kind: result.kind, line: targetLine(request.line),
-      serial: ++revealSerial.current });
-    return result;
-  }, []);
+  const desktopFiles = useDesktopFiles({
+    connection, phone, viewport, railFolded, panes, selectedPane: layout.selected, shownTab, session, all, registered,
+    workspaceIndex, workspaceError: workspaceState?.error, dataBlocked, dispatchPanes, setCenterPage, setMobileNav,
+    setPanel, reloadWorkspaces: scopeWorkspaces.reload, updateSessionComposer, openTerminalAt,
+  });
+  const { filePlaces, fileRoots, openInFiles } = desktopFiles;
+  const filesKey = JSON.stringify([connection?.key, session?.id]);
   const readOnlySession = !session || session.archived || Boolean(sessionPlace?.deletedWorkspace);
   const referenceTarget = connection && session && !readOnlySession ? session : undefined;
   const findTicket = useTicketFinder(scopeWorkspaces);
@@ -539,8 +516,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     const slot = document.getElementById('workstation-panels');
     const opener = document.activeElement;
     const reach = () => {
-      const close = slot?.querySelector<HTMLElement>(':scope > aside:not([hidden]) > header button[aria-label^="关闭"]:not(.side-tab-close), '
-        + ':scope > aside:not([hidden]) > .file-ide > .file-ide-main > header .side-tabs-collapse');
+      const close = slot?.querySelector<HTMLElement>(':scope > aside:not([hidden]) > header button[aria-label^="关闭"]:not(.side-tab-close)');
       close?.focus({ preventScroll: true });
       return Boolean(close);
     };
@@ -921,7 +897,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     managedConnections, usersAccess, connections, setTheme, signOut, refresh, appHosts, appHostList, readAppHosts, password, setPassword, dispatchPanes,
     composers, teamUnread, creating, setDialog, nativeRemote, nativeSsh, nativeAvailable, scopeWorkspaces, erasingSession,
     erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, chatSendKey, paneMinWidth, compact,
-    chatShowThinking, shownTheme, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal,
+    chatShowThinking, shownTheme, stateSettled, runningJobs, keptFiles, desktopFiles,
     shellRef, terminalButton, terminalOpen, terminalHeight, terminalMinHeight, terminalMaxHeight,
     openTerminal, toggleTerminal, closeTerminal, resizeTerminal, clearTerminalRequest,
     terminalRequest, setTerminalRequest, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,

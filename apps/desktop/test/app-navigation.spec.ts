@@ -590,46 +590,46 @@ test('without a workspace the sidebar says so in one line under 智能体, which
 test('side panels take focus, close with Esc, keep a choice per page, and make covered panes inert', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  const files = page.getByRole('complementary', { name: '文件', exact: true });
+  const queue = page.getByRole('complementary', { name: '工单队列', exact: true });
   const team = page.getByRole('complementary', { name: '团队消息', exact: true });
   await expect(jobsPanel(page)).toBeVisible();
-  await tool(page, '文件').click();
-  await expect(files.getByRole('button', { name: '关闭文件栏', exact: true })).toBeFocused();
+  await tool(page, '工单队列').click();
+  await expect(queue.getByRole('button', { name: '关闭工单队列', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(files).toBeHidden();
-  await expect(tool(page, '文件')).toBeFocused();
-  await tool(page, '文件').click();
+  await expect(queue).toBeHidden();
+  await expect(tool(page, '工单队列')).toBeFocused();
+  await tool(page, '工单队列').click();
   await composer(page).click();
   await page.keyboard.press('Escape');
-  await expect(files).toBeVisible();
+  await expect(queue).toBeVisible();
 
   const workNav = rail(page).getByRole('button', { name: '工单入口', exact: true });
   await workNav.click();
-  await expect(files).toBeHidden();
+  await expect(queue).toBeHidden();
   await tool(page, '团队消息').click();
   await expect(team).toBeVisible();
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  await expect(files).toBeVisible();
+  await expect(queue).toBeVisible();
   await expect(team).toBeHidden();
   await workNav.click();
   await expect(team).toBeVisible();
   await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
-  await expect(files).toBeVisible();
+  await expect(queue).toBeVisible();
 
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
   await page.setViewportSize({ width: 900, height: 900 });
   const center = page.locator('.shell-center');
-  await expect(files).toBeVisible();
+  await expect(queue).toBeVisible();
   await expect(center).not.toHaveAttribute('inert');
   await composer(page).focus();
   await page.keyboard.press('Escape');
-  await expect(files).toBeVisible();
+  await expect(queue).toBeVisible();
 
   await page.getByRole('separator', { name: '调整会话导航宽度', exact: true }).press('End');
   await page.setViewportSize({ width: 780, height: 900 });
   await expect(center).toHaveAttribute('inert', '');
   await page.keyboard.press('Escape');
-  await expect(files).toBeHidden();
+  await expect(queue).toBeHidden();
   await expect(center).not.toHaveAttribute('inert', '');
 });
 

@@ -925,16 +925,20 @@ async function run() {
     await check(pendingAttachments).toHaveCount(0);
     console.log('PASS browser uploads an ordinary file into the workspace and keeps it as a pending attachment');
 
-    await page.getByRole('button', { name: '文件', exact: true }).click();
-    const files = page.getByRole('complementary', { name: '文件', exact: true });
+    await page.getByRole('complementary', { name: '会话导航' }).locator('.shell-projects-heading').getByRole('button', { name: '文件', exact: true }).click();
+    const files = page.getByRole('dialog', { name: '文件', exact: true });
     await files.getByRole('button', { name: 'docs', exact: true }).click();
     await files.getByRole('button', { name: 'README.md', exact: true }).click();
-    await check(files.getByRole('tab', { name: 'README.md', exact: true })).toHaveAttribute('aria-selected', 'true');
-    const preview = files.locator('.file-view');
+    await page.keyboard.press('Escape');
+    await check(mainPane(page).locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: 'README.md', exact: true })).toHaveAttribute('aria-selected', 'true');
+    const preview = mainPane(page).locator('.file-view');
     await check(preview).toContainText('这是会话工作区里的文件。');
     await preview.getByRole('button', { name: '插入草稿', exact: true }).click();
+    const sessionTab = mainPane(page).locator('.pane-tab:not([data-kind])').getByRole('tab').first();
+    await sessionTab.click();
     await check(composer).toHaveValue(/@docs\/README\.md/);
     await composer.fill('');
+    await mainPane(page).locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: 'README.md', exact: true }).click();
     const readme = join(project, 'docs', 'README.md');
     await preview.getByRole('button', { name: '源码', exact: true }).click();
     const editor = preview.getByRole('textbox', { name: '编辑 README.md', exact: true });
@@ -953,8 +957,8 @@ async function run() {
     assert.equal(await readFile(readme, 'utf8'), '# 别处的改动\n');
     await conflict.getByRole('button', { name: '重新载入', exact: true }).click();
     await check(editor).toHaveValue('# 别处的改动\n');
-    console.log('PASS browser edits a session file in the files panel, saves it to the host, and refuses a stale save');
-    await files.getByRole('button', { name: '关闭文件栏', exact: true }).click();
+    console.log('PASS browser edits a session file in the file tab, saves it to the host, and refuses a stale save');
+    await mainPane(page).getByRole('button', { name: '关闭 README.md', exact: true }).click();
     console.log('PASS browser reads the session file tree, previews an authorized file, and inserts its reference');
 
     assert.equal((await page.request.get(`${origin}/api/memory?profile=memory-e2e&project=another-project`)).status(), 403);

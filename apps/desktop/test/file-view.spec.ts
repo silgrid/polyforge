@@ -20,20 +20,24 @@ const samples: Record<string, string> = {
   'wide.ts': `const short = 1;\nconst wide = '${'w'.repeat(200)}';\n`,
 };
 
-const explorer = (page: Page) => page.getByRole('complementary', { name: '文件', exact: true });
-const view = (page: Page) => explorer(page).locator('.file-view');
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const fileButton = (page: Page) => rail(page).locator('.shell-projects-heading').getByRole('button', { name: '文件', exact: true });
+const popover = (page: Page) => page.getByRole('dialog', { name: '文件', exact: true });
+const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
+const view = (page: Page) => selected(page).locator('.file-view');
 const code = (page: Page) => view(page).locator('.file-code-body');
 const mode = (page: Page, name: string) => view(page).getByRole('group', { name: '显示方式' }).getByRole('button', { name, exact: true });
 
 async function open(page: Page, name: string) {
-  await explorer(page).getByRole('tab', { name: '文件', exact: true }).click();
-  await explorer(page).getByRole('button', { name, exact: true }).click();
-  await expect(explorer(page).getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
+  if (!(await popover(page).isVisible())) await fileButton(page).click();
+  await popover(page).getByRole('button', { name, exact: true }).click();
+  await expect(selected(page).locator('.pane-tab[data-kind="file"]').getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
 }
 
 test.use({ viewport: { width: 1440, height: 980 } });
 test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await routeFiles(page, async ({ id, endpoint, path }) => {
     if (id !== work || path === null) return;
     if (endpoint === 'files' && path === '') {
@@ -48,8 +52,7 @@ test.beforeEach(async ({ page, request }) => {
     if (endpoint === 'file-preview' && path in samples) return preview(path, samples[path]);
   });
   await signIn(page);
-  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).click();
+  await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
 });
 
 test('Markdown renders by default and switches to highlighted source', async ({ page }) => {
@@ -181,8 +184,9 @@ test('binary, oversized, empty and missing files explain themselves and keep 插
   await open(page, 'down.txt');
   await expect(view(page).getByRole('alert')).toHaveText('主机暂时无法读取文件（HTTP 503），请稍后重试。');
   await open(page, 'gone.txt');
-  await expect(explorer(page).getByRole('tab', { name: 'gone.txt', exact: true })).toBeVisible();
+  await expect(selected(page).locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: 'gone.txt', exact: true })).toBeVisible();
   await view(page).getByRole('button', { name: '插入草稿', exact: true }).click();
+  await selected(page).getByRole('tab', { name: 'Pi 历史', exact: true }).click();
   await expect(page.locator('.conversation-pane[data-session="seed-pi"]').getByRole('textbox', { name: '消息', exact: true }))
     .toHaveValue('@gone.txt ');
 });
