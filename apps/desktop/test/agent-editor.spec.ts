@@ -994,29 +994,22 @@ async function expectRowTagFits(page: Page, rowButton: ReturnType<typeof row>, t
 
 async function expectFullRowBackground(
   wrap: ReturnType<typeof list>,
-  rowButton: ReturnType<typeof row>,
   tagButton: ReturnType<typeof row>,
   token: '--nav-active' | '--hover',
 ) {
-  const [wrapBox, tagBox, colors] = await Promise.all([
-    wrap.boundingBox(),
-    tagButton.boundingBox(),
-    wrap.evaluate((el, cssVar) => {
-      const probe = document.createElement('div');
-      probe.style.backgroundColor = `var(${cssVar})`;
-      document.body.append(probe);
-      const expected = getComputedStyle(probe).backgroundColor;
-      probe.remove();
-      const rowEl = el.querySelector('.pf-list-row')!;
-      return {
-        expected,
-        wrapBg: getComputedStyle(el).backgroundColor,
-        rowBg: getComputedStyle(rowEl).backgroundColor,
-      };
-    }, token),
-  ]);
-  expect(colors.wrapBg).toBe(colors.expected);
-  expect(colors.rowBg).toBe('rgba(0, 0, 0, 0)');
+  await expect.poll(() => wrap.evaluate((el, cssVar) => {
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = `var(${cssVar})`;
+    document.body.append(probe);
+    const expected = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const rowEl = el.querySelector('.pf-list-row')!;
+    return {
+      matchesWrap: getComputedStyle(el).backgroundColor === expected,
+      rowBg: getComputedStyle(rowEl).backgroundColor,
+    };
+  }, token)).toEqual({ matchesWrap: true, rowBg: 'rgba(0, 0, 0, 0)' });
+  const [wrapBox, tagBox] = await Promise.all([wrap.boundingBox(), tagButton.boundingBox()]);
   expect(tagBox!.x).toBeGreaterThanOrEqual(wrapBox!.x - 1);
   expect(tagBox!.y).toBeGreaterThanOrEqual(wrapBox!.y - 1);
   expect(tagBox!.x + tagBox!.width).toBeLessThanOrEqual(wrapBox!.x + wrapBox!.width + 1);
@@ -1059,12 +1052,12 @@ test('updates unsaved list and AI editing tags from library/agent events without
   const afterScroll = await main(page).evaluate(el => el.scrollTop);
   expect(Math.abs(afterScroll - beforeScroll)).toBeLessThanOrEqual(1);
   await expectRowTagFits(page, row(page, '写代码'), runningTag);
-  await expectFullRowBackground(savedWrap, row(page, '写代码'), runningTag, '--nav-active');
+  await expectFullRowBackground(savedWrap, runningTag, '--nav-active');
   await shot(page, '电脑-智能体-AI正在编辑');
 
   await row(page, '代码审查').click();
   await savedWrap.hover();
-  await expectFullRowBackground(savedWrap, row(page, '写代码'), runningTag, '--hover');
+  await expectFullRowBackground(savedWrap, runningTag, '--hover');
   await row(page, '写代码').click();
 
   await search.fill('');

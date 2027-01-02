@@ -130,6 +130,24 @@ function AutomationDraftRow({
   </div>;
 }
 
+function partitionAutomations(
+  automations: readonly Automation[],
+  query: string,
+  installedFolded: boolean,
+  shares: SharesState,
+) {
+  const options = {
+    name: (row: Automation) => row.name,
+    builtin: () => false,
+    origin: (row: Automation) => row.origin,
+    author: (origin: NonNullable<Automation['origin']>) => shareAuthor(origin, shares),
+  };
+  const { installed: allInstalled } = partitionLibrary(automations, options);
+  const { installed, custom } = partitionLibrary(filterAutomations(automations, query), options);
+  const visible = [...(query.trim().length > 0 || !installedFolded ? installed : []), ...custom];
+  return { allInstalled, installed, custom, visible };
+}
+
 function EmptyAutomations() {
   return <EmptyState className="automation-empty-page" title="暂无自动化任务">
     自动化任务按计划在主机上运行 TypeScript 脚本，可单独执行，也可通过 <code>pf event send</code> 发出事件由智能体监听处理。
@@ -315,15 +333,7 @@ export function AutomationsPage({
     if ((page.current?.clientWidth ?? listWidth) < listWidth) clearSelection();
   }
 
-  const groupOptions = {
-    name: (row: Automation) => row.name,
-    builtin: () => false,
-    origin: (row: Automation) => row.origin,
-    author: (origin: NonNullable<Automation['origin']>) => shareAuthor(origin, shares),
-  };
-  const { installed: allInstalled } = partitionLibrary(automations, groupOptions);
-  const { installed, custom } = partitionLibrary(filterAutomations(automations, query), groupOptions);
-  const visible = [...(query.trim().length > 0 || !installedFolded ? installed : []), ...custom];
+  const { allInstalled, installed, custom, visible } = partitionAutomations(automations, query, installedFolded, shares);
   const automation = missingAsked
     ? undefined
     : pickLibraryItem({ selected, keyOf: row => row.id, all: automations, visible, installed: allInstalled });

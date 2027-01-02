@@ -877,29 +877,26 @@ test('updates unsaved list and AI editing tags from library/automation events wi
   await expect(detail(page).getByRole('heading', { level: 1, name: '检查待审 PR' })).toBeVisible();
   const afterScroll = await main(page).evaluate(el => el.scrollTop);
   expect(Math.abs(afterScroll - beforeScroll)).toBeLessThanOrEqual(1);
-  const [nameBox, rowBox, tagBox, listBox, wrapColors] = await Promise.all([
+  const [nameBox, rowBox, tagBox, listBox] = await Promise.all([
     itemRow(page, '检查待审 PR').locator('strong').boundingBox(),
     itemRow(page, '检查待审 PR').boundingBox(),
     runningTag.boundingBox(),
     list(page).boundingBox(),
-    savedWrap.evaluate(el => {
-      const probe = document.createElement('div');
-      probe.style.backgroundColor = 'var(--nav-active)';
-      document.body.append(probe);
-      const expected = getComputedStyle(probe).backgroundColor;
-      probe.remove();
-      return {
-        expected,
-        wrapBg: getComputedStyle(el).backgroundColor,
-        rowBg: getComputedStyle(el.querySelector('.pf-list-row')!).backgroundColor,
-      };
-    }),
   ]);
   expect(nameBox!.width).toBeGreaterThanOrEqual(48);
   expect(tagBox!.x >= rowBox!.x + rowBox!.width - 1 || tagBox!.y >= rowBox!.y + rowBox!.height - 1).toBe(true);
   expect(tagBox!.x + tagBox!.width).toBeLessThanOrEqual(listBox!.x + listBox!.width + 1);
-  expect(wrapColors.wrapBg).toBe(wrapColors.expected);
-  expect(wrapColors.rowBg).toBe('rgba(0, 0, 0, 0)');
+  await expect.poll(() => savedWrap.evaluate(el => {
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = 'var(--nav-active)';
+    document.body.append(probe);
+    const expected = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return {
+      matchesWrap: getComputedStyle(el).backgroundColor === expected,
+      rowBg: getComputedStyle(el.querySelector('.pf-list-row')!).backgroundColor,
+    };
+  })).toEqual({ matchesWrap: true, rowBg: 'rgba(0, 0, 0, 0)' });
 
   await search.fill('');
   await expect(itemRow(page, '检查待审 PR')).toHaveAttribute('aria-pressed', 'true');
