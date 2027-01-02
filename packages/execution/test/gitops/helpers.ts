@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { GitignoreContent, DirRepos } from '../../src/gitops/layout.ts';
-import { lock, type Opts } from '../../src/gitops/gitops.ts';
+import { lock, type Opts } from '../../src/gitops/env.ts';
 import assert from 'node:assert/strict';
 
 export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));

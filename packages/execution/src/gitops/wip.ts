@@ -7,21 +7,23 @@ import { exitCode, type GitResult } from './exec.ts';
 import { seams } from './seams.ts';
 import {
   asError,
-  carrierEnv,
-  carrierPush,
   carrierRefFailed,
-  carrierTempRepo,
-  carrierTmpFlags,
   credentialEnv,
   eventDetail,
-  fetchCarrierRef,
   gitT,
   lock,
-  pushTaskRefsLocked,
-  type CarrierSrc,
   type Credential,
   type Opts,
-} from './gitops.ts';
+} from './env.ts';
+import {
+  carrierEnv,
+  carrierPush,
+  carrierTempRepo,
+  carrierTmpFlags,
+  fetchCarrierRef,
+  pushTaskRefsLocked,
+  type CarrierSrc,
+} from './carrier.ts';
 import { escapeIgnore } from './oversize.ts';
 import { errorText } from '@polyforge/kernel';
 

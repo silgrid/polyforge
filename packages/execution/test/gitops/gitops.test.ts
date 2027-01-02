@@ -22,7 +22,8 @@ import {
   isLocalGitlink,
   type Opts,
 } from '../../src/gitops/index.ts';
-import { credentialEnv, ErrEmptyHistory, hubEnv, lock, optsEnv } from '../../src/gitops/gitops.ts';
+import { ErrEmptyHistory } from '../../src/gitops/gitops.ts';
+import { credentialEnv, hubEnv, lock, optsEnv } from '../../src/gitops/env.ts';
 import { seams } from '../../src/gitops/seams.ts';
 
 function errorsIs(err: unknown, target: Error): boolean {

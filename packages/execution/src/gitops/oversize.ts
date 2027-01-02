@@ -10,7 +10,7 @@ import { writeAsync, errorText } from '@polyforge/kernel';
 import { DirDownloads, MaxBlobBytes, OversizeManifest } from './layout.ts';
 import { compareNames, manifestTime, missing } from '../repo-files.ts';
 import { seams } from './seams.ts';
-import { optsEnv, pushedRef, type Opts } from './gitops.ts';
+import { infoExcludePath, optsEnv, pushedRef, type Opts } from './env.ts';
 
 export const EventChainOversizeLeftOut = 'chain_oversize_left_out';
 
@@ -40,10 +40,7 @@ function oversizeFile(p: string, size: number, sha256: string, modified: string)
 export const oversizeBlockBegin = '# pf-oversize:begin (daemon-owned: files over the capsule chain\'s blob limit, rebuilt before every commit)';
 export const oversizeBlockEnd = '# pf-oversize:end';
 
-export function infoExcludePath(o: Opts): string {
-  const gitDir = o.gitDir !== '' ? o.gitDir : path.join(o.capsuleDir, '.git');
-  return path.join(gitDir, 'info', 'exclude');
-}
+export { infoExcludePath } from './env.ts';
 
 export async function readOversizeBlock(p: string): Promise<{ outside: string[]; held: string[] }> {
   let raw = '';

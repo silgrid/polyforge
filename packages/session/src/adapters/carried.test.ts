@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { later } from '../../../../test/fixtures/teardown.ts';
-import { antigravityPolicy } from '../access/antigravity.ts';
+import { antigravityPolicy } from '../harness/antigravity.ts';
 import { createAcpAdapter } from './acp.ts';
 import { createCodexAdapter } from './codex.ts';
 import { claude } from './fixtures/claude-adapter.ts';

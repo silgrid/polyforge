@@ -1,10 +1,9 @@
 // agy's search_web requests no permission, so `network: off` cannot be enforced and is refused.
 
-import { permit } from './permit.ts';
+import { permit, type PermitContext, type PermitDecision } from './permit.ts';
 import type { Access, StepAccess } from './types.ts';
-import type { AcpPermissionContext, AcpPermissionDecision, AcpPolicy } from '../adapters/acp.ts';
-import { ASK_IN_REPLY_RULES, rulesOf, sessionRules } from '../adapters/session-rules.ts';
-import { agyManagedEnv } from '@polyforge/contract';
+
+export type AgyPermissionContext = PermitContext & { toolCall: Record<string, unknown>; options?: readonly unknown[] };
 
 const str = (v: unknown): string => typeof v === 'string' ? v : '';
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -67,22 +66,12 @@ export function agyToolClass(toolCall: Record<string, unknown>): 'read' | 'write
   return 'unknown';
 }
 
-export function agyPermission(ctx: AcpPermissionContext): AcpPermissionDecision {
+export function agyToolCommand(toolCall: Record<string, unknown>): string {
+  return toolCommand(toolArgs(toolCall));
+}
+
+export function agyPermission(ctx: AgyPermissionContext): PermitDecision {
   if (ctx.step && (ctx.step.network ?? 'off') !== 'open') return 'deny';
   const args = toolArgs(ctx.toolCall);
   return permit({ kind: agyToolClass(ctx.toolCall), paths: [toolPath(args)], command: toolCommand(args) }, ctx);
 }
-
-export const antigravityPolicy: AcpPolicy = {
-  sessionRefusal: agySessionRefusal,
-  stepRefusal: agyStepRefusal,
-  defaultMode: 'default',
-  sessionParams: ({ dispatch, kind, agentPrompt, agents, carried }) => {
-    const rules = kind === 'butler' ? ASK_IN_REPLY_RULES : rulesOf('antigravity');
-    const append = dispatch ? 'Follow the instructions in the prompt.' : sessionRules(kind, agentPrompt, rules, agents, carried);
-    return { _meta: { antigravity: { systemPrompt: { append } } } };
-  },
-  launch: () => ({ env: { ...agyManagedEnv } }),
-  permission: agyPermission,
-  command: toolCall => toolCommand(toolArgs(toolCall)),
-};

@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as pause } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { agentEvent } from '@polyforge/contract';
+import { groupEmpty } from '@polyforge/kernel';
+import { readPid, until } from '../../test/runtime-proc/helpers.ts';
 import { claude } from './fixtures/claude-adapter.ts';
 import { createClaudeAdapter } from './claude.ts';
 import { claudeAccounts } from '../../../../test/fixtures/claude-accounts.mts';
@@ -1574,4 +1576,72 @@ test('a Claude turn ending with stop_reason max_tokens records a truncation noti
   assert.deepEqual(recovered.filter(event => event.type === 'message_end' && (event.message as Record<string, unknown> | undefined)?.role === 'custom'), []);
   assert.equal(recovered.find(event => event.type === 'agent_settled')?.truncated, undefined);
   await live.close();
+});
+
+test('close signals the process group when the main Claude process has exited while a child still holds stdout open', testOptions, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pf-claude-group-'));
+  const cwd = join(root, 'work');
+  const stateDir = join(root, 'state');
+  const fakeBin = join(root, 'claude-exit-holder.mjs');
+  const holderPidFile = join(root, 'holder.pid');
+  const mainPidFile = join(root, 'main.pid');
+  const sigFile = join(root, 'signals.txt');
+  let holderPid: number | undefined;
+  t.after(async () => {
+    if (holderPid !== undefined) {
+      try { process.kill(holderPid, 'SIGKILL'); } catch {}
+    }
+    await rm(root, { recursive: true, force: true });
+  });
+  await mkdir(cwd);
+  await mkdir(stateDir);
+  const holderScript = [
+    `import { appendFileSync, writeFileSync } from 'node:fs';`,
+    `process.on('SIGTERM', () => { appendFileSync(${JSON.stringify(sigFile)}, 'SIGTERM\\n'); });`,
+    `writeFileSync(${JSON.stringify(holderPidFile)}, String(process.pid));`,
+    `setInterval(() => { try { process.stdout.write('\\n'); } catch {} }, 5);`,
+  ].join('\n');
+  const mainScript = [
+    `#!${process.execPath}`,
+    `import { spawn } from 'node:child_process';`,
+    `import { existsSync, writeFileSync } from 'node:fs';`,
+    `import { createInterface } from 'node:readline';`,
+    `const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });`,
+    `for await (const line of rl) {`,
+    `  const frame = JSON.parse(line);`,
+    `  if (frame.type === 'control_request') {`,
+    `    process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: {} } }) + '\\n');`,
+    `  } else if (frame.type === 'user') {`,
+    `    spawn(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(holderScript)}], { stdio: ['ignore', 'inherit', 'ignore'] });`,
+    `    while (!existsSync(${JSON.stringify(holderPidFile)})) await new Promise(r => setTimeout(r, 10));`,
+    `    writeFileSync(${JSON.stringify(mainPidFile)}, String(process.pid));`,
+    `    process.exit(0);`,
+    `  }`,
+    `}`,
+  ].join('\n');
+  await writeFile(fakeBin, mainScript, { mode: 0o700 });
+  let onExitCalled = false;
+  const { promise: exited, resolve: onExit } = Promise.withResolvers<Error | undefined>();
+  const runtime = await createClaudeAdapter(() => fakeBin, stateDir).start({
+    id: randomUUID(), cwd, stateDir, access: undefined,
+    onEvent() {},
+    onExit(error) {
+      onExitCalled = true;
+      onExit(error);
+    },
+  });
+  await runtime.prompt('trigger');
+  holderPid = await readPid(holderPidFile, 3000);
+  const mainPid = await readPid(mainPidFile, 3000);
+  const goneDeadline = Date.now() + 3000;
+  while (Date.now() < goneDeadline) {
+    try { process.kill(mainPid, 0); } catch { break; }
+    await pause(10);
+  }
+  await pause(50);
+  assert.equal(onExitCalled, false);
+  await runtime.close();
+  await exited;
+  assert.equal(await readFile(sigFile, 'utf8'), 'SIGTERM\n');
+  assert.equal(await until(() => groupEmpty(mainPid), 3000), true);
 });
