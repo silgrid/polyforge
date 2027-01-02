@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { AgentSettings, LaneEntry, LaneHeader, LaneStep, ProjectsList, StepSettings, WorkflowSettings } from '@polyforge/contract';
+import type { AgentSettings, LaneClient, LaneEntry, LaneHeader, LaneStep, ProjectsList, StepSettings, WorkflowSettings } from '@polyforge/contract';
 import { projectLabel, usePhone, useProjectSettings, useScopedRead, withoutEmpty, type ProjectSettingsState } from '@polyforge/ui/kit/browser';
 import { AddRow, Button, ConfirmDialog, Dotted, ErrorDetail, FoldRow, GroupSelect, InlineField, InlineSwitch, ReadState, RemoveButton,
   SettingBlock, SettingRow } from '@polyforge/ui/kit/components';
 import { ChainField, chainText, type SettingsModelProps } from '@polyforge/ui/models';
 import { StepStrip, piDefault, stepHumanLabel, stepUsesSession } from '../index.ts';
+import type { RegisterUnsaved } from './workflow-editor.tsx';
 
 export type OwnSettings = {
   readProjects: (signal: AbortSignal) => Promise<ProjectsList>; settingsOpen?: boolean;
@@ -14,7 +15,14 @@ export type OwnSettings = {
   onOpenConnections?: () => void; onOpenProject?: (cell: string, project: string) => void;
 };
 type Project = { key: string; cell: string; name: string; label: string };
-type Kept = { note?: string; failed: Record<string, string> };
+type CommittedNote = { note: string; beforeRev: string; projectKey: string };
+type Kept = {
+  note?: string;
+  baseNote?: string;
+  editSeq: number;
+  committed?: CommittedNote;
+  failed: Record<string, string>;
+};
 
 type FollowSource = { label: string; models?: readonly string[] };
 
@@ -194,8 +202,9 @@ function NoteField({ stored, draft, saving, onDraft, onSave }: {
   </SettingBlock>;
 }
 
-function ProjectRow({ project, state, name, header, models, settings, open, onOpen, kept, onKeep }: {
+function ProjectRow({ project, state, name, header, models, settings, open, onOpen, kept, onKeep, nextSeq, settleOtherMount }: {
   kept: Kept; onKeep: (change: (held: Kept) => Kept) => void;
+  nextSeq: () => number; settleOtherMount: (projectKey: string) => boolean;
   project: Project; state: ProjectSettingsState; name: string; header: LaneHeader; models?: readonly string[];
   settings: OwnSettings; open: boolean; onOpen: (open: boolean) => void;
 }) {
@@ -211,15 +220,23 @@ function ProjectRow({ project, state, name, header, models, settings, open, onOp
     return <FoldRow role="group" aria-label={project.label} name={project.label} note={why} control={phone ? <span className="pf-set-value">到电脑上修</span>
       : <button type="button" className="pf-set-link" onClick={() => onOpenProject?.(project.cell, project.name)}>到概况里修 ›</button>} />;
   }
+  const beforeRev = record.settings_rev;
   const flow = record.settings.workflows?.[name];
   const { note, models: own } = flow?.agent ?? {};
+  const committed = activeCommitted(kept, beforeRev);
+  const effectiveStored = committed ? committed.note : (note ?? '');
   const changed = header.steps.filter(({ id }) => flow?.step?.[id]).map(({ id }) => id);
   const chain = own && (own[0] ? chainText(own[0], catalogs) : piDefault);
-  const facts = [note && '有补充说明', !open && kept.note !== undefined && '补充说明未保存', chain, changed.length && `已修改 ${changed.join('、')}`].filter(Boolean).join(' · ');
+  const facts = [effectiveStored && '有补充说明', !open && kept.note !== undefined && '补充说明未保存', chain,
+    changed.length && `已修改 ${changed.join('、')}`].filter(Boolean).join(' · ');
   async function attempt(label: string, save: () => Promise<void>) {
     try {
       await save();
-      onKeep(({ failed: { [label]: _, ...failed }, ...held }) => ({ ...held, failed }));
+      onKeep(held => {
+        if (!(label in held.failed)) return held;
+        const { [label]: _, ...failed } = held.failed;
+        return { ...held, failed };
+      });
     } catch (failure) {
       onKeep(held => ({ ...held, failed: { ...held.failed, [label]: errorText(failure) } }));
       throw failure;
@@ -228,18 +245,36 @@ function ProjectRow({ project, state, name, header, models, settings, open, onOp
   const saveAgent = (label: string, patch: AgentSettings) => attempt(label, () =>
     saveFlow(state, name, held => ({ ...held, agent: withoutEmpty({ ...held.agent, ...patch }) })));
   async function saveNote(written: string) {
+    if (kept.baseNote !== undefined && effectiveStored !== kept.baseNote) {
+      onKeep(held => ({ ...held, baseNote: effectiveStored, failed: { ...held.failed, 补充说明: changedElsewhere } }));
+      return;
+    }
+    const seq = kept.editSeq;
     try {
       await saveAgent('补充说明', { note: written.trim() || undefined });
-      onKeep(held => held.note === written ? { ...held, note: undefined } : held);
-    } catch {}
+      const otherMount = settleOtherMount(project.key);
+      const nextCommitted = otherMount ? { note: written.trim(), beforeRev, projectKey: project.key } : undefined;
+      onKeep(held => held.editSeq === seq
+        ? { ...held, note: undefined, baseNote: undefined, committed: nextCommitted }
+        : held);
+    } catch (failure) {
+      if (errorText(failure) === changedElsewhere) {
+        onKeep(held => held.editSeq === seq ? { ...held, baseNote: undefined } : held);
+      }
+    }
   }
   const failures = Object.entries(kept.failed);
   const picked = header.steps.find(({ id }) => id === step) ?? header.steps[0];
   async function drop() {
     setError(undefined);
+    const seq = kept.editSeq;
     try {
       if (flow) await saveFlow(state, name, () => ({}));
-      onKeep(() => nothingKept);
+      const otherMount = settleOtherMount(project.key);
+      const nextCommitted = otherMount ? { note: '', beforeRev, projectKey: project.key } : undefined;
+      onKeep(held => held.editSeq === seq
+        ? { editSeq: held.editSeq, failed: {}, ...(nextCommitted ? { committed: nextCommitted } : {}) }
+        : held);
       onOpen(false);
     } catch (failure) { setError(errorText(failure)); }
   }
@@ -249,7 +284,10 @@ function ProjectRow({ project, state, name, header, models, settings, open, onOp
     {failures.map(([label, why]) => <small key={label} className="wf-own-failed" role="alert">{label} 保存失败：{why}</small>)}
   </span>;
   return <FoldRow role="group" aria-label={project.label} name={title} open={open} onToggle={() => onOpen(!open)}>
-    <NoteField stored={note ?? ''} draft={kept.note} saving={saving} onDraft={draft => onKeep(held => ({ ...held, note: draft }))}
+    <NoteField stored={effectiveStored} draft={kept.note} saving={saving}
+      onDraft={draft => onKeep(held => draft === undefined
+        ? { ...held, note: undefined, baseNote: undefined, editSeq: nextSeq() }
+        : { ...held, note: draft, baseNote: held.note === undefined ? effectiveStored : held.baseNote, editSeq: nextSeq() })}
       onSave={written => void saveNote(written)} />
     <div role="group" className="wf-own-model" aria-label="智能体的模型">
       <FollowChain label={<>智能体的模型<small>新的运行使用此配置；运行中的需手动重启后生效。</small></>} own={own} source={{ label: '默认', models }}
@@ -268,10 +306,46 @@ function ProjectRow({ project, state, name, header, models, settings, open, onOp
   </FoldRow>;
 }
 
-const nothingKept: Kept = { failed: {} };
-const keeps = ({ note, failed }: Kept) => note !== undefined || Object.keys(failed).length > 0;
+const changedElsewhere = '项目设置已被他人修改，已重新读取，请重试。';
+const nothingKept: Kept = { editSeq: 0, failed: {} };
+const keeps = ({ note, committed, failed }: Kept) =>
+  note !== undefined || committed !== undefined || Object.keys(failed).length > 0;
+const activeCommitted = (kept: Kept, rev?: string) => kept.committed && kept.committed.beforeRev === rev ? kept.committed : undefined;
+const keepsFor = (kept: Kept, rev?: string) =>
+  kept.note !== undefined || activeCommitted(kept, rev) !== undefined || Object.keys(kept.failed).length > 0;
+const hasNoteDraft = (entries: Map<string, Kept>) => [...entries.values()].some(kept => kept.note !== undefined);
 
-export function useWorkflowProjects(settings: OwnSettings, enabled: boolean) {
+type ReloadSlot = { mount: object; reload: () => void };
+type DraftStore = {
+  entries: Map<string, Kept>;
+  reloads: Map<string, ReloadSlot>;
+  listeners: Set<() => void>;
+  version: number;
+  nextSeq: number;
+  unregister?: () => void;
+};
+
+const draftStores = new WeakMap<LaneClient, DraftStore>();
+
+function draftStoreOf(lanes: LaneClient) {
+  let store = draftStores.get(lanes);
+  if (!store) {
+    store = { entries: new Map(), reloads: new Map(), listeners: new Set(), version: 0, nextSeq: 0 };
+    draftStores.set(lanes, store);
+  }
+  return store;
+}
+
+function syncDraftGuard(store: DraftStore, registerUnsaved: RegisterUnsaved) {
+  if (hasNoteDraft(store.entries)) {
+    if (!store.unregister) store.unregister = registerUnsaved({ id: 'workflow-project-note', dirty: () => hasNoteDraft(store.entries) });
+    return;
+  }
+  store.unregister?.();
+  store.unregister = undefined;
+}
+
+export function useWorkflowProjects(settings: OwnSettings, enabled: boolean, lanes: LaneClient, registerUnsaved: RegisterUnsaved) {
   const { current, loading, refresh } = useScopedRead('projects', enabled, settings.readProjects, errorText);
   const [states, setStates] = useState<Record<string, ProjectSettingsState>>({});
   const onState = useCallback((key: string, state: ProjectSettingsState) => setStates(previous => ({ ...previous, [key]: state })), []);
@@ -279,12 +353,49 @@ export function useWorkflowProjects(settings: OwnSettings, enabled: boolean) {
   const projects = cells.flatMap(cell => (cell.projects ?? []).map(row => ({ key: `${cell.profile}/${row.name}`, cell: cell.profile, name: row.name,
     label: cells.length > 1 ? projectLabel(cells, cell.profile, row.name) : row.name })));
   const readers = projects.map(project => <ReadSettings key={project.key} project={project} settingsOpen={settings.settingsOpen} onState={onState} />);
-  const [drafts, setDrafts] = useState<Record<string, Kept>>({});
-  const read = (key: string) => drafts[key] ?? nothingKept;
-  function update(key: string, change: (held: Kept) => Kept) {
-    setDrafts(previous => ({ ...previous, [key]: change(previous[key] ?? nothingKept) }));
-  }
-  return { readers, current, loading, refresh, states, cells, projects, drafts: { read, update } };
+  const store = draftStoreOf(lanes);
+  const mount = useRef({}).current;
+  const subscribe = useCallback((listener: () => void) => {
+    store.listeners.add(listener);
+    return () => {
+      store.listeners.delete(listener);
+    };
+  }, [store]);
+  useSyncExternalStore(subscribe, () => store.version);
+  const read = (key: string) => store.entries.get(key) ?? nothingKept;
+  const nextSeq = () => ++store.nextSeq;
+  const update = useCallback((key: string, change: (held: Kept) => Kept) => {
+    const held = store.entries.get(key) ?? nothingKept;
+    const next = change(held);
+    if (next === held) return;
+    if (keeps(next)) store.entries.set(key, next);
+    else store.entries.delete(key);
+    syncDraftGuard(store, registerUnsaved);
+    store.version++;
+    for (const listener of store.listeners) listener();
+  }, [store, registerUnsaved]);
+  const settleOtherMount = (projectKey: string) => {
+    const slot = store.reloads.get(projectKey);
+    if (slot?.mount === mount) return false;
+    slot?.reload();
+    return true;
+  };
+  useEffect(() => {
+    for (const [key, state] of Object.entries(states)) store.reloads.set(key, { mount, reload: state.reload });
+  }, [states, store, mount]);
+  useEffect(() => () => {
+    for (const [key, slot] of store.reloads) if (slot.mount === mount) store.reloads.delete(key);
+  }, [store, mount]);
+  useEffect(() => {
+    for (const [key, kept] of store.entries) {
+      if (!kept.committed) continue;
+      const rev = states[kept.committed.projectKey]?.record?.settings_rev;
+      if (rev && rev !== kept.committed.beforeRev) {
+        update(key, held => held.committed === kept.committed ? { ...held, committed: undefined } : held);
+      }
+    }
+  }, [states, store, store.version, update]);
+  return { readers, current, loading, refresh, states, cells, projects, drafts: { read, update, nextSeq, settleOtherMount } };
 }
 
 export function WorkflowProjects({ name, header, models, lanes, settings, data }: {
@@ -294,12 +405,13 @@ export function WorkflowProjects({ name, header, models, lanes, settings, data }
   const phone = usePhone();
   const { current, loading, refresh, states, cells, projects, drafts } = data;
   const [open, setOpen] = useState<string>();
-  const draftKey = (project: Project) => JSON.stringify([name, project.cell, project.name]);
+  const draftKey = (project: Project) => JSON.stringify([window.location.origin, name, project.cell, project.name]);
   const read = projects.flatMap(project => {
     const state = states[project.key];
     return state && (state.record || state.error) ? [{ project, state, flows: state.record?.settings?.workflows ?? {} }] : [];
   });
-  const shown = read.filter(({ project, state, flows }) => !state.record?.settings || flows[name] || project.key === open || keeps(drafts.read(draftKey(project))));
+  const shown = read.filter(({ project, state, flows }) =>
+    !state.record?.settings || flows[name] || project.key === open || keepsFor(drafts.read(draftKey(project)), state.record?.settings_rev));
   const rest = read.filter(row => !shown.includes(row));
   const gone = read.flatMap(({ project, state, flows }) => Object.entries(flows).flatMap(([lane, flow]) => {
     const label = `${project.label}：${lane}`;
@@ -316,6 +428,7 @@ export function WorkflowProjects({ name, header, models, lanes, settings, data }
       : <div className="wf-own-set pf-inline-scope" data-phone={phone || undefined}>
         {shown.map(({ project, state }) => <ProjectRow key={project.key} project={project} state={state} name={name} header={header} models={models}
           kept={drafts.read(draftKey(project))} onKeep={change => drafts.update(draftKey(project), change)}
+          nextSeq={drafts.nextSeq} settleOtherMount={drafts.settleOtherMount}
           settings={settings} open={project.key === open} onOpen={next => setOpen(next ? project.key : undefined)} />)}
         {rest.length > 0 && <>
           <SettingBlock><p className="pf-set-value">{shown.length ? `${rest.map(({ project }) => project.label).join('、')} 没单独设置，用默认的。`
