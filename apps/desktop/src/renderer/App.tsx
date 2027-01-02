@@ -494,7 +494,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>
         {panelOpen && <SidebarResize side="right" width={rightWidth} min={rightSidebarMin} max={rightMax} onResize={width => resizeSidebar('right', width)} />}
         <RunPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'}
-          connectionKey={connection?.key} open={panelOpen && runPanel !== undefined} panel={lastRunPanel.current} onPanel={setPanel} focusRequest={runningJobFocus} onSee={wi => void seeStarted(wi)}
+          connectionKey={connection?.key} open={panelOpen && runPanel !== undefined} inert={mobileNav} panel={lastRunPanel.current} onPanel={setPanel} focusRequest={runningJobFocus} onSee={wi => void seeStarted(wi)}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers} cells={workspaceIndex?.cells}
           models={panelModels} ticketButler={ticketButler} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenProjectSettings={(cell, project) => openSettings('projects', { cell, project })}

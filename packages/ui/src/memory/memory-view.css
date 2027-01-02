@@ -6,7 +6,7 @@
   position: absolute;
   inset: 0;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
   container-type: inline-size;
   background: var(--canvas);
 }
@@ -59,7 +59,7 @@
     .memory-content { display: flex; flex-direction: column; height: 100%; }
     .memory-content > .memory-columns { flex: 1 1 0; min-height: 0; }
     .memory-columns { grid-template: 30px minmax(0, 1fr) / var(--list-columns); }
-    .memory-list, .memory-detail { max-height: 100%; overflow: auto; overscroll-behavior: contain; }
+    .memory-list, .memory-detail { max-height: 100%; overflow: auto; overscroll-behavior-y: contain; }
   }
 }
 

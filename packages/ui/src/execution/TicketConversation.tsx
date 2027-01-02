@@ -27,6 +27,7 @@ type StepParts = {
   labels: WorkLabels; models?: StepModels;
   renderStep: RenderStep;
   phone: boolean;
+  inert?: boolean;
   panel: RefObject<HTMLElement | null>;
   step?: string; onStep: (step?: string) => void;
 };
@@ -35,7 +36,7 @@ const MoreIcon = () => <Icon name="more" />;
 export const stepCell = (root: HTMLElement | null, step: string) =>
   root?.querySelector<HTMLElement>(`.run-conv-steps [data-step="${CSS.escape(step)}"]`);
 
-function Steps({ snapshot, wi, profile, project, labels, models, renderStep, phone, panel, step: shown, onStep }: StepParts & {
+function Steps({ snapshot, wi, profile, project, labels, models, renderStep, phone, inert, panel, step: shown, onStep }: StepParts & {
   snapshot: RunSnapshot; wi: string; profile: string; project: string;
 }) {
   const strip = useRef<HTMLDivElement>(null);
@@ -73,7 +74,7 @@ function Steps({ snapshot, wi, profile, project, labels, models, renderStep, pho
       settings={runEnded(snapshot.run) || isRunID(wi) ? undefined
         : <StepSettings client={client} models={models} read={settings} step={open.id} readOnly={false}
           stepLabel={labels.stepLabel} sessionStep={openSpec.run === 'session'} />}
-      anchor={panel} phone={phone} opener={() => stepCell(panel.current, open.id)} onClose={() => onStep(undefined)} />}
+      anchor={panel} phone={phone} inert={inert} opener={() => stepCell(panel.current, open.id)} onClose={() => onStep(undefined)} />}
   </>;
 }
 

@@ -3,7 +3,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
   container-type: inline-size;
   background: var(--canvas);
   line-height: 1.5;
@@ -124,8 +124,8 @@
     .work-content > .work-columns { flex: 1 1 0; min-height: 0; }
     .work-columns { grid-template-rows: minmax(0, 1fr); align-items: stretch; }
     .work-list-pane { grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
-    .work-list { align-self: start; max-height: 100%; overflow: auto; overscroll-behavior: contain; }
-    .work-detail { align-content: start; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+    .work-list { align-self: start; max-height: 100%; overflow: auto; overscroll-behavior-y: contain; }
+    .work-detail { align-content: start; min-height: 0; overflow: auto; overscroll-behavior-y: contain; }
   }
 }
 @media (max-width: 900px) {
@@ -147,8 +147,8 @@
   .work-workspace:not([data-phone]) > .work-content:has(> .work-items-columns) { display: flex; flex-direction: column; height: 100%; }
   .work-workspace:not([data-phone]) > .work-content > .work-items-columns { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
   .work-workspace:not([data-phone]) .work-items-columns > .work-list-pane { grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
-  .work-workspace:not([data-phone]) .work-items-columns .work-list { align-self: start; max-height: 100%; overflow: auto; overscroll-behavior: contain; }
-  .work-workspace:not([data-phone]) .work-items-columns > .work-detail { align-content: start; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  .work-workspace:not([data-phone]) .work-items-columns .work-list { align-self: start; max-height: 100%; overflow: auto; overscroll-behavior-y: contain; }
+  .work-workspace:not([data-phone]) .work-items-columns > .work-detail { align-content: start; min-height: 0; overflow: auto; overscroll-behavior-y: contain; }
 }
 @container (width < 500px) {
   .work-items-columns { grid-template-columns: minmax(0, 1fr); }
