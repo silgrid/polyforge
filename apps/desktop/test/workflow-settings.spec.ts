@@ -1207,11 +1207,13 @@ test('workflow project step marks unusable Antigravity, blocks new picks, and al
   });
 
   const movedAgyRow = build.locator('.pf-settings-candidates > li').nth(2);
+  await expect(movedAgyRow).toContainText('Gemini 4 Neon Low');
   await movedAgyRow.getByRole('button', { name: '选择 Harness', exact: true }).click();
   const ownAgyHarness = page.getByRole('listbox').getByRole('option', { name: /Antigravity/ });
   await expect(ownAgyHarness).toBeDisabled();
   await expect(ownAgyHarness).toContainText(agyShortReason);
   await page.getByRole('option', { name: /^Pi/ }).click();
+  await expect(movedAgyRow.getByRole('button', { name: '选择模型', exact: true })).toHaveText('模型 —');
   await movedAgyRow.getByRole('button', { name: '选择模型', exact: true }).click();
   await page.getByRole('option', { name: /^Spare Model/ }).click();
   await expect.poll(() => puts.length).toBe(2);

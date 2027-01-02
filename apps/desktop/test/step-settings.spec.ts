@@ -365,6 +365,7 @@ test('未开联网步骤的设置标出不可用模型与原因、禁选不可�
   await expect(agyOwnHarness).toBeDisabled();
   await expect(agyOwnHarness).toContainText(agyReason);
   await page.getByRole('option', { name: /^Pi/ }).click();
+  await expect(agyRow.getByRole('button', { name: '选择模型' })).toHaveText('模型 —');
   await agyRow.getByRole('button', { name: '选择模型' }).click();
   await page.getByRole('option', { name: /^Spare/ }).click();
   await expect.poll(async () => (await saves(page)).length).toBe(1);
