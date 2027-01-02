@@ -458,6 +458,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin, delet
       }
       if (result instanceof PfRefusal) throw writeFailure(input.action, result);
       const answer = detailOf(input.profile, result, who);
+      if (input.action === 'restore') deleteProject?.restored?.(input.profile, answer?.project.name ?? input.project, answer?.project.id);
       return { ok: true, ...(answer ? { detail: answer } : {}) };
     } finally { writing.delete(input.profile); }
   }

@@ -14,12 +14,12 @@ export type ReadInput = { verify: Verify; profile?: string | null };
 export type WriteInput = { verify: Verify; body: Data };
 
 export type DeleteRemoteResult<T> = { committed: boolean; declined?: boolean; project?: string; value: T };
-export type DeleteProject = <T>(
+export type DeleteProject = (<T>(
   profile: string,
   project: string,
   remote: () => Promise<DeleteRemoteResult<T>>,
   beforeRemote?: () => void,
-) => Promise<T>;
+) => Promise<T>) & { restored?(profile: string, project: string, id?: string): void };
 
 export const refusedInput = (message: string) => failure(400, message, { ok: false, outcome: 'refused' });
 export type Accounts = {

@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { readSmallFile, writeFileAtomic } from '@polyforge/settings';
 import type { ConfigFile, WorkspaceSection } from '@polyforge/settings';
 import { object as record } from '@polyforge/contract';
-import { PfRefusal, settled } from '@polyforge/contract/host';
+import { PfRefusal, pfStatus, settled } from '@polyforge/contract/host';
 import { failure as problem } from '@polyforge/kernel';
 import { profileName, projectName } from './data-scope.ts';
 
@@ -23,6 +23,7 @@ export type DeleteRemoteResult<T> = {
 export type UnbindDeps = {
   file: ConfigFile;
   state: string;
+  exclusive<T>(operation: () => Promise<T>): Promise<T>;
   reload(profile: string): Promise<void>;
   invalidate(): void;
   permitted(profiles: string[], changed: Record<string, WorkspaceSection | undefined>): Promise<void>;
@@ -107,7 +108,8 @@ function matchesDeletedItem(item: Record<string, unknown> | undefined, entry: Pe
     (entry.target !== undefined && (item.name === entry.target || item.id === entry.target));
 }
 
-export function createProjectUnbinder({ file, state, reload, invalidate, permitted, resolveProject, deletedProjects }: UnbindDeps) {
+export function createProjectUnbinder(deps: UnbindDeps) {
+  const { file, state, exclusive, reload, invalidate, permitted, resolveProject, deletedProjects } = deps;
   const pendingPath = join(state, pendingFileName);
   let pending = loadPending(pendingPath);
 
@@ -176,13 +178,14 @@ export function createProjectUnbinder({ file, state, reload, invalidate, permitt
     if (!hasProfileBindings(file, profile) || nextAfterUnbind(file, profile, project) || !resolveProject) return project;
     const got = await settled(resolveProject(profile, project));
     if (got instanceof PfRefusal) {
-      if (got.declined) return project;
-      throw problem(503, '无法确认项目与本机工作空间的绑定关系，请稍后重试。', {
+      if (got.code === 'CORE-404') return project;
+      throw problem(pfStatus(got), '无法确认项目与本机工作空间的绑定关系，请稍后重试。', {
         ok: false, outcome: 'refused', ...(got.code ? { code: got.code } : {}),
       });
     }
     const name = record(got)?.name;
-    return typeof name === 'string' && projectName.test(name) ? name : project;
+    if (typeof name === 'string' && projectName.test(name)) return name;
+    throw problem(502, '无法识别此 AIHub 返回的项目信息，请稍后重试。', { ok: false, outcome: 'refused' });
   }
 
   async function reconcileDeleting(entry: PendingProjectUnbind, cache: Map<string, Promise<unknown>>) {
@@ -240,9 +243,9 @@ export function createProjectUnbinder({ file, state, reload, invalidate, permitt
     }
   }
 
-  async function afterBind(profile: string, projects: string[]) {
-    if (projects.length) {
-      const bound = new Set(projects);
+  async function afterBind(profile: string, newlyBound: string[]) {
+    if (newlyBound.length) {
+      const bound = new Set(newlyBound);
       const next = pending.filter(row => !(row.profile === profile && row.state !== 'reload' && bound.has(row.project)));
       if (next.length !== pending.length) saveBestEffort(next);
     }
@@ -251,7 +254,13 @@ export function createProjectUnbinder({ file, state, reload, invalidate, permitt
     if (next.length !== pending.length) saveBestEffort(next);
   }
 
-  async function deleteProject<T>(
+  function onRestored(profile: string, project: string, id?: string) {
+    const next = pending.filter(row => !(row.profile === profile && row.state !== 'reload' &&
+      (matchesProject(row, project) || (id !== undefined && matchesProject(row, id)))));
+    if (next.length !== pending.length) saveBestEffort(next);
+  }
+
+  async function runDelete<T>(
     profile: string,
     project: string,
     remote: () => Promise<DeleteRemoteResult<T>>,
@@ -261,11 +270,20 @@ export function createProjectUnbinder({ file, state, reload, invalidate, permitt
     const planned = nextAfterUnbind(file, profile, preflightName);
     if (planned) await permitted([profile], planned);
     beforeRemote?.();
+    const existingDeleting = pending.find(row => row.profile === profile && row.state === 'deleting' &&
+      (matchesProject(row, preflightName) || matchesProject(row, project)));
+    const hadUnbind = pending.some(row => row.profile === profile && row.state === 'unbind' &&
+      (matchesProject(row, preflightName) || matchesProject(row, project)));
     const target = preflightName !== project ? project : undefined;
-    upsert({ profile, project: preflightName, state: 'deleting', ...(target ? { target } : {}) });
+    const createdDeleting = !existingDeleting && !hadUnbind;
+    if (createdDeleting) {
+      upsert({ profile, project: preflightName, state: 'deleting', ...(target ? { target } : {}) });
+    } else if (existingDeleting && target && !existingDeleting.target) {
+      save(pending.map(row => row === existingDeleting ? { ...row, target } : row));
+    }
     const remoteResult = await remote();
     if (!remoteResult.committed) {
-      if (remoteResult.declined) {
+      if (remoteResult.declined && createdDeleting) {
         const next = pending.filter(row => !(row.profile === profile && row.state === 'deleting' &&
           (matchesProject(row, preflightName) || matchesProject(row, project))));
         if (next.length !== pending.length) saveBestEffort(next);
@@ -273,18 +291,25 @@ export function createProjectUnbinder({ file, state, reload, invalidate, permitt
       return remoteResult.value;
     }
     const canonical = remoteResult.project && projectName.test(remoteResult.project) ? remoteResult.project : preflightName;
-    const rest = pending.filter(row => !(row.profile === profile && row.state !== 'reload' &&
-      (matchesProject(row, preflightName) || matchesProject(row, project) || row.project === canonical)));
+    const rest = pending.filter(row => !(row.profile === profile && row.state !== 'reload' && (
+      matchesProject(row, preflightName) || matchesProject(row, project) || matchesProject(row, canonical)
+    )));
     savePostCommit([...rest, { profile, project: canonical, state: 'unbind' }], false,
       '项目已在 AIHub 删除，但保存待解绑记录失败，稍后将自动重试。');
     await finishUnbind(profile, canonical, false);
     return remoteResult.value;
   }
 
+  const deleteProject = Object.assign(
+    <T>(profile: string, project: string, remote: () => Promise<DeleteRemoteResult<T>>, beforeRemote?: () => void) =>
+      exclusive(() => runDelete(profile, project, remote, beforeRemote)),
+    { restored: onRestored },
+  );
+
   return {
     hasPending: () => pending.length > 0,
     reconcile,
-    unbindProject,
+    unbindProject: (profile: string, project: string) => exclusive(() => unbindProject(profile, project)),
     afterBind,
     deleteProject,
   };

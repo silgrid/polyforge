@@ -484,7 +484,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     }
   }
   const profilesOf = (section: WorkspaceSection) => bindings(section.project).map(({ profile }) => profile);
-  const unbinder = createProjectUnbinder({ file, state, reload: source.reload, invalidate, permitted,
+  const unbinder = createProjectUnbinder({ file, state, exclusive, reload: source.reload, invalidate, permitted,
     resolveProject: source.project, deletedProjects: source.deletedProjects });
 
   async function patch({ body, verify }: Change) {
@@ -612,7 +612,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
         changed = [];
       }
       await file.update({ workspace: path }, { project }, target);
-      changed = names;
+      changed = names.filter(name => !Object.hasOwn(target.value.project ?? {}, name));
     } finally {
       if (changed) await unbinder.afterBind(profile, changed);
     }
@@ -663,9 +663,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     patch: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => patch(input)),
     init: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => initRoute(input)),
     bind: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => bind(input)),
-    unbindProject: (profile: string, project: string) => exclusive(() => unbinder.unbindProject(profile, project)),
-    deleteProject: <T>(profile: string, project: string, remote: () => Promise<DeleteRemoteResult<T>>, beforeRemote?: () => void) =>
-      exclusive(() => unbinder.deleteProject(profile, project, remote, beforeRemote)),
+    unbindProject: unbinder.unbindProject, deleteProject: unbinder.deleteProject,
     scope, pairs, invalidate, registered, workspaceOf, removedWorkspace, protectedPath, disabledAt,
     deletedAt: (cwd: string) => removedWorkspace(cwd)?.name,
   };
