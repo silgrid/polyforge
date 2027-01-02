@@ -159,7 +159,7 @@ const at = process.argv.find((arg) => arg.includes('.spec.ts:'));
 const times = process.argv.find((arg) => arg.startsWith('--repeat-each=')).split('=')[1];
 appendFileSync(process.env.RERUNS, process.env.CLIENT_FIXTURE_PORT + ' ' + process.argv.slice(3).join(' ') + '\n');
 const red = at === process.env.RED_ALONE;
-console.log(red ? '  1 failed' : '  ' + times + ' passed (3.0s)');
+console.log(red ? '  1 failed' : '  ' + (process.env.PASSED ?? times) + ' passed (3.0s)');
 process.exitCode = red ? 1 : 0;
 `
 
@@ -216,6 +216,27 @@ func TestRedSpecsRunAgainAlone(t *testing.T) {
 	t.Setenv("RED_ALONE", "test/a.spec.ts:7:1")
 	if rc, out := cli(t, "-C", dir, "-run", "apps/desktop/test/a.spec.ts"); rc != 1 || !strings.Contains(out, "red 7: red again alone") {
 		t.Fatalf("red alone: rc %d\n%s", rc, out)
+	}
+}
+
+func TestRedSpecOwesEveryRun(t *testing.T) {
+	other := strings.Replace(redLine(3), "red 3", "red 4", 1)
+	cases := []struct {
+		name, summary, passed string
+		want                  int
+	}{
+		{"one run short", "  1 failed\n" + redLine(3), "19", 1},
+		{"two tests on one line, run as one", "  2 failed\n" + redLine(3) + other, "20", 1},
+		{"two tests on one line", "  2 failed\n" + redLine(3) + other, "40", 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir, _ := redWorld(t, c.summary)
+			t.Setenv("PASSED", c.passed)
+			if rc, out := cli(t, "-C", dir, "-run", "apps/desktop/test/a.spec.ts"); rc != c.want {
+				t.Errorf("rc %d, want %d\n%s", rc, c.want, out)
+			}
+		})
 	}
 }
 

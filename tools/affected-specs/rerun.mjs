@@ -9,18 +9,18 @@ const LIMIT = 10 * 60_000;
 const root = resolve(import.meta.dirname, '../..');
 const say = (text) => console.log(`affected-specs: ${text}`);
 
-function rerun({ project, at }, timeout) {
+function rerun({ project, at }, count, timeout) {
   const args = [
     join(root, 'node_modules/@playwright/test/cli.js'), 'test',
     `--project=${project}`, at, `--repeat-each=${TIMES}`,
     '--workers=1', '--max-failures=1', '--reporter=line', '--output=.cache/rerun-results',
   ];
   const done = spawnSync(process.execPath, args, {
-    cwd: join(root, 'apps/desktop'), encoding: 'utf8', maxBuffer: 1 << 30, timeout, killSignal: 'SIGINT',
+    cwd: join(root, 'apps/desktop'), encoding: 'utf8', maxBuffer: 1 << 30, timeout, killSignal: 'SIGKILL',
     env: { ...process.env, CLIENT_FIXTURE_PORT: '31466', CLIENT_BROWSER_WORKERS: '1' },
   });
   const passed = Number(/^ {2}(\d+) passed/m.exec(done.stdout)?.[1]);
-  return { green: done.status === 0 && passed >= TIMES, output: `${done.stdout}${done.stderr}` };
+  return { green: done.status === 0 && passed >= TIMES * count, output: `${done.stdout}${done.stderr}` };
 }
 
 function main(log) {
@@ -35,14 +35,16 @@ function main(log) {
   }
   const until = Date.now() + LIMIT;
   let code = 0;
-  for (const red of reds) {
+  const places = Map.groupBy(reds, ({ project, at }) => `${project} ${at}`);
+  for (const group of places.values()) {
     const left = until - Date.now();
-    const { green, output } = left > 0 ? rerun(red, left) : { green: false, output: 'no time left' };
+    const { green, output } = left > 0 ? rerun(group[0], group.length, left) : { green: false, output: 'no time left' };
+    const names = group.map(({ name }) => name).join('、');
     if (green) {
-      say(`偶发 ${red.name}: ${TIMES} runs alone are green`);
+      say(`偶发 ${names}: ${TIMES} runs alone are green`);
       continue;
     }
-    say(`${output}\n${red.name}: red again alone`);
+    say(`${output}\n${names}: red again alone, or not run ${TIMES} times within the time`);
     code = 1;
   }
   return code;
