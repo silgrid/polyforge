@@ -1,15 +1,20 @@
-import { projectsCreate, projectsGet, projectsList, projectsMembersAdd, projectsMembersRemove, projectsMembersSetRole, projectsPatch, usersSearch,
-  whoami as whoamiOp } from './verbs/admin/ops.ts';
+import { projectsCreate, projectsGet, projectsList, projectsListDeleted, projectsMembersAdd, projectsMembersRemove,
+  projectsMembersSetRole, projectsPatch, usersSearch, whoami as whoamiOp } from './verbs/admin/ops.ts';
 import { descriptionChars, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
 import type {
   ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsHub, ProjectsIssue, ProjectsMe,
 } from '@polyforge/contract';
 import { hubRows, serverUrl } from './cells.ts';
-import { isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
+import { isProfile, record, profileOf, type Accounts, type Data, type DeleteProject, type DeleteRemoteResult, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
+export type { DeleteProject, DeleteRemoteResult };
 import type { Principal } from '@polyforge/contract';
 import { jsonOf, PfRefusal, settled, type api } from '@polyforge/contract/host';
 import type { OpContext } from './verbs/admin/ops.ts';
-import { isProject, rejected } from './service/accounts.ts';
+import { isProject } from './service/accounts.ts';
+import {
+  isLifecycleAction, lifecycleCall, lifecycleInput, projectIssue as issueOf, projectReadFailure as readFailure,
+  projectWriteFailure as writeFailure, projectsText, refusedProjectInput as refusedInput, type LifecycleWrite,
+} from './projects-lifecycle.ts';
 import { failure as problem, PfError, GoRawJSON, line } from '@polyforge/kernel';
 
 const listTimeoutMs = 30_000;
@@ -21,20 +26,6 @@ const controls = /[\x00-\x1f\x7f-\x9f]/;
 const searchChars = 64;
 const shownChars = 2000;
 
-const projectsText = {
-  lastMaintainer: '项目至少要保留一名维护者。',
-  keyRejected: 'AIHub 不接受此连接的 AIHub 密钥。',
-  daemon: '无法连接 Polyforge 服务（pf daemon），请稍后重试。',
-  busy: '此 AIHub 正有一项项目操作进行中，请稍后再试。',
-  writeUnknown: '无法确认操作是否已生效，请刷新核对。',
-  registry: '无法读取 AIHub 列表',
-  inactive: '此 AIHub 当前未运行，无法读取项目。',
-  repoUnwritable: '此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。',
-  repoUnreadable: '无法识别此项目的仓库列表，暂不能在此修改仓库。',
-} as const;
-
-type Action = 'whoami' | 'list' | 'detail' | 'search' | 'create' | 'member-add' | 'member-role' | 'member-remove'
-  | 'max-running' | 'repo-add' | 'repo-edit' | 'repo-remove' | 'jira' | 'jira-set' | 'jira-unset';
 type Verify = () => void;
 
 function isRole(value: unknown): value is ProjectRole {
@@ -108,6 +99,10 @@ function reposOf(value: unknown): { held: HeldRepo[]; repos: ProjectRepoRow[]; b
   return { held, repos, ...(block ? { block } : {}) };
 }
 
+function canDelete(me: ProjectsMe | undefined): boolean {
+  return Boolean(me?.admin && !me.projectScope);
+}
+
 export function projectOf(value: unknown, me: ProjectsMe | undefined):
   { row: ProjectRow; members: ProjectMemberRow[]; repos: ProjectRepoRow[]; reposBlock?: string } | undefined {
   const doc = record(value) as api.Project | undefined;
@@ -117,10 +112,13 @@ export function projectOf(value: unknown, me: ProjectsMe | undefined):
   const myRole = members.find(member => member.me)?.role ?? null;
   const description = shown(doc.description);
   const { repos, block } = reposOf(doc.repos);
+  const deletedAt = typeof doc.deleted_at === 'string' && doc.deleted_at ? doc.deleted_at : undefined;
   return {
     row: {
       id, name, status: doc.status === 'deactivated' ? 'deactivated' : 'active',
-      ...(description ? { description } : {}), myRole, memberCount: members.length, canManage: canManage(me, id, myRole),
+      ...(description ? { description } : {}), myRole, memberCount: members.length,
+      canManage: canManage(me, id, myRole), canDelete: canDelete(me),
+      ...(deletedAt ? { deletedAt } : {}),
       ...(maxRunning === undefined ? {} : { maxRunning }),
     },
     members, repos, ...(block ? { reposBlock: block } : {}),
@@ -131,70 +129,6 @@ function createBlock(me: ProjectsMe | undefined): string | undefined {
   if (!me) return '无法确认此 AIHub 上的账号。';
   if (me.kind === 'machine') return '机器账号不能新建项目。';
   if (me.projectScope) return '此 AIHub 连接的密钥只限一个项目，不能新建项目。';
-}
-
-function refusalText(action: Action, result: PfRefusal): string | undefined {
-  const { code } = result;
-  if (code === 'CORE-409' && result.extra?.reason === 'LAST_MAINTAINER') return projectsText.lastMaintainer;
-  if (result.extra?.reason === 'JIRA') return result.detail;
-  if (code === 'AUTH-401') return projectsText.keyRejected;
-  if (code?.startsWith('DAEMON-')) return projectsText.daemon;
-  switch (action) {
-    case 'create':
-      if (code === 'CORE-409') return '项目名已被占用，请换一个名称。';
-      if (code === 'CORE-400') return '项目名或描述不符合 AIHub 的要求。';
-      if (code === 'AUTH-403') return '此 AIHub 账号不能新建项目（机器账号或只限一个项目的密钥）。';
-      break;
-    case 'search':
-      if (code === 'AUTH-403') return '只有项目维护者或管理员能搜索用户。';
-      break;
-    case 'jira':
-    case 'jira-set':
-    case 'jira-unset':
-      if (code === 'AUTH-403') return '只有项目维护者或管理员能改 Jira 的设置。';
-      if (code === 'CORE-404') return '项目不存在，或你已不是该项目的成员，请刷新后重试。';
-      break;
-    case 'detail':
-      if (code === 'CORE-404') return '项目不存在，或你已不是该项目的成员。';
-      if (code === 'AUTH-403') return '无权查看此项目。';
-      break;
-    case 'list':
-      if (code === 'AUTH-403') return '无权读取此 AIHub 的项目列表。';
-      break;
-    case 'max-running':
-      if (code === 'AUTH-403') return '只有项目维护者或管理员能修改最大并发。';
-      if (code === 'CORE-404') return '项目不存在，或你已不是该项目的成员，请刷新后重试。';
-      if (code === 'CORE-400') return '最大并发须为 1–1000 的整数。';
-      break;
-    case 'whoami':
-      break;
-    case 'repo-add':
-    case 'repo-edit':
-    case 'repo-remove':
-      if (code === 'AUTH-403') return '只有项目维护者或管理员能管理仓库。';
-      if (code === 'CORE-404') return '项目不存在，或你已不是该项目的成员，请刷新后重试。';
-      if (code === 'CORE-400') return '仓库信息不符合 AIHub 的要求。';
-      break;
-    default:
-      if (code === 'AUTH-403') return '只有项目维护者或管理员能管理成员。';
-      if (code === 'CORE-404') return '项目或用户不存在，请刷新后重试。';
-      if (!code && /is not a member/.test(result.detail)) return '该用户已不是此项目的成员，请刷新后重试。';
-  }
-}
-
-function failure(action: Action, result: PfRefusal) {
-  const write = action === 'create' || action === 'max-running' || action.startsWith('member-') || action.startsWith('repo-')
-    || action.startsWith('jira-');
-  const extra: Data = { detail: result.reason(), ...(typeof result.extra?.reason === 'string' ? { reason: result.extra.reason } : {}) };
-  const text = refusalText(action, result);
-  if (result.declined) {
-    return rejected(result, text ?? `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`, { write, extra });
-  }
-  return rejected(result, write ? projectsText.writeUnknown : text ?? '无法读取项目信息。', { write, extra });
-}
-
-function issueOf(action: Action, result: PfRefusal): ProjectsIssue {
-  return { reason: 'unavailable', error: failure(action, result).detail, ...(result.code && { code: result.code }), detail: result.reason() };
 }
 
 function byStatusThenName(a: ProjectRow, b: ProjectRow): number {
@@ -214,14 +148,11 @@ type WriteInput =
   | { action: 'member-add' | 'member-role'; profile: string; project: string; user: string; role: ProjectRole }
   | { action: 'member-remove'; profile: string; project: string; user: string }
   | { action: 'max-running'; profile: string; project: string; maxRunning: number }
-  | RepoWrite | JiraWrite;
+  | LifecycleWrite | RepoWrite | JiraWrite;
 
 const isJiraWrite = (input: WriteInput): input is JiraWrite => input.action.startsWith('jira-');
 const isRepoWrite = (input: WriteInput): input is RepoWrite => input.action.startsWith('repo-');
-
-function refusedInput(message: string, field?: 'name' | 'url' | 'description' | 'maxRunning') {
-  return problem(400, message, { ok: false, outcome: 'refused', ...(field ? { field } : {}) });
-}
+const isLifecycleWrite = (input: WriteInput): input is LifecycleWrite => isLifecycleAction(input.action);
 
 function repoUrl(value: unknown): string {
   const problem = repoUrlProblem(value);
@@ -297,6 +228,7 @@ function writeInput(input: Data): WriteInput {
   }
   if (action === 'repo-add' || action === 'repo-edit' || action === 'repo-remove') return repoInput(input, action, profile, keys);
   if (action === 'jira-set' || action === 'jira-unset') return jiraInput(input, action, profile, keys);
+  if (isLifecycleAction(action)) return lifecycleInput(input, action, profile, keys);
   if (action === 'max-running') {
     if (keys !== 'action,maxRunning,profile,project') throw refusedInput('最大并发的请求无效。');
     const { project, maxRunning } = input;
@@ -320,6 +252,7 @@ function writeInput(input: Data): WriteInput {
 type ProjectWrite = { op: string; run: (ctx: OpContext) => Promise<Buffer | null> };
 
 function writeCall(input: Exclude<WriteInput, RepoWrite | JiraWrite>): ProjectWrite {
+  if (isLifecycleWrite(input)) return lifecycleCall(input);
   switch (input.action) {
     case 'create':
       return { op: 'projects create', run: ctx => projectsCreate(ctx, { name: input.name, description: input.description ?? '' }) };
@@ -341,7 +274,7 @@ function searchText(value: string | null): string {
   return text;
 }
 
-export function createProjects({ pf, cwd, registry: registryRead, builtin }: Accounts) {
+export function createProjects({ pf, cwd, registry: registryRead, builtin, deleteProject }: Accounts) {
   const writing = new Set<string>();
   const read = (op: string, profile: string, body: (ctx: OpContext) => Promise<Buffer | null>, timeoutMs = readTimeoutMs) =>
     settled(pf.hub(op, { profile, cwd }, async ctx => jsonOf(await body(ctx)), { timeoutMs }));
@@ -366,7 +299,29 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     const answer = record(listed) as { items: api.Project[] | null } | undefined;
     if (!answer) return { ...hub, issue: who.issue ?? { reason: 'unavailable', error: '无法识别此 AIHub 返回的项目列表。' } };
     const projects = (answer.items ?? []).flatMap(raw => projectOf(raw, who.me)?.row ?? []).sort(byStatusThenName);
-    return { ...hub, projects, ...(who.issue ? { issue: who.issue } : {}) };
+    let deletedProjects: ProjectRow[] | undefined;
+    let deletedIssue: ProjectsIssue | undefined;
+    if (canDelete(who.me)) {
+      const deleted = await read('projects list deleted', profile, ctx => projectsListDeleted(ctx), listTimeoutMs);
+      if (deleted instanceof PfRefusal) {
+        deletedIssue = issueOf('list', deleted);
+      } else {
+        const deletedAnswer = record(deleted) as { items: api.Project[] | null } | undefined;
+        if (!deletedAnswer) {
+          deletedIssue = { reason: 'unavailable', error: '无法识别此 AIHub 返回的已删除项目列表。' };
+        } else {
+          deletedProjects = (deletedAnswer.items ?? [])
+            .filter(raw => typeof raw?.deleted_at === 'string' && raw.deleted_at.length > 0)
+            .flatMap(raw => projectOf(raw, who.me)?.row ?? []);
+        }
+      }
+    }
+    return {
+      ...hub, projects,
+      ...(deletedProjects !== undefined ? { deletedProjects } : {}),
+      ...(deletedIssue ? { deletedIssue } : {}),
+      ...(who.issue ? { issue: who.issue } : {}),
+    };
   }
 
   async function list(verify: Verify): Promise<Data> {
@@ -397,7 +352,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
   async function detail(profile: string, project: string, verify: Verify): Promise<ProjectDetail> {
     const [who, got] = await Promise.all([whoami(profile), read('projects get', profile, ctx => projectsGet(ctx, { project }))]);
     verify();
-    if (got instanceof PfRefusal) throw failure('detail', got);
+    if (got instanceof PfRefusal) throw readFailure('detail', got);
     const answer = detailOf(profile, got, who);
     if (!answer) throw problem(502, '无法识别此 AIHub 返回的项目。');
     return answer;
@@ -406,7 +361,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
   async function search(profile: string, text: string, verify: Verify): Promise<Data> {
     const result = await read('users search', profile, ctx => usersSearch(ctx, { text }));
     verify();
-    if (result instanceof PfRefusal) throw failure('search', result);
+    if (result instanceof PfRefusal) throw readFailure('search', result);
     const doc = record(result) as { items: api.UserSummary[] | null; total: number } | undefined;
     if (!doc) throw problem(502, '无法识别此 AIHub 返回的用户列表。');
     const users = (doc.items ?? []).filter(row => row.user_type === 'human').map(row => ({ id: row.id, displayName: shown(row.display_name) || row.id }));
@@ -416,14 +371,14 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
   async function jiraCall<T>(action: 'jira' | JiraWrite['action'], profile: string, verify: Verify, run: (hub: OpContext['hub']) => Promise<T>) {
     const result = await settled(pf.hub(action, { profile, cwd }, ctx => run(ctx.hub), { timeoutMs: action === 'jira' ? readTimeoutMs : writeTimeoutMs }));
     if (action === 'jira') verify();
-    if (result instanceof PfRefusal) throw failure(action, result);
+    if (result instanceof PfRefusal) throw action === 'jira' ? readFailure(action, result) : writeFailure(action, result);
     return result;
   }
 
   async function repoPatch(input: RepoWrite, verify: Verify): Promise<ProjectWrite> {
     const got = await read('projects get', input.profile, ctx => projectsGet(ctx, { project: input.project }));
     verify();
-    if (got instanceof PfRefusal) throw failure('detail', got);
+    if (got instanceof PfRefusal) throw readFailure('detail', got);
     const doc = record(got);
     if (!doc) throw problem(502, '无法识别此 AIHub 返回的项目。');
     const { held, block } = reposOf(doc.repos);
@@ -463,6 +418,36 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
           input.action === 'jira-set' ? hub.setProjectJira(input.project, input.jira) : hub.unsetProjectJira(input.project));
         return { ok: true };
       }
+      if (input.action === 'delete') {
+        const call = writeCall(input);
+        const remote = async (): Promise<DeleteRemoteResult<unknown>> => {
+          const result = await read(call.op, input.profile, call.run, writeTimeoutMs);
+          if (result instanceof PfRefusal) return { committed: false, declined: result.declined, value: result };
+          const doc = record(result);
+          const canonical = typeof doc?.name === 'string' && isProject(doc.name) ? doc.name : input.project;
+          return { committed: true, project: canonical, value: result };
+        };
+        let result: unknown;
+        let cleanupError: unknown;
+        try {
+          result = deleteProject ? await deleteProject(input.profile, input.project, remote, verify) : (await remote()).value;
+        } catch (error) {
+          cleanupError = error;
+        }
+        try { verify(); } catch (error) {
+          if (!(error instanceof PfError)) throw error;
+          const extra = cleanupError instanceof PfError && cleanupError.extra ? record(JSON.parse(cleanupError.extra.text)) : undefined;
+          const refused = cleanupError !== undefined
+            ? extra?.outcome !== 'unknown'
+            : wroteNothing(result);
+          throw new PfError(error.code, error.detail, new GoRawJSON(JSON.stringify({
+            ...JSON.parse(error.extra?.text ?? '{}'), ok: false, outcome: refused ? 'refused' : 'unknown',
+          })));
+        }
+        if (cleanupError !== undefined) throw cleanupError;
+        if (result instanceof PfRefusal) throw writeFailure(input.action, result);
+        return { ok: true };
+      }
       const call = isRepoWrite(input) ? await repoPatch(input, verify) : writeCall(input);
       const [result, who] = await Promise.all([read(call.op, input.profile, call.run, writeTimeoutMs), whoami(input.profile)]);
       try { verify(); } catch (error) {
@@ -471,8 +456,9 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
           ...JSON.parse(error.extra?.text ?? '{}'), ok: false, outcome: wroteNothing(result) ? 'refused' : 'unknown',
         })));
       }
-      if (result instanceof PfRefusal) throw failure(input.action, result);
+      if (result instanceof PfRefusal) throw writeFailure(input.action, result);
       const answer = detailOf(input.profile, result, who);
+      if (input.action === 'restore') deleteProject?.restored?.(input.profile, answer?.project.name ?? input.project, answer?.project.id);
       return { ok: true, ...(answer ? { detail: answer } : {}) };
     } finally { writing.delete(input.profile); }
   }

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/silgrid/polyforge/internal/aihub/core"
@@ -48,6 +49,9 @@ type Server struct {
 	live    *liveTable
 	slack   *slackLink
 	jira    *jiraLink
+
+	repoMu                 sync.Mutex
+	beforeRemoveClosedRepo func(string)
 
 	mux *http.ServeMux
 }
@@ -182,6 +186,7 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/v1/projects/{id}/settings", s.auth(s.hPutProjectSettings))
 	m.HandleFunc("POST /api/v1/projects/{id}/deactivate", s.auth(s.hDeactivateProject))
 	m.HandleFunc("POST /api/v1/projects/{id}/restore", s.auth(s.hRestoreProject))
+	m.HandleFunc("POST /api/v1/projects/{id}/delete", s.authAdmin(s.hDeleteProject))
 	s.registryRoutes(m)
 	s.shareRoutes(m)
 	m.HandleFunc("GET /api/v1/projects/{id}/members", s.auth(s.hProjectMemberContacts))
@@ -257,7 +262,8 @@ func (s *Server) keyIdentity(token string) (*identity, error) {
 	var scope sql.NullString
 	err := s.DB.QueryRow(`SELECT u.id, u.role, u.kind, k.project_id
 		FROM api_keys k JOIN users u ON u.id = k.user_id
-		WHERE k.key_hash=?1 AND k.revoked_at IS NULL`, core.Sha256Hex(token)).
+		LEFT JOIN projects p ON p.id = k.project_id
+		WHERE k.key_hash=?1 AND k.revoked_at IS NULL AND (k.project_id IS NULL OR p.deleted_at IS NULL)`, core.Sha256Hex(token)).
 		Scan(&id.UserID, &id.Role, &id.UserType, &scope)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, core.Fail(api.ErrAuthUnauthorized, "", "invalid api key")
@@ -310,6 +316,15 @@ func (s *Server) memberRole(projectID, userID string) (string, error) {
 }
 
 func (s *Server) projectIDOf(nameOrID string) (string, error) {
+	var id string
+	err := s.DB.QueryRow(`SELECT id FROM projects WHERE (name=?1 OR id=?1) AND deleted_at IS NULL`, nameOrID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", core.Fail(api.ErrCoreNotFound, "", "project %q", nameOrID)
+	}
+	return id, err
+}
+
+func (s *Server) projectIDOfAny(nameOrID string) (string, error) {
 	var id string
 	err := s.DB.QueryRow(`SELECT id FROM projects WHERE name=?1 OR id=?1`, nameOrID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -674,6 +689,14 @@ func (s *Server) hGetWI(w http.ResponseWriter, r *http.Request, idn *identity) e
 	}
 	if err := g.requireRead(); err != nil {
 		return err
+	}
+	var pName string
+	var deletedAt sql.NullString
+	if err := s.DB.QueryRow(`SELECT name, deleted_at FROM projects WHERE id=?1`, g.projectID).Scan(&pName, &deletedAt); err != nil {
+		return err
+	}
+	if deletedAt.Valid {
+		return core.Fail(api.ErrCoreGone, "PROJECT_DELETED", "project %s has been deleted", pName)
 	}
 	opts := core.GetOptions{}
 	for _, inc := range strings.Split(r.URL.Query().Get("include"), ",") {
@@ -1228,7 +1251,11 @@ func (s *Server) hListMachines(w http.ResponseWriter, r *http.Request, idn *iden
 		return err
 	}
 	unreadable := func(wi string) bool {
-		return readable != nil && !slices.Contains(readable, owners[wi].ProjectID)
+		o, ok := owners[wi]
+		if ok && o.Deleted {
+			return true
+		}
+		return readable != nil && !slices.Contains(readable, o.ProjectID)
 	}
 	staleAfter := s.machinesStaleAfter()
 	now := time.Now()
@@ -1269,7 +1296,9 @@ func (s *Server) readableProjects(idn *identity) ([]string, error) {
 		}
 		return []string{*idn.KeyScope}, nil
 	}
-	rows, err := s.DB.Query(`SELECT project_id FROM project_members WHERE user_id=?1`, idn.UserID)
+	rows, err := s.DB.Query(`SELECT pm.project_id FROM project_members pm
+		JOIN projects p ON p.id=pm.project_id
+		WHERE pm.user_id=?1 AND p.deleted_at IS NULL`, idn.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -1692,6 +1721,16 @@ func (s *Server) hSearchUsers(w http.ResponseWriter, r *http.Request, idn *ident
 }
 
 func (s *Server) hListProjects(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	if r.URL.Query().Get("deleted") == "1" {
+		if idn.Role != "admin" || idn.KeyScope != nil {
+			return core.Fail(api.ErrAuthForbidden, "", "listing deleted projects requires an unscoped admin")
+		}
+		projects, total, err := s.Admin.ListDeletedProjects(nil)
+		if err != nil {
+			return err
+		}
+		return reply(w, http.StatusOK, api.ListResponse[api.Project]{Items: projects, Total: total})
+	}
 	readable, err := s.readableProjects(idn)
 	if err != nil {
 		return err
@@ -1820,14 +1859,19 @@ func (s *Server) hDeactivateProject(w http.ResponseWriter, r *http.Request, idn 
 }
 
 func (s *Server) hRestoreProject(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	projectID, err := s.projectIDOf(r.PathValue("id"))
+	projectID, err := s.projectIDOfAny(r.PathValue("id"))
 	if err != nil {
 		return err
 	}
 	if err := s.requireProjectMaintainer(idn, projectID, "project restore"); err != nil {
 		return err
 	}
-	p, err := s.Admin.RestoreProject(r.PathValue("id"))
+	var p *api.Project
+	if idn.Role == "admin" && idn.KeyScope == nil {
+		p, err = s.Admin.RestoreProjectAsAdmin(projectID)
+	} else {
+		p, err = s.Admin.RestoreProject(projectID)
+	}
 	if err != nil {
 		return err
 	}
@@ -1851,39 +1895,17 @@ func (s *Server) hDeleteProject(w http.ResponseWriter, r *http.Request, idn *ide
 		return err
 	}
 	dryRun := r.URL.Query().Get("dry_run") == "1"
-	res, wiIDs, err := s.Admin.DeleteProject(r.PathValue("id"), idn.UserID, dryRun)
+	if !dryRun {
+		s.repoMu.Lock()
+	}
+	res, err := s.Admin.DeleteProject(projectID, dryRun)
+	if !dryRun {
+		s.repoMu.Unlock()
+	}
 	if err != nil {
 		return err
 	}
-	if !dryRun {
-		if failed := s.removeRepos(wiIDs); len(failed) > 0 {
-			return core.Fail(api.ErrCoreInternal, "",
-				"project %s deleted but removing its git repos failed: %s (the delete is complete; the next aihub start retries)",
-				res.Name, strings.Join(failed, ", "))
-		}
-	}
 	return reply(w, http.StatusOK, res)
-}
-
-func (s *Server) removeRepos(wiIDs []string) []string {
-	var failed []string
-	for _, id := range wiIDs {
-		if err := os.RemoveAll(s.Git.RepoDir(id)); err != nil {
-			failed = append(failed, s.Git.RepoDir(id))
-		}
-	}
-	return failed
-}
-
-func (s *Server) ReplayDeletedRepos() {
-	ids, err := s.Admin.DeletedWorkItemIDs()
-	if err != nil {
-		log.Printf("server: deleted-repo replay: %v", err)
-		return
-	}
-	if failed := s.removeRepos(ids); len(failed) > 0 {
-		log.Printf("server: deleted-repo replay: removing %s failed (the next start retries)", strings.Join(failed, ", "))
-	}
 }
 
 const closedRepoKeep = 14 * 24 * time.Hour
@@ -1898,9 +1920,34 @@ func (s *Server) RemoveClosedRepos() {
 		_, err := os.Stat(s.Git.RepoDir(id))
 		return os.IsNotExist(err)
 	})
-	failed := s.removeRepos(ids)
-	if n := len(ids) - len(failed); n > 0 {
-		log.Printf("server: closed tickets' repos: removed %d", n)
+	removed := 0
+	var failed []string
+	for _, id := range ids {
+		if s.beforeRemoveClosedRepo != nil {
+			s.beforeRemoveClosedRepo(id)
+		}
+		s.repoMu.Lock()
+		deleted, derr := s.Admin.WorkItemProjectDeleted(id)
+		var rerr error
+		if derr == nil && !deleted {
+			rerr = os.RemoveAll(s.Git.RepoDir(id))
+		}
+		s.repoMu.Unlock()
+		if derr != nil {
+			log.Printf("server: closed tickets' repos: check %s: %v", id, derr)
+			continue
+		}
+		if deleted {
+			continue
+		}
+		if rerr != nil {
+			failed = append(failed, s.Git.RepoDir(id))
+		} else {
+			removed++
+		}
+	}
+	if removed > 0 {
+		log.Printf("server: closed tickets' repos: removed %d", removed)
 	}
 	if len(failed) > 0 {
 		log.Printf("server: closed tickets' repos: removing %s failed (the next pass retries)", strings.Join(failed, ", "))

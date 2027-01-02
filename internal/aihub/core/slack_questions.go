@@ -27,12 +27,14 @@ type SlackQuestion struct {
 
 const slackTitleSQL = `p.name || '#' || w.seq || ' ' || w.goal`
 
+const liveSlackQuestionProject = ` AND NOT EXISTS (SELECT 1 FROM work_items w JOIN projects p ON p.id=w.project_id WHERE w.id=slack_questions.work_item_id AND p.deleted_at IS NOT NULL)`
+
 func (m *SlackManager) questions(where string, args ...any) ([]SlackQuestion, error) {
 	rows, err := m.db.Query(`SELECT q.id, q.user_id, q.machine_id, q.question_id, q.work_item_id, COALESCE(`+slackTitleSQL+`,''),
 			q.text, q.ts, q.answer, q.state, q.options, EXISTS (SELECT 1 FROM slack_questions n
 				WHERE n.machine_id=q.machine_id AND n.work_item_id=q.work_item_id AND n.id>q.id)
 		FROM slack_questions q LEFT JOIN work_items w ON w.id=q.work_item_id LEFT JOIN projects p ON p.id=w.project_id
-		WHERE `+where+` ORDER BY q.id`, args...)
+		WHERE (`+where+`) AND (p.id IS NULL OR p.deleted_at IS NULL) ORDER BY q.id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -76,17 +78,19 @@ func (m *SlackManager) SaveQuestions(machineID, userID string, asked []api.Machi
 		raw, _ := json.Marshal(options)
 		if _, err := tx.Exec(`INSERT INTO slack_questions(user_id, machine_id, question_id, work_item_id, text, options, state)
 			SELECT s.user_id, ?2, ?3, w.id, ?5, ?6, ?7 FROM slack_users s JOIN work_items w ON w.id=?4
-			JOIN project_members pm ON pm.project_id=w.project_id AND pm.user_id=s.user_id WHERE s.user_id=?1
+			JOIN projects p ON p.id=w.project_id
+			JOIN project_members pm ON pm.project_id=w.project_id AND pm.user_id=s.user_id
+			WHERE s.user_id=?1 AND p.deleted_at IS NULL
 			ON CONFLICT DO NOTHING`, userID, machineID, q.ID, q.WorkItem, text, string(raw), state); err != nil {
 			return nil, err
 		}
 	}
 	listed, _ := json.Marshal(ids)
 	if _, err := tx.Exec(`UPDATE slack_questions SET state='gone'
-		WHERE machine_id=?1 AND question_id NOT IN (SELECT value FROM json_each(?2))`, machineID, string(listed)); err != nil {
+		WHERE machine_id=?1 AND question_id NOT IN (SELECT value FROM json_each(?2))`+liveSlackQuestionProject, machineID, string(listed)); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(`UPDATE slack_questions SET state='notice', ts='' WHERE machine_id=?1 AND state='refused'`, machineID); err != nil {
+	if _, err := tx.Exec(`UPDATE slack_questions SET state='notice', ts='' WHERE machine_id=?1 AND state='refused'`+liveSlackQuestionProject, machineID); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -111,18 +115,18 @@ func (m *SlackManager) QuestionAt(userID, ts string) (*SlackQuestion, error) {
 }
 
 func (m *SlackManager) SetQuestionTS(id int64, ts string) error {
-	_, err := m.db.Exec(`UPDATE slack_questions SET ts=?2 WHERE id=?1`, id, ts)
+	_, err := m.db.Exec(`UPDATE slack_questions SET ts=?2 WHERE id=?1`+liveSlackQuestionProject, id, ts)
 	return err
 }
 
 // Answer keeps the first answer to a waiting question; false when it does not wait for one.
 func (m *SlackManager) Answer(id int64, answer string) (bool, error) {
-	return m.move(`UPDATE slack_questions SET state='answered', answer=?2 WHERE id=?1 AND state='waiting'`, id, answer)
+	return m.move(`UPDATE slack_questions SET state='answered', answer=?2 WHERE id=?1 AND state='waiting'`+liveSlackQuestionProject, id, answer)
 }
 
 // Refuse drops an answer the machine did not take; false when nothing waits on it any more.
 func (m *SlackManager) Refuse(id int64) (bool, error) {
-	return m.move(`UPDATE slack_questions SET state='refused', answer='' WHERE id=?1 AND state='answered'`, id)
+	return m.move(`UPDATE slack_questions SET state='refused', answer='' WHERE id=?1 AND state='answered'`+liveSlackQuestionProject, id)
 }
 
 func (m *SlackManager) move(stmt string, args ...any) (bool, error) {
@@ -135,6 +139,6 @@ func (m *SlackManager) move(stmt string, args ...any) (bool, error) {
 }
 
 func (m *SlackManager) DeleteQuestion(id int64) error {
-	_, err := m.db.Exec(`DELETE FROM slack_questions WHERE id=?1`, id)
+	_, err := m.db.Exec(`DELETE FROM slack_questions WHERE id=?1`+liveSlackQuestionProject, id)
 	return err
 }

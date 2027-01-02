@@ -74,6 +74,12 @@ func v0320Migrated(t *testing.T, dataDir string) *testEnv {
 	if applied, err := MigrateVersion(dataDir, v); err != nil || applied {
 		t.Fatalf("a second migrate: applied %v, %v (want skipped)", applied, err)
 	}
+	after, err := OpenMigration(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyUpgradesAfter(t, after, sqlVer0320)
+	after.Close()
 	return newEnvAt(t, dataDir)
 }
 
@@ -178,10 +184,13 @@ func TestV0320DeleteProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	v0320Slack(t, env.DB, env.UserID, sent.ConversationID, wi)
-	if _, _, err := env.Admin.DeleteProject(env.Project, env.UserID, false); err != nil {
+	if _, err := env.Admin.DeleteProject(env.Project, false); err != nil {
 		t.Fatalf("a project Slack holds a question of: %v", err)
 	}
-	if n := countOf(t, env, `SELECT COUNT(*) FROM work_items WHERE id=?1`, wi); n != 0 {
-		t.Fatal("the work item is still there")
+	if n := countOf(t, env, `SELECT COUNT(*) FROM work_items WHERE id=?1`, wi); n != 1 {
+		t.Fatal("soft delete removed the work item")
+	}
+	if n := countOf(t, env, `SELECT COUNT(*) FROM slack_questions WHERE work_item_id=?1`, wi); n != 1 {
+		t.Fatal("soft delete removed the Slack question")
 	}
 }

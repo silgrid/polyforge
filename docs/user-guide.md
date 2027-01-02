@@ -824,32 +824,41 @@ branches.
 Check `pf watch --host` and `pf doctor`. Fix the reported connection,
 workspace or model problem in Settings before asking the butler to resume.
 
-## Deactivating a project
+## Deactivating and deleting a project
 
-A project no one works on any more can be **deactivated** — hidden from
-the default lists and made read-only on the server — without losing
-anything. Deactivation and the hard delete are different moves:
+A project no one works on any more can be **deactivated** (hidden from
+default lists and made read-only) or **deleted** (soft-deleted — hidden
+everywhere, with all data preserved so an admin can restore it):
 
-- A project maintainer or admin can deactivate the project in Settings.
-  This is reversible. While it still has a work item that is not
-  terminal the deactivation is refused (`CORE-409`, every
-  blocker listed): settle the work first — the refusal cancels nothing.
-- Deactivated, the project is read-only on the server: creating or
-  modifying work items, comments, submits and claims (the
-  ready queue proposes nothing of a deactivated project), resume execution, dependency writes and memory
-  writes are refused with `CORE-403 PROJECT_DEACTIVATED` naming the
-  project; reading work items, memories and history keeps working under
-  the existing permissions. The project's own management (members, task
-  repos, description) stays with its maintainers — deactivation stops
-  the work, not the administration.
-- Nothing is deleted: work items, memories and history stay exactly
-  where they were. Deactivation is not a request to delete data.
-- The default lists hide deactivated projects. `pf queue`'s merged view
-  skips them. Restore in project settings (the same roles).
-- Restore brings the project back to active at once and every refused
-  operation works again immediately. The deactivation state is
-  operational, never data: the v0.2.1 section of
-  [upgrade.md](upgrade.md) carries the migration that adds it.
+- **Deactivate / restore (admin or project maintainer):** available at
+  the bottom of Settings › AIHub › Projects. Deactivation is refused
+  (`CORE-409`, every blocker listed) while any work item is not
+  terminal — nothing is canceled. Once deactivated, the project is
+  read-only on the server (`CORE-403 PROJECT_DEACTIVATED`), workspace
+  bindings stay in place with an「已停用」badge in Settings ›
+  Workspaces, and work items, memories and history remain readable.
+  Restore brings the project back to active at once.
+- **Delete / restore (admin only):** available at the bottom of the
+  project page and requires typing the full project name to confirm.
+  Like deactivation, deletion is refused (`CORE-409`) while any work
+  item is not terminal. Soft deletion keeps every work item, comment,
+  memory, member, project-scoped API key (disabled until restored), and
+  bare git archive intact on AIHub, and automatically unbinds the
+  project from this host's workspaces without touching local files.
+  Deleted projects disappear from lists, dashboards, bindable choices
+  and cross-project queries; opening a direct ticket link (even when no
+  workspace bindings remain on the host) shows「项目已删除」. Creating a
+  new project with a deleted project's name is refused (`CORE-409
+  PROJECT_DELETED`) with a reminder that it can be restored.
+- **Recovery:** an AIHub admin restores a deleted project from the
+  「已删除的项目」section at the bottom of Settings › AIHub › Projects;
+  all data, git archives, project API keys and background sync return
+  to their pre-delete state.
+- **Older AIHub safety:** if a newer host tries to delete a project on
+  an older AIHub that lacks soft deletion, the host refuses safely with
+  an upgrade prompt and leaves data and bindings untouched.
+- Deactivation (`v0.2.1`) and soft deletion (`v0.3.26`) migrations are
+  documented in [upgrade.md](upgrade.md).
 
 ## The team chat
 

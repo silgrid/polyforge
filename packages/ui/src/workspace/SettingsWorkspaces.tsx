@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { BindingResult, CellRef, InitResult, ProjectCandidates, Workspace, WorkspaceBinding, WorkspaceDeregistered, WorkspaceIndex } from '@polyforge/contract';
+import type {
+  BindingResult, CellRef, InitResult, ProjectCandidates, ProjectsList, Workspace, WorkspaceBinding, WorkspaceDeregistered, WorkspaceIndex,
+} from '@polyforge/contract';
 import { errorText } from '@polyforge/contract';
 import { aihubName, cellLabel, connectionLost, useReadAgain } from '@polyforge/ui/kit/browser';
 import { InitResults } from './WorkspaceAdd.tsx';
 import { Dialog, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/components';
 import { InlineField, InlineSelect, InlineSwitch } from '@polyforge/ui/kit/components';
-import { Button, Empty, Icon, ObjectPage, ReadState, TabPanel, usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
+import { Button, Empty, Icon, ObjectPage, ReadState, StatusBadge, TabPanel, usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
 import { ScrollList, SettingBlock, SettingRow, SettingsCard, SettingsSection } from '@polyforge/ui/kit/components';
 import { Pathlike, RemoveButton } from '../kit/settings/rows.tsx';
 import { placeOf, placeProblem, placeTaken, useMoveProject } from '../kit/project-place.ts';
@@ -35,7 +37,9 @@ const bindable = (cells: readonly CellRef[]) => cells.filter(cell => writable(ce
 const nameProblem = (value: string) => !value ? '请填写名称。' : value.length > 64 ? '名称最多 64 个字符。'
   : /\p{Cc}/u.test(value) ? '名称不能包含控制字符。' : undefined;
 
-export function WorkspacesTab({ props, target, navigate }: { props: WorkspacesPageProps; target: Target; navigate: Navigate }) {
+export function WorkspacesTab({ props, target, navigate, projects }: {
+  props: WorkspacesPageProps; target: Target; navigate: Navigate; projects?: ProjectsList;
+}) {
   const { workspaces: index, workspacesRead: read } = props;
   const refresh = props.onRefreshWorkspaces &&
     <Button icon={<Icon name="refresh" />} disabled={read?.loading} onClick={() => props.onRefreshWorkspaces?.()}>刷新</Button>;
@@ -44,7 +48,7 @@ export function WorkspacesTab({ props, target, navigate }: { props: WorkspacesPa
   </ObjectPage>;
   const workspace = index?.workspaces.find(item => item.path === target.workspace);
   if (index && workspace) return <WorkspaceDetail key={workspace.path} props={props} index={index} workspace={workspace} target={target}
-    refresh={refresh} navigate={navigate} />;
+    refresh={refresh} navigate={navigate} projects={projects} />;
   if (target.workspace === 'unregistered' && index?.unregistered.length) return <UnregisteredMappings props={props} refresh={refresh} navigate={navigate} />;
   return <ObjectPage title="工作空间" actions={refresh}>
     {index ? <Empty>暂无工作空间</Empty> : props.workstation?.connected === false || !read ? <Empty>未连接主机</Empty>
@@ -58,15 +62,18 @@ const workspaceTabs = [
   { id: 'upkeep', label: '维护', sections: ['maintenance'] },
 ] as const;
 
-function WorkspaceDetail({ props, index, workspace, target, refresh, navigate }: {
+function WorkspaceDetail({ props, index, workspace, target, refresh, navigate, projects }: {
   props: WorkspacesPageProps; index: WorkspaceIndex; workspace: Workspace; target: Target; refresh: ReactNode; navigate: Navigate;
+  projects?: ProjectsList;
 }) {
   const [removing, setRemoving] = useState(false);
   const [tab, setTab] = usePageTab('workspace', workspaceTabs, target);
   const { onRenameWorkspace, onSetWorkspaceDisabled } = props;
   return <ObjectPage title={workspace.name} badge={workspace.disabled ? { label: '已停用', tone: 'amber' } : undefined} actions={refresh}
     tabs={workspaceTabs} tab={tab} onTab={setTab}>
-    <TabPanel id="projects"><WorkspaceProjects props={props} index={index} workspace={workspace} navigate={navigate} /></TabPanel>
+    <TabPanel id="projects">
+      <WorkspaceProjects props={props} index={index} workspace={workspace} navigate={navigate} projects={projects} />
+    </TabPanel>
     <TabPanel id="basics">
       <SettingsCard>
         <SettingRow label="名称" htmlFor="workspace-name">
@@ -113,8 +120,8 @@ function useCandidates(cells: readonly CellRef[], onLoadProjects: WorkspacesPage
   return read;
 }
 
-function WorkspaceProjects({ props, index, workspace, navigate }: {
-  props: WorkspacesPageProps; index: WorkspaceIndex; workspace: Workspace; navigate: Navigate;
+function WorkspaceProjects({ props, index, workspace, navigate, projects }: {
+  props: WorkspacesPageProps; index: WorkspaceIndex; workspace: Workspace; navigate: Navigate; projects?: ProjectsList;
 }) {
   const cells = bindable(index.cells);
   const open = cells.filter(cell => !placeProblem(index, cell.profile));
@@ -132,12 +139,15 @@ function WorkspaceProjects({ props, index, workspace, navigate }: {
   const reading = open.some(({ profile }) => !read[profile]);
   const unread = open.filter(({ profile }) => read[profile] && !('candidates' in read[profile] && read[profile].candidates));
   const mine = workspace.bindings.flatMap(({ profile, projects }) => projects.map(project => ({ profile, project })));
+  const deactivated = (profile: string, name: string) =>
+    projects?.cells.find(cell => cell.profile === profile)?.projects?.find(row => row.name === name)?.status === 'deactivated';
   if (!cells.length && !mine.length) return <SettingsCard><SettingRow label={<span className="pf-set-value">暂无可用的 AIHub</span>}>
     <Button size="small" onClick={() => navigate('cells', { section: 'add' })}>添加 AIHub</Button>
   </SettingRow></SettingsCard>;
   return <SettingsSection id="bindings">
     {mine.length ? <ScrollList tall><ul className="pf-set-list" aria-label="项目列表">
       {mine.map(({ profile, project }) => <BoundProject key={`${profile}/${project}`} hub={cellLabel(index.cells, profile)} profile={profile} project={project}
+        deactivated={deactivated(profile, project)}
         onMove={props.onBindWorkspace && !placeProblem(index, profile) ? move : undefined} />)}
     </ul></ScrollList> : <SettingRow label={<span className="pf-set-value">暂无项目</span>} />}
     {[...new Set([...cells.flatMap(cell => placeProblem(index, cell.profile) || []),
@@ -153,9 +163,12 @@ function WorkspaceProjects({ props, index, workspace, navigate }: {
   </SettingsSection>;
 }
 
-function BoundProject({ hub, profile, project, onMove }: { hub: string; profile: string; project: string; onMove?: MoveProject }) {
+function BoundProject({ hub, profile, project, deactivated, onMove }: {
+  hub: string; profile: string; project: string; deactivated?: boolean; onMove?: MoveProject;
+}) {
   const action = useSettingsAction();
-  return <li aria-label={project}><SettingRow label={<>{project}<small>{hub}</small></>}>
+  const label = <>{project} {deactivated && <StatusBadge label="已停用" tone="amber" />}<small>{hub}</small></>;
+  return <li aria-label={project}><SettingRow label={label}>
     {onMove && <RemoveButton label={`移出 ${project}`} disabled={action.pending} onClick={() => void action.run(() => onMove(profile, project, ''))} />}
     {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
   </SettingRow></li>;

@@ -1485,6 +1485,7 @@ export interface Project {
   max_running?: number; // MaxRunning int
   settings?: unknown; // Settings json.RawMessage
   settings_rev: number; // SettingsRev int
+  deleted_at?: string; // DeletedAt string
 }
 export const Project: GoType<Project> = go.struct("api.Project", () => [
   go.field("id", go.string),
@@ -1498,6 +1499,7 @@ export const Project: GoType<Project> = go.struct("api.Project", () => [
   go.field("max_running", go.int, 'omitempty'),
   go.field("settings", go.raw, 'omitempty'),
   go.field("settings_rev", go.int),
+  go.field("deleted_at", go.string, 'omitempty'),
 ]);
 
 /** api.ProjectCreateRequest (conformance/schema/api/ProjectCreateRequest.schema.json) */

@@ -96,18 +96,21 @@ func TestV0322AddsJiraTables(t *testing.T) {
 	v030FKClean(t, raw)
 }
 
-func TestDeleteProjectDropsJiraRows(t *testing.T) {
+func TestDeleteProjectPreservesJiraRows(t *testing.T) {
 	env := newEnv(t)
 	wi := mustCreateWI(t, env, "in Jira", nil, "normal")
 	jiraRows(t, env.DB.DB, wi)
 	if _, err := env.WIs.Cancel(wi, env.UserID, api.CancelRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := env.Admin.DeleteProject(env.Project, env.UserID, false); err != nil {
+	if _, err := env.Admin.DeleteProject(env.Project, false); err != nil {
 		t.Fatal(err)
 	}
-	if n := countOf(t, env, `SELECT (SELECT COUNT(*) FROM jira_projects) + (SELECT COUNT(*) FROM jira_issues)`); n != 0 {
-		t.Fatalf("%d Jira rows outlive their project", n)
+	if n := countOf(t, env, `SELECT COUNT(*) FROM jira_projects`); n != 1 {
+		t.Fatalf("soft delete dropped jira_projects: %d", n)
+	}
+	if n := countOf(t, env, `SELECT COUNT(*) FROM jira_issues`); n != 1 {
+		t.Fatalf("soft delete dropped jira_issues: %d", n)
 	}
 	if n := countOf(t, env, `SELECT COUNT(*) FROM jira_users`); n != 1 {
 		t.Fatal("the person's own login went with the project")

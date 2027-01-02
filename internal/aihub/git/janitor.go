@@ -55,9 +55,11 @@ type repoTurn struct {
 }
 
 func (j *Janitor) GCOnce() error {
+	if j.removeClosed != nil {
+		j.removeClosed()
+	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	j.removeClosed()
 	entries, err := os.ReadDir(j.Manager.Root)
 	if err != nil {
 		if os.IsNotExist(err) {

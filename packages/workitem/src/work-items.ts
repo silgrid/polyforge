@@ -19,6 +19,7 @@ import { errorReason, fileCreate, fileReadyExempt, pageWords, worded } from './v
 import { submitTicket, type LaneRequires } from './verbs/submit/ops.ts';
 import { heldStep, projectCellCards } from './card-rows.ts';
 import { cardFactsFor, readHostLaneNames, type LaneSummary } from './card-facts.ts';
+import { cellOrDeleted, isProjectDeleted, probeDeletedWorkItem, projectDeletedFailure } from './deleted-project.ts';
 
 type OpContext = Parameters<typeof fileCreate>[0];
 type CliContext = { requiresAcceptance: LaneRequires };
@@ -112,13 +113,8 @@ type Run = unknown;
 type TranscriptSelection = { step?: string; round?: string; spawn?: string; after?: string; limit?: string };
 type OverrideAction = { skip: true } | { unskip: true } | { clearModels: true } | { models: string };
 
-function decoded(result: Run): Data | undefined {
-  return result instanceof PfRefusal ? undefined : record(result);
-}
-
-function declined(result: Run): result is PfRefusal {
-  return result instanceof PfRefusal && result.declined;
-}
+const decoded = (result: Run): Data | undefined => result instanceof PfRefusal ? undefined : record(result);
+const declined = (result: Run): result is PfRefusal => result instanceof PfRefusal && result.declined;
 
 function matches(value: unknown, pattern: RegExp): value is string {
   return typeof value === 'string' && !controls.test(value) && pattern.test(value);
@@ -487,18 +483,14 @@ async function closeChecked({ hub }: OpContext, wi: string) {
   return project;
 }
 
-function workRef(value: string): string | undefined {
-  return validWorkItem(value) || slugProject(value) ? value : undefined;
-}
+const workRef = (value: string): string | undefined => validWorkItem(value) || slugProject(value) ? value : undefined;
+const pairName = ({ profile, project }: Readonly<{ profile: string; project: string }>) => `${profile}·${project}`;
 
-function pairName({ profile, project }: Readonly<{ profile: string; project: string }>): string {
-  return `${profile}·${project}`;
-}
-
-type Found = { item: WorkRow; value: Data; foreign?: never; unavailable?: never; failure?: never }
-  | { foreign: true; item?: never; value?: never; unavailable?: never; failure?: never }
-  | { unavailable: true; failure: ReadFailure; item?: never; value?: never; foreign?: never }
-  | { item?: never; value?: never; foreign?: never; unavailable?: never; failure?: never };
+type Found = { item: WorkRow; value: Data; foreign?: never; deleted?: never; unavailable?: never; failure?: never }
+  | { foreign: true; item?: never; value?: never; deleted?: never; unavailable?: never; failure?: never }
+  | { deleted: true; item?: never; value?: never; foreign?: never; unavailable?: never; failure?: never }
+  | { unavailable: true; failure: ReadFailure; item?: never; value?: never; foreign?: never; deleted?: never }
+  | { item?: never; value?: never; foreign?: never; deleted?: never; unavailable?: never; failure?: never };
 
 function distinctPairs(pairs: readonly Pair[]): Scoped[] {
   const seen = new Map<string, Scoped>();
@@ -569,7 +561,9 @@ function transcriptPage(raw: Data | undefined, wi: string) {
 }
 
 export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope,
-  { listTimeoutMs = listTimeout, jobsShareMs = jobsShare }: { listTimeoutMs?: number; jobsShareMs?: number } = {}): Service<WorkInput, Data> {
+  { listTimeoutMs = listTimeout, jobsShareMs = jobsShare, cwd = '', hasCell }: {
+    listTimeoutMs?: number; jobsShareMs?: number; cwd?: string; hasCell?: (profile: string) => Promise<boolean>;
+  } = {}): Service<WorkInput, Data> {
   const overriding = new Set<string>();
   const creating = new Set<string>();
   /** Cancellation drops queued work, but a write already admitted must run to completion. */
@@ -657,6 +651,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   async function findWork(cell: Cell, ref: string, verify: Verify, events?: boolean): Promise<Found> {
     const result = await source.show(at(cell), ref, events);
     verify();
+    if (isProjectDeleted(result)) return { deleted: true };
     if (declined(result) && result.code === 'CORE-404') return {};
     const value = decoded(result);
     const unreadable = (shape: string) => ({ unavailable: true as const,
@@ -1106,7 +1101,9 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
 
     if (single) {
       if (profile === null) throw refused(400, '请指定 AIHub。');
-      const cell = await cellFor(profile, workspace, verify);
+      const cell = await cellOrDeleted(() => cellFor(profile, workspace, verify),
+        kind === 'work-items' && id && workspace === undefined
+          ? () => probeDeletedWorkItem(source.show, at({ profile, cwd }), ref as string, verify, hasCell) : undefined);
       if (kind === 'transcript') return transcript(cell, wi!, selection, verify);
       if (kind === 'override') return dispatchView(cell, wi!, verify);
       if (kind === 'watch') return watchRead(cell, wi!, verify);
@@ -1123,7 +1120,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const content = cappedText(value.report, bodyCap);
         return { task: { ...task, ...(content ? { content } : {}) } };
       } else {
-        const { item, value, unavailable, foreign } = await findWork(cell, ref as string, verify, true);
+        const { item, value, unavailable, foreign, deleted } = await findWork(cell, ref as string, verify, true);
+        if (deleted) throw projectDeletedFailure();
         if (foreign) throw failure(403, workOutOfScope);
         if (!item) throw failure(unavailable ? 503 : 404, unavailable ? workUnavailable : workMissing);
         const content = cappedText(value?.content, bodyCap);
