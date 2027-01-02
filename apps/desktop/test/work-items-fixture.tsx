@@ -54,19 +54,22 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
       connection={connection} sessionId={session.id} session={session} record={session.archived}
       label={session.archived ? '启动智能体记录' : '启动智能体会话'} showLocation={false} />,
   };
-  return <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px', '--shell-panel-width': '400px' } as React.CSSProperties}>
+  const shellStyle = { '--shell-rail-width': '224px', '--shell-panel-width': '400px', '--shell-panel-cover': open ? '400px' : '0px' };
+  return <div className="app-shell" data-theme="light" style={shellStyle as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span>
       {(['jobs', 'queue'] as const).map(which => (!open || panel !== which) && <button key={which} type="button" className="shell-button"
         onClick={() => { setPanel(which); setOpen(true); }}>打开{which === 'jobs' ? '运行中的工作流' : '工单队列'}</button>)}</header>
     <div className="shell-main">
-      <div className="shell-center"><WorkItemsView scope={scope} workspaces={workspaces} focusRequest={focus} onFocusDone={() => setFocus(undefined)}
-        decide={decide} lanes={availableLanes} projectSettings={projectSettings} catalogs={models?.catalogs}
-        runView={(item, workspace) => <WorkExecution item={{ id: item.id, profile: item.profile, project: item.project, status: item.status, workspace }}
-          models={models} phone={false} renderStep={renderStep} ticketButler={ticketButler}
-          asks={runAsks(butlers.view?.rows, item.profile, item.project, [item.id, item.slug])}
-          onAnswered={() => { butlers.reload(); cards.reload(); }} />} /></div>
-      <div className="shell-panel-slot">
+      <div className="shell-center"><div className="shell-center-scroll"><div className="shell-center-page">
+        <WorkItemsView scope={scope} workspaces={workspaces} focusRequest={focus} onFocusDone={() => setFocus(undefined)}
+          decide={decide} lanes={availableLanes} projectSettings={projectSettings} catalogs={models?.catalogs}
+          runView={(item, workspace) => <WorkExecution item={{ id: item.id, profile: item.profile, project: item.project, status: item.status, workspace }}
+            models={models} phone={false} renderStep={renderStep} ticketButler={ticketButler}
+            asks={runAsks(butlers.view?.rows, item.profile, item.project, [item.id, item.slug])}
+            onAnswered={() => { butlers.reload(); cards.reload(); }} />} />
+      </div></div></div>
+      <div className="shell-panel-slot" hidden={!open}>
         <RunPane connectionKey={connectionKey} panel={panel} onPanel={setPanel} confirming={[]} onSee={() => setPanel('jobs')} open={open} onClose={() => setOpen(false)}
           models={models} ticketButler={ticketButler}
           labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }}

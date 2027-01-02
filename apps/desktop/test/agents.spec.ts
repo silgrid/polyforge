@@ -657,8 +657,7 @@ test('the settings stand beside the sessions, below them where there is no room,
   await expect(runs(page)).toBeVisible();
 
   await page.reload();
-  await page.setViewportSize({ width: 1100, height: 900 });
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true }).click();
+  await page.setViewportSize({ width: 900, height: 900 });
   await expect(detail(page)).toHaveCount(0);
   await row(page, '整理发布说明').click();
   await expect(list(page)).toBeHidden();

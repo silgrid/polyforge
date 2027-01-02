@@ -58,9 +58,10 @@ export async function expectErrorRow(page: Page, info: TestInfo, name: string) {
   await expect(row.locator('.session-notice-body')).toHaveText(raw);
   await page.screenshot({ path: info.outputPath(`${name}-open.png`) });
   const box = (await row.boundingBox())!;
+  const scrollLeft = await row.evaluate(node => node.closest('.pane-viewport')?.scrollLeft ?? 0);
   const width = page.viewportSize()!.width;
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(width);
+  expect(box.x + scrollLeft).toBeGreaterThanOrEqual(0);
+  expect(box.x + scrollLeft + box.width).toBeLessThanOrEqual(width);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   await row.locator('.session-notice-toggle').click();
 }

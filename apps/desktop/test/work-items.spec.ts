@@ -1802,6 +1802,7 @@ test('工单页运行区的步骤设置经主机连接读写', async ({ page }) 
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
   await conversation(page).getByRole('button', { name: '打开工单' }).click();
   const flyout = detail(page);
+  await page.locator('.shell-center-scroll').evaluate(node => { node.scrollLeft = node.scrollWidth - node.clientWidth; });
   await flyout.getByRole('tablist', { name: '步骤', exact: true }).getByRole('tab', { name: /^合并/ }).click();
   const settings = flyout.getByRole('region', { name: '步骤设置' });
   await expect(settings.locator('[data-step="merge"]')).toBeVisible();

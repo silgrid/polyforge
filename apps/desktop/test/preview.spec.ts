@@ -596,7 +596,9 @@ test('网页 tabs change places without loading their pages again', async ({ pag
   await pane(page).getByRole('button', { name: '左右分屏', exact: true }).click();
   const [left, right] = [page.locator('.conversation-pane').first(), page.locator('.conversation-pane').last()];
   const { x, y, width, height } = (await right.boundingBox())!;
-  await (await dragTab(page, left.getByRole('tab', { name: '第二页' }), { x: x + width / 2, y: y + height / 2 }))();
+  const cover = await page.locator('#workstation-panels').boundingBox();
+  const dropX = cover ? Math.min(x + width / 2, (x + cover.x) / 2) : x + width / 2;
+  await (await dragTab(page, left.getByRole('tab', { name: '第二页' }), { x: dropX, y: y + height / 2 }))();
   await expect(right.getByRole('tab')).toHaveText(['第二页']);
   await expect(shownPage(page, reportBase).getByRole('heading')).toHaveText('报告第二页', slow);
   await expect(right.getByLabel('网页地址')).toHaveValue('/files/work/report/b.html');

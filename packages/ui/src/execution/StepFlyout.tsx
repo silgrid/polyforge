@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { scriptOf } from '@polyforge/contract';
 import { scriptEnd, type LedgerEntry } from '@polyforge/execution/model';
@@ -103,7 +104,7 @@ export function StepFlyout({
     ...(idle || step.durationMs === undefined ? [] : [`用时 ${formatDuration(step.durationMs, true)}`]),
     ...(idle || !step.startedAt ? [] : [`${clockMinute(step.startedAt)} 开始`]), limit].join(' · ');
   const nothing = step.state === 'skipped' ? '这一步跳过了，没有会话。' : started ? '这一轮还没开始，没有会话。' : '这一步还没开始，没有会话。';
-  return <dialog ref={box} className="step-flyout" aria-label={`${name}${started ? ` · 第 ${round} 轮` : ''}`} data-phone={phone || undefined} style={place}
+  return createPortal(<dialog ref={box} className="step-flyout" aria-label={`${name}${started ? ` · 第 ${round} 轮` : ''}`} data-phone={phone || undefined} style={place}
     onCancel={event => { if (event.target === event.currentTarget) { event.preventDefault(); close(); } }}
     // The browser closes a modal dialog itself when it will not let it keep a cancel.
     onClose={event => { if (event.target === event.currentTarget && !event.currentTarget.open) close(); }}
@@ -142,5 +143,5 @@ export function StepFlyout({
               && <ScriptProgressView target={runTarget} step={step.id} turn={step.turn} running={scriptRunning} />}
             {script?.output && <><p className="step-flyout-who">日志 {script.log} 的最后几行</p><pre>{script.output}</pre></>}</>}
       </div>}
-  </dialog>;
+  </dialog>, anchor.current?.closest('.app-shell') ?? document.body);
 }
