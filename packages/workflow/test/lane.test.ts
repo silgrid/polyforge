@@ -237,7 +237,7 @@ steps:
   assert.throws(() => parseHeader(threeCycle, 'sample'), /a[\s\S]*b[\s\S]*c[\s\S]*back/);
 
   for (const [label, broken] of [
-    ['empty pipelines', dagMd.replace(/pipelines:[\s\S]*?steps:/, 'pipelines: []\nsteps:')],
+    ['empty pipelines', dagMd.replace(/pipelines:[\s\S]*?\nsteps:/, 'pipelines: []\nsteps:')],
     ['too few steps', dagMd.replace('steps: [build, review]', 'steps: [build]')],
     ['duplicate step in pipeline', dagMd.replace('steps: [build, review]', 'steps: [build, build]')],
     ['non-session step', dagMd.replace('steps: [build, review]', 'steps: [build, sync]')],

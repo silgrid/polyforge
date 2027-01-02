@@ -20,6 +20,7 @@ export * from './projects.ts';
 export * from './project-settings.ts';
 export * from './users.ts';
 export * from './lane.ts';
+export * from './lane-graph.ts';
 export * from './letter.ts';
 export * from './liaison-letter.ts';
 export * from './mail-wait.ts';

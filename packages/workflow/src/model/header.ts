@@ -1,5 +1,5 @@
 import {
-  actionOf, isNonEmptyText, isRecord, isTextList, knownAction, LANE_FORMAT, scriptOf, stepUsesSession,
+  actionOf, findForwardCycle, isNonEmptyText, isRecord, isTextList, knownAction, LANE_FORMAT, scriptOf, stepUsesSession,
   type CoreLaneHeader, type CoreLaneStep, type LaneActionMeta, type LaneFields, type LaneHeader, type LaneOwe, type LaneStep,
 } from '@polyforge/contract';
 import { isMap, isNode, isPair, isScalar, isSeq, LineCounter, parse, parseDocument, stringify } from 'yaml';
@@ -163,6 +163,73 @@ function validateStepActions(
   }
 }
 
+function isSingleLineText(value: unknown): value is string {
+  return isNonEmptyText(value) && !/[\r\n]/.test(value);
+}
+
+function validateStepsNext(steps: readonly LaneStep[], ids: ReadonlySet<string>) {
+  for (const step of steps) {
+    if (!('next' in step)) continue;
+    check(Array.isArray(step.next), `${step.id}.next 必须是列表`);
+    const seen = new Set<string>();
+    for (const item of step.next) {
+      let to: string;
+      if (typeof item === 'string') {
+        check(isNonEmptyText(item), `${step.id}.next 目标必须是非空步骤 id`);
+        to = item;
+      } else {
+        check(isRecord(item), `${step.id}.next 项必须是步骤 id 或 {to, when?}`);
+        const keys = Object.keys(item);
+        check(keys.every(k => k === 'to' || k === 'when'), `${step.id}.next 只允许 to 和 when`);
+        check(isNonEmptyText(item.to), `${step.id}.next.to 必须是非空步骤 id`);
+        if ('when' in item) check(isSingleLineText(item.when), `${step.id}.next.when 必须是单行非空说明`);
+        to = item.to;
+      }
+      check(ids.has(to), `${step.id}.next 目标不存在：${to}`);
+      check(to !== step.id, `${step.id}.next 不能指向自己`);
+      check(!seen.has(to), `${step.id}.next 目标重复：${to}`);
+      seen.add(to);
+    }
+  }
+  const cycle = findForwardCycle(steps);
+  check(!cycle, `steps 前向连接成环（${cycle?.join(' -> ')}），退回请写在 back`);
+}
+
+function validatePipelines(header: LaneHeader, stepsById: ReadonlyMap<string, LaneStep>) {
+  if (!('pipelines' in header)) return;
+  check(Array.isArray(header.pipelines) && header.pipelines.length > 0, 'pipelines 必须是非空列表');
+  const claimed = new Set<string>();
+  for (let i = 0; i < header.pipelines.length; i++) {
+    const item = header.pipelines[i];
+    const where = `pipelines[${i}]`;
+    check(isRecord(item), `${where} 必须是对象`);
+    const keys = Object.keys(item);
+    check(keys.every(k => k === 'steps' || k === 'concurrent' || k === 'progress' || k === 'label'), `${where} 包含不支持的键`);
+    check(isTextList(item.steps) && item.steps.length >= 2, `${where}.steps 至少包含两个步骤`);
+    const inPipe = new Set<string>();
+    for (const id of item.steps) {
+      check(!inPipe.has(id), `${where}.steps 步骤重复：${id}`);
+      const step = stepsById.get(id);
+      check(step !== undefined, `${where}.steps 步骤不存在：${id}`);
+      check(step.run === 'session', `${where}.steps 步骤 ${id} 必须是 session`);
+      check(!claimed.has(id), `${where}.steps 步骤 ${id} 已属于其他流水线段`);
+      inPipe.add(id);
+      claimed.add(id);
+    }
+    if ('concurrent' in item) {
+      check(isTextList(item.concurrent), `${where}.concurrent 必须是步骤 id 列表`);
+      const seen = new Set<string>();
+      for (const id of item.concurrent) {
+        check(!seen.has(id), `${where}.concurrent 步骤重复：${id}`);
+        check(inPipe.has(id), `${where}.concurrent 步骤 ${id} 必须属于本段 steps`);
+        seen.add(id);
+      }
+    }
+    check(typeof item.progress === 'string' && isRelativePath(item.progress), `${where}.progress 必须是合法相对路径`);
+    if ('label' in item) check(isSingleLineText(item.label), `${where}.label 必须是单行非空说明`);
+  }
+}
+
 function readHeader(md: string, name: string | undefined, copy: boolean, fields?: LaneFields): LaneHeader {
   const h: LaneHeader = parse(splitLane(md).yaml);
   check(h?.format === LANE_FORMAT, `需要 format: ${LANE_FORMAT}`);
@@ -229,6 +296,8 @@ function readHeader(md: string, name: string | undefined, copy: boolean, fields?
   for (const s of h.steps) {
     if ('back' in s) check(isTextList(s.back) && s.back!.every(id => ids.has(id)), `${s.id}.back`);
   }
+  validateStepsNext(h.steps, ids);
+  validatePipelines(h, new Map(h.steps.map(step => [step.id, step])));
   return h;
 }
 
@@ -244,7 +313,7 @@ export function validateHeader(md: string, files: Iterable<string>, name?: strin
 }
 
 const HEADER_KEYS = {
-  format: true, lane: true, summary: true, max_rework: true, exclusive: true, params: true, done: true, steps: true,
+  format: true, lane: true, summary: true, max_rework: true, exclusive: true, params: true, done: true, pipelines: true, steps: true,
 } satisfies Record<keyof CoreLaneHeader, true>;
 const STEP_KEYS = {
   id: true,
@@ -252,6 +321,7 @@ const STEP_KEYS = {
   brief: true,
   budget: true,
   back: true,
+  next: true,
   inputs: true,
   actions: true,
   owes: true,
