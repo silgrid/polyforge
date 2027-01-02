@@ -324,6 +324,19 @@ test('picking nodes and edges verifies exact lit counts, own-session dispatches,
   await page.keyboard.press('Escape');
 });
 
+test('a long unbroken name wraps in the side column and leaves the clear button in view', async ({ page }) => {
+  await openLinks(page);
+  const graphCard = card(page, '协作关系');
+  const side = graphCard.locator('.graph-side');
+  await graphCard.locator('svg[data-graph] .graph-node').filter({ hasText: '你' }).first().click();
+  await side.locator('h3 > span').evaluate(el => { el.textContent = 'x'.repeat(60); });
+  const fits = await side.evaluate(el => {
+    const clear = el.querySelector('h3 > button')!.getBoundingClientRect();
+    return { overflow: el.scrollWidth - el.clientWidth, past: Math.max(0, clear.right - el.getBoundingClientRect().right) };
+  });
+  expect(fits).toEqual({ overflow: 0, past: 0 });
+});
+
 test('jumping from overview cooperation graph focuses the clicked node on links page', async ({ page }) => {
   await openLinks(page, { tab: 'overview' });
   const miniGraph = card(page, '协作关系');

@@ -2,6 +2,8 @@
 .graph-pane { min-width: 0; }
 .graph-side { min-width: 0; max-height: 640px; overflow: hidden auto; overscroll-behavior-y: contain; padding-inline-start: 20px; border-inline-start: var(--hair) solid var(--line); }
 .board .graph-side h3 { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); line-height: 28px; }
+.graph-side h3 > span { min-width: 0; overflow-wrap: anywhere; }
+.graph-side h3 > button { flex: none; }
 .board .graph-side h4 { margin: 16px 0 6px; color: var(--muted); font-size: var(--s12); font-weight: normal; }
 .graph-side .side-sum b { color: var(--text); font-weight: var(--pf-ui-medium); }
 .graph-side .dash-rank-row { grid-template-columns: minmax(0, 1.5fr) minmax(30px, 1fr) 2em; gap: 8px; min-height: 30px; }

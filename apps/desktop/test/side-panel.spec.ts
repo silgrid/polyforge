@@ -710,14 +710,16 @@ test('portaled RunFlyout and StepFlyout stay below and inert behind the open lef
         const sb = scrimEl.getBoundingClientRect();
         const railHit = document.elementFromPoint(Math.round(rb.left + Math.min(120, rb.width / 2)), 90);
         const scrimHit = document.elementFromPoint(Math.round(rb.right + Math.min(40, (sb.right - rb.right) / 2)), 90);
+        const layer = (el: HTMLElement) => Number(getComputedStyle(el).zIndex);
         return {
+          layered: layer(flyEl!) < layer(scrimEl) && layer(scrimEl) < layer(railEl),
           inRail: Boolean(railHit?.closest('.shell-rail')),
           inFlyout: Boolean(railHit?.closest(selector)),
           scrimAboveFlyout: Boolean(scrimHit?.closest('.shell-nav-scrim')),
           flyoutInert: Boolean(flyEl?.closest('[inert]')),
         };
       }, sel);
-      expect(openState).toEqual({ inRail: true, inFlyout: false, scrimAboveFlyout: true, flyoutInert: true });
+      expect(openState).toEqual({ layered: true, inRail: true, inFlyout: false, scrimAboveFlyout: true, flyoutInert: true });
 
       await page.locator('.shell-nav-scrim').click({ position: { x: vp.width - 12, y: 90 } });
       await expect(page.locator('.shell-rail.is-open')).toHaveCount(0);
