@@ -108,9 +108,128 @@ test('session claim refuses --priority', T, async (t) => {
 });
 
 test("--adopt-capsule binds the chain's lane to a draft and claims it, no review asked", T, async (t) => {
-  const adopt = { lane: 'develop', head: 'abcdef012345', source_work_item: 'old#1', current_step: 'build', workflow_status: 'running', steps_done: [], task_refs: [], wip_refs: [] };
+  const adopt = { lane: 'develop', head: '0123456789abcdef0123456789abcdef01234567', source_work_item: 'old#1', current_step: 'review', workflow_status: 'running', steps_done: ['build'], task_refs: ['demo-src'], wip_refs: ['demo-src'] };
   const f = await fixture(t, ticket('draft', { bundle_name: null, content: '' }), { 'POST /jobs/pf-42/adopt': { status: 200, body: JSON.stringify(adopt) } });
   const r = await f.pf('submit', 'pf-42', '--adopt-capsule', 'chain.bundle');
   assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout, 'adopted capsule 0123456789ab of old#1 into pf-42: lane develop, resumes at step review, done: build, task repos: demo-src, uncommitted work: demo-src\n' +
+    'submitted pf-42 (accepted by the local daemon)\nplacement: claimed by machine m1, capsule /capsules/wi_abc\n');
   assert.deepEqual(f.writes().slice(1), [['PATCH /aihub/api/v1/work-items/pf-42', { bundle_name: 'develop' }], readied('draft'), claimed]);
+
+  const fresh = await fixture(t, ticket('ready', { bundle_name: null, content: '' }), {
+    'POST /jobs/pf-42/adopt': { status: 200, body: JSON.stringify({ ...adopt, current_step: '', steps_done: [], task_refs: [], wip_refs: [] }) },
+  });
+  const firstStep = await fresh.pf('submit', 'pf-42', '--adopt-capsule', 'chain.bundle');
+  assert.equal(firstStep.code, 0, firstStep.stderr);
+  assert.equal(firstStep.stdout, 'adopted capsule 0123456789ab of old#1 into pf-42: lane develop, resumes at the first step\n' +
+    'submitted pf-42 (accepted by the local daemon)\nplacement: claimed by machine m1, capsule /capsules/wi_abc\n');
+
+  const bound = await fixture(t, ticket('ready', { bundle_name: 'develop', content: '' }), {
+    'POST /jobs/pf-42/adopt': { status: 200, body: JSON.stringify({ ...adopt, work_item_id: 'wi_abc', bound_lane: 'develop' }) },
+  });
+  const asJson = await bound.pf('--json', 'submit', 'pf-42', '--adopt-capsule', 'chain.bundle');
+  assert.equal(asJson.code, 0, asJson.stderr);
+  assert.deepEqual(JSON.parse(asJson.stdout), {
+    accepted: true, work_item_id: 'wi_abc', state: 'claimed', machine_id: 'm1', capsule_path: '/capsules/wi_abc',
+    adopt: { ...adopt, work_item_id: 'wi_abc', lane_bound: false },
+  });
+  assert.deepEqual(bound.writes().map(([req]) => req), ['POST /jobs/pf-42/adopt', 'POST /jobs/pf-42/claim']);
+
+  const refusedBody = '{"code":"DAEMON-409","detail":"adopt refused","extra":{"reason":"ADOPT_LANE_UNFIT"}}';
+  const refused = await fixture(t, ticket('ready', { bundle_name: null, content: '' }), { 'POST /jobs/pf-42/adopt': { status: 409, body: refusedBody } });
+  const stop = await refused.pf('--json', 'submit', 'pf-42', '--adopt-capsule', 'chain.bundle');
+  assert.deepEqual(stop, { code: 1, stdout: '', stderr: refusedBody + '\n' });
+  assert.deepEqual(refused.writes().map(([req]) => req), ['POST /jobs/pf-42/adopt']);
+});
+
+test('submit acceptance check enforces criteria with default required lanes, accepts Chinese heading, and exempts unbound queued tickets', T, async (t) => {
+  const noDir = { 'GET /status': { status: 200, body: JSON.stringify({ machine_id: 'm1', jobs: [], queue: {} }) } };
+  const expectedHint = 'pf: submit: pf-42 has no acceptance section (no criterion listed under `## Acceptance` or `## 验收`), ' +
+    'and its lane requires one (LANE.md `acceptance`, default required), so it was not submitted.\n' +
+    'This ticket needs interaction first: settle its acceptance in the session and write it into the ticket ' +
+    '(pf file edit pf-42 --content @file), then submit.\n' +
+    'To submit it without acceptance anyway: pf submit pf-42 --allow-no-acceptance\n';
+
+  const f1 = await fixture(t, ticket('ready', { content: '## 分析\n\n- ok\n' }), noDir);
+  assert.deepEqual(await f1.pf('submit', 'pf-42'), { code: 1, stdout: '', stderr: expectedHint });
+  assert.deepEqual(f1.writes(), []);
+
+  const f2 = await fixture(t, ticket('ready', { content: '## Acceptance\n\nNo list items here.\n\n## 分析\n\n- ok\n' }));
+  assert.deepEqual(await f2.pf('submit', 'pf-42'), { code: 1, stdout: '', stderr: expectedHint });
+  assert.deepEqual(f2.writes(), []);
+
+  const f3 = await fixture(t, ticket('ready', { content: '## 验收\n\n- AC1 通过\n\n## 分析\n\n- ok\n' }));
+  const zh = await f3.pf('submit', 'pf-42');
+  assert.equal(zh.code, 0, zh.stderr);
+  assert.deepEqual(f3.writes(), [claimed]);
+
+  const f4 = await fixture(t, ticket('queued', { bundle_name: null, content: '' }));
+  const unbound = await f4.pf('submit', 'pf-42');
+  assert.equal(unbound.code, 0, unbound.stderr);
+  assert.deepEqual(f4.writes(), [claimed]);
+});
+
+test('submit refuses missing analysis even with --allow-no-acceptance, unless progress events exist or events fetch fails', T, async (t) => {
+  const noAnalysis = ticket('ready', { content: '## Acceptance\n\n- AC1 ok\n' });
+  const expectedErr = 'pf: submit: pf-42 has no analysis section (no content under `## 分析` or `## Analysis`), ' +
+    'and its lane requires acceptance (LANE.md `acceptance`, default required), so it was not submitted.\n' +
+    'Write the section, then review its plan: pf file review pf-42 --content @<conclusion>\n';
+
+  const f1 = await fixture(t, noAnalysis, {
+    'GET /aihub/api/v1/work-items/pf-42?include=events': { status: 200, body: JSON.stringify({ ...noAnalysis, attrs: { events: [{ type: 'work_item_filed' }] } }) },
+  });
+  assert.deepEqual(await f1.pf('submit', 'pf-42', '--allow-no-acceptance'), { code: 1, stdout: '', stderr: expectedErr });
+  assert.deepEqual(f1.writes(), []);
+
+  for (const [label, eventsAnswer] of [
+    ['progress event', { status: 200, body: JSON.stringify({ ...noAnalysis, attrs: { events: [{ type: 'work_item_filed' }, { type: 'session_claimed' }] } }) }],
+    ['resumed event', { status: 200, body: JSON.stringify({ ...noAnalysis, attrs: { events: [{ type: 'session_superseded' }, { type: 'wi_resumed' }] } }) }],
+    ['events endpoint 500', { status: 500, body: '{"error":{"code":"CORE-500","detail":"db down"}}' }],
+  ] as const) {
+    const f = await fixture(t, noAnalysis, { 'GET /aihub/api/v1/work-items/pf-42?include=events': eventsAnswer });
+    const r = await f.pf('submit', 'pf-42');
+    assert.equal(r.code, 0, `${label}: ${r.stderr}`);
+    assert.deepEqual(f.writes(), [claimed], label);
+  }
+});
+
+test('submit validates --models locally before any request and sends normalized candidates', T, async (t) => {
+  const bad: [string, string][] = [
+    ['pi:a,,pi:b', 'models list has an empty candidate'],
+    ['pi:a,pi:a', 'models list repeats "pi:a"'],
+    [' ', 'models list has an empty candidate'],
+    [',', 'models list has an empty candidate'],
+    ['pi:a, pi:a', 'models list repeats "pi:a"'],
+    ['p/a', '"p/a" needs a harness prefix (pi:… or claude:… or antigravity:… or codex:…)'],
+    ['pi:a,p/b', '"p/b" needs a harness prefix (pi:… or claude:… or antigravity:… or codex:…)'],
+    ['opencode:a', '"opencode:a" has an unknown harness prefix "opencode" (want pi:… or claude:… or antigravity:… or codex:…)'],
+    ['claude:', '"claude:" names no model after the harness prefix (want pi:… or claude:… or antigravity:… or codex:…)'],
+    ['pi:x/y,example-gateway/model-a', '"example-gateway/model-a" needs a harness prefix (pi:… or claude:… or antigravity:… or codex:…)'],
+  ];
+  const f = await fixture(t, ticket('ready'));
+  for (const [value, err] of bad) {
+    assert.deepEqual(await f.pf('submit', 'pf-42', '--models', value), { code: 1, stdout: '', stderr: `pf: submit: --models: ${err}\n` });
+  }
+  assert.deepEqual(f.seen, []);
+
+  const ok = await f.pf('submit', 'pf-42', '--models', ' pi:p/a , claude:claude-opus-5-5');
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.deepEqual(f.writes(), [['POST /jobs/pf-42/claim', { priority: 'normal', models: ['pi:p/a', 'claude:claude-opus-5-5'] }]]);
+
+  const plain = await fixture(t, ticket('ready'));
+  const okPlain = await plain.pf('submit', 'pf-42');
+  assert.equal(okPlain.code, 0, okPlain.stderr);
+  assert.deepEqual(plain.writes(), [claimed]);
+});
+
+test('submit refuses terminal tickets before posting a claim', T, async (t) => {
+  for (const status of ['done', 'canceled', 'failed']) {
+    const f = await fixture(t, ticket(status));
+    assert.deepEqual(await f.pf('submit', 'pf-42'), {
+      code: 1,
+      stdout: '',
+      stderr: `pf: submit: pf-42 is terminal (${status}); no claim or resume can start\n`,
+    });
+    assert.deepEqual(f.writes(), []);
+  }
 });

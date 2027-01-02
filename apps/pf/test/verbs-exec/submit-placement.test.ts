@@ -24,6 +24,12 @@ test('submit distinguishes a queued target from a confirmed claim and leaves JSO
 
   reply.body = JSON.stringify({ ...accepted, state: 'claimed', ...target });
   assert.deepEqual(await submit(), { code: 0, stdout: line + `placement: claimed by machine m1, capsule ${target.capsule_path}\n`, stderr: '' });
+  reply.body = JSON.stringify({ ...accepted, state: 'claimed', ...target, missing_repos: ['ra', 'rb'] });
+  assert.deepEqual(await submit(), {
+    code: 0,
+    stdout: line + `placement: claimed by machine m1, capsule ${target.capsule_path}\nwarning: no local clone under .repo/ for repo(s) ra, rb — the claim clones fresh\n`,
+    stderr: '',
+  });
   for (const facts of [target, { ...target, state: 'unknown' }, { machine_id: 'm1', state: 'claimed' }, {}]) {
     reply.body = JSON.stringify({ ...accepted, ...facts });
     assert.deepEqual(await submit(), { code: 0, stdout: line, stderr: '' });
@@ -33,6 +39,12 @@ test('submit distinguishes a queued target from a confirmed claim and leaves JSO
   assert.equal(refused.code, 1);
   assert.equal(refused.stdout, '');
   assert.match(refused.stderr, /CORE-409: w was not submitted.*not claimable/);
+  reply = { status: 403, body: '{"code":"CORE-403","detail":"project polyforge is deactivated: it is read-only, restore it first (pf projects restore polyforge)","extra":{"reason":"PROJECT_DEACTIVATED"}}' };
+  assert.deepEqual(await submit(), {
+    code: 1,
+    stdout: '',
+    stderr: 'pf: CORE-403: w was not submitted — aihub refused the claim; nothing stays queued: project polyforge is deactivated: it is read-only, restore it first (pf projects restore polyforge)\n',
+  });
 });
 
 test('work starts from a session only: the command asks before it changes anything', async t => {
