@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -154,6 +155,7 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.equal(b.guard.get('wi_1').status, 'active');
   const read = (await call('GET', '/api/polyforge/runs/wi_1?hub=default&project=alpha')).body;
   assert.equal(read.ledger.length, 2);
+  assert.equal('pipelines' in read, false);
   const { agents, butler } = a.guard.members('wi_1');
   assert.ok(agents.work && butler);
   assert.deepEqual(read.members, { agents, butler, woken: {}, quota: {}, waits: 0 });
@@ -197,4 +199,160 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.equal(station.services.hub('default').guard.get('wi_1').status, 'needs_owner');
   assert.equal(station.services.hub('second').guard.get('wi_1').status, 'active');
   assert.equal((await station.services.mailbox.for({ kind: 'user' }, scope).inbox('owner', { unread: true })).length, 0);
+});
+
+test('run snapshot reads frozen pipeline progress for valid, missing, invalid, oversize, and legacy lanes', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'run-pipelines-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const runs = new Map<string, { dir: string; run: Record<string, unknown> }>();
+  const addRun = (wi: string, pipelines?: readonly Record<string, unknown>[]) => {
+    const dir = join(root, wi);
+    mkdirSync(dir, { recursive: true });
+    runs.set(wi, {
+      dir,
+      run: {
+        wi,
+        step: 'build',
+        round: 1,
+        status: 'active',
+        awaiting: 'session',
+        lane: {
+          project: 'alpha',
+          header: {
+            lane: 'demo',
+            ...(pipelines ? { pipelines } : {}),
+            steps: [{ id: 'build', run: 'session' }, { id: 'review', run: 'session' }],
+          },
+        },
+      },
+    });
+    return dir;
+  };
+  const guard = {
+    get: (wi: string) => {
+      const found = runs.get(wi);
+      if (!found) throw new Error(`Run not open: ${wi}`);
+      return found.run;
+    },
+    ledger: () => [],
+    members: () => ({ agents: {}, butler: 'agent:b@localhost', woken: {} }),
+    dir: (wi: string) => runs.get(wi)!.dir,
+  };
+  const cell = { projects: { rows: new Map([['alpha', {}]]) }, guard, quotaOf: () => ({}) };
+  const services = { hub: () => cell, hubs: new Map(), waitsFor: () => [] };
+  const call = caller(signedIn(executionPages(services as never, { lanes: undefined as never })));
+
+  const okDir = addRun('wi_ok', [{ steps: ['build', 'review'], concurrent: ['build'], progress: 'artifacts/build/units.json', label: '单元流水线' }]);
+  mkdirSync(join(okDir, 'artifacts/build'), { recursive: true });
+  writeFileSync(join(okDir, 'artifacts/build/units.json'), JSON.stringify({
+    format: 1,
+    units: [
+      { id: 'u1', label: '单元 1', step: 'review', state: 'done', note: '已审过', repo: 'app', status: '通过', reviewed_commit: 'abc123' },
+      { id: 'u2', step: 'review', state: 'done', note: '已合入', status: '已合入' },
+      { id: 'u3', step: 'review', state: 'failed', note: '没审过', status: '没审过' },
+      { id: 'u4', step: 'build', state: 'waiting', waiting_for: ['u1', 'u2'], status: '待做' },
+    ],
+  }));
+  const okRes = await call('GET', '/api/polyforge/runs/wi_ok?hub=default&project=alpha');
+  assert.equal(okRes.status, 200);
+  assert.deepEqual(okRes.body.pipelines, [{
+    progress: 'artifacts/build/units.json',
+    label: '单元流水线',
+    steps: ['build', 'review'],
+    status: 'ok',
+    units: [
+      { id: 'u1', label: '单元 1', step: 'review', state: 'done', note: '已审过' },
+      { id: 'u2', label: 'u2', step: 'review', state: 'done', note: '已合入' },
+      { id: 'u3', label: 'u3', step: 'review', state: 'failed', note: '没审过' },
+      { id: 'u4', label: 'u4', step: 'build', state: 'waiting', waiting_for: ['u1', 'u2'] },
+    ],
+  }]);
+
+  addRun('wi_missing', [{ steps: ['build', 'review'], progress: 'artifacts/build/units.json' }]);
+  const missingRes = await call('GET', '/api/polyforge/runs/wi_missing?hub=default&project=alpha');
+  assert.equal(missingRes.status, 200);
+  assert.deepEqual(missingRes.body.pipelines, [{
+    progress: 'artifacts/build/units.json',
+    steps: ['build', 'review'],
+    status: 'missing',
+  }]);
+
+  const badJsonDir = addRun('wi_bad_json', [{ steps: ['build', 'review'], progress: 'artifacts/build/units.json' }]);
+  mkdirSync(join(badJsonDir, 'artifacts/build'), { recursive: true });
+  writeFileSync(join(badJsonDir, 'artifacts/build/units.json'), '{not-json');
+  const badJsonRes = await call('GET', '/api/polyforge/runs/wi_bad_json?hub=default&project=alpha');
+  assert.equal(badJsonRes.status, 200);
+  assert.equal(badJsonRes.body.pipelines[0].status, 'invalid');
+  assert.ok(typeof badJsonRes.body.pipelines[0].error === 'string' && badJsonRes.body.pipelines[0].error.length > 0);
+
+  const badSchemaDir = addRun('wi_bad_schema', [{ steps: ['build', 'review'], progress: 'artifacts/build/units.json' }]);
+  mkdirSync(join(badSchemaDir, 'artifacts/build'), { recursive: true });
+  writeFileSync(join(badSchemaDir, 'artifacts/build/units.json'), JSON.stringify({
+    format: 1,
+    units: [{ id: 'u1', step: 'build', state: 'bogus' }],
+  }));
+  const badSchemaRes = await call('GET', '/api/polyforge/runs/wi_bad_schema?hub=default&project=alpha');
+  assert.equal(badSchemaRes.status, 200);
+  assert.equal(badSchemaRes.body.pipelines[0].status, 'invalid');
+  assert.match(badSchemaRes.body.pipelines[0].error, /state/);
+
+  const bigDir = addRun('wi_oversize', [{ steps: ['build', 'review'], progress: 'artifacts/build/units.json' }]);
+  mkdirSync(join(bigDir, 'artifacts/build'), { recursive: true });
+  writeFileSync(join(bigDir, 'artifacts/build/units.json'), 'x'.repeat(256 * 1024 + 1));
+  const bigRes = await call('GET', '/api/polyforge/runs/wi_oversize?hub=default&project=alpha');
+  assert.equal(bigRes.status, 200);
+  assert.equal(bigRes.body.pipelines[0].status, 'invalid');
+  assert.match(bigRes.body.pipelines[0].error, /256 KB/);
+
+  const dirPath = addRun('wi_dir', [{ steps: ['build', 'review'], progress: 'artifacts/build' }]);
+  mkdirSync(join(dirPath, 'artifacts/build'), { recursive: true });
+  const dirRes = await call('GET', '/api/polyforge/runs/wi_dir?hub=default&project=alpha');
+  assert.equal(dirRes.status, 200);
+  assert.equal(dirRes.body.pipelines[0].status, 'invalid');
+  assert.ok(dirRes.body.pipelines[0].error.length > 0);
+
+  addRun('wi_escape', [{ steps: ['build', 'review'], progress: '../outside.json' }]);
+  const escapeRes = await call('GET', '/api/polyforge/runs/wi_escape?hub=default&project=alpha');
+  assert.equal(escapeRes.status, 200);
+  assert.equal(escapeRes.body.pipelines[0].status, 'invalid');
+  assert.ok(escapeRes.body.pipelines[0].error.length > 0);
+
+  const outsideDir = join(root, 'outside');
+  mkdirSync(outsideDir, { recursive: true });
+  writeFileSync(join(outsideDir, 'units.json'), JSON.stringify({ format: 1, units: [] }));
+  const symDir = addRun('wi_symlink', [{ steps: ['build', 'review'], progress: 'artifacts/link/units.json' }]);
+  mkdirSync(join(symDir, 'artifacts'), { recursive: true });
+  symlinkSync(outsideDir, join(symDir, 'artifacts/link'));
+  const symRes = await call('GET', '/api/polyforge/runs/wi_symlink?hub=default&project=alpha');
+  assert.equal(symRes.status, 200);
+  assert.equal(symRes.body.pipelines[0].status, 'invalid');
+
+  const dotdotDir = addRun('wi_dotdot_name', [{ steps: ['build', 'review'], progress: '..u' }]);
+  writeFileSync(join(dotdotDir, '..u'), JSON.stringify({ format: 1, units: [] }));
+  const dotdotRes = await call('GET', '/api/polyforge/runs/wi_dotdot_name?hub=default&project=alpha');
+  assert.equal(dotdotRes.status, 200);
+  assert.equal(dotdotRes.body.pipelines[0].status, 'ok');
+
+  const badUtf8Dir = addRun('wi_bad_utf8', [{ steps: ['build', 'review'], progress: 'artifacts/units.json' }]);
+  mkdirSync(join(badUtf8Dir, 'artifacts'), { recursive: true });
+  writeFileSync(
+    join(badUtf8Dir, 'artifacts/units.json'),
+    Buffer.concat([Buffer.from('{"format":1,"units":[{"id":"u'), Buffer.from([0xff]), Buffer.from('","step":"build","state":"running"}]}')]),
+  );
+  const badUtf8Res = await call('GET', '/api/polyforge/runs/wi_bad_utf8?hub=default&project=alpha');
+  assert.equal(badUtf8Res.status, 200);
+  assert.equal(badUtf8Res.body.pipelines[0].status, 'invalid');
+  assert.match(badUtf8Res.body.pipelines[0].error, /UTF-8/);
+
+  const fifoDir = addRun('wi_fifo', [{ steps: ['build', 'review'], progress: 'artifacts/pipe' }]);
+  mkdirSync(join(fifoDir, 'artifacts'), { recursive: true });
+  execFileSync('mkfifo', [join(fifoDir, 'artifacts/pipe')]);
+  const fifoRes = await call('GET', '/api/polyforge/runs/wi_fifo?hub=default&project=alpha');
+  assert.equal(fifoRes.status, 200);
+  assert.equal(fifoRes.body.pipelines[0].status, 'invalid');
+
+  addRun('wi_legacy');
+  const legacyRes = await call('GET', '/api/polyforge/runs/wi_legacy?hub=default&project=alpha');
+  assert.equal(legacyRes.status, 200);
+  assert.equal('pipelines' in legacyRes.body, false);
 });

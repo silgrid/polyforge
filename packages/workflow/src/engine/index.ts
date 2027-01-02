@@ -7,6 +7,7 @@ export * from './done.ts';
 export * from './guard.ts';
 export * from './inputs.ts';
 export * from './members.ts';
+export * from './pipeline-progress.ts';
 export * from './records.ts';
 export * from './run.ts';
 export * from './runs.ts';

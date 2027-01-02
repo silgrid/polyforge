@@ -4,7 +4,7 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { TICKET_LANE_FIELDS, type LaneFields } from '@polyforge/contract';
+import { mainPathSteps, TICKET_LANE_FIELDS, type LaneFields } from '@polyforge/contract';
 import { authoringErrors, parseHeader, validateHeader, workflow } from '../index.ts';
 
 const text = `---
@@ -142,10 +142,20 @@ test('shipped lanes declare the summary metric on their review and verification 
     assert.deepEqual(declared, metrics, lane);
   }
   const developText = await readFile(new URL('develop/LANE.md', root), 'utf8');
+  const developHeader = parseHeader(developText, 'develop', TICKET_LANE_FIELDS);
   assert.deepEqual(
-    parseHeader(developText, 'develop', TICKET_LANE_FIELDS).steps.map(s => s.id),
+    developHeader.steps.map(s => s.id),
     ['build', 'review', 'sync', 'verify', 'diagnose', 'publish', 'merge'],
   );
+  assert.deepEqual(
+    mainPathSteps(developHeader.steps).map(s => s.id),
+    ['build', 'review', 'sync', 'verify', 'publish', 'merge'],
+  );
+  assert.deepEqual(developHeader.pipelines, [{
+    steps: ['build', 'review'],
+    concurrent: ['build'],
+    progress: 'artifacts/build/units.json',
+  }]);
   assert.ok(developText.includes('review --resume'));
 });
 

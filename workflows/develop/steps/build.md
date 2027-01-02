@@ -34,7 +34,16 @@
 6. 回信通过：**只有父会话**在 `repos/<仓>` 里 `git merge --no-ff <回信里通过的提交>`。不压缩、不变基。分支上还有更新的提交，就先送审。冲突由父会话解决，在 `units.json` 里注明，终审会看。合入后开工依赖它的单元，并 `git worktree remove` 这个单元的目录。
 7. 启动智能体告诉你送审失败时：重发一次；还不行就标为没审过，继续合并和做后面的单元，写进交接。
 
-`units.json` 随时更新，它是续开的依据。每个单元列 id、仓、AC、起点、分支、测试及实现提交、测试定位标记、两条证据号、状态（待做、在做、送审、通过、已合入、没审过）、审过的提交。
+`units.json` 随时更新，既是续开的依据，也供主机读取展示单元流水线进度。文件固定写成 `{"format": 1, "units": [...]}`（无单元时写 `{"format": 1, "units": []}`）。每个单元保留全部续开字段：`id`、`repo`、`ac`、`base_commit`、`branch`、`test_commit`、`impl_commit`、`test_marker`、`red_evidence`、`green_evidence`、`status`（`待做`、`在做`、`送审`、`通过`、`已合入`、`没审过`）、`reviewed_commit`，同时维护展示字段 `label`（可选）、`step`、`state`、`note`（可选）与 `waiting_for`（可选，前置单元 `id` 列表），其中业务 `status` 与 `(step, state, note)` 按下表对应：
+
+| 业务 `status` | `step` | `state` | `note` |
+|---|---|---|---|
+| `待做` | `build` | `waiting` | 可省略（有依赖时写 `waiting_for`） |
+| `在做` | `build` | `running`（返工重做写 `rework`） | 可省略 |
+| `送审` | `review` | `running` | 可省略 |
+| `通过` | `review` | `done` | `已审过` |
+| `已合入` | `review` | `done` | `已合入` |
+| `没审过` | `review` | `failed` | `没审过` |
 
 ## 一个单元一对红绿
 
