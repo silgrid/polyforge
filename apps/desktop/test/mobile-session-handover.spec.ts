@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/ModelOut.tsx, packages/ui/src/session/model-out.css, packages/ui/src/session/Handover.tsx, packages/ui/src/session/handover.css, packages/ui/src/session/ContextUsageDetail.tsx, packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/session/agents/page/AgentRuns.tsx, packages/ui/src/session/session-view.css
+// carries: packages/ui/src/session/ModelOut.tsx, packages/ui/src/session/model-out.css, packages/ui/src/session/Handover.tsx, packages/ui/src/session/handover.css, packages/ui/src/session/ContextUsageDetail.tsx, packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/session/agents/page/AgentRuns.tsx, packages/ui/src/session/session-*.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { drawer, openPhoneApp } from './phone-fixture.ts';

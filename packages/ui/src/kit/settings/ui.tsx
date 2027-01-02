@@ -175,13 +175,18 @@ export type PageTab<T extends string> = { id: T; label: string; count?: number; 
 const tabMemory = createContext(new Map<string, string>());
 export const TabMemory = tabMemory.Provider;
 
-export function usePageTab<T extends string>(kind: string, tabs: readonly PageTab<T>[], place: Pick<SettingsTarget, 'section' | 'focus'> = {}) {
+export function usePageTab<T extends string>(
+  kind: string, tabs: readonly PageTab<T>[], place: Pick<SettingsTarget, 'section' | 'focus'> = {},
+) {
   const memory = useContext(tabMemory);
   const [picked, pick] = useState<string | undefined>(() => tabs.find(tab =>
     [place.section, place.focus].some(name => name !== undefined && tab.sections?.includes(name)))?.id ?? memory.get(kind));
   const listed = tabs.filter(tab => !tab.hidden);
   const shown = (listed.find(tab => tab.id === picked) ?? listed[0]).id;
-  return [shown, (next: T) => { memory.set(kind, next); pick(next); }] as const;
+  return [shown, (next: T) => {
+    memory.set(kind, next);
+    pick(next);
+  }] as const;
 }
 
 const shownTab = createContext<string | undefined>(undefined);
@@ -195,7 +200,9 @@ export function ObjectPage<T extends string>({ title, badge, description, action
   const phone = usePhone();
   return <PageBody className={className}>
     {title !== undefined && <PageHead title={title} badge={badge} description={description} actions={actions} object={object} />}
-    {!phone && tabs && tab !== undefined && onTab && <PageTabs label={`${title} 设置`} tabs={tabs.filter(row => !row.hidden)} value={tab} onChange={onTab} />}
+    {!phone && tabs && tab !== undefined && onTab && (
+      <PageTabs label={`${title} 设置`} tabs={tabs.filter(row => !row.hidden)} value={tab} onChange={onTab} />
+    )}
     {useContext(placedNotices)}
     <shownTab.Provider value={phone ? undefined : tab}>{children}</shownTab.Provider>
   </PageBody>;
@@ -219,7 +226,10 @@ export function PageTabs<T extends string>({ label, tabs, value, disabled, class
   }
   return <div className={className ? `desktop-tabs ${className}` : 'desktop-tabs'} role="tablist" aria-label={label} onKeyDown={keyDown}>
     {tabs.map(tab => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === value} tabIndex={tab.id === value ? 0 : -1}
-      disabled={disabled} onClick={() => onChange(tab.id)}>{tab.label}{tab.count !== undefined && <span className="agents-count" aria-hidden="true">{tab.count}</span>}</button>)}
+      disabled={disabled} onClick={() => onChange(tab.id)}>
+      {tab.label}
+      {tab.count !== undefined && <span className="agents-count" aria-hidden="true">{tab.count}</span>}
+    </button>)}
   </div>;
 }
 
@@ -231,7 +241,10 @@ export function useSettingsAction<A extends string = string>() {
   const action = useAction();
   async function run(...args: [work: () => void | Promise<void>] | [action: A, work: () => void | Promise<void>, done?: string]) {
     const [key, work, done] = args.length === 1 ? ['', args[0], undefined] as const : args;
-    return await action.run(async () => { await work(); return true; }, { key, done }) === true;
+    return await action.run(async () => {
+      await work();
+      return true;
+    }, { key, done }) === true;
   }
   return {
     pending: action.busy,

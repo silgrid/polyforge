@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionDialog.tsx, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/wire.ts
+// carries: packages/ui/src/session/SessionDialog.tsx, packages/ui/src/session/session-*.css, packages/contract/src/wire/client/wire.ts
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';

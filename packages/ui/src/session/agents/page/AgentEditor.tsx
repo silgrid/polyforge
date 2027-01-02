@@ -26,7 +26,8 @@ export function AgentEditor({
   draft, builtin, origin, currentVersion, fixed, workspaces, change, reload, latestDraft, ensureSession, renderSession,
   startTryout, closeTryout, renderTryoutSession, sessionShare, onSessionShare, onSaved, onDrop, onRestart, onBack, ...host
 }: DraftEditorHost & AgentSettingsHost & {
-  draft: AgentDraft; builtin: boolean; origin?: ShareOrigin; currentVersion?: string; fixed?: string; workspaces: Workspace[]; change: ChangeAgent; reload: () => void;
+  draft: AgentDraft; builtin: boolean; origin?: ShareOrigin; currentVersion?: string; fixed?: string;
+  workspaces: Workspace[]; change: ChangeAgent; reload: () => void;
   latestDraft: () => AgentDraft | undefined;
   onSaved: (saved: AgentSaved) => void; onDrop: () => void; onRestart: (writesDone: () => Promise<void>) => void; onBack: () => void;
 }) {
@@ -55,7 +56,9 @@ export function AgentEditor({
     onSaved({ overwrite: options?.overwrite, version: saved?.version, newVersion: saved?.newVersion });
   };
 
-  const line = (name: 'name' | 'note', label: string, maxLength: number) => <section><h2>{label}</h2>{input(name, label, { placeholder: label, maxLength })}</section>;
+  const line = (name: 'name' | 'note', label: string, maxLength: number) => (
+    <section><h2>{label}</h2>{input(name, label, { placeholder: label, maxLength })}</section>
+  );
   const written = [...Object.keys(draft.openings ?? {}).filter(key => !added.includes(key)), ...added];
   const dropOpening = (key: string) => {
     setAdded(added.filter(row => row !== key));
@@ -90,7 +93,9 @@ export function AgentEditor({
     title={fresh ? '新建智能体' : `编辑「${draft.name}」`}
     untouchedLabel={fresh ? '还是空的' : '未修改'}
     dropLabel={dropLabel(draft)}
-    editing={editing} ready={!problem && Boolean(textOf('name').trim() && textOf('prompt').trim())} reload={reload} latestDraft={latestDraft}
+    editing={editing}
+    ready={!problem && Boolean(textOf('name').trim() && textOf('prompt').trim())}
+    reload={reload} latestDraft={latestDraft}
     tryout={tryout} workspaces={workspaces} startTryout={startTryout} closeTryout={closeTryout} renderTryoutSession={renderTryoutSession}
     ensureSession={ensureSession} renderSession={renderSession} sessionShare={sessionShare} onSessionShare={onSessionShare}
     onSave={save} onDrop={onDrop} onRestart={onRestart} onBack={onBack}>
@@ -106,7 +111,8 @@ export function AgentEditor({
         <div><span>默认</span>
           <textarea {...field('opening', '默认开场消息')} rows={2} maxLength={openingLimit} placeholder="不写就等你先说" />{error('opening')}</div>
         {written.map(key => {
-          const name = projectName(key), label = `${name} 的开场消息`;
+          const name = projectName(key);
+          const label = `${name} 的开场消息`;
           return <div key={key}><span>{name}<small>{placeOf(workspaces, key)}</small></span>
             <textarea {...field(`openings/${key}`, label)} rows={2} maxLength={openingLimit} autoFocus={added.includes(key)} />
             <RemoveButton label={`移除 ${label}`} onClick={() => dropOpening(key)} />
@@ -116,7 +122,12 @@ export function AgentEditor({
       </section>}
       {adding && <MenuPopup anchor={adding} label="给哪个项目写？" onClose={() => setAdding(undefined)}>
         <ProjectRows workspaces={workspaces.filter(item => !item.disabled && projectsIn(item).length)}
-          row={(_cwd, key) => written.includes(key!) ? { note: '已写过' } : { run: () => { setAdding(undefined); setAdded([...added, key!]); } }} />
+          row={(_cwd, key) => written.includes(key!) ? { note: '已写过' } : {
+            run: () => {
+              setAdding(undefined);
+              setAdded([...added, key!]);
+            },
+          }} />
         <hr /><p>未看到的项目，请先在「设置 › 工作空间」中绑定</p>
       </MenuPopup>}
     </>}
@@ -126,7 +137,9 @@ export function AgentEditor({
     {fixed && <FixedText text={fixed} />}
     {!problem && (fixed ? <FixedSettings {...host} agent={draft} onPicks={picks => write({ picks })} />
       : <AgentSettings {...host} agent={draft} onPicks={picks => write({ picks })} onLines={changeLines}
-        onCall={async callable => { await write({ callable }); }} onShare={async shared => { await write({ public: shared }); }} onDuty={async onDuty => { await write({ onDuty }); }}
+        onCall={async callable => { await write({ callable }); }}
+        onShare={async shared => { await write({ public: shared }); }}
+        onDuty={async onDuty => { await write({ onDuty }); }}
         input={(name, label, placeholder) => input(name, label, { placeholder, inputMode: 'numeric' })} />)}
   </DraftEditor>;
 }

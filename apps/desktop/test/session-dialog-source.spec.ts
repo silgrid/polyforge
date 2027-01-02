@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionDialog.tsx, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/wire.ts
+// carries: packages/ui/src/session/SessionDialog.tsx, packages/ui/src/session/session-*.css, packages/contract/src/wire/client/wire.ts
 import { test } from '@playwright/test';
 import { approvalNamesItsSource } from './dialog-source.ts';
 

@@ -1,0 +1,385 @@
+.session-tools {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 16px;
+}
+
+.session-notice-row {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+}
+
+.session-notice-card {
+  min-width: 0;
+  color: var(--muted);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+}
+
+.session-notice-row[data-source='error'] .session-notice-card {
+  overflow: hidden;
+  border: var(--hair) solid rgb(248 113 113 / .45);
+  border-radius: var(--r12);
+  background: rgb(248 113 113 / .05);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-notice-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.session-view .session-notice-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: calc(24px * var(--pf-ui-scale, 1));
+  padding: 0;
+  border: 0;
+  border-radius: var(--r6);
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  line-height: 24px;
+  text-align: start;
+}
+
+.session-view .session-notice-toggle:not(:disabled):hover {
+  background: transparent;
+  color: var(--text);
+}
+
+.session-view .session-notice-row[data-source='error'] .session-notice-toggle {
+  min-height: 0;
+  padding: 6px 10px;
+  border-radius: 0;
+  line-height: 1.5;
+}
+
+.session-view .session-notice-row[data-source='error'] .session-notice-toggle:not(:disabled):hover {
+  background: rgb(248 113 113 / .14);
+}
+
+.session-view .session-notice-toggle:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.session-notice-toggle .session-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.session-notice-toggle > .session-icon:last-child {
+  transition: transform .15s;
+}
+
+.session-notice-card[data-open] .session-notice-toggle > .session-icon:last-child {
+  transform: rotate(180deg);
+}
+
+.session-view .session-notice-open { flex: 0 1 auto; width: auto; }
+.session-view .session-notice-open + .session-notice-toggle { flex: 1 0 auto; margin-inline-start: 6px; }
+.session-notice-said { max-height: 60dvh; overflow: auto; user-select: text; }
+
+.session-notice-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-account-note { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); text-align: center; overflow-wrap: anywhere; }
+.session-account-note[data-line] { display: flex; align-items: center; gap: 10px; }
+.session-account-note[data-line]::before, .session-account-note[data-line]::after { flex: 1; height: 1px; background: var(--line); content: ''; }
+
+.session-notice-row[data-source='error'] .session-notice-title {
+  flex: 1;
+  color: var(--text);
+  white-space: normal;
+}
+
+.session-notice-state,
+.session-notice-time {
+  flex: none;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.session-notice-card[data-state='completed'] .session-notice-state { color: var(--green); }
+.session-notice-card[data-state='failed'] .session-notice-state { color: var(--red); }
+.session-notice-card[data-state='stopped'] .session-notice-state { color: var(--amber); }
+
+.session-view .session-notice-locate {
+  flex: none;
+  min-height: 22px;
+  margin-inline: 6px;
+  padding: 1px 7px;
+  border-radius: var(--r8);
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  white-space: nowrap;
+}
+
+.session-notice-body {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  margin: 4px 0 8px 18px;
+  padding: 10px 14px;
+  border-radius: var(--r12);
+  background: var(--sub);
+  color: var(--dim);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+.session-notice-row[data-source='error'] .session-notice-body {
+  margin: 0;
+  padding: 6px 10px 8px;
+  border-block-start: var(--hair) solid rgb(248 113 113 / .25);
+  border-radius: 0;
+  background: var(--session-subtle);
+}
+
+.session-notice-body > p {
+  margin: 0;
+}
+
+.session-notice-command {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.session-notice-command > pre,
+.session-notice-more {
+  flex: 1;
+  min-width: 0;
+  max-height: 240px;
+  margin: 0;
+  overflow: auto;
+  font-family: var(--pf-font-mono);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.session-working {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+  color: var(--muted);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  white-space: nowrap;
+}
+
+.session-working-sep {
+  flex: none;
+}
+
+.session-working > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-working-detail {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.session-working-dots {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+}
+
+.session-working-dots > i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: currentColor;
+  animation: session-working-pulse 1.2s ease-in-out infinite;
+}
+
+.session-working-dots > i:nth-child(2) { animation-delay: .2s; }
+.session-working-dots > i:nth-child(3) { animation-delay: .4s; }
+
+@keyframes session-working-pulse {
+  0%, 80%, 100% { opacity: .25; }
+  40% { opacity: 1; }
+}
+
+.session-process,
+.session-process-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 8px;
+}
+
+.session-view .session-process-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  text-align: start;
+}
+
+.session-view .session-process-toggle:not(:disabled):hover {
+  background: transparent;
+  color: var(--text);
+}
+
+.session-process-toggle > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  transition: transform .15s;
+}
+
+.session-process-toggle[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+
+.session-process-toggle > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-wake-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  gap: 10px;
+}
+
+.session-view .session-wake-line > .session-process-toggle {
+  min-width: 0;
+}
+
+.session-wake-label {
+  display: flex;
+  min-width: 0;
+}
+
+.session-wake-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.session-wake-label > span:nth-child(1) {
+  flex: 0 1000 auto;
+  min-width: 0;
+}
+
+.session-wake-label > span:nth-child(2) {
+  flex: none;
+}
+
+.session-wake-label > span:nth-child(3) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.session-thinking {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 4px;
+  margin-block-end: 6px;
+}
+
+.session-view .session-thinking-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 1px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  text-align: start;
+}
+
+.session-view .session-thinking-toggle:has(> .session-thinking-preview) {
+  justify-self: stretch;
+  min-width: 0;
+}
+
+.session-thinking-preview {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-thinking-time {
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline-start: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-view .session-thinking-toggle:not(:disabled):hover {
+  background: transparent;
+  color: var(--text);
+}
+
+.session-thinking-toggle > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  transition: transform .15s;
+}
+
+.session-thinking-toggle[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+
+.session-thinking[data-live] .session-thinking-toggle > span {
+  animation: session-working-pulse 1.6s ease-in-out infinite;
+}
+
+.session-thinking-body {
+  max-height: 320px;
+  overflow: auto;
+  padding: 2px 0 2px 10px;
+  border-inline-start: 2px solid var(--line);
+  color: var(--muted);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

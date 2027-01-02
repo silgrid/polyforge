@@ -63,7 +63,9 @@ export function useDraftEditing<Draft extends { id: string; untouched?: true }, 
     className: 'pf-inline-input', 'aria-label': label, spellCheck: false, value: textOf(name), onBlur: () => void flush(),
     onChange: (event: { target: { value: string } }) => texts.hold(draft, name, event.target.value),
   });
-  const error = (name: Field) => unsaved && failed?.field === name && <ErrorDetail className="desktop-form-error">{failed.text}</ErrorDetail>;
+  const error = (name: Field) => unsaved && failed?.field === name && (
+    <ErrorDetail className="desktop-form-error">{failed.text}</ErrorDetail>
+  );
   const input = (name: Field, label: string, more: InputHTMLAttributes<HTMLInputElement>) => <>
     <input {...field(name, label)} {...more} autoComplete="off" onKeyDown={({ key, keyCode, nativeEvent }) => {
       if (nativeEvent.isComposing || keyCode === 229) return;
@@ -72,8 +74,11 @@ export function useDraftEditing<Draft extends { id: string; untouched?: true }, 
     }} />
     {error(name)}
   </>;
-  const longText = (name: Field, label: string, placeholder?: string, more?: { className?: string; rows?: number; maxLength?: number }) => <>
-    <textarea {...field(name, label)} className={more?.className ?? 'pf-inline-input agents-prompt'} rows={more?.rows} maxLength={more?.maxLength}
+  const longText = (
+    name: Field, label: string, placeholder?: string, more?: { className?: string; rows?: number; maxLength?: number },
+  ) => <>
+    <textarea {...field(name, label)} className={more?.className ?? 'pf-inline-input agents-prompt'}
+      rows={more?.rows} maxLength={more?.maxLength}
       placeholder={placeholder} onChange={event => {
         texts.hold(draft, name, event.target.value);
         clearTimeout(rest.current);

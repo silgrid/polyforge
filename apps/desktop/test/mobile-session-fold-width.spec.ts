@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/TurnActivity.tsx, packages/ui/src/session/session-turns.ts, packages/ui/src/session/session-view.css
+// carries: packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/TurnActivity.tsx, packages/ui/src/session/session-turns.ts, packages/ui/src/session/session-*.css
 import { test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { emit, fold, open, routeHistory, thread } from './session-quiet.ts';

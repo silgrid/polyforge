@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/session-turns.ts, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-view.css
+// carries: packages/ui/src/session/session-turns.ts, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-*.css
 import { expect, test } from '@playwright/test';
 import { endedLabel, endedOrder, endTurn, fold, joinLastRound, order, replay, runningLabel, runningOrder, thread } from './session-quiet.ts';
 

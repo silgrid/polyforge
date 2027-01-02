@@ -7,6 +7,7 @@ import type {
   DashboardReads,
   DashboardWaitingAsk,
   DrawerContent,
+  DrawerList,
   DrawerTicket,
   DrawerTicketEntry,
   HubOption,
@@ -105,6 +106,101 @@ function DrawerSection<T>({
   </section>;
 }
 
+type DrawerListBodyProps = {
+  open: DrawerList;
+  now: number;
+  hubs: readonly HubOption[];
+  nodeLabel: (id: string) => string;
+  onOpenTicket: (entry: DrawerTicketEntry) => void;
+  onOpenSession: (sessionId: string) => void;
+  renderSessionMark: (harness: Harness, state?: RunState) => ReactNode;
+};
+
+function DrawerListBody({
+  open, now, hubs, nodeLabel, onOpenTicket, onOpenSession, renderSessionMark,
+}: DrawerListBodyProps) {
+  return <>
+    <DrawerSection
+      label="工单"
+      items={open.tickets}
+      keyOf={entry => `${entry.hub}/${entry.ticket.id}`}
+      render={entry => <button type="button" className="line" onClick={() => onOpenTicket(entry)}>
+        <span>
+          <strong>{entry.ticket.title}</strong>
+          <small>{ticketRowSummary(entry, now, hubs)}</small>
+        </span>
+      </button>}
+    />
+    <DrawerSection
+      label="任务"
+      items={open.tasks}
+      keyOf={task => task.id}
+      render={task => {
+        if (task.session) {
+          const sessionId = task.session;
+          return <button type="button" className="line" onClick={() => onOpenSession(sessionId)}>
+            <span>
+              <strong>{task.name}</strong>
+              <small>{taskSummary(task, now, hubs)}</small>
+            </span>
+          </button>;
+        }
+        return <div className="line">
+          <strong>{task.name}</strong>
+          <small>{taskSummary(task, now, hubs)}</small>
+        </div>;
+      }}
+    />
+    <DrawerSection
+      label="会话"
+      items={open.runs}
+      keyOf={run => run.session}
+      render={run => <button type="button" className="line" disabled={run.gone} onClick={() => onOpenSession(run.session)}>
+        {renderSessionMark(run.harness, run.state)}
+        <span>
+          <strong>{run.title}</strong>
+          <small>{runSummary(run, now)}</small>
+        </span>
+        <span className="state" data-state={run.state ?? 'done'}><i />{runStatusText(run)}</span>
+      </button>}
+    />
+    <DrawerSection
+      label="会话"
+      items={open.sessions}
+      keyOf={item => item.session}
+      render={item => <button type="button" className="line" disabled={item.gone} onClick={() => onOpenSession(item.session)}>
+        {renderSessionMark(item.harness)}
+        <span>
+          <strong>{item.title}</strong>
+          {item.meta && <small>{item.meta}</small>}
+        </span>
+        {item.value && <small>{item.value}</small>}
+      </button>}
+    />
+    <DrawerSection
+      label="信"
+      items={open.letters}
+      keyOf={(letter, index) => `${letter.session}-${letter.at}-${index}`}
+      render={letter => <button type="button" className="line" onClick={() => onOpenSession(letter.session)}>
+        <span>
+          <strong>{nodeLabel(letter.from)} → {nodeLabel(letter.to)}</strong>
+          <small>{letterSummary(letter, now, hubs)}</small>
+        </span>
+      </button>}
+    />
+    <DrawerSection
+      heading={open.records?.label}
+      note={open.records?.note}
+      items={open.records?.items}
+      keyOf={(item, index) => `${item.title}-${item.detail ?? ''}-${index}`}
+      render={item => <div className="line">
+        <strong>{item.title}</strong>
+        {item.detail && <small>{item.detail}</small>}
+      </div>}
+    />
+  </>;
+}
+
 export function Drawer({
   open, now, phone, hubs, reads, waitingAsks, onClose, onBack, onOpenTicket, onOpenSession, onOpenWorkItem, renderSessionMark,
 }: Props) {
@@ -192,86 +288,15 @@ export function Drawer({
               renderSessionMark={renderSessionMark}
             />
             : <p className="blank">找不到这张工单。</p>
-          : <>
-            <DrawerSection
-              label="工单"
-              items={open.tickets}
-              keyOf={entry => `${entry.hub}/${entry.ticket.id}`}
-              render={entry => <button type="button" className="line" onClick={() => onOpenTicket(entry)}>
-                <span>
-                  <strong>{entry.ticket.title}</strong>
-                  <small>{ticketRowSummary(entry, now, hubs)}</small>
-                </span>
-              </button>}
-            />
-            <DrawerSection
-              label="任务"
-              items={open.tasks}
-              keyOf={task => task.id}
-              render={task => {
-                if (task.session) {
-                  const sessionId = task.session;
-                  return <button type="button" className="line" onClick={() => onOpenSession(sessionId)}>
-                    <span>
-                      <strong>{task.name}</strong>
-                      <small>{taskSummary(task, now, hubs)}</small>
-                    </span>
-                  </button>;
-                }
-                return <div className="line">
-                  <strong>{task.name}</strong>
-                  <small>{taskSummary(task, now, hubs)}</small>
-                </div>;
-              }}
-            />
-            <DrawerSection
-              label="会话"
-              items={open.runs}
-              keyOf={run => run.session}
-              render={run => <button type="button" className="line" disabled={run.gone} onClick={() => onOpenSession(run.session)}>
-                {renderSessionMark(run.harness, run.state)}
-                <span>
-                  <strong>{run.title}</strong>
-                  <small>{runSummary(run, now)}</small>
-                </span>
-                <span className="state" data-state={run.state ?? 'done'}><i />{runStatusText(run)}</span>
-              </button>}
-            />
-            <DrawerSection
-              label="会话"
-              items={open.sessions}
-              keyOf={item => item.session}
-              render={item => <button type="button" className="line" disabled={item.gone} onClick={() => onOpenSession(item.session)}>
-                {renderSessionMark(item.harness)}
-                <span>
-                  <strong>{item.title}</strong>
-                  {item.meta && <small>{item.meta}</small>}
-                </span>
-                {item.value && <small>{item.value}</small>}
-              </button>}
-            />
-            <DrawerSection
-              label="信"
-              items={open.letters}
-              keyOf={(letter, index) => `${letter.session}-${letter.at}-${index}`}
-              render={letter => <button type="button" className="line" onClick={() => onOpenSession(letter.session)}>
-                <span>
-                  <strong>{nodeLabel(letter.from)} → {nodeLabel(letter.to)}</strong>
-                  <small>{letterSummary(letter, now, hubs)}</small>
-                </span>
-              </button>}
-            />
-            <DrawerSection
-              heading={open.records?.label}
-              note={open.records?.note}
-              items={open.records?.items}
-              keyOf={(item, index) => `${item.title}-${item.detail ?? ''}-${index}`}
-              render={item => <div className="line">
-                <strong>{item.title}</strong>
-                {item.detail && <small>{item.detail}</small>}
-              </div>}
-            />
-          </>}
+          : <DrawerListBody
+            open={open}
+            now={now}
+            hubs={hubs}
+            nodeLabel={nodeLabel}
+            onOpenTicket={onOpenTicket}
+            onOpenSession={onOpenSession}
+            renderSessionMark={renderSessionMark}
+          />}
       </div>
     </aside>
   </>;

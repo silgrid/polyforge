@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/*.css, packages/ui/src/kit/settings/*.css, packages/ui/src/execution/*.css, packages/ui/src/workitem/work-items-view.css, packages/ui/src/session/session-view.css, packages/ui/src/messaging/*.css, packages/ui/src/files/*.css, packages/ui/src/workspace/*.css
+// carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/*.css, packages/ui/src/kit/settings/*.css, packages/ui/src/execution/*.css, packages/ui/src/workitem/work-items-view.css, packages/ui/src/session/session-*.css, packages/ui/src/messaging/*.css, packages/ui/src/files/*.css, packages/ui/src/workspace/*.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { openComposerSession } from './composer-layout.ts';

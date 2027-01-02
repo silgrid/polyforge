@@ -15,7 +15,9 @@ import './skills-page.css';
 
 const listWidth = 760;
 
-export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHost & { icon: ComponentType<{ name: 'search' }>; onOpenHubs: () => void }) {
+export function SkillsPage({
+  icon: Icon, onOpenHubs, ...session
+}: DraftEditorHost & { icon: ComponentType<{ name: 'search' }>; onOpenHubs: () => void }) {
   const { skills, drafts, error, change, reload, latestDraft } = useSkills();
   const shares = useShares('skill');
   const page = useRef<HTMLElement>(null);
@@ -96,7 +98,9 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
     </LibraryEditingRow>;
   }
 
-  const deletingShared = Boolean(deleting.subject && hasOnlineShare('skill', deleting.subject.id, deleting.subject.shared, shares.rows, shares.error));
+  const deletingShared = Boolean(
+    deleting.subject && hasOnlineShare('skill', deleting.subject.id, deleting.subject.shared, shares.rows, shares.error),
+  );
   const deletePoints = [
     '已经打开的会话不受影响。',
     `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、未保存的修改' : ''}、编辑它的对话和各工具里的链接会一并删除；你手动替换过的链接不受影响。`,
@@ -142,10 +146,16 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
         }}
         renderContent={content => <div className="skills-cols">
           <section className="agents-card skills-when" aria-label="使用场景"><header><h2>使用场景</h2></header><p>{content.when}</p></section>
-          <section className="agents-card skills-body" aria-label="正文"><header><h2>正文</h2></header><FoldedMarkdown text={content.text} asWritten /></section>
+          <section className="agents-card skills-body" aria-label="正文">
+            <header><h2>正文</h2></header>
+            <FoldedMarkdown text={content.text} asWritten />
+          </section>
         </div>} /> : <>
       {opening.error && <ErrorDetail className="desktop-form-error">{opening.error}</ErrorDetail>}
-      {error ? <div className="agents-error"><ErrorDetail className="desktop-form-error">{error}</ErrorDetail><Button onClick={reload}>重试</Button></div>
+      {error ? <div className="agents-error">
+        <ErrorDetail className="desktop-form-error">{error}</ErrorDetail>
+        <Button onClick={reload}>重试</Button>
+      </div>
         : !skills.length && <p className="agents-empty" role="status">正在读取技能…</p>}
       {skill && <div className="agents-layout" data-detail={skill.id === selected ? '' : undefined}>
         <LibraryList ariaLabel="技能列表"
@@ -167,7 +177,8 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
       points={dropPoints}
       onConfirm={({ id }) => change({ action: 'draft-drop', id })}
       done={({ id }) => { if (editing === id) setEditing(undefined); }} />
-    <ConfirmActionDialog action={restarting} title={`重新编辑「${restarting.subject ? skillDraftName(restarting.subject, skills) : ''}」？`} confirmLabel="重新编辑"
+    <ConfirmActionDialog action={restarting}
+      title={`重新编辑「${restarting.subject ? skillDraftName(restarting.subject, skills) : ''}」？`} confirmLabel="重新编辑"
       points={['未保存的修改会删除，将从当前使用的版本重新开始。对话保留。']}
       onConfirm={async ({ id, writesDone }) => {
         await writesDone();

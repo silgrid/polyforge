@@ -1,0 +1,44 @@
+.session-actions > button {
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-actions > .session-command {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--r12);
+}
+
+.session-view .session-stop {
+  border-color: transparent;
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.session-view .session-actions > .session-turn {
+  min-height: 30px;
+  padding: 4px 8px;
+  border-color: transparent;
+  border-radius: var(--r12);
+  background: var(--hover);
+  color: var(--dim);
+  font-weight: var(--pf-ui-medium);
+  white-space: nowrap;
+}
+
+.session-view .session-actions > .session-turn:hover:not(:disabled) {
+  background: var(--nav-active);
+}
+
+.session-view .session-actions > .session-stop:hover:not(:disabled) {
+  border-color: currentColor;
+}
+
+.session-composer .session-send-group {
+  margin-block-end: max(0px, (30px * var(--pf-ui-scale, 1) - 30px) / 2);
+}

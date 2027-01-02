@@ -1,0 +1,100 @@
+.session-transcript[data-ticket] .session-message[data-role='assistant'] {
+  max-width: 92%;
+}
+.session-input-who {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: calc(100% - 8px);
+  margin-inline: 4px;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+}
+.session-input-who > h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-input-who > .session-icon {
+  width: 14px;
+  height: 14px;
+  margin-inline-end: -3px;
+}
+.session-input-who > :is(time, .session-icon) {
+  flex: none;
+}
+.session-message[data-from] .session-message-body {
+  max-width: 82%;
+  border-end-end-radius: var(--r6);
+}
+.session-message[data-from='other'] .session-message-body {
+  border: var(--hair) solid var(--session-letter-line);
+  background: var(--session-letter-bg);
+}
+.session-message[data-from='system'] .session-message-body {
+  border: var(--hair) solid var(--session-system-line);
+  background: var(--session-system-bg);
+}
+.session-message[data-from] .session-markdown :not(pre) > code {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.session-message[data-from] .session-markdown blockquote code {
+  color: var(--text);
+}
+.session-letter .session-markdown p {
+  white-space: normal;
+}
+.session-message[data-from] .session-message-text {
+  margin: 0;
+}
+.session-view .session-input-more {
+  min-height: 22px;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  cursor: pointer;
+  font-size: calc(12.5px * var(--pf-ui-scale, 1));
+}
+.session-message[data-from] .session-message-body:has(> .session-input-raw) {
+  max-height: none;
+}
+.session-message[data-from] .folded-markdown {
+  --folded-height: 260px;
+}
+.session-message[data-role='user'] .session-message-body:has(> .folded-markdown) {
+  max-height: none;
+}
+.session-input-raw {
+  max-height: min(60dvh, 480px);
+  margin: 8px 0 0;
+  padding: 8px 0 0;
+  overflow: auto;
+  border-top: var(--hair) solid var(--line);
+  color: var(--muted);
+  font: calc(12.5px * var(--pf-ui-scale, 1)) / 1.55 var(--pf-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .session-view .session-input-more, .session-message[data-from][data-actions-shown] .session-message-actions .session-plain {
+    min-height: 44px;
+  }
+  .session-notice-action {
+    padding-block: 4px;
+  }
+  .session-view .session-notice-action > .session-link {
+    position: relative;
+  }
+  .session-notice-action > .session-link::before {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+  }
+}

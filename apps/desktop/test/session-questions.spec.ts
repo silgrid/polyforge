@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionQuestions.tsx, packages/ui/src/session/SessionDialog.tsx, packages/ui/src/session/session-questions.css, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/wire.ts
+// carries: packages/ui/src/session/SessionQuestions.tsx, packages/ui/src/session/SessionDialog.tsx, packages/ui/src/session/session-questions.css, packages/ui/src/session/session-*.css, packages/contract/src/wire/client/wire.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { answerThree, ask, boxOf, button, card, expectLastRow, one, openClaude, openTurn, option, other, own, replies, send, three } from './session-questions-fixture.ts';
