@@ -175,7 +175,7 @@ test('智能体 folds away with one tap, and the workspaces do not move it @phon
     sessions: [{ id: 'duty', name: '审登录页', cwd: '/fixture/work', agent }, { id: 'plain', name: '普通闲聊', cwd: '/fixture/work' }] } })).ok()).toBe(true);
   await signIn(page);
   await navButton(page).click();
-  const agents = rail(page).getByRole('button', { name: /智能体的会话都在这里/ }), watchRow = rail(page).locator('[data-rail-agent="watch"]');
+  const agents = rail(page).locator('.shell-workspace-groups').getByRole('button', { name: /^智能体/ }), watchRow = rail(page).locator('[data-rail-agent="watch"]');
   const duty = rail(page).getByRole('button', { name: /^审登录页/ });
   const site = rail(page).locator('.shell-directory-toggle[title="/fixture/site"]'), work = rail(page).locator('.shell-directory-toggle[title="/fixture/work"]');
   await expect(watchRow).toBeVisible();
