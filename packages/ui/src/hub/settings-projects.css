@@ -27,3 +27,8 @@
 .pf-projects-results label[data-checked] { background: var(--blue-bg); }
 .pf-projects-results label[data-member] { color: var(--muted); }
 .pf-projects-results label > span { min-width: 0; overflow-wrap: anywhere; }
+.pf-projects-deleted { margin-top: 24px; }
+.pf-project-delete-confirm { display: grid; gap: 6px; margin-top: 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-project-delete-confirm > span { overflow-wrap: anywhere; }
+.pf-project-delete-confirm > input { width: 100%; box-sizing: border-box; }
+.desktop-confirm-error { overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; }

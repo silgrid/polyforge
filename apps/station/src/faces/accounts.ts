@@ -116,8 +116,9 @@ function query(call: PageCall, ...allowed: string[]) {
   return { profile: params.get('profile'), project: params.get('project'), q: params.get('q'), view: params.get('view'), jira: params.get('jira'), verify: () => verifyRefusal(call.verify) };
 }
 
-export function hubPages(pf: Pf, cwd: string, builtin?: () => Promise<DefaultHub>, machineRemoved?: (profile: string) => void): PageBindings {
-  const deps = { pf, cwd, builtin, machineRemoved, registry: () => readRegistry(pf, cwd) };
+export function hubPages(pf: Pf, cwd: string, builtin?: () => Promise<DefaultHub>, machineRemoved?: (profile: string) => void,
+  projectDeleted?: (profile: string, project: string) => Promise<void> | void): PageBindings {
+  const deps = { pf, cwd, builtin, machineRemoved, projectDeleted, registry: () => readRegistry(pf, cwd) };
   const projects = createProjects(deps);
   const users = createUsers(deps);
   const change = (operation: typeof projects.write, limit: number): PageHandler => async call => {
@@ -214,7 +215,7 @@ export function accounts(pf: Pf, cwd: string, builtin: () => Promise<DefaultHub>
     return { token: call.token };
   }
   return {
-    ...hubPages(pf, cwd, builtin, machineRemoved), ...workspacePages(workspaces),
+    ...hubPages(pf, cwd, builtin, machineRemoved, (profile, project) => workspaces.unbindProject(profile, project)), ...workspacePages(workspaces),
     'GET /api/devices/ca': call => {
       session(call);
       json(call.res, 200, devices.ca());

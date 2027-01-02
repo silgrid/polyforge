@@ -1,5 +1,5 @@
-import { projectsCreate, projectsGet, projectsList, projectsMembersAdd, projectsMembersRemove, projectsMembersSetRole, projectsPatch, usersSearch,
-  whoami as whoamiOp } from './verbs/admin/ops.ts';
+import { projectsCreate, projectsGet, projectsList, projectsListDeleted, projectsMembersAdd, projectsMembersRemove,
+  projectsMembersSetRole, projectsPatch, usersSearch, whoami as whoamiOp } from './verbs/admin/ops.ts';
 import { descriptionChars, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
 import type {
   ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsHub, ProjectsIssue, ProjectsMe,
@@ -98,6 +98,10 @@ function reposOf(value: unknown): { held: HeldRepo[]; repos: ProjectRepoRow[]; b
   return { held, repos, ...(block ? { block } : {}) };
 }
 
+function canDelete(me: ProjectsMe | undefined): boolean {
+  return Boolean(me?.admin && !me.projectScope);
+}
+
 export function projectOf(value: unknown, me: ProjectsMe | undefined):
   { row: ProjectRow; members: ProjectMemberRow[]; repos: ProjectRepoRow[]; reposBlock?: string } | undefined {
   const doc = record(value) as api.Project | undefined;
@@ -107,10 +111,13 @@ export function projectOf(value: unknown, me: ProjectsMe | undefined):
   const myRole = members.find(member => member.me)?.role ?? null;
   const description = shown(doc.description);
   const { repos, block } = reposOf(doc.repos);
+  const deletedAt = typeof doc.deleted_at === 'string' && doc.deleted_at ? doc.deleted_at : undefined;
   return {
     row: {
       id, name, status: doc.status === 'deactivated' ? 'deactivated' : 'active',
-      ...(description ? { description } : {}), myRole, memberCount: members.length, canManage: canManage(me, id, myRole),
+      ...(description ? { description } : {}), myRole, memberCount: members.length,
+      canManage: canManage(me, id, myRole), canDelete: canDelete(me),
+      ...(deletedAt ? { deletedAt } : {}),
       ...(maxRunning === undefined ? {} : { maxRunning }),
     },
     members, repos, ...(block ? { reposBlock: block } : {}),
@@ -266,7 +273,7 @@ function searchText(value: string | null): string {
   return text;
 }
 
-export function createProjects({ pf, cwd, registry: registryRead, builtin }: Accounts) {
+export function createProjects({ pf, cwd, registry: registryRead, builtin, projectDeleted }: Accounts) {
   const writing = new Set<string>();
   const read = (op: string, profile: string, body: (ctx: OpContext) => Promise<Buffer | null>, timeoutMs = readTimeoutMs) =>
     settled(pf.hub(op, { profile, cwd }, async ctx => jsonOf(await body(ctx)), { timeoutMs }));
@@ -291,7 +298,15 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     const answer = record(listed) as { items: api.Project[] | null } | undefined;
     if (!answer) return { ...hub, issue: who.issue ?? { reason: 'unavailable', error: '无法识别此 AIHub 返回的项目列表。' } };
     const projects = (answer.items ?? []).flatMap(raw => projectOf(raw, who.me)?.row ?? []).sort(byStatusThenName);
-    return { ...hub, projects, ...(who.issue ? { issue: who.issue } : {}) };
+    let deletedProjects: ProjectRow[] | undefined;
+    if (canDelete(who.me)) {
+      const deleted = await read('projects list deleted', profile, ctx => projectsListDeleted(ctx), listTimeoutMs);
+      const deletedAnswer = deleted instanceof PfRefusal ? undefined : record(deleted) as { items: api.Project[] | null } | undefined;
+      deletedProjects = (deletedAnswer?.items ?? [])
+        .filter(raw => typeof raw?.deleted_at === 'string' && raw.deleted_at.length > 0)
+        .flatMap(raw => projectOf(raw, who.me)?.row ?? []);
+    }
+    return { ...hub, projects, ...(deletedProjects !== undefined ? { deletedProjects } : {}), ...(who.issue ? { issue: who.issue } : {}) };
   }
 
   async function list(verify: Verify): Promise<Data> {
@@ -397,6 +412,10 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
         })));
       }
       if (result instanceof PfRefusal) throw writeFailure(input.action, result);
+      if (input.action === 'delete') {
+        await projectDeleted?.(input.profile, input.project);
+        return { ok: true };
+      }
       const answer = detailOf(input.profile, result, who);
       return { ok: true, ...(answer ? { detail: answer } : {}) };
     } finally { writing.delete(input.profile); }

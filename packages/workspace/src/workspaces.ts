@@ -13,6 +13,7 @@ import { PfRefusal, settled } from '@polyforge/contract/host';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
 import { init } from './layout/workspace.ts';
 import { workspaces } from './service/workspace-settings.ts';
+import { unbindProject } from './unbind.ts';
 import type { Pair, WorkspaceActivity, WorkspaceScope } from './workspace-index.ts';
 
 type Data = Record<string, unknown>;
@@ -625,11 +626,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     return ordered(all).filter(entry => path === undefined || entry.path === path).flatMap(({ path }) =>
       bindings(all[path].project).flatMap(({ profile, projects }) => projects.map((project): Pair => ({ workspace: path, profile, project }))));
   }
-  const scope: WorkspaceScope = {
-    async pairs(path?: string) {
-      return pairs(path);
-    },
-  };
+  const scope: WorkspaceScope = { pairs: async path => pairs(path) };
 
   function registered() {
     try { return ordered(sections()); } catch { return undefined; }
@@ -662,6 +659,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     patch: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => patch(input)),
     init: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => initRoute(input)),
     bind: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => bind(input)),
+    unbindProject: (profile: string, project: string) => exclusive(() => unbindProject(profile, project, { file, reload: source.reload, invalidate })),
     scope, pairs, invalidate, registered, workspaceOf, removedWorkspace, protectedPath,
     disabledAt(cwd: string) {
       const path = workspaceOf(cwd);

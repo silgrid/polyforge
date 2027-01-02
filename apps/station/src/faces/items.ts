@@ -1,6 +1,6 @@
 import { api, decode, jsonOf, protocol, settled, wire, type Pf } from '@polyforge/contract/host';
 import { fleetLive, machinesList, projectsGet, usersList } from '@polyforge/hub';
-import { readRegistry, readWhoami, type DefaultHub } from '@polyforge/hub/host';
+import { hubRows, readRegistry, readWhoami, type DefaultHub } from '@polyforge/hub/host';
 import { createMemoryCommentService, createMemoryService, type MemorySource, type MemoryWriter } from '@polyforge/memory/host';
 import { fileComment, fileNoteList, fileShow, queue } from '@polyforge/workitem';
 import { createDashboardService, createWork, createWorkItemsService, prepareWork,
@@ -93,7 +93,12 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     prep: (at, input) => call({ submit: 'submit', close: 'wrap' }[input.action], at, async (ctx, cli) => reopened(at.profile, input) ?? prepareWork(ctx, cli,
       { ...input, onClosed: project => { closed?.(at.profile, project, input.wi); } })),
   };
-  const work = createWorkItemsService(source, scope, limits);
+  const hasCell = async (profile: string) => {
+    const listed = await settled(readRegistry(pf, cwd));
+    const rows = listed instanceof Error ? undefined : hubRows(listed);
+    return Boolean(rows?.some(row => row.profile === profile && (row.state === 'serving' || row.state === 'degraded')));
+  };
+  const work = createWorkItemsService(source, scope, { ...limits, cwd, hasCell });
   const cards: typeof work = async (...call) => {
     const body = await work(...call) as CardsReply, running = (runs?.() ?? []).flatMap(run => runCard(run) ?? []);
     return running.length ? { ...body, cards: [...body.cards ?? [], ...running] } : body;

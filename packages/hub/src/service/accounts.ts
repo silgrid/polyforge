@@ -22,6 +22,7 @@ export type Accounts = {
   cwd: string;
   builtin?: () => Promise<DefaultHub>;
   machineRemoved?: (profile: string) => void;
+  projectDeleted?: (profile: string, project: string) => Promise<void> | void;
 };
 
 export function rejected(result: PfRefusal, detail: string, options: { write: boolean; extra: Data }) {

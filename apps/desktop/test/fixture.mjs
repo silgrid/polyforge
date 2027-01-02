@@ -97,7 +97,7 @@ const jiraProjects = [
 const jiraOptions = { types: [{ id: '1', name: 'Task' }, { id: '2', name: 'Bug' }], done: [{ id: '41', name: 'Done' }, { id: '42', name: '已关闭' }] };
 const reposUnwritable = repos => repos.some(({ name, url }) => !name.trim() || !url.trim() || name !== name.trim() || url !== url.trim());
 
-function createProjectsHub(options = {}, created) {
+function createProjectsHub(options = {}, created, deleted) {
   const users = structuredClone(options.users ?? projectUsers);
   const cells = structuredClone(options.cells ?? projectCells).map(cell => ({ ...cell, projects: (cell.projects ?? []).map(project => ({
     id: `prj_${project.name}`, description: '', status: 'active', repos: [], max_running: 8, settings: {}, settings_rev: 0, ...project,
@@ -114,11 +114,13 @@ function createProjectsHub(options = {}, created) {
     return { id: row.id, displayName: row.name, kind: row.type, admin: Boolean(row.admin), ...(cell.scope ? { projectScope: cell.scope } : {}) };
   };
   const roleOf = (cell, project) => project.members.find(member => member.id === cell.me)?.role ?? null;
+  const canDelete = cell => Boolean(meOf(cell).admin && !cell.scope);
   const manages = (cell, project) => meOf(cell).admin && (!cell.scope || cell.scope === project.id) || roleOf(cell, project) === 'maintainer';
-  const visible = cell => cell.projects.filter(project => (!cell.scope || cell.scope === project.id) && (meOf(cell).admin || roleOf(cell, project)));
+  const visible = cell => cell.projects.filter(project => !project.deletedAt && (!cell.scope || cell.scope === project.id) && (meOf(cell).admin || roleOf(cell, project)));
   const row = (cell, project) => ({ id: project.id, name: project.name, status: project.status,
     ...(project.description ? { description: project.description } : {}), myRole: roleOf(cell, project),
-    memberCount: project.members.length, canManage: manages(cell, project), maxRunning: project.max_running });
+    memberCount: project.members.length, canManage: manages(cell, project), canDelete: canDelete(cell),
+    ...(project.deletedAt ? { deletedAt: project.deletedAt } : {}), maxRunning: project.max_running });
   const detail = (cell, project) => ({ profile: cell.profile, project: row(cell, project), members: project.members.map(member => ({
     id: member.id, displayName: user(member.id)?.name ?? member.id, kind: user(member.id)?.type ?? 'human',
     role: member.role, me: member.id === cell.me })), repos: structuredClone(project.repos),
@@ -136,7 +138,11 @@ function createProjectsHub(options = {}, created) {
       const block = me.kind === 'machine' ? '机器账号不能新建项目。' : cell.scope ? '此 AIHub 连接的密钥只限一个项目，不能新建项目。' : undefined;
       const projects = visible(cell).map(project => row(cell, project))
         .sort((a, b) => a.status === b.status ? a.name.localeCompare(b.name) : a.status === 'active' ? -1 : 1);
-      return { ...base, me, canCreate: !block, ...(block ? { createBlock: block } : {}), projects };
+      const deletedProjects = canDelete(cell)
+        ? cell.projects.filter(project => Boolean(project.deletedAt)).map(project => row(cell, project))
+        : undefined;
+      return { ...base, me, canCreate: !block, ...(block ? { createBlock: block } : {}), projects,
+        ...(deletedProjects !== undefined ? { deletedProjects } : {}) };
     }) };
   }
 
@@ -180,7 +186,12 @@ function createProjectsHub(options = {}, created) {
         return refuse(response, 403, '此 AIHub 账号不能新建项目（机器账号或只限一个项目的密钥）。', { code: 'AUTH-403' });
       }
       if (!newProjectName.test(input.name ?? '')) return refuse(response, 400, '项目名只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。');
-      if (cell.projects.some(project => project.name === input.name)) {
+      const existing = cell.projects.find(project => project.name === input.name);
+      if (existing?.deletedAt) {
+        return refuse(response, 409, '这个名字属于一个已删除的项目，可以恢复它。',
+          { code: 'CORE-409', reason: 'PROJECT_DELETED', detail: `CORE-409: project ${input.name} is a deleted project; an admin can restore it` });
+      }
+      if (existing) {
         return refuse(response, 409, '项目名已被占用，请换一个名称。', { code: 'CORE-409', detail: `CORE-409: project ${input.name} already exists` });
       }
       const project = { id: `prj_${input.name}`, name: input.name, description: input.description ?? '', status: 'active',
@@ -189,9 +200,32 @@ function createProjectsHub(options = {}, created) {
       if (cell.builtin) created?.(cell.profile, project.name);
       return send(response, { ok: true, detail: detail(cell, project) });
     }
+    if (input.action === 'restore') {
+      const target = cell.projects.find(item => item.name === input.project);
+      if (!target) return refuse(response, 404, '项目不存在，或你已不是该项目的成员，请刷新后重试。', { code: 'CORE-404' });
+      if (target.deletedAt) {
+        if (!canDelete(cell)) return refuse(response, 403, '只有 AIHub 管理员能恢复已删除的项目。', { code: 'AUTH-403' });
+        delete target.deletedAt;
+        target.status = 'active';
+        created?.(cell.profile, target.name);
+        return send(response, { ok: true, detail: detail(cell, target) });
+      }
+    }
     const project = visible(cell).find(item => item.name === input.project);
     if (!project) return refuse(response, 404, '项目或用户不存在，请刷新后重试。', { code: 'CORE-404' });
     if (input.action?.startsWith('repo-')) return repoWrite(response, cell, project, input);
+    if (input.action === 'delete') {
+      if (!canDelete(cell)) return refuse(response, 403, '只有 AIHub 管理员能删除项目。', { code: 'AUTH-403' });
+      if (project.openWorkItems?.length) {
+        return refuse(response, 409, `还有未结束的工单（${project.openWorkItems.join('、')}），请先处理完再删除。`,
+          { code: 'CORE-409', reason: 'NON_TERMINAL_WORK_ITEMS', work_items: [...project.openWorkItems],
+            detail: `CORE-409: project ${project.name} has non-terminal work items: ${project.openWorkItems.join(', ')}` });
+      }
+      project.status = 'deactivated';
+      project.deletedAt = '2026-12-20T00:00:00Z';
+      deleted?.(cell.profile, project.name);
+      return send(response, { ok: true });
+    }
     if (input.action === 'deactivate' || input.action === 'restore') {
       if (!manages(cell, project)) {
         return refuse(response, 403, input.action === 'deactivate' ? '只有项目维护者或管理员能停用项目。' : '只有项目维护者或管理员能恢复项目。',
@@ -512,7 +546,20 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     settingsRead = structuredClone(options.settings ?? { cells: [] });
     projectsHub = createProjectsHub(options.projects, (profile, name) => {
       spaces.known.add(name);
-      if (Array.isArray(spaces.candidates[profile])) spaces.candidates[profile].push({ name });
+      if (Array.isArray(spaces.candidates[profile]) && !spaces.candidates[profile].some(item => item.name === name)) {
+        spaces.candidates[profile].push({ name });
+      }
+    }, (profile, name) => {
+      for (const space of spaces.list) {
+        for (const binding of space.bindings) {
+          if (binding.profile === profile) binding.projects = binding.projects.filter(item => item !== name);
+        }
+        space.bindings = space.bindings.filter(binding => binding.projects.length > 0);
+      }
+      if (Array.isArray(spaces.candidates[profile])) {
+        spaces.candidates[profile] = spaces.candidates[profile].filter(item => item.name !== name);
+      }
+      spaces.known.delete(name);
     });
     loginStreams = options.loginStreams;
     backgrounds = options.backgrounds;

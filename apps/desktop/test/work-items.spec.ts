@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/library/*, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/kit/session-opening.*, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/CommentThread.tsx, packages/ui/src/kit/comment-thread.css, packages/ui/src/kit/feedback/context.ts, packages/ui/src/workitem/work-items-view.css, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/jobs-pane.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/memory/memory-view.css, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/scope-picker.css, packages/ui/src/kit/ReadFailure.tsx, packages/ui/src/kit/read-failure.css, packages/ui/src/kit/markdown-list-continuation.ts, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
+// carries: packages/ui/src/kit/library/*, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/find/index.ts, packages/ui/src/kit/session-opening.*, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/CommentThread.tsx, packages/ui/src/kit/comment-thread.css, packages/ui/src/kit/feedback/context.ts, packages/ui/src/workitem/work-items-view.css, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/jobs-pane.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/memory/memory-view.css, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/scope-picker.css, packages/ui/src/kit/ReadFailure.tsx, packages/ui/src/kit/read-failure.css, packages/ui/src/kit/markdown-list-continuation.ts, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
 import { expect, test } from '@playwright/test';
 import { conversation, stepCell, stepFlyout } from './run-world.ts';
 import type { Locator, Page } from '@playwright/test';
@@ -3491,3 +3491,34 @@ test('绑着已去掉的工作流、还没开跑的票在详情里写清原因�
   await box.getByRole('button', { name: '在会话里聊' }).click();
   await expect(page.getByRole('status', { name: '新会话' })).toContainText('子票还没开工就改绑，已经开工的改不了，子票做完后取消它（pf cancel polyforge#291）');
 });
+
+for (const zeroBindings of [false, true]) {
+  test(`直接打开已删除项目的工单链接显示「项目已删除」（${zeroBindings ? '零绑定' : '保留其他绑定'}）`, async ({ page }) => {
+    await mock(page, { team: { aboutWi: 'deleted#9', text: '请看 deleted#9。' } });
+    await page.route('**/api/workspaces', route => route.fulfill({
+      json: {
+        ...index,
+        cells: [{ profile: 'public', state: 'serving', configHash: null }],
+        workspaces: zeroBindings
+          ? [{ path: home, name: 'polyforge', bindings: [] }]
+          : index.workspaces,
+      },
+    }));
+    await page.route('**/api/polyforge/work-items/deleted*', route => route.fulfill({
+      status: 410,
+      json: { error: '项目已删除。', reason: 'PROJECT_DELETED' },
+    }));
+    await page.goto(url + '?app=1');
+    const tools = page.getByRole('group', { name: '工作区工具' });
+    await tools.getByRole('button', { name: '团队消息', exact: true }).click();
+    const team = page.getByRole('complementary', { name: '团队消息', exact: true });
+    await team.getByRole('button', { name: '周遥', exact: true }).click();
+    await team.locator('.team-messages-actions').getByRole('button', { name: 'deleted#9', exact: true }).click();
+    const notice = page.locator('.work-notice');
+    await expect(notice.getByRole('alert')).toHaveText('项目已删除。');
+    if (zeroBindings) {
+      await notice.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(notice).toHaveCount(0);
+    }
+  });
+}

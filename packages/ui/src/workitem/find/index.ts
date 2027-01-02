@@ -27,6 +27,9 @@ export function notFoundText(focus: TicketFocus | TaskFocus, phone: boolean, ind
     : `${where}中没有${task ? '任务' : '工单'} ${ref}。`;
 }
 
+const isProjectDeletedError = (error: unknown) =>
+  error instanceof HostError && error.status === 410 && (error.body.reason === 'PROJECT_DELETED' || error.body.reason === undefined);
+
 async function find(asked: TicketFocus, index: WorkspaceIndex | undefined, phone: boolean, from: string | undefined, signal: AbortSignal): Promise<FoundTicket> {
   const spaces = index?.workspaces.filter(row => !row.disabled) ?? [];
   const known = asked.project || holds(index?.workspaces.flatMap(pairsOf) ?? [], asked).length;
@@ -40,7 +43,21 @@ async function find(asked: TicketFocus, index: WorkspaceIndex | undefined, phone
       const workspaces = spaces.filter(space => holds(pairsOf(space), at).length).map(({ path }) => path);
       if (workspaces.length) return { row, workspaces };
     } catch (error) {
+      if (isProjectDeletedError(error)) throw new Error('项目已删除。');
       if (!(error instanceof HostError && (error.status === 404 || error.status === 403))) throw new Error(`无法读取工单 ${focus.slug ?? focus.wi}：${errorText(error)}`);
+    }
+  }
+  const tried = new Set(profiles);
+  const fallbacks = (asked.profile
+    ? [asked.profile]
+    : (index?.cells ?? []).filter(cell => cell.state === 'serving' || cell.state === 'degraded').map(cell => cell.profile))
+    .filter(profile => !tried.has(profile));
+  for (const profile of fallbacks) {
+    try {
+      await hostJson(`/api/polyforge/work-items/${encodeURIComponent(focus.wi)}?${new URLSearchParams({ profile })}`, { signal });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      if (isProjectDeletedError(error)) throw new Error('项目已删除。');
     }
   }
   throw new Error(notFoundText(focus, phone, index, from));

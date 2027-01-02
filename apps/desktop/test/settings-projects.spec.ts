@@ -1038,7 +1038,7 @@ test('ordinary member does not see deactivate or restore buttons and lifecycle s
   await openProjects(page);
   await pickProject(page, 'workbench');
   await expect(detail(page).getByRole('region', { name: '项目状态', exact: true })).toHaveCount(0);
-  await expect(detail(page).getByRole('button', { name: /^(停用|恢复)$/ })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: /^(停用|恢复|删除)$/ })).toHaveCount(0);
 
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -1046,6 +1046,127 @@ test('ordinary member does not see deactivate or restore buttons and lifecycle s
     const lifecycle = detail(page).getByRole('region', { name: '项目状态', exact: true });
     await lifecycle.scrollIntoViewIfNeeded();
     await expect(lifecycle.getByRole('button', { name: '停用', exact: true })).toBeVisible();
+    await expect(lifecycle.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
     await expectFits(page, `project lifecycle at ${width}`);
   }
 });
+
+const adminHub = (extraProjects: Record<string, unknown>[] = []) => ({
+  cells: [{
+    profile: 'default', state: 'serving', server: 'https://hub.example.test', me: 'usr_root',
+    projects: [
+      { name: 'polyforge', description: '主仓库', members: [['usr_me', 'maintainer'], ['usr_li', 'writer']],
+        repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git' }] },
+      { name: 'workbench', members: [['usr_wang', 'maintainer'], ['usr_me', 'writer']] },
+      ...extraProjects,
+    ],
+  }],
+});
+
+test('admin soft-deletes a project after full-name confirmation, unbinds workspace, refuses duplicate create, and restores it from deleted list', async ({ page }) => {
+  await openProjects(page, adminHub(), { workspaces: spaces });
+  await pickProject(page, 'polyforge');
+  const lifecycle = detail(page).getByRole('region', { name: '项目状态', exact: true });
+  await expect(lifecycle.getByRole('button', { name: '停用', exact: true })).toBeVisible();
+  await expect(lifecycle.getByRole('button', { name: '删除', exact: true })).toBeVisible();
+
+  await lifecycle.getByRole('button', { name: '删除', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '删除项目 polyforge？', exact: true });
+  await expect(dialog).toContainText('数据保留，可以恢复');
+  await expect(dialog).toContainText('本机工作空间绑定会一起取消，本地文件不动');
+  const confirm = dialog.getByRole('button', { name: '删除', exact: true });
+  const input = dialog.getByRole('textbox', { name: '确认项目名', exact: true });
+  await expect(confirm).toBeDisabled();
+  await input.fill('polyforg');
+  await expect(confirm).toBeDisabled();
+  await input.fill('polyforge');
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(dialog).toHaveCount(0);
+
+  await expect(place(page, 'polyforge')).toHaveCount(0);
+  const deletedSection = group(page).getByRole('region', { name: '已删除的项目', exact: true });
+  await expect(deletedSection.getByRole('listitem', { name: 'polyforge', exact: true })).toBeVisible();
+
+  await group(page).getByRole('button', { name: '新建项目', exact: true }).click();
+  const form = group(page).getByRole('group', { name: '在 AIHub default 新建项目' });
+  await form.getByLabel('项目名', { exact: true }).fill('polyforge');
+  await form.getByLabel('项目名', { exact: true }).press('Enter');
+  await expect(form.getByRole('alert')).toHaveText('这个名字属于一个已删除的项目，可以恢复它。');
+  await form.getByLabel('项目名', { exact: true }).press('Escape');
+
+  await pickSettings(page, '工作空间', 'work');
+  await expect(detail(page).getByRole('listitem', { name: 'polyforge', exact: true })).toHaveCount(0);
+  const addProject = detail(page).getByRole('button', { name: '添加项目', exact: true });
+  if (await addProject.isVisible()) {
+    await addProject.click();
+    await expect(detail(page).getByRole('checkbox', { name: 'polyforge' })).toHaveCount(0);
+  }
+
+  await showGroup(page, 'default');
+  await deletedSection.getByRole('listitem', { name: 'polyforge', exact: true }).getByRole('button', { name: '恢复', exact: true }).click();
+  await expect(deletedSection).toHaveCount(0);
+  await expect(place(page, 'polyforge')).toBeVisible();
+  expect(await writes(page)).toEqual(['delete', 'create', 'restore']);
+});
+
+test('maintainer does not see delete button or deleted projects list, while ordinary member sees neither lifecycle control', async ({ page }) => {
+  await openProjects(page, {
+    cells: [{
+      profile: 'default', state: 'serving', server: 'https://hub.example.test', me: 'usr_me',
+      projects: [
+        { name: 'polyforge', members: [['usr_me', 'maintainer']] },
+        { name: 'workbench', members: [['usr_wang', 'maintainer'], ['usr_me', 'writer']] },
+        { name: 'old-app', status: 'deactivated', deletedAt: '2026-12-20T00:00:00Z', members: [['usr_me', 'maintainer']] },
+      ],
+    }],
+  });
+  await expect(group(page).getByRole('region', { name: '已删除的项目', exact: true })).toHaveCount(0);
+  await pickProject(page, 'polyforge');
+  const lifecycle = detail(page).getByRole('region', { name: '项目状态', exact: true });
+  await expect(lifecycle.getByRole('button', { name: '停用', exact: true })).toBeVisible();
+  await expect(lifecycle.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
+
+  await pickProject(page, 'workbench');
+  await expect(detail(page).getByRole('region', { name: '项目状态', exact: true })).toHaveCount(0);
+});
+
+for (const width of [390, 1440]) {
+  test(`admin lifecycle bottom area, delete confirmation dialog with long refusal list, and deleted projects list fit at ${width} wide`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    const manyOpen = Array.from({ length: 18 }, (_, i) => `polyforge#${100 + i}`);
+    await openProjects(page, adminHub([
+      { name: 'retired-service', status: 'deactivated', deletedAt: '2026-12-20T00:00:00Z', members: [['usr_me', 'maintainer']] },
+    ]), { workspaces: spaces });
+
+    const deletedSection = group(page).getByRole('region', { name: '已删除的项目', exact: true });
+    await deletedSection.scrollIntoViewIfNeeded();
+    await expect(deletedSection.getByRole('listitem', { name: 'retired-service', exact: true })).toBeVisible();
+    await expectFits(page, `deleted projects list at ${width}`);
+    await page.screenshot({ path: info.outputPath(`deleted-projects-${width}.png`), animations: 'disabled' });
+
+    await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge', openWorkItems: manyOpen } });
+    await pickProject(page, 'polyforge');
+    const lifecycle = detail(page).getByRole('region', { name: '项目状态', exact: true });
+    await lifecycle.scrollIntoViewIfNeeded();
+    await expect(lifecycle.getByRole('button', { name: '停用', exact: true })).toBeVisible();
+    await expect(lifecycle.getByRole('button', { name: '删除', exact: true })).toBeVisible();
+    await expectFits(page, `admin lifecycle section at ${width}`);
+    await page.screenshot({ path: info.outputPath(`project-lifecycle-${width}.png`), animations: 'disabled' });
+
+    await lifecycle.getByRole('button', { name: '删除', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '删除项目 polyforge？', exact: true });
+    await expect(dialog).toBeVisible();
+    await expectFits(page, `delete dialog at ${width}`);
+    await page.screenshot({ path: info.outputPath(`project-delete-dialog-${width}.png`), animations: 'disabled' });
+
+    await dialog.getByRole('textbox', { name: '确认项目名', exact: true }).fill('polyforge');
+    await dialog.getByRole('button', { name: '删除', exact: true }).click();
+    const errorBox = dialog.locator('.desktop-confirm-error');
+    await expect(errorBox).toContainText('polyforge#100');
+    await expect(errorBox).toContainText('polyforge#117');
+    expect(await errorBox.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    await expectFits(page, `delete refusal long list at ${width}`);
+    await page.screenshot({ path: info.outputPath(`project-refusal-long-ids-${width}.png`), animations: 'disabled' });
+  });
+}
