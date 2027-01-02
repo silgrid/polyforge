@@ -36,7 +36,8 @@ const projects = () => [
 ];
 const hub = (me: string, extra: Record<string, unknown> = {}) => ({ me, users, projects: projects(), ...extra });
 
-async function fixture(t: TestContext, world: Record<string, any>) {
+async function fixture(t: TestContext, world: Record<string, any>,
+  projectDeleted?: (profile: string, project: string) => Promise<void> | void) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'pf-projects-')));
   t.after(() => rm(base, { recursive: true, force: true }));
   const root = join(base, 'workspace');
@@ -44,7 +45,10 @@ async function fixture(t: TestContext, world: Record<string, any>) {
   await mkdir(root);
   await mkdir(tools);
   const hubs = projectsHub(tools, structuredClone(world));
-  const served = await serveRoute(t, signedIn(hubPages(hubs.pf, root)));
+  const pages = (hubPages as unknown as (...args: unknown[]) => ReturnType<typeof hubPages>)(
+    hubs.pf, root, undefined, undefined, projectDeleted,
+  );
+  const served = await serveRoute(t, signedIn(pages));
   const calls = async () => hubs.calls();
   const state = async () => hubs.world;
   const change = async (edit: (value: Record<string, any>) => void) => edit(hubs.world);
@@ -117,7 +121,7 @@ test('a project\'s detail: members with display name, type and role, and what th
   const maintainer = await detail('public', 'polyforge');
   assert.equal(maintainer.status, 200);
   assert.deepEqual(maintainer.body.project, { id: 'prj_polyforge', name: 'polyforge', status: 'active', description: '主仓库',
-    myRole: 'maintainer', memberCount: 3, canManage: true });
+    myRole: 'maintainer', memberCount: 3, canManage: true, canDelete: false });
   assert.deepEqual(maintainer.body.members, [
     { id: 'usr_zhang', displayName: '张三', kind: 'human', role: 'maintainer', me: true },
     { id: 'usr_li', displayName: '李四', kind: 'human', role: 'writer', me: false },
@@ -161,7 +165,7 @@ test('creates a project whose creator is its maintainer; names and rights are ch
   assert.equal(created.status, 200);
   assert.equal(created.body.ok, true);
   assert.deepEqual(created.body.detail.project, { id: 'prj_demo', name: 'demo', status: 'active', description: '试验项目',
-    myRole: 'maintainer', memberCount: 1, canManage: true });
+    myRole: 'maintainer', memberCount: 1, canManage: true, canDelete: false });
   const write = (await f.calls()).find(call => call.request === 'POST /api/v1/projects');
   assert.deepEqual(write, { profile: 'public', request: 'POST /api/v1/projects', body: { name: 'demo', description: '试验项目' } });
 
@@ -180,7 +184,9 @@ test('creates a project whose creator is its maintainer; names and rights are ch
     { action: 'create', profile: 'public', name: 'x'.repeat(41) },
     { action: 'create', profile: 'public', name: 'ok', description: 'a\nb' },
     { action: 'create', profile: 'public', name: 'ok', extra: 1 },
-    { action: 'delete', profile: 'public', project: 'demo' },
+    { action: 'delete', profile: 'public' },
+    { action: 'delete', profile: 'public', project: 'demo', extra: 1 },
+    { action: 'unknown', profile: 'public', project: 'demo' },
   ]) {
     const refused = await f.post(body);
     assert.equal(refused.status, 400, JSON.stringify(body));
@@ -701,4 +707,94 @@ test('writer and viewer are refused when deactivating or restoring a project', a
   const viewerRestore = await f.post({ action: 'restore', profile: 'public', project: 'archive' });
   assert.deepEqual([viewerRestore.status, viewerRestore.body.error, viewerRestore.body.code, viewerRestore.body.outcome],
     [403, '只有项目维护者或管理员能恢复项目。', 'AUTH-403', 'refused']);
+});
+
+test('admin lists deletedProjects and canDelete; non-admin and scoped keys never query deleted projects; old AIHub never leaks active rows', async t => {
+  const f = await fixture(t, {
+    cells: registryRows(['admin', 'serving'], ['member', 'serving'], ['scoped', 'serving'], ['old', 'serving']),
+    hubs: {
+      admin: hub('usr_admin', {
+        projects: [...projects(), project('gone', [['usr_zhang', 'maintainer']], { status: 'deactivated', deleted_at: '2026-12-20T00:00:00Z' })],
+      }),
+      member: hub('usr_zhang', {
+        projects: [...projects(), project('gone', [['usr_zhang', 'maintainer']], { status: 'deactivated', deleted_at: '2026-12-20T00:00:00Z' })],
+      }),
+      scoped: hub('usr_admin', { scope: 'prj_polyforge' }),
+      old: hub('usr_admin', { oldAihub: 404 }),
+    },
+  });
+  const { status, body } = await f.get(api);
+  assert.equal(status, 200);
+  const [adminCell, memberCell, scopedCell, oldCell] = body.cells;
+
+  assert.ok(adminCell.projects.every((row: any) => row.canDelete === true));
+  assert.equal(adminCell.projects.some((row: any) => row.name === 'gone'), false);
+  assert.deepEqual(adminCell.deletedProjects.map((row: any) => [row.name, row.deletedAt, row.canDelete]), [
+    ['gone', '2026-12-20T00:00:00Z', true],
+  ]);
+
+  assert.ok(memberCell.projects.every((row: any) => row.canDelete === false));
+  assert.equal(memberCell.deletedProjects, undefined);
+
+  assert.ok(scopedCell.projects.every((row: any) => row.canDelete === false));
+  assert.equal(scopedCell.deletedProjects, undefined);
+
+  assert.deepEqual(oldCell.deletedProjects, []);
+  assert.equal(oldCell.projects.length, 4);
+
+  const calls = await f.calls();
+  assert.equal(calls.some(call => call.profile === 'member' && call.request.includes('deleted=1')), false);
+  assert.equal(calls.some(call => call.profile === 'scoped' && call.request.includes('deleted=1')), false);
+  assert.equal(calls.some(call => call.profile === 'admin' && call.request === 'GET /api/v1/projects?deleted=1'), true);
+});
+
+test('admin soft-deletes via POST /delete only, triggers workspace unbind, refuses old AIHub with 501, and restores deleted projects', async t => {
+  const unbound: [string, string][] = [];
+  const f = await fixture(t, {
+    cells: registryRows(['admin', 'serving'], ['old404', 'serving'], ['old405', 'serving'], ['member', 'serving']),
+    hubs: {
+      admin: hub('usr_admin'),
+      old404: hub('usr_admin', { oldAihub: 404 }),
+      old405: hub('usr_admin', { oldAihub: 405 }),
+      member: hub('usr_zhang'),
+    },
+  }, (profile, name) => { unbound.push([profile, name]); });
+
+  const deleted = await f.post({ action: 'delete', profile: 'admin', project: 'secret' });
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.body.ok, true);
+  assert.deepEqual(unbound, [['admin', 'secret']]);
+  const adminCalls = (await f.calls()).filter(call => call.profile === 'admin');
+  assert.equal(adminCalls.some(call => call.request === 'POST /api/v1/projects/secret/delete'), true);
+  assert.equal(adminCalls.some(call => call.request.startsWith('DELETE ')), false);
+
+  const conflict = await f.post({ action: 'create', profile: 'admin', name: 'secret' });
+  assert.deepEqual([conflict.status, conflict.body.code, conflict.body.reason, conflict.body.error, conflict.body.outcome], [
+    409, 'CORE-409', 'PROJECT_DELETED', '这个名字属于一个已删除的项目，可以恢复它。', 'refused',
+  ]);
+
+  const restored = await f.post({ action: 'restore', profile: 'admin', project: 'secret' });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.body.detail.project.status, 'active');
+
+  for (const profile of ['old404', 'old405']) {
+    const oldReply = await f.post({ action: 'delete', profile, project: 'secret' });
+    assert.deepEqual([oldReply.status, oldReply.body.error, oldReply.body.outcome], [
+      501, '这台 AIHub 版本太旧，还不能删除项目，请先升级。', 'refused',
+    ], profile);
+  }
+  assert.deepEqual(unbound, [['admin', 'secret']]);
+  assert.equal((await f.calls()).some(call => call.request.startsWith('DELETE ')), false);
+
+  const denied = await f.post({ action: 'delete', profile: 'member', project: 'polyforge' });
+  assert.deepEqual([denied.status, denied.body.error, denied.body.code, denied.body.outcome], [
+    403, '只有 AIHub 管理员能删除项目。', 'AUTH-403', 'refused',
+  ]);
+
+  await f.change(world => { world.hubs.admin.projects[0].openWorkItems = ['polyforge#1', 'polyforge#2']; });
+  const blocked = await f.post({ action: 'delete', profile: 'admin', project: 'polyforge' });
+  assert.deepEqual([blocked.status, blocked.body.code, blocked.body.reason, blocked.body.error, blocked.body.outcome], [
+    409, 'CORE-409', 'NON_TERMINAL_WORK_ITEMS', '还有未结束的工单（polyforge#1、polyforge#2），请先处理完再删除。', 'refused',
+  ]);
+  assert.deepEqual(unbound, [['admin', 'secret']]);
 });

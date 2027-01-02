@@ -222,3 +222,40 @@ test('folders can be renamed or deleted only when empty, unprotected, unregister
   await assert.rejects(mac.renameFolder(user, { path: join(outside, 'dir'), name: 'x' }, signal), { code: 'HTTP-403', detail: 'Mac 上只能选家目录下的文件夹。' });
   await assert.rejects(mac.deleteFolder(user, { path: join(outside, 'dir') }, signal), { code: 'HTTP-403', detail: 'Mac 上只能选家目录下的文件夹。' });
 });
+
+test('unbindProject removes only the deleted project across workspaces, reloads that Cell and leaves local files untouched', async t => {
+  const { base, path, second, file, service, register, bind, reloads } = await fixture(t);
+  const third = join(base, 'third');
+  mkdirSync(third);
+  await register();
+  await register(second);
+  await register(third);
+  await bind(path, ['lib', 'keep'], 'default');
+  await bind(path, ['extra'], 'other');
+  await bind(second, ['lib'], 'other');
+  await bind(second, ['stay'], 'default');
+  await file.update({ workspace: third }, { project: { lib: { hub: 'default' } } }, file.read({ workspace: third }));
+  writeFileSync(join(path, 'keep.txt'), 'hello');
+  writeFileSync(join(third, 'note.txt'), 'world');
+  reloads.length = 0;
+
+  const unbind = (service as unknown as { unbindProject(profile: string, project: string): Promise<void> }).unbindProject;
+  await unbind('default', 'lib');
+
+  assert.deepEqual(await service.scope.pairs(path), [
+    { workspace: path, profile: 'default', project: 'keep' },
+    { workspace: path, profile: 'other', project: 'extra' },
+  ]);
+  assert.deepEqual(await service.scope.pairs(second), [
+    { workspace: second, profile: 'other', project: 'lib' },
+    { workspace: second, profile: 'default', project: 'stay' },
+  ]);
+  assert.deepEqual(await service.scope.pairs(third), []);
+  assert.deepEqual(reloads, ['default']);
+  assert.equal(readFileSync(join(path, 'keep.txt'), 'utf8'), 'hello');
+  assert.equal(readFileSync(join(third, 'note.txt'), 'utf8'), 'world');
+  assert.equal(existsSync(join(path, 'AGENTS.md')), true);
+
+  await unbind('default', 'lib');
+  assert.deepEqual(reloads, ['default']);
+});

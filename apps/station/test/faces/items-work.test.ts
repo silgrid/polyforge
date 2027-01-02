@@ -911,8 +911,11 @@ test('an empty or unreadable scope, a missing executable and malformed JSON degr
   }
   assert.deepEqual((await empty.raw(`${prefix}/cards`)).body, { cards: null, unconfigured: true, failures: [] });
   assert.equal((await empty.raw(`${prefix}/override`, skipMerge())).status, 403);
-  assert.equal((await empty.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).status, 403);
   assert.deepEqual(await empty.fullCalls(), []);
+  assert.equal((await empty.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).status, 403);
+  const callsAfterProbe = (await empty.fullCalls()).length;
+  assert.equal((await empty.raw(`${prefix}/work-items/${wi}?profile=fixture-cell&workspace=${encodeURIComponent(empty.a)}`)).status, 403);
+  assert.equal((await empty.fullCalls()).length, callsAfterProbe);
   const unreadable = await fixture(t, { unreadable: true });
   assert.deepEqual((await unreadable.raw(`${prefix}/work-items`)).body, { items: [], pairs: [], unavailable: scopeUnavailable });
   assert.equal((await unreadable.raw(prefix + watch)).status, 503);
@@ -930,6 +933,29 @@ test('an empty or unreadable scope, a missing executable and malformed JSON degr
   assert.equal(tasks.reason, 'fixture-cell：pf 返回 DAEMON-500：private failure。');
   await f.replies({ 'file show': { stdout: '{' } });
   assert.equal((await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).status, 503);
+});
+
+test('a work item from a soft-deleted project returns 410 PROJECT_DELETED even with zero bound workspaces, while active unbound projects return 403', async t => {
+  const deletedReply = { stderr: JSON.stringify({ code: 'CORE-410', detail: 'project old has been deleted', extra: { reason: 'PROJECT_DELETED' } }) };
+  const bound = await fixture(t);
+  await bound.replies({ 'file show': deletedReply });
+  const fromBound = await bound.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
+  assert.deepEqual([fromBound.status, fromBound.body.error, fromBound.body.reason], [410, '项目已删除。', 'PROJECT_DELETED']);
+
+  const empty = await fixture(t, { pairs: () => [] });
+  await empty.replies({ 'file show': deletedReply });
+  const fromEmpty = await empty.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
+  assert.deepEqual([fromEmpty.status, fromEmpty.body.error, fromEmpty.body.reason], [410, '项目已删除。', 'PROJECT_DELETED']);
+
+  const beforeScoped = (await empty.fullCalls()).length;
+  const scoped = await empty.raw(`${prefix}/work-items/${wi}?profile=fixture-cell&workspace=${encodeURIComponent(empty.a)}`);
+  assert.equal(scoped.status, 403);
+  assert.equal((await empty.fullCalls()).length, beforeScoped);
+
+  await empty.replies({ 'file show': { json: { ...row, project: 'secret', content: '机密正文' } } });
+  const active = await empty.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
+  assert.deepEqual([active.status, active.body.error], [403, cellOutOfScope]);
+  assert.equal(JSON.stringify(active.body).includes('机密正文'), false);
 });
 
 const snapshots: Record<string, Record<string, unknown>> = JSON.parse(readFileSync(new URL('../fixtures/pf-watch-snapshots.json', import.meta.url), 'utf8'));
