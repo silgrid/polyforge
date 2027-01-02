@@ -13,6 +13,74 @@ const shot = async (page: Page, name: string) => {
 
 const closeDrawer = (page: Page) => page.getByRole('button', { name: '关闭会话导航', exact: true }).click({ position: { x: page.viewportSize()!.width - 10, y: 300 } });
 
+async function expectCenteredCardHeading(page: Page, state: string, hasWarning = false) {
+  const { inner, h2, copy, firstButtonTop } = await page.locator('.native-host-update-card').evaluate(node => {
+    const style = getComputedStyle(node);
+    const rect = node.getBoundingClientRect();
+    const innerLeft = rect.left + node.clientLeft + parseFloat(style.paddingLeft);
+    const innerRight = rect.left + node.clientLeft + node.clientWidth - parseFloat(style.paddingRight);
+    const inkLines = (part: Element) => {
+      const range = document.createRange();
+      const texts = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+      const rects: DOMRect[] = [];
+      while (texts.nextNode()) {
+        range.selectNodeContents(texts.currentNode);
+        rects.push(...[...range.getClientRects()].filter(({ width }) => width > 0));
+      }
+      const grouped = new Map<number, { left: number; right: number }>();
+      for (const box of rects) {
+        const key = Math.round(box.top);
+        const cur = grouped.get(key);
+        if (cur) {
+          cur.left = Math.min(cur.left, box.left);
+          cur.right = Math.max(cur.right, box.right);
+        } else {
+          grouped.set(key, { left: box.left, right: box.right });
+        }
+      }
+      return [...grouped.values()].map(line => ({ ...line, center: (line.left + line.right) / 2 }));
+    };
+    const h2Node = node.querySelector('h2')!;
+    const h2Rect = h2Node.getBoundingClientRect();
+    const button = node.querySelector('button');
+    return {
+      inner: { left: innerLeft, right: innerRight, center: (innerLeft + innerRight) / 2 },
+      h2: {
+        left: h2Rect.left,
+        right: h2Rect.right,
+        bottom: h2Rect.bottom,
+        overflow: h2Node.scrollWidth > h2Node.clientWidth + 0.5,
+        lines: inkLines(h2Node),
+      },
+      copy: [...node.querySelectorAll('.native-host-update-summary, .native-host-update-warning')].map(part => ({
+        className: part.className,
+        top: part.getBoundingClientRect().top,
+        lines: inkLines(part),
+      })),
+      firstButtonTop: button ? button.getBoundingClientRect().top : null,
+    };
+  });
+  expect(Math.abs(h2.left - inner.left), `${state} h2 left`).toBeLessThanOrEqual(1);
+  expect(Math.abs(h2.right - inner.right), `${state} h2 right`).toBeLessThanOrEqual(1);
+  expect(h2.overflow, `${state} h2 overflow`).toBe(false);
+  expect(h2.lines.length, `${state} h2 lines`).toBeGreaterThan(0);
+  for (const line of h2.lines) {
+    expect(Math.abs(line.center - inner.center), `${state} h2 center`).toBeLessThanOrEqual(1);
+    expect(line.left, `${state} h2 ink left`).toBeGreaterThanOrEqual(inner.left - 0.5);
+    expect(line.right, `${state} h2 ink right`).toBeLessThanOrEqual(inner.right + 0.5);
+  }
+  expect(copy.length, `${state} copy count`).toBe(hasWarning ? 2 : 1);
+  for (const part of copy) {
+    expect(h2.bottom, `${state} h2 above ${part.className}`).toBeLessThan(part.top);
+    const first = part.lines[0]!;
+    expect(Math.abs(first.left - inner.left), `${state} ${part.className} left`).toBeLessThanOrEqual(1);
+    if (first.right < inner.right - 4) {
+      expect(Math.abs(first.center - inner.center), `${state} ${part.className} not centered`).toBeGreaterThan(1);
+    }
+  }
+  if (firstButtonTop !== null) expect(h2.bottom, `${state} h2 above buttons`).toBeLessThan(firstButtonTop);
+}
+
 test.beforeEach(async ({ page }, info) => { await realHeight(page, info); });
 
 test('a phone updates the host from the drawer: download, steps, the host\'s restart with the drawer closed, one refresh', async ({ page }) => {
@@ -35,15 +103,18 @@ test('the card is in the drawer only, over its foot, and a dot on the closed dra
   await expect(offer(page)).toBeVisible(slow);
   await expect(navButton(page).locator('.host-update-dot')).toHaveCount(0);
   await expectAtRailFoot(page);
+  await expectCenteredCardHeading(page, 'offer', true);
   await shot(page, 'offer');
   await offer(page).getByRole('button', { name: '更新', exact: true }).tap();
   await expect(summary(page)).toHaveText('正在下载 45%', slow);
   await expectAtRailFoot(page);
+  await expectCenteredCardHeading(page, 'downloading');
   await shot(page, 'downloading');
   host.progress = interrupted();
   await advanceClock(page, 2_100);
   await expect(summary(page)).toHaveText('更新中断，请在电脑上续跑。', slow);
   await expectAtRailFoot(page);
+  await expectCenteredCardHeading(page, 'interrupted');
   await shot(page, 'interrupted');
   await page.reload();
   await expectMark(navButton(page), '主机更新中断', true);
