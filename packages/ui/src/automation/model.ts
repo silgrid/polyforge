@@ -9,6 +9,7 @@ import type {
 import { HostError, libraryTags, timerScheduleText } from '@polyforge/ui/kit/browser';
 import type { LibraryTag, LibraryTagTone } from '@polyforge/ui/kit/browser';
 import type { VersionParts } from '@polyforge/ui/kit/components';
+import { isAutomationFailed } from './status.ts';
 
 export function scheduleSummary(schedule: AutomationSchedule): string {
   if (schedule.kind === 'continuous') return '持续运行';
@@ -35,7 +36,7 @@ export function automationStatusTags(
 ): LibraryTag[] {
   if (row.enabled) {
     if (row.running) return [{ label: '运行中', tone: 'blue' }];
-    if (row.lastRun?.status === 'failed' || row.lastRun?.status === 'timeout') {
+    if (isAutomationFailed(row)) {
       return [{ label: '已启用', tone: 'green' }, { label: '最近失败', tone: 'red' }];
     }
     return [{ label: '已启用', tone: 'green' }];

@@ -26,13 +26,14 @@ export function createLibrarySync<Reply>(options: {
   onReadError: (error: unknown, offline: boolean) => void;
 }) {
   let turn = 0;
+  let epoch = 0;
   let writing = 0;
-  let reading = false;
+  let active: number | undefined;
   let pending: QueuedRead | undefined;
 
   async function runRead(losts: Set<() => void>, quiet: boolean, waiters: (() => void)[]): Promise<void> {
-    reading = true;
     const mine = ++turn;
+    active = mine;
     try {
       const reply = await options.read();
       if (turn === mine) options.onRead(reply);
@@ -43,22 +44,31 @@ export function createLibrarySync<Reply>(options: {
         if (!quiet) options.onReadError(error, offline);
       }
     } finally {
-      reading = false;
+      if (active === mine) active = undefined;
       for (const done of waiters) done();
       flushPending();
     }
   }
 
   function flushPending(): void {
-    if (reading || writing > 0 || !pending) return;
+    if (active !== undefined || writing > 0 || !pending) return;
     const queued = pending;
     pending = undefined;
     void runRead(queued.losts, queued.quiet, queued.waiters);
   }
 
   return {
+    reset() {
+      turn += 1;
+      epoch += 1;
+      active = undefined;
+      if (!pending) return;
+      const queued = pending;
+      pending = undefined;
+      for (const done of queued.waiters) done();
+    },
     read({ lost, quiet }: ReadTask): Promise<void> {
-      if (!reading && writing === 0) return runRead(new Set([lost]), quiet, []);
+      if (active === undefined && writing === 0) return runRead(new Set([lost]), quiet, []);
       return new Promise<void>(resolve => {
         if (pending) {
           pending.losts.add(lost);
@@ -74,15 +84,18 @@ export function createLibrarySync<Reply>(options: {
       commit: (result: Result, baseline: VersionBaseline<Reply>) => void,
     ): Promise<Result> {
       const prior = options.current();
+      const myEpoch = epoch;
       writing += 1;
       try {
         const result = await run();
-        turn += 1;
-        commit(result, (reply, id) => {
-          const before = options.versionOf(prior, id);
-          const version = options.versionOf(reply, id);
-          return { before, version, ...(version !== undefined && version !== before && { newVersion: version }) };
-        });
+        if (myEpoch === epoch) {
+          turn += 1;
+          commit(result, (reply, id) => {
+            const before = options.versionOf(prior, id);
+            const version = options.versionOf(reply, id);
+            return { before, version, ...(version !== undefined && version !== before && { newVersion: version }) };
+          });
+        }
         return result;
       } finally {
         writing -= 1;
