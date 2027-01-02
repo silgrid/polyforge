@@ -45,10 +45,10 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const [selectedName, setSelectedName] = useState<string>();
   const [lockedName, setLockedName] = useState<string>();
   const shownNameRef = useRef<string | undefined>(undefined);
-  const keepSelected = useCallback((entries: LaneEntry[], quiet: boolean) => {
+  const keepSelected = useCallback((entries: LaneEntry[]) => {
     setSelectedName(previous => (previous && entries.some(entry => entry.name === previous) ? previous : undefined));
     setLockedName(previous => {
-      const candidate = quiet ? (previous ?? shownNameRef.current) : previous;
+      const candidate = previous ?? shownNameRef.current;
       return candidate && entries.some(entry => entry.name === candidate) ? candidate : undefined;
     });
   }, []);

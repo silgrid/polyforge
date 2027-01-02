@@ -2448,6 +2448,66 @@ test('quiet refresh keeps the implicitly shown first workflow while filling Star
   await expect(detail(page).getByRole('heading', { name: 'gamma', exact: true })).toBeVisible();
 });
 
+const publishWorkflowTopic = (page: Page) => page.evaluate(() =>
+  (window as unknown as { __wfPublishTopic: (topic: string) => void }).__wfPublishTopic('library/workflow'));
+
+function plainLane(name: string, mark: string) {
+  return {
+    name,
+    builtin: false,
+    versionLabel: '1',
+    hash: versionHash(mark),
+    header: { format: 1, lane: name, summary: name, steps: [{ id: 'work', run: 'session' }] },
+    files: { 'LANE.md': `---\nformat: 1\nlane: ${name}\nsummary: ${name}\n---\n正文\n` },
+  };
+}
+
+test('reading again after an outage keeps the workflow shown by default and what is typed for it', async ({ page }) => {
+  const host = await fakeHost(page, { noLanes: true });
+  host.lanes.set('beta', plainLane('beta', 'b'));
+  await page.goto(`${url}?runs=1`);
+  await detail(page).getByRole('button', { name: '开一次', exact: true }).click();
+  const input = page.getByRole('dialog', { name: '开一次「beta」' }).getByRole('textbox', { name: '这次要做什么' });
+  await input.fill('断线也不要丢');
+
+  const cut = await outage(page, ({ pathname }) => pathname === '/api/lanes' || pathname === '/api/lanes/copies');
+  host.lanes.set('aaa', plainLane('aaa', 'a'));
+  await cut.during(() => publishWorkflowTopic(page));
+  cut.restore();
+  await expect(list(page).locator('.wf-item').first()).toContainText('aaa', { timeout: 20_000 });
+  await expect(detail(page).getByRole('heading', { name: 'beta', exact: true })).toBeVisible();
+  await expect(input).toHaveValue('断线也不要丢');
+});
+
+test('a list read from before a save does not move the page off the workflow just saved', async ({ page }) => {
+  await fakeHost(page);
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const name = editor(page).getByRole('textbox', { name: '工作流名称' });
+  await expect(name).toHaveValue('team-review');
+  await name.fill('zeta-review');
+  await expect(editor(page).locator('header').getByRole('status')).toHaveText('未保存');
+
+  const before = await page.evaluate(() => fetch('/api/lanes').then(response => response.json() as Promise<unknown>));
+  const release: (() => void)[] = [];
+  await page.route('**/api/lanes', async route => {
+    const first = release.length === 0;
+    await new Promise<void>(resolve => { release.push(resolve); });
+    if (first) await route.fulfill({ json: before });
+    else await route.fallback();
+  });
+  await publishWorkflowTopic(page);
+  await expect.poll(() => release.length).toBe(1);
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('menu', { name: '保存方式', exact: true }).getByRole('menuitem', { name: /^新版本/ }).click();
+  await expect.poll(() => release.length).toBe(2);
+  release[0]!();
+  await page.waitForTimeout(300);
+  release[1]!();
+  await expect(detailPane(page).getByRole('heading', { name: 'zeta-review', exact: true })).toBeVisible();
+});
+
 test.describe('on a phone, history is readable but copies and edit entries are absent', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
   test('no unsaved section, edit/discard/resave/start/edit entries or ensureSession; history views still work', async ({ page }) => {
