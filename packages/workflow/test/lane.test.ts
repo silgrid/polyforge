@@ -161,6 +161,103 @@ test('shipped lanes name what a finished run must have, and a step owes each of 
   }
 });
 
+test('header validates next edges, forward acyclicity, and pipelines declarations', () => {
+  const dagMd = `---
+format: 1
+lane: sample
+summary: 示例
+pipelines:
+  - steps: [build, review]
+    concurrent: [build]
+    progress: artifacts/build/units.json
+    label: 按单元流水推进
+steps:
+  - id: build
+    run: session
+    brief: steps/a.md
+  - id: review
+    run: session
+    brief: steps/a.md
+    back: [build]
+    next:
+      - {to: sync, when: 全部审过}
+  - id: sync
+    run: tool:sync
+  - id: verify
+    run: session
+    brief: steps/a.md
+    next:
+      - {to: publish, when: 全部通过}
+      - {to: diagnose, when: 没过}
+  - id: diagnose
+    run: session
+    brief: steps/a.md
+    back: [build]
+    next:
+      - {to: publish, when: 补跑通过}
+  - id: publish
+    run: tool:publish
+    next: []
+---
+正文。
+`;
+  const parsed = validateHeader(dagMd, ['steps/a.md'], 'sample');
+  assert.equal(parsed.pipelines?.length, 1);
+  assert.deepEqual(parsed.pipelines?.[0]?.concurrent, ['build']);
+  assert.deepEqual(authoringErrors(parsed), []);
+
+  assert.throws(() => parseHeader(dagMd.replace('{to: sync, when: 全部审过}', '{to: ghost}'), 'sample'), /review\.next[\s\S]*ghost/);
+  assert.throws(() => parseHeader(dagMd.replace('{to: sync, when: 全部审过}', 'review'), 'sample'), /review\.next/);
+  assert.throws(() => parseHeader(dagMd.replace('{to: publish, when: 全部通过}', '{to: diagnose, when: 重复}'), 'sample'), /verify\.next/);
+  assert.throws(() => parseHeader(dagMd.replace('{to: sync, when: 全部审过}', '{to: sync, extra: 1}'), 'sample'), /review\.next/);
+  assert.throws(() => parseHeader(dagMd.replace('when: 全部审过', 'when: ""'), 'sample'), /review\.next/);
+  assert.throws(() => parseHeader(dagMd.replace('when: 全部审过', 'when: "a\\nb"'), 'sample'), /review\.next/);
+
+  const twoCycle = `---
+format: 1
+lane: sample
+summary: 环
+steps:
+  - {id: a, run: session, brief: steps/a.md, next: [b]}
+  - {id: b, run: session, brief: steps/a.md, next: [a]}
+---
+`;
+  assert.throws(() => parseHeader(twoCycle, 'sample'), /a[\s\S]*b[\s\S]*back/);
+
+  const threeCycle = `---
+format: 1
+lane: sample
+summary: 三步环
+steps:
+  - {id: a, run: session, brief: steps/a.md, next: [b]}
+  - {id: b, run: session, brief: steps/a.md, next: [c]}
+  - {id: c, run: session, brief: steps/a.md, next: [a]}
+---
+`;
+  assert.throws(() => parseHeader(threeCycle, 'sample'), /a[\s\S]*b[\s\S]*c[\s\S]*back/);
+
+  for (const [label, broken] of [
+    ['empty pipelines', dagMd.replace(/pipelines:[\s\S]*?\nsteps:/, 'pipelines: []\nsteps:')],
+    ['too few steps', dagMd.replace('steps: [build, review]', 'steps: [build]')],
+    ['duplicate step in pipeline', dagMd.replace('steps: [build, review]', 'steps: [build, build]')],
+    ['non-session step', dagMd.replace('steps: [build, review]', 'steps: [build, sync]')],
+    ['duplicate across pipelines', dagMd.replace(
+      'label: 按单元流水推进',
+      'label: 按单元流水推进\n  - steps: [review, diagnose]\n    progress: artifacts/b.json',
+    )],
+    ['concurrent outside pipeline', dagMd.replace('concurrent: [build]', 'concurrent: [diagnose]')],
+    ['duplicate concurrent', dagMd.replace('concurrent: [build]', 'concurrent: [build, build]')],
+    ['parent progress path', dagMd.replace('artifacts/build/units.json', '../units.json')],
+    ['absolute progress path', dagMd.replace('artifacts/build/units.json', '/tmp/units.json')],
+    ['drive-rooted progress path', dagMd.replace('artifacts/build/units.json', 'C:/units.json')],
+    ['nul progress path', dagMd.replace('artifacts/build/units.json', '"bad\\u0000name"')],
+    ['extra pipeline key', dagMd.replace('label: 按单元流水推进', 'unknown: 1')],
+    ['multiline label', dagMd.replace('label: 按单元流水推进', 'label: "a\\nb"')],
+  ] as const) {
+    assert.throws(() => parseHeader(broken, 'sample'), /pipelines/, label);
+  }
+});
+
 test("the checklist's long command outlives the call that starts it", async t => {
   const header = await readFile(new URL('../../../workflows/_shared/step-header.md', import.meta.url), 'utf8');
   const lines = header.split('\n').map(line => line.trim());

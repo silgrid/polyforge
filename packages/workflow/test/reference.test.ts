@@ -10,10 +10,10 @@ const reference = await readFile(new URL('../../../docs/reference/workflow-contr
 test('the workflow reference documents every format and step key', () => {
   const header: Record<keyof LaneHeader, true> = {
     lane: true, format: true, summary: true, max_rework: true, acceptance: true,
-    exclusive: true, branch: true, fits: true, params: true, done: true, steps: true,
+    exclusive: true, branch: true, fits: true, params: true, done: true, pipelines: true, steps: true,
   };
   const step: Record<keyof LaneStep, true> = {
-    id: true, run: true, brief: true, budget: true, back: true, inputs: true, actions: true, owes: true, fields: true, access: true, metric: true, hub: true, interrupt: true,
+    id: true, run: true, brief: true, budget: true, back: true, next: true, inputs: true, actions: true, owes: true, fields: true, access: true, metric: true, hub: true, interrupt: true,
   };
   assert.ok(reference.includes(`## 车道格式 ${LANE_FORMAT}\n`));
   for (const [title, keys] of [['Header keys', header], ['Step keys', step]] as const) {
