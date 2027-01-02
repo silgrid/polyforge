@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { isRunID, ownerPausedWhy, parseCandidate, runnerName } from '@polyforge/contract';
-import type { LaneHeader, RunMembers, Session, Transport, WorkflowRun } from '@polyforge/contract';
+import type { LaneHeader, PipelineProgressView, RunMembers, Session, Transport, WorkflowRun } from '@polyforge/contract';
 import type { LedgerEntry, Run } from '@polyforge/execution/model';
 import { clockMinute, dateMinute, formatDuration, useNow } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
@@ -18,7 +18,14 @@ import { useAnswers, type Asking } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
 import './run-view.css';
 
-export type RunSnapshot = { run: Run; ledger: readonly LedgerEntry[]; header: LaneHeader; members?: RunMembers; about?: WorkflowRun };
+export type RunSnapshot = {
+  run: Run;
+  ledger: readonly LedgerEntry[];
+  header: LaneHeader;
+  members?: RunMembers;
+  about?: WorkflowRun;
+  pipelines?: PipelineProgressView[];
+};
 export const runEnded = ({ status }: Pick<Run, 'status'>) => status === 'done' || status === 'fail';
 export type ButlerSessionSlots = {
   beforeComposer?: ReactNode; transcriptEnd?: ReactNode; placeholder?: string;

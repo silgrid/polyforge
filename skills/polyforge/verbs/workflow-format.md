@@ -32,9 +32,9 @@
   `run` 选 `session`、已登记的动作 `tool:<名字>`（工单默认登记 `tool:sync`、`tool:publish`、`tool:merge`），或自己写的脚本 `scripts/<名字>.ts`（见「自己写脚本」）。用了新登记 `run: tool:<名字>` 的在跑运行不能直接退回旧版主机，升级回退前需先跑完或先停。
 - `session` 必须给 `brief`：相对车道目录、实际存在的文件，如 `steps/build.md`。
   声明允许带说明的动作（如 `tool:sync`）也可给 `brief`，供冲突或介入时同名会话使用。
-- **列表顺序画主路径**。`back: [build]` 从本步画返工箭头到 build，
-  目标必须是已有 id。两者供展示和启动智能体参考；`back` 不是跳转指令或守卫的许可表。
-  何时跳过、回退或停票由正文写明。
+- **列表顺序默认连主路径**，也可用 `next` 显式声明前向分支与汇合，用 `back: [build]` 画返工/退回箭头，目标都必须是已有 id。
+  - `next`（步骤可选字段）：步骤 id 或 `{to: <步骤id>, when?: <单行非空说明>}` 的列表（只认 `to` 和 `when`）。省略时连到 `steps` 下一项；`next: []` 表示终点；写非空 `next` 后不再画隐式顺序线。目标不能指向自己、同一步内不重复，且全部前向边（显式 `next` 加隐式顺序边，不含 `back`）不能成环——退回写在 `back`。某步有 ≥ 2 条出边且至少一条带 `when` 时，若其他带 `when` 的分支会汇合回首条目标，首条留在主线、其余全部备选为条件支路；否则全部出边同属条件分支；仅经条件支路可达的步骤在结构图画虚线框，也不计入卡片主线步数。
+  - `next` 与 `back` 只用于画图、主线计步与校验，都不是守卫的跳转许可表；何时跳过、回退或停票由正文写明。
 
 用得到才加的车道选项：
 
@@ -44,6 +44,11 @@
 - `branch: "epic/{seq}"`（工单工作流专用）：指定子票分支模板。
 - `fits: {conf_paths: "docs_path"}`（工单工作流专用）：适用范围，方案审查时核对。
 - `params: {audit: "on"}`：参数默认值都用字符串，派发时供 `PF_PARAM_*` 使用。
+- `pipelines`：可选，非空列表，声明按单元并发或流水推进的阶段，每项含 `steps`、`concurrent`（可选）、`progress` 和 `label`（可选）：
+  - `steps`（必填）：至少两个不重复的步骤 id，每步必须存在且为 `run: session`，同一步不能归属多段。
+  - `concurrent`（可选）：属于本段 `steps` 的不重复子集，表示该步多个单元同时做。
+  - `progress`（必填）：胶囊内相对文件路径（不含空段、`.`、`..`、盘符或 NUL），格式固定为 `{"format": 1, "units": [...]}`（无单元写 `{"format": 1, "units": []}`）；每项须有段内唯一非空 `id`、属于本段 `steps` 的 `step`、五选一 `state`（`waiting`、`running`、`done`、`rework`、`failed`），可选 `label`、单行 `note` 与 `waiting_for`（字符串数组），其余续开业务字段按原样保留、解析时忽略。
+  - `label`（可选）：单行非空框标题。`pipelines` 只用于结构图/运行图展示、进度读取和校验，不改变引擎派发。
 - `done`：完成时必须有的东西，和 `steps` 并列，写法同下面的 `owes`，如
   `done: [{handoff: verdict}, {evidence: plan-light}]`。启动智能体执行 `pf run decide --done` 时引擎逐项核对，
   缺一项就拒绝；不写只查通用三项：没有步骤或工具在跑、收尾已登记、合入的是验证过的提交。
@@ -160,6 +165,10 @@ lane: develop
 summary: 实现并评审一张开发票，只合入验证过的提交。
 max_rework: 2
 done: [{handoff: verdict}, {file: artifacts/verify/report.md}, {evidence: plan-light}]
+pipelines:
+  - steps: [build, review]
+    concurrent: [build]
+    progress: artifacts/build/units.json
 steps:
   - id: build
     run: session
@@ -172,6 +181,8 @@ steps:
     run: session
     brief: steps/review.md
     back: [build]
+    next:
+      - {to: sync, when: 全部审过}
     fields: {verdict: {in: [merge, redo], pass: [merge]}}
     owes:
       - file: artifacts/review.md
@@ -183,6 +194,9 @@ steps:
     run: scripts/verify.ts
     budget: 150m
     back: [build]
+    next:
+      - {to: publish, when: 全部通过}
+      - {to: diagnose, when: 没过}
     actions: [checks]
     owes:
       - file: artifacts/verify/report.md
@@ -191,6 +205,8 @@ steps:
     run: session
     brief: steps/diagnose.md
     back: [build]
+    next:
+      - {to: publish, when: 补跑通过}
   - id: publish
     run: tool:publish
     back: [build]
@@ -458,6 +474,8 @@ pf workflow trial <custom_dir>/my-develop
 
 - `format: 2` → 当前需要 `format: 1`，按版本 1 的字段检查整份头。
 - `review` 的 `back: [draft]` 但没有 draft 步 → 改为已有的 `[build]` 或删掉箭头。
+- `steps 前向连接成环` → 把退回边移到 `back`，`next` 只写无环前向连接。
+- `pipelines` 报非 `session`、步骤重复或 `progress` 非法 → 只把 `run: session` 步骤放进 `pipelines`，每步最多归属一段，`progress` 写胶囊内相对路径。
 - `max_reworks: 2` → 没有这个键，改成报错里列出的 `max_rework`。
 - `done: [{evidence: plan-full}]` 但没有步骤欠它 → 在产出它的步骤 `owes` 里写上，或删掉这一项。
 - `brief: steps/missing.md` → 补文件或改回正确相对路径，检查大小写。

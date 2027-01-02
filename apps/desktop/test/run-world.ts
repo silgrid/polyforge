@@ -36,6 +36,21 @@ export const at = (minutes: number) => new Date(Date.UTC(2026, 11, 23, 10, minut
 
 export const header = { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'build', run: 'session', budget: '60m' },
   { id: 'review', run: 'session', budget: '30m' }, { id: 'verification', run: 'session' }, { id: 'publish', run: 'tool:publish' }] };
+export const dagDevelopHeader = {
+  format: 1,
+  lane: 'develop',
+  summary: '开发',
+  pipelines: [{ steps: ['build', 'review'], concurrent: ['build'], progress: 'artifacts/build/units.json' }],
+  steps: [
+    { id: 'build', run: 'session', brief: 'steps/build.md', budget: '180m' },
+    { id: 'review', run: 'session', brief: 'steps/review.md', metric: 'review', back: ['build'], budget: '60m', next: [{ to: 'sync', when: '全部审过' }] },
+    { id: 'sync', run: 'tool:sync', brief: 'steps/sync.md', budget: '20m' },
+    { id: 'verify', run: 'tool:script', metric: 'verification', back: ['build'], budget: '150m', next: [{ to: 'publish', when: '全部通过' }, { to: 'diagnose', when: '没过' }] },
+    { id: 'diagnose', run: 'session', brief: 'steps/diagnose.md', back: ['build'], budget: '60m', next: [{ to: 'publish', when: '补跑通过' }] },
+    { id: 'publish', run: 'tool:publish', back: ['build'] },
+    { id: 'merge', run: 'tool:merge', back: ['sync'], next: [] },
+  ],
+};
 type Change = Record<string, unknown>;
 export type Ticket = {
   wi: string; slug?: string; goal?: string; pending?: unknown[];

@@ -93,8 +93,18 @@ members while it runs, while non-exclusive background actions and script steps
 leave awake members running; `pf run stop` stops them only for that moment (later
 mail wakes them again; pause or park the ticket to keep it stopped).
 
-The page draws the main path in array order and a return arrow for `back`.
-The arrow advises the butler; it does not cause the return. The butler
+The page draws the workflow as a DAG: a step without `next` connects to the
+next item in `steps`, `next: []` marks a terminal step, and non-empty `next`
+entries (step IDs or `{to, when?}`) declare explicit forward branches and
+reconvergences. Conditional steps reachable only through conditional branches
+are shown as dashed branch nodes and excluded from main-path step counts.
+Optional top-level `pipelines` entries (`{steps, concurrent?, progress, label?}`)
+group two or more `session` steps that process units in parallel or pipelined
+fashion and point to a capsule-relative `format: 1` JSON progress file
+(`{"format": 1, "units": [...]}`) that `GET /api/polyforge/runs/{wi}` reads for
+unit progress display. `back` draws return arrows outside the main graph.
+`next`, `pipelines` and `back` advise the butler and drive diagram layout,
+unit progress and validation; they do not constrain engine dispatch. The butler
 chooses `--rework draft` and explains why. The guard counts that decision
 and parks an item that would exceed its allowance. It never judges the
 quality of the note.
@@ -131,7 +141,9 @@ To check an edit copy offline, pass its path under
 `<custom_dir>/_drafts/<wf_id>`: validation reads the name from its
 `LANE.md` header and prefers the copy's own `_shared/…`, falling
 back to `<custom_dir>/_shared` when it is absent.
-Validation reads the header and checks the brief references. Try spelling
+Validation reads the header and checks the brief references, `next` targets
+and forward acyclicity, and `pipelines` (`session`-only steps, disjoint
+segments, `concurrent` subsets and relative `progress` paths). Try spelling
 `draft` as `drafft` in `back`: that target is absent, so validation fails.
 It will **not** object to an impractical order, a vague brief or a missing
 human checkpoint. Read the [six body sections](reference/workflow-contract.md#body)
@@ -200,10 +212,17 @@ search, not the network of its commands, as with Claude Code. An agent the step
 
 ## Delivery conventions
 
-- In `develop`, build works through the execution table's units (in
-  parallel worktrees when there is more than one), puts ordinary acceptance
-  commands into `artifacts/build/change-analysis.json` (`file` and `marker`
-  optional, verified when given), and sends each unit to review as it finishes;
+- In `develop`, the header declares `pipelines` over `[build, review]`
+  (`concurrent: [build]`, `progress: artifacts/build/units.json`) and explicit
+  `next` edges (`review → sync`, `verify → publish` / `diagnose → publish`) so
+  `diagnose` is recognized as a conditional branch outside the 6-step main path.
+  Build works through the execution table's units (in
+  parallel worktrees when there is more than one), records unit progress in
+  `artifacts/build/units.json` (`format: 1`, preserving all resume fields and
+  mapping the six business statuses to `(step, state, note)`), puts ordinary
+  acceptance commands into `artifacts/build/change-analysis.json` (`file` and
+  `marker` optional, verified when given), and sends each unit to review as it
+  finishes;
   review uses one session for the whole ticket with
   `fields: {verdict: {in: [merge, redo], pass: [merge]}}` and returns a
   rejection to build — there is no fixup step. After sync, `verify` runs as a

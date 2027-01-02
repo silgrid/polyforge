@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { outage } from './page-requests.ts';
-import { at, broadcast, cardOf, composer, conversation, expectCountCorners, filterOf, headOf, hubRows, hubs, hubTab, hubWorld, inHub, longHistory, openPane as openWorld, pane, panelTitle, pickProject, queueCard, queueCards, queueWorld, shot as themes, stepCell, stepFlyout,
+import { at, broadcast, cardOf, composer, conversation, dagDevelopHeader, expectCountCorners, filterOf, headOf, hubRows, hubs, hubTab, hubWorld, inHub, longHistory, openPane as openWorld, pane, panelTitle, pickProject, queueCard, queueCards, queueWorld, shot as themes, stepCell, stepFlyout, steps,
   thread, tool, toQueue, toRunning, wokenRun, world } from './run-world.ts';
 import type { Ticket } from './run-world.ts';
 
@@ -1474,4 +1474,361 @@ test('队列里绑着已去掉工作流的就绪卡片显示原因和「去会�
   await expect(card.locator('.desktop-button')).toHaveText(['去会话改']);
   await card.getByRole('button', { name: '去会话改 polyforge#699' }).click();
   await expect(page.getByRole('dialog', { name: '选择会话开聊' })).toContainText('polyforge#699');
+});
+
+test('右侧栏步骤图展示条件支路、流水线运行图、状态区分、自动刷新、异常提示、退回轮次与窄栏竖排', async ({ page }) => {
+  const lane = { project: 'polyforge', header: dagDevelopHeader };
+  const makeRun = (
+    wi: string,
+    changes: Record<string, unknown>[],
+    opts: { step?: string; awaiting?: string; woken?: Record<string, unknown>; pipelines?: unknown[] } = {},
+  ) => ({
+    hub: 'default',
+    project: 'polyforge',
+    run: {
+      wi,
+      step: opts.step ?? 'build',
+      round: 1,
+      session: opts.step === 'build' ? 'step-build' : undefined,
+      lane,
+      status: 'active',
+      awaiting: opts.awaiting ?? 'session',
+    },
+    members: { agents: {}, butler: '', woken: opts.woken ?? {} },
+    ledger: [{ kind: 'run.opened', lane, settings: {} }, ...changes].map((change, idx) => ({
+      seq: idx + 1,
+      at: at(idx),
+      change,
+    })),
+    ...(opts.pipelines ? { pipelines: opts.pipelines } : {}),
+  });
+
+  const initialUnits = [
+    { id: 'u1', label: '单元 1', step: 'review', state: 'running' },
+    { id: 'u2', label: '单元 2', step: 'build', state: 'running' },
+    { id: 'u3', label: '单元 3', step: 'build', state: 'waiting', waiting_for: ['u1'] },
+    { id: 'u4', label: '单元 4', step: 'review', state: 'done', note: '已审过' },
+    { id: 'u5', label: '单元 5', step: 'review', state: 'done', note: '已合入' },
+    { id: 'u6', label: '单元 6', step: 'review', state: 'failed', note: '没审过' },
+  ];
+  const updatedUnits = [
+    { id: 'u1', label: '单元 1', step: 'review', state: 'done', note: '已合入' },
+    { id: 'u2', label: '单元 2', step: 'review', state: 'running' },
+  ];
+  let livePipe = [{ progress: 'artifacts/build/units.json', steps: ['build', 'review'], status: 'ok', units: initialUnits }];
+
+  const base = world(
+    { wi: 'wi_pass', slug: 'polyforge#701', goal: '验证一次通过', card: { step: 'publish', stepIndex: 5, stepCount: 6 } },
+    { wi: 'wi_diag', slug: 'polyforge#702', goal: '验证没过走诊断', card: { step: 'diagnose', stepIndex: undefined, stepCount: 6 } },
+    { wi: 'wi_pipe', slug: 'polyforge#703', goal: '流水线并行推进', card: { step: 'build', stepIndex: 1, stepCount: 6 } },
+    { wi: 'wi_miss', slug: 'polyforge#704', goal: '进度文件缺失', card: { step: 'build', stepIndex: 1, stepCount: 6 } },
+    { wi: 'wi_bad', slug: 'polyforge#705', goal: '进度文件损坏', card: { step: 'build', stepIndex: 1, stepCount: 6 } },
+    { wi: 'wi_back', slug: 'polyforge#706', goal: '返工与同步回退', card: { step: 'sync', stepIndex: 3, stepCount: 6 } },
+  );
+  base.runs = {
+    wi_pass: makeRun('wi_pass', [
+      { kind: 'step.started', step: 'build', session: 's1' },
+      { kind: 'step.handed_off', session: 's1' },
+      { kind: 'step.started', step: 'review', session: 's2' },
+      { kind: 'step.handed_off', session: 's2' },
+      { kind: 'tool.started', tool: 'sync', step: 'sync' },
+      { kind: 'tool.done', tool: 'sync' },
+      { kind: 'tool.started', tool: 'script', step: 'verify' },
+      { kind: 'tool.done', tool: 'script' },
+      { kind: 'tool.started', tool: 'publish', step: 'publish' },
+    ], { step: 'publish', awaiting: 'tool' }),
+    wi_diag: makeRun('wi_diag', [
+      { kind: 'step.started', step: 'build', session: 's1' },
+      { kind: 'step.handed_off', session: 's1' },
+      { kind: 'tool.started', tool: 'script', step: 'verify' },
+      { kind: 'tool.done', tool: 'script', result: { status: 'fail', exit: 1, text: '红灯', fields: {}, log: 'v.log', output: '' } },
+      { kind: 'decision', action: 'next', target: 'diagnose', why: '红灯诊断' },
+      { kind: 'step.started', step: 'diagnose', session: 'step-review' },
+    ], { step: 'diagnose', awaiting: 'session' }),
+    wi_pipe: makeRun('wi_pipe', [
+      { kind: 'step.started', step: 'build', session: 'step-build', model: 'claude:claude-opus-5-5:high' },
+    ], {
+      step: 'build',
+      woken: { review: { session: 'step-review', live: true, model: 'pi:zai/glm-5.3:medium' } },
+      pipelines: livePipe,
+    }),
+    wi_miss: makeRun('wi_miss', [{ kind: 'step.started', step: 'build', session: 'step-build' }], {
+      step: 'build',
+      pipelines: [{ progress: 'artifacts/build/units.json', steps: ['build', 'review'], status: 'missing' }],
+    }),
+    wi_bad: makeRun('wi_bad', [{ kind: 'step.started', step: 'build', session: 'step-build' }], {
+      step: 'build',
+      pipelines: [{ progress: 'artifacts/build/units.json', steps: ['build', 'review'], status: 'invalid', error: '进度文件需要 format: 1' }],
+    }),
+    wi_back: makeRun('wi_back', [
+      { kind: 'step.started', step: 'build', session: 's1' },
+      { kind: 'step.handed_off', session: 's1' },
+      { kind: 'step.started', step: 'review', session: 's2' },
+      { kind: 'step.handed_off', session: 's2' },
+      { kind: 'decision', action: 'rework', target: 'build', why: '修阻断项' },
+      { kind: 'step.started', step: 'build', session: 's3' },
+      { kind: 'step.handed_off', session: 's3' },
+      { kind: 'tool.started', tool: 'sync', step: 'sync' },
+      { kind: 'tool.done', tool: 'sync' },
+      { kind: 'tool.started', tool: 'merge', step: 'merge' },
+      { kind: 'tool.done', tool: 'merge' },
+      { kind: 'decision', action: 'next', target: 'sync', why: 'base-moved' },
+    ], { step: 'sync', awaiting: 'butler' }),
+  };
+
+  await page.route('**/api/polyforge/runs/wi_pipe?*', route =>
+    route.fulfill({ json: { ...base.runs.wi_pipe, pipelines: livePipe } }),
+  );
+  await openWorld(page, base);
+
+  await expect(cardOf(page, 'polyforge#701')).toContainText('第 5 / 6 步');
+  await cardOf(page, 'polyforge#701').click();
+  const diagBypass = steps(page).locator('[data-step="diagnose"]');
+  await expect(diagBypass).toHaveAttribute('data-untriggered', 'true');
+  await expect(diagBypass.locator('small')).toHaveText('没过才走');
+  await expect(diagBypass).not.toContainText('跳过');
+  await expect(diagBypass).not.toContainText('未开始');
+
+  await cardOf(page, 'polyforge#702').click();
+  const diagLit = steps(page).locator('[data-step="diagnose"]');
+  await expect(diagLit).toHaveAttribute('data-state', 'running');
+  await expect(diagLit).not.toHaveAttribute('data-untriggered', 'true');
+
+  await cardOf(page, 'polyforge#703').click();
+  await expect(stepCell(page, '构建')).toHaveAttribute('data-state', 'running');
+  await expect(stepCell(page, '审查')).toHaveAttribute('data-state', 'awake');
+  const pipeToggle = conversation(page).locator('.run-pipe-toggle');
+  await expect(pipeToggle).toContainText('6 个单元');
+  await pipeToggle.click();
+  const pipeGrid = conversation(page).locator('.wf-pipe-grid');
+  await expect(pipeGrid.locator('[data-unit="u1"]')).toContainText('单元 1');
+  await expect(pipeGrid.locator('[data-unit="u1"]')).toHaveAttribute('data-step', 'review');
+  await expect(pipeGrid.locator('[data-unit="u2"]')).toHaveAttribute('data-step', 'build');
+  await expect(pipeGrid.locator('[data-unit="u3"]')).toContainText('等待 单元 1');
+  const reviewedBg = await pipeGrid.locator('[data-unit="u4"] .wf-pipe-badge').evaluate(el => getComputedStyle(el).backgroundColor);
+  const mergedBg = await pipeGrid.locator('[data-unit="u5"] .wf-pipe-badge').evaluate(el => getComputedStyle(el).backgroundColor);
+  const failedBg = await pipeGrid.locator('[data-unit="u6"] .wf-pipe-badge').evaluate(el => getComputedStyle(el).backgroundColor);
+  expect(reviewedBg).not.toBe(mergedBg);
+  expect(failedBg).not.toBe(mergedBg);
+  await expect(pipeGrid.locator('[data-unit="u4"]')).toContainText('已审过');
+  await expect(pipeGrid.locator('[data-unit="u5"]')).toContainText('已合入');
+  await expect(pipeGrid.locator('[data-unit="u6"]')).toContainText('没审过');
+
+  livePipe = [{ progress: 'artifacts/build/units.json', steps: ['build', 'review'], status: 'ok', units: updatedUnits }];
+  await broadcast(page);
+  await expect(pipeToggle).toContainText('2 个单元');
+
+  await cardOf(page, 'polyforge#704').click();
+  await expect(conversation(page)).toContainText('进度文件缺失（artifacts/build/units.json）');
+  await expect(steps(page)).toBeVisible();
+
+  await cardOf(page, 'polyforge#705').click();
+  await expect(conversation(page)).toContainText('进度文件读取失败（artifacts/build/units.json）：进度文件需要 format: 1');
+  await expect(steps(page)).toBeVisible();
+
+  await cardOf(page, 'polyforge#706').click();
+  await expect(stepCell(page, '构建')).toContainText('第 2 轮');
+  await expect(stepCell(page, '构建')).toContainText('审查');
+  await expect(stepCell(page, '同步')).toContainText('第 2 轮');
+  await expect(stepCell(page, '同步')).toContainText('合并');
+  const clipInfo = await steps(page).locator('button[data-step]').evaluateAll(els => els.map(el => [
+    el.getAttribute('data-step'),
+    ...['strong', 'small'].map(tag => {
+      const node = el.querySelector(tag)!;
+      return node.clientWidth >= node.scrollWidth;
+    }),
+  ]));
+  expect(clipInfo.every(([, a, b]) => a && b)).toBe(true);
+  const backGap = await steps(page).evaluate(el => {
+    const backs = [...el.querySelectorAll<SVGPathElement>('path.run-dag-back')];
+    return backs.filter(p => p.hasAttribute('marker-end')).map(p => {
+      const origin = p.getPointAtLength(0);
+      return Math.min(...backs.filter(s => !s.hasAttribute('marker-end')).map(s => {
+        const end = s.getPointAtLength(s.getTotalLength());
+        return Math.hypot(end.x - origin.x, end.y - origin.y);
+      }));
+    });
+  });
+  expect(backGap.length).toBeGreaterThan(0);
+  expect(backGap.every(d => d < 2)).toBe(true);
+
+  await cardOf(page, 'polyforge#703').click();
+  const frameBox = (await steps(page).locator('.run-dag-group').boundingBox())!;
+  const summaryBox = (await conversation(page).locator('.run-pipe-toggle').boundingBox())!;
+  expect(summaryBox.y).toBeGreaterThanOrEqual(frameBox.y);
+  expect(summaryBox.y + summaryBox.height).toBeLessThanOrEqual(frameBox.y + frameBox.height);
+
+  await pane(page).evaluate(el => { (el as HTMLElement).style.width = '380px'; });
+  await expect(steps(page)).toHaveAttribute('data-direction', 'TB');
+  expect(await steps(page).evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('流水线运行中仅更新进度文件时每 12 秒自动刷新，关闭右侧栏或切走页签后停止轮询', async ({ page }) => {
+  const lane = { project: 'polyforge', header: dagDevelopHeader };
+  let units: Record<string, unknown>[] = [{ id: 'u1', label: '单元 1', step: 'build', state: 'running' }];
+  let reads = 0;
+  const state: Record<string, unknown> & { runs: Record<string, unknown> } = world({
+    wi: 'wi_poll',
+    slug: 'polyforge#710',
+    goal: '自动刷新测试',
+    card: { step: 'build', stepIndex: 1, stepCount: 6 },
+  });
+  const pollRun = {
+    hub: 'default',
+    project: 'polyforge',
+    run: { wi: 'wi_poll', step: 'build', round: 1, session: 'step-build', lane, status: 'active', awaiting: 'session' },
+    members: { agents: {}, butler: '', woken: {} },
+    ledger: [
+      { seq: 1, at: at(0), change: { kind: 'run.opened', lane, settings: {} } },
+      { seq: 2, at: at(1), change: { kind: 'step.started', step: 'build', session: 'step-build' } },
+    ],
+  };
+  state.runs = { wi_poll: pollRun };
+  await page.clock.install();
+  await page.route('**/api/polyforge/runs/wi_poll?*', route => {
+    reads++;
+    return route.fulfill({
+      json: {
+        ...pollRun,
+        pipelines: [{ progress: 'artifacts/build/units.json', steps: ['build', 'review'], status: 'ok', units }],
+      },
+    });
+  });
+  await openWorld(page, state);
+  await cardOf(page, 'polyforge#710').click();
+  await expect(conversation(page).locator('.run-pipe-toggle')).toContainText('1 个构建进行中');
+
+  units = [{ id: 'u1', label: '单元 1', step: 'review', state: 'done', note: '已合入' }];
+  await page.clock.fastForward(12_500);
+  await expect(conversation(page).locator('.run-pipe-toggle')).toContainText('1 个已合入');
+
+  await tool(page, '运行中的工作流').click();
+  await expect(pane(page)).toBeHidden();
+  const afterClose = reads;
+  await page.clock.fastForward(30_000);
+  expect(reads).toBe(afterClose);
+});
+
+test('内置 develop 在中间栏宽 480、499、520 px 下横向不滚动且文字不截断不重叠', async ({ page }) => {
+  const lane = { project: 'polyforge', header: dagDevelopHeader };
+  const state: Record<string, unknown> & { runs: Record<string, unknown> } = world({
+    wi: 'wi_mid',
+    slug: 'polyforge#712',
+    goal: '中间栏宽不横滚',
+    card: { step: 'sync', stepIndex: 3, stepCount: 6 },
+  });
+  state.runs = {
+    wi_mid: {
+      hub: 'default',
+      project: 'polyforge',
+      run: { wi: 'wi_mid', step: 'sync', round: 2, lane, status: 'active', awaiting: 'butler' },
+      members: { agents: {}, butler: '', woken: {} },
+      ledger: [
+        { seq: 1, at: at(0), change: { kind: 'run.opened', lane, settings: {} } },
+        { seq: 2, at: at(1), change: { kind: 'step.started', step: 'build', session: 'b1' } },
+        { seq: 3, at: at(2), change: { kind: 'step.handed_off', session: 'b1' } },
+        { seq: 4, at: at(3), change: { kind: 'step.started', step: 'review', session: 'r1' } },
+        { seq: 5, at: at(4), change: { kind: 'step.handed_off', session: 'r1' } },
+        { seq: 6, at: at(5), change: { kind: 'decision', action: 'rework', target: 'build', why: '改' } },
+        { seq: 7, at: at(6), change: { kind: 'step.started', step: 'build', session: 'b2' } },
+        { seq: 8, at: at(7), change: { kind: 'step.handed_off', session: 'b2' } },
+        { seq: 9, at: at(8), change: { kind: 'step.started', step: 'review', session: 'r2' } },
+        { seq: 10, at: at(9), change: { kind: 'step.handed_off', session: 'r2' } },
+        { seq: 11, at: at(10), change: { kind: 'tool.started', tool: 'sync', step: 'sync' } },
+        { seq: 12, at: at(11), change: { kind: 'tool.done', tool: 'sync' } },
+        { seq: 13, at: at(12), change: { kind: 'tool.started', tool: 'script', step: 'verify' } },
+        { seq: 14, at: at(13), change: { kind: 'tool.done', tool: 'script' } },
+        { seq: 15, at: at(14), change: { kind: 'tool.started', tool: 'publish', step: 'publish' } },
+        { seq: 16, at: at(15), change: { kind: 'tool.done', tool: 'publish' } },
+        { seq: 17, at: at(16), change: { kind: 'tool.started', tool: 'merge', step: 'merge' } },
+        { seq: 18, at: at(17), change: { kind: 'tool.done', tool: 'merge' } },
+        { seq: 19, at: at(18), change: { kind: 'decision', action: 'next', target: 'sync', why: 'base-moved' } },
+      ],
+      pipelines: [{
+        progress: 'artifacts/build/units.json',
+        steps: ['build', 'review'],
+        status: 'ok',
+        units: [
+          { id: 'u1', label: '单元 1', step: 'review', state: 'done', note: '已合入' },
+          { id: 'u2', label: '单元 2', step: 'review', state: 'done', note: '已审过' },
+          { id: 'u3', label: '单元 3', step: 'review', state: 'running' },
+          { id: 'u4', label: '单元 4', step: 'build', state: 'running' },
+        ],
+      }],
+    },
+  };
+  await openWorld(page, state);
+  await cardOf(page, 'polyforge#712').click();
+  for (const width of [520, 499, 480]) {
+    await pane(page).evaluate((el, w) => { (el as HTMLElement).style.width = `${w}px`; }, width);
+    await expect(steps(page)).toHaveAttribute('data-direction', 'LR');
+    await expect.poll(async () => steps(page).evaluate(el => {
+      const buttons = [...el.querySelectorAll('button')];
+      const clips: string[] = [];
+      const overlaps: string[] = [];
+      for (let i = 0; i < buttons.length; i++) {
+        const a = buttons[i]!.getBoundingClientRect();
+        for (let j = i + 1; j < buttons.length; j++) {
+          const b = buttons[j]!.getBoundingClientRect();
+          if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
+            overlaps.push(`${i}-${j}`);
+          }
+        }
+        for (const node of buttons[i]!.querySelectorAll('strong, small, .run-step-dot')) {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const box = node.matches('.run-step-dot') ? node.getBoundingClientRect() : range.getBoundingClientRect();
+          const dist = Math.min(box.top - a.top, a.bottom - box.bottom, box.left - a.left, a.right - box.right);
+          if (dist < -1) clips.push(`${node.textContent ?? ''}:${Math.round(dist)}`);
+        }
+      }
+      return { overflow: el.scrollWidth - el.clientWidth, clips, overlaps };
+    }), { message: `width ${width}` }).toEqual({ overflow: 0, clips: [], overlaps: [] });
+  }
+});
+
+test('已完成或已合入单元保留前置依赖时不写正在等待，真正等待的单元照旧写等待', async ({ page }) => {
+  const lane = { project: 'polyforge', header: dagDevelopHeader };
+  const state: Record<string, unknown> & { runs: Record<string, unknown> } = world({
+    wi: 'wi_deps',
+    slug: 'polyforge#713',
+    goal: '真实 units.json 保留依赖展示',
+    card: { step: 'review', stepIndex: 2, stepCount: 6 },
+  });
+  state.runs = {
+    wi_deps: {
+      hub: 'default',
+      project: 'polyforge',
+      run: { wi: 'wi_deps', step: 'review', round: 1, session: 'r1', lane, status: 'active', awaiting: 'session' },
+      members: { agents: {}, butler: '', woken: {} },
+      ledger: [
+        { seq: 1, at: at(0), change: { kind: 'run.opened', lane, settings: {} } },
+        { seq: 2, at: at(1), change: { kind: 'step.started', step: 'build', session: 'b1' } },
+        { seq: 3, at: at(2), change: { kind: 'step.handed_off', session: 'b1' } },
+        { seq: 4, at: at(3), change: { kind: 'step.started', step: 'review', session: 'r1' } },
+      ],
+      pipelines: [{
+        progress: 'artifacts/build/units.json',
+        steps: ['build', 'review'],
+        status: 'ok',
+        units: [
+          { id: 'A', label: '声明协议、校验与主线计步', step: 'review', state: 'done', note: '已合入' },
+          { id: 'B1', label: '进度文件读取、内置 develop 与文档技能', step: 'review', state: 'done', note: '已合入', waiting_for: ['A'] },
+          { id: 'B2', label: '工作流页结构图 DAG 与运行图组件', step: 'review', state: 'done', note: '已合入', waiting_for: ['A'] },
+          { id: 'C', label: '右侧栏步骤图、实时刷新与 README', step: 'review', state: 'done', note: '已合入', waiting_for: ['B1', 'B2'] },
+          { id: 'D', label: '收尾补测', step: 'build', state: 'waiting', waiting_for: ['C'] },
+        ],
+      }],
+    },
+  };
+  await openWorld(page, state);
+  await cardOf(page, 'polyforge#713').click();
+  await conversation(page).locator('.run-pipe-toggle').click();
+  const grid = conversation(page).locator('.wf-pipe-grid');
+  await expect(grid.locator('[data-unit="B1"] .wf-pipe-wait')).toHaveText('前置 声明协议、校验与主线计步');
+  await expect(grid.locator('[data-unit="B2"] .wf-pipe-wait')).toHaveText('前置 声明协议、校验与主线计步');
+  await expect(grid.locator('[data-unit="C"] .wf-pipe-wait')).toHaveText(
+    '前置 进度文件读取、内置 develop 与文档技能、工作流页结构图 DAG 与运行图组件',
+  );
+  await expect(grid.locator('[data-unit="D"] .wf-pipe-wait')).toHaveText('等待 右侧栏步骤图、实时刷新与 README');
 });

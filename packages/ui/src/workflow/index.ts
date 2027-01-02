@@ -1,4 +1,21 @@
-export { LaneGraph, type LaneGraphProps } from './graph.tsx';
+export {
+  estimateTextWidth,
+  layoutLaneDag,
+  smoothDagPath,
+  type DagBackTrunk,
+  type DagDirection,
+  type DagForwardEdge,
+  type DagGroup,
+  type DagLabel,
+  type DagLayout,
+  type DagLayoutInput,
+  type DagNode,
+  type DagNodeSize,
+  type DagPoint,
+  type DagRect,
+} from './dag-layout.ts';
+export { LaneGraph, useDagContainer, type LaneGraphProps } from './graph.tsx';
+export { PipelineRunGraph, pipelineSummaryText, unitBadge, type PipelineRunGraphProps } from './PipelineRunGraph.tsx';
 export { TrialResult, useTrial } from './trial.tsx';
 export * from './workflow-run-client.ts';
 export { StepStrip } from './StepStrip.tsx';
