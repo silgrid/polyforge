@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { PfError } from '@polyforge/kernel';
 import type { Adapter } from '@polyforge/session/host';
+import { saveAgent } from '../../../../test/fixtures/agents.ts';
+import { eventually } from '../../../../test/fixtures/teardown.ts';
 import { owner } from '../../src/services.ts';
+import { dispatch, T, world } from './run-world.ts';
 import { wiredServices } from './wired.ts';
 
 async function settleWithin<T>(promise: Promise<T>, ms: number) {
@@ -92,4 +95,43 @@ test('deleting a running session with a queued turn and queued agent mail remove
   for (const deadline = Date.now() + 10_000; !(await inbox()).some(mail => mail.text === 'queued letter'); await new Promise(resolve => setTimeout(resolve, 10))) {
     assert.ok(Date.now() < deadline, 'queued letter must return to the owner inbox');
   }
+});
+
+test('a step cannot hand off while its started child is still stopping during deletion, and hands off once the deletion result arrives', T, async t => {
+  const w = await world(t);
+  await saveAgent(
+    input => w.services.sessions.agents.change(owner, input),
+    { name: '主编', prompt: '话要短。', callable: true, access: 'allow-all' },
+  );
+  await w.ok(await w.session(), 'workflow', 'start', 'note');
+  await w.turn('run_1', 'run.opened', dispatch(w, 'run_1', 'write'));
+  const step = await w.step('run_1', 'write');
+  const reply = await w.ok(step, 'agent', 'start', '--agent', '主编', '--text', '看改动');
+  const id = /agent:([0-9a-f-]+)@localhost/.exec(reply)![1]!;
+  await eventually(() => assert.ok(w.latest(id)?.prompts.at(-1)?.includes('看改动')));
+  assert.deepEqual(w.services.waitsFor(step.id), ['看改动']);
+
+  const closing = Promise.withResolvers<void>();
+  w.held.closing = closing.promise;
+  const erasing = w.services.sessions.erase(owner, { id, removeWorktrees: false });
+  try {
+    await eventually(() => assert.equal(w.latest(id)?.closed, true));
+    assert.equal(w.services.sessions.store.sessions.has(id), true);
+    assert.equal(step.prompts.filter(text => text.includes(' id=result:')).length, 0);
+    assert.deepEqual(w.services.waitsFor(step.id), ['看改动']);
+    const blocked = await w.handoff(step, 'done', '写了。');
+    assert.notEqual(blocked.code, 0);
+    assert.match(blocked.stderr, /还在等「看改动」的结论，不能交接/);
+    assert.equal(step.closed, false);
+  } finally {
+    w.held.closing = undefined;
+    closing.resolve();
+    await erasing;
+  }
+
+  await eventually(() => assert.equal(step.prompts.filter(text => text.includes(' id=result:')).length, 1));
+  assert.ok(step.prompts.some(text => text.includes('会话已删除，没做完。')));
+  assert.equal(w.services.sessions.store.sessions.has(id), false);
+  assert.deepEqual(w.services.waitsFor(step.id), []);
+  assert.equal((await w.handoff(step, 'done', '写了。')).code, 0);
 });
