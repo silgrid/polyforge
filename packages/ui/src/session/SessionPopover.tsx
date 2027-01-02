@@ -59,11 +59,18 @@ export function SessionPopover({ label, buttonClassName, buttonTap, buttonProps,
       box.style.maxWidth = row ? 'none' : `${Math.max(0, Math.min(maxWidth, right - left))}px`;
       box.style.bottom = `${window.innerHeight - top + 6}px`;
       box.style.maxHeight = `${Math.max(0, Math.min(maxHeight, top - Math.max(0, bounds.top) - 12))}px`;
-      const seen = row ? anchor.closest('.pane-viewport')?.getBoundingClientRect() : undefined;
-      const rowLeft = row ? (seen ? Math.max(row.left, seen.left + 8) : row.left) : undefined;
-      const rowRight = row ? (seen ? Math.min(row.right, seen.right - 8) : row.right) : undefined;
-      if (rowLeft !== undefined && rowRight !== undefined) box.style.width = `${Math.max(0, rowRight - rowLeft)}px`;
-      const popoverLeft = rowLeft ?? Math.max(left, Math.min(button.right - box.offsetWidth, right - box.offsetWidth));
+      const vp = row ? anchor.closest<HTMLElement>('.pane-viewport') : null;
+      const cover = vp ? parseFloat(getComputedStyle(vp).getPropertyValue('--shell-panel-cover')) || 0 : 0;
+      const seen = row && cover > 0 ? vp?.getBoundingClientRect() : undefined;
+      const clampedLeft = row && seen ? Math.max(row.left, seen.left + 8) : undefined;
+      const clampedRight = row && seen ? Math.min(row.right, seen.right - cover - 8) : undefined;
+      const clamped = clampedLeft !== undefined && clampedRight !== undefined && clampedRight > clampedLeft;
+      if (row) box.style.width = `${clamped ? clampedRight - clampedLeft : row.width}px`;
+      const popoverLeft = clamped
+        ? clampedLeft
+        : row
+          ? row.left
+          : Math.max(left, Math.min(button.right - box.offsetWidth, right - box.offsetWidth));
       box.style.left = `${popoverLeft}px`;
       if (row) clipToPanes(box);
     };

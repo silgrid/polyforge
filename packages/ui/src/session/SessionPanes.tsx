@@ -43,6 +43,7 @@ function PaneMenu({ button, children, switcher = false }: { button: ReactNode; c
   }, []);
   return <details className={switcher ? 'pane-menu pane-switcher' : 'pane-menu pane-layout-menu'} {...menuClosing}
     onToggle={event => {
+      if (event.target !== event.currentTarget) return;
       stopRef.current?.();
       stopRef.current = undefined;
       if (event.currentTarget.open && popoverRef.current && summaryRef.current) {
@@ -68,6 +69,7 @@ type ConversationPaneProps = Props & {
   pane: Pane;
   panes: Pane[];
   focusAfter: RefObject<{ pane: number; target: string } | undefined>;
+  onRevealElement: (element: HTMLElement) => void;
   move: (id: string, to: TabPlace) => void;
   tabDrag: ReturnType<typeof useTabDrag>;
   collapseEdge?: 'left' | 'right';
@@ -77,7 +79,7 @@ type ConversationPaneProps = Props & {
 
 function ConversationPane({
   pane, panes, layout, dispatch, connected, view, minPaneWidth, icon: Icon, activity, renderContent, onOpen, onAdd,
-  focusAfter, move, tabDrag, collapseEdge, collapsed, canvasWidth,
+  focusAfter, onRevealElement, move, tabDrag, collapseEdge, collapsed, canvasWidth,
 }: ConversationPaneProps) {
   const strip = useRef<HTMLDivElement>(null);
   const add = useRef<HTMLButtonElement>(null);
@@ -101,6 +103,9 @@ function ConversationPane({
     const viewport = bar.getBoundingClientRect();
     if (rect.left < viewport.left) bar.scrollLeft += rect.left - viewport.left;
     else if (rect.right > viewport.right) bar.scrollLeft += rect.right - viewport.right;
+    if (document.activeElement instanceof HTMLElement && tab.contains(document.activeElement)) {
+      onRevealElement(document.activeElement);
+    }
   }, [active, pane.tabs, visible]);
 
   const { drag, grip, keepBar } = tabDrag;
@@ -111,14 +116,22 @@ function ConversationPane({
     return () => bar.removeEventListener('touchmove', keepBar);
   }, [keepBar]);
 
-  const focusTab = (index: number) => strip.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus({ preventScroll: true });
+  const focusTab = (index: number) => {
+    const tab = strip.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index];
+    if (!tab) return;
+    tab.focus({ preventScroll: true });
+    onRevealElement(tab);
+  };
   function closeTab(index: number) {
     const row = pane.tabs[index];
     const next = row.id === pane.active
       ? (index + 1 < pane.tabs.length ? index + 1 : index - 1)
       : pane.tabs.findIndex(tab => tab.id === pane.active);
     if (next >= 0) focusTab(next);
-    else add.current?.focus({ preventScroll: true });
+    else if (add.current) {
+      add.current.focus({ preventScroll: true });
+      onRevealElement(add.current);
+    }
     dispatch({ type: 'close-tab', pane: pane.id, id: row.id });
   }
 
@@ -328,7 +341,7 @@ export function SessionPanes(props: Props) {
   const revealPane = (id: number) => {
     const el = viewport.current;
     const pane = el?.querySelector<HTMLElement>(`#session-pane-${id}`);
-    if (!el || !pane || view !== 'split') return;
+    if (!el || !pane || single) return;
     const target = pane.getBoundingClientRect();
     const visible = el.getBoundingClientRect();
     const visibleRight = visible.left + el.clientWidth - panelCover;
@@ -352,6 +365,10 @@ export function SessionPanes(props: Props) {
     if (revealed.current.revision !== layout.reveal || revealed.current.view !== view) {
       revealed.current = { revision: layout.reveal, view };
       revealPane(layout.selected);
+      const activeEl = document.activeElement;
+      if (activeEl instanceof HTMLElement && viewport.current?.querySelector(`#session-pane-${layout.selected} .pane-tabbar`)?.contains(activeEl)) {
+        revealElement(activeEl);
+      }
     }
     const pending = focusAfter.current;
     if (!pending || (view !== 'split' && pending.pane !== layout.selected)) return;
@@ -384,8 +401,8 @@ export function SessionPanes(props: Props) {
                   focusAfter.current = { pane: item.node.id, target: '.pane-collapse, [aria-selected="true"], .pane-tab-add' };
                   dispatch({ type: 'expand', pane: item.node.id });
                 }} />}
-              <ConversationPane {...props} pane={item.node} panes={panes} focusAfter={focusAfter} move={move} tabDrag={tabDrag}
-                collapsed={collapsed} canvasWidth={width}
+              <ConversationPane {...props} pane={item.node} panes={panes} focusAfter={focusAfter} onRevealElement={revealElement}
+                move={move} tabDrag={tabDrag} collapsed={collapsed} canvasWidth={width}
                 collapseEdge={!single && openCount > 1 && collapsible.has(item.node.id) ? edge : undefined} />
             </>;
           })()}

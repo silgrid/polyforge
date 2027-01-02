@@ -330,6 +330,109 @@ test('Top Layer pane layout menu renders above the floating right panel without 
   await expect(page.locator('.conversation-pane')).toHaveCount(2);
 });
 
+test('opening a pane layout or switcher menu fires a single popover toggle event', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await signIn(page);
+  if (await tool(page, '运行中的工作流').getAttribute('aria-expanded') !== 'true') {
+    await tool(page, '运行中的工作流').click();
+  }
+  await expect(page.locator('#workstation-panels')).toBeVisible();
+
+  await page.evaluate(() => {
+    (window as unknown as { __panePopToggles: number }).__panePopToggles = 0;
+    document.addEventListener('toggle', event => {
+      if (event.target instanceof Element && event.target.matches('.pane-menu-popover')) {
+        (window as unknown as { __panePopToggles: number }).__panePopToggles++;
+      }
+    }, true);
+  });
+  const summary = page.locator('.conversation-pane[data-selected="true"] summary[aria-label="窗格布局"]');
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.pane-menu-popover:popover-open')).toBeVisible();
+  await page.evaluate(() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(ok)))));
+  expect(await page.evaluate(() => (window as unknown as { __panePopToggles: number }).__panePopToggles)).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.pane-menu-popover:popover-open')).toHaveCount(0);
+
+  await tool(page, '运行中的工作流').click();
+  await expect(page.locator('#workstation-panels')).toBeHidden();
+  await summary.click();
+  await page.locator('.pane-layout-menu .pane-menu-popover').getByRole('button', { name: '左右分屏', exact: true }).click();
+  await expect(page.locator('.conversation-pane')).toHaveCount(2);
+
+  await page.setViewportSize({ width: 700, height: 800 });
+  const switcher = page.locator('.conversation-pane[data-selected="true"] summary[aria-label="切换会话窗格"]');
+  await expect(switcher).toBeVisible();
+  await page.evaluate(() => { (window as unknown as { __panePopToggles: number }).__panePopToggles = 0; });
+  await switcher.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.pane-switcher .pane-menu-popover:popover-open')).toBeVisible();
+  await page.evaluate(() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(ok)))));
+  expect(await page.evaluate(() => (window as unknown as { __panePopToggles: number }).__panePopToggles)).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.pane-switcher .pane-menu-popover:popover-open')).toHaveCount(0);
+});
+
+test('keyboard ArrowRight and ArrowLeft tab navigation reveals focused tabs under the 460 px floating panel and restores scroll on close', async ({ page, request }) => {
+  const sessions = Array.from({ length: 3 }, (_, i) => ({ id: `tab-nav-${i}`, name: `会话测试第${i}个标题足够长`, cwd: '/fixture/work' }));
+  expect((await request.post('/__fixture/reset', { data: { sessions, jobMode: 'ack' } })).ok()).toBe(true);
+  await page.setViewportSize({ width: 900, height: 800 });
+  await enter(page);
+  for (const row of sessions) await rail(page).getByRole('button', { name: row.name }).first().click();
+
+  const slot = page.locator('#workstation-panels');
+  const viewport = page.locator('.pane-viewport');
+  await tool(page, '运行中的工作流').click();
+  await expect(slot).toBeVisible();
+
+  const tabs = page.locator('.pane-tab-select');
+  await tabs.first().focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+
+  const checkFocusedTab = async (expectedName: string) => {
+    const facts = await page.evaluate(() => {
+      const tab = document.activeElement as HTMLElement;
+      const r = tab.getBoundingClientRect();
+      const vp = document.querySelector<HTMLElement>('.pane-viewport')!;
+      const panel = document.querySelector<HTMLElement>('#workstation-panels')!;
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return {
+        text: tab.textContent,
+        left: r.left,
+        right: r.right,
+        visibleLeft: vp.getBoundingClientRect().left,
+        panelLeft: panel.getBoundingClientRect().left,
+        scrollLeft: vp.scrollLeft,
+        hitTab: Boolean(hit?.closest('[role="tab"]')),
+        hitPanel: Boolean(hit?.closest('#workstation-panels')),
+      };
+    });
+    expect(facts.text).toBe(expectedName);
+    expect(facts.left).toBeGreaterThanOrEqual(facts.visibleLeft - 1);
+    expect(facts.right).toBeLessThanOrEqual(facts.panelLeft + 1);
+    expect(facts.hitTab).toBe(true);
+    expect(facts.hitPanel).toBe(false);
+    return facts;
+  };
+
+  const tab3 = await checkFocusedTab(sessions[2]!.name);
+  expect(tab3.scrollLeft).toBeGreaterThan(0);
+
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await checkFocusedTab(sessions[0]!.name);
+
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  expect((await checkFocusedTab(sessions[2]!.name)).scrollLeft).toBeGreaterThan(0);
+
+  await tool(page, '运行中的工作流').click();
+  await expect(slot).toBeHidden();
+  await expect.poll(async () => (await scrollMetrics(viewport)).scrollLeft).toBe(0);
+});
+
 test('between 701 and 1000 px the right panel floats when main area is at least 701 px and falls back to full width below 701 px', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 800 });
   await signIn(page);
