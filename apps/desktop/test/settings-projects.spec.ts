@@ -1203,3 +1203,41 @@ test('admin sees deleted-list read failure in deleted projects section while act
   await expect(deletedSection).toBeVisible();
   await expect(deletedSection).toContainText('无法连接 Polyforge 服务（pf daemon），请稍后重试。');
 });
+
+test('machine admin can create a project in settings; non-admin machine stays disabled with its notice', async ({ page }) => {
+  await openProjects(page, {
+    users: [
+      { id: 'usr_me', name: '张三', type: 'human', admin: false },
+      { id: 'usr_bot', name: 'build-bot', type: 'machine', admin: false },
+      { id: 'usr_bot_admin', name: 'admin-bot', type: 'machine', admin: true },
+    ],
+    cells: [
+      {
+        profile: 'machine-admin', state: 'serving', server: 'https://machine-admin.example.test', me: 'usr_bot_admin',
+        projects: [{ name: 'polyforge', members: [['usr_me', 'maintainer']] }],
+      },
+      {
+        profile: 'machine-member', state: 'serving', server: 'https://machine-member.example.test', me: 'usr_bot',
+        projects: [{ name: 'workbench', members: [['usr_bot', 'writer']] }],
+      },
+    ],
+  });
+
+  const adminAdd = group(page).getByRole('button', { name: '新建项目', exact: true });
+  await expect(adminAdd).toBeEnabled();
+  await expect(group(page).getByText('机器账号不能新建项目。')).toHaveCount(0);
+  await adminAdd.click();
+  const form = group(page).getByRole('group', { name: '在 AIHub machine-admin 新建项目' });
+  await form.getByLabel('项目名', { exact: true }).fill('bot-created');
+  await form.getByLabel('项目名', { exact: true }).press('Enter');
+  await expect(form).toHaveCount(0);
+  await expect(projectRow(page, 'bot-created')).toHaveAttribute('aria-current', 'page');
+  await expect(detail(page).getByRole('heading', { name: 'bot-created', exact: true })).toBeVisible();
+  expect(await writes(page)).toEqual(['create']);
+
+  await showGroup(page, 'machine-member');
+  await settingsTab(page, '项目').click();
+  const blockedAdd = group(page).getByRole('button', { name: '新建项目', exact: true });
+  await expect(blockedAdd).toBeDisabled();
+  await expect(group(page).getByText('机器账号不能新建项目。', { exact: true })).toBeVisible();
+});

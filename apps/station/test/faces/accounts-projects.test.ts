@@ -25,6 +25,7 @@ const users = [
   { id: 'usr_li2', display_name: '李四', user_type: 'human', role: 'writer' },
   { id: 'usr_wang', display_name: '王五', user_type: 'human', role: 'writer' },
   { id: 'usr_bot', display_name: 'build-bot', user_type: 'machine', role: 'writer' },
+  { id: 'usr_bot_admin', display_name: 'admin-bot', user_type: 'machine', role: 'admin' },
 ];
 const project = (name: string, members: [string, string][], extra: Record<string, unknown> = {}) => ({
   id: `prj_${name}`, name, description: '', status: 'active', repos: [],
@@ -102,15 +103,31 @@ test('lists each Cell\'s projects with my role, member count and rights; pf read
     ['GET /api/v1/me', 'GET /api/v1/projects?include_deactivated=1']);
 });
 
-test('who may create a project: a human with an unscoped key; a machine or a scoped key is told why not', async t => {
+test('who may create a project: an admin or a human with an unscoped key; a non-admin machine or scoped key is told why not', async t => {
   const f = await fixture(t, {
-    cells: registryRows(['human', 'serving'], ['machine', 'serving'], ['scoped', 'serving']),
-    hubs: { human: hub('usr_wang'), machine: hub('usr_bot'), scoped: hub('usr_zhang', { scope: 'prj_polyforge' }) },
+    cells: registryRows(['human', 'serving'], ['machine-admin', 'serving'], ['scoped-admin', 'serving'], ['machine', 'serving'], ['scoped', 'serving']),
+    hubs: {
+      human: hub('usr_wang'),
+      'machine-admin': hub('usr_bot_admin'),
+      'scoped-admin': hub('usr_admin', { scope: 'prj_polyforge' }),
+      machine: hub('usr_bot'),
+      scoped: hub('usr_zhang', { scope: 'prj_polyforge' }),
+    },
   });
   const { body } = await f.get(api);
-  const [human, machine, scoped] = body.cells;
+  const [human, machineAdmin, scopedAdmin, machine, scoped] = body.cells;
   assert.equal(human.canCreate, true);
+  assert.equal(human.createBlock, undefined);
+  assert.equal(machineAdmin.me.kind, 'machine');
+  assert.equal(machineAdmin.me.admin, true);
+  assert.equal(machineAdmin.canCreate, true);
+  assert.equal(machineAdmin.createBlock, undefined);
+  assert.equal(scopedAdmin.me.admin, true);
+  assert.equal(scopedAdmin.me.projectScope, 'prj_polyforge');
+  assert.equal(scopedAdmin.canCreate, true);
+  assert.equal(scopedAdmin.createBlock, undefined);
   assert.equal(machine.me.kind, 'machine');
+  assert.equal(machine.me.admin, false);
   assert.equal(machine.canCreate, false);
   assert.equal(machine.createBlock, '机器账号不能新建项目。');
   assert.equal(scoped.canCreate, false);
@@ -166,8 +183,8 @@ test('a member or a project with special characters in its name and a very long 
 
 test('creates a project whose creator is its maintainer; names and rights are checked, refusals worded', async t => {
   const f = await fixture(t, {
-    cells: registryRows(['public', 'serving'], ['machine', 'serving']),
-    hubs: { public: hub('usr_li'), machine: hub('usr_bot') },
+    cells: registryRows(['public', 'serving'], ['machine-admin', 'serving'], ['machine', 'serving']),
+    hubs: { public: hub('usr_li'), 'machine-admin': hub('usr_bot_admin'), machine: hub('usr_bot') },
   });
   const created = await f.post({ action: 'create', profile: 'public', name: 'demo', description: '  试验项目 ' });
   assert.equal(created.status, 200);
@@ -180,6 +197,12 @@ test('creates a project whose creator is its maintainer; names and rights are ch
   const taken = await f.post({ action: 'create', profile: 'public', name: 'demo' });
   assert.deepEqual([taken.status, taken.body.error, taken.body.code, taken.body.ok, taken.body.outcome],
     [409, '项目名已被占用，请换一个名称。', 'CORE-409', false, 'refused']);
+
+  const machineAdmin = await f.post({ action: 'create', profile: 'machine-admin', name: 'bot-admin-demo', description: '管理员机器新建' });
+  assert.equal(machineAdmin.status, 200);
+  assert.equal(machineAdmin.body.ok, true);
+  assert.deepEqual(machineAdmin.body.detail.project, { id: 'prj_bot-admin-demo', name: 'bot-admin-demo', status: 'active',
+    description: '管理员机器新建', myRole: 'maintainer', memberCount: 1, canManage: true, canDelete: true });
 
   const machine = await f.post({ action: 'create', profile: 'machine', name: 'bots' });
   assert.deepEqual([machine.status, machine.body.error, machine.body.outcome],
