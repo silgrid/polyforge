@@ -187,14 +187,8 @@ func (s *Server) hPatchProject(w http.ResponseWriter, r *http.Request, idn *iden
 	if err != nil {
 		return err
 	}
-	if err := scopeCheck(idn, projectID); err != nil {
+	if err := s.requireProjectMaintainer(idn, projectID, "project patch"); err != nil {
 		return err
-	}
-	if idn.Role != "admin" {
-		role, merr := s.memberRole(projectID, idn.UserID)
-		if merr != nil || role != "maintainer" {
-			return core.Fail(api.ErrAuthForbidden, "", "project patch requires admin or project maintainer")
-		}
 	}
 	var req core.ProjectPatchRequest
 	if err := decodeBody(r, &req); err != nil {
