@@ -4,9 +4,11 @@ import type { Page } from '@playwright/test';
 import { openPhoneApp } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
 import { aiWrites, body, button, content, detail, editor, head, history, inUse, list, message, row, saveMenu, state, text, told, update, updated, version, world } from './skills-fixture.ts';
+import { diffOverflowSelectors, expectStackedDiff } from './text-diff-assertions.ts';
 
-const fits = async (page: Page) => expect(await page.evaluate(() => [...document.querySelectorAll('html, .agents-page, .agents-content, .split-editor, .split-editor > *, dialog, .desktop-dialog-body, .agents-changes')]
-  .filter(element => element.scrollWidth > element.clientWidth).map(element => element.className))).toEqual([]);
+const fits = async (page: Page) => expect(await page.evaluate(extra => [
+  ...document.querySelectorAll(`html, .agents-page, .agents-content, .split-editor, .split-editor > *, dialog, .desktop-dialog-body, ${extra}`),
+].filter(element => element.scrollWidth > element.clientWidth).map(element => element.className), diffOverflowSelectors)).toEqual([]);
 const side = (page: Page, name: string) => editor(page).getByRole('tab', { name });
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 
@@ -41,6 +43,10 @@ async function editAndPutBack(page: Page) {
   await button(page, '查看改动').tap();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('写好再给用户看。');
+  await expectStackedDiff(page, { contextLine: '- 先问清用途和权限。' });
+  await fits(page);
+  await dialog.getByRole('button', { name: '和我的对照' }).tap();
+  await expectStackedDiff(page, { contextLine: '用户说想让它做什么，你来写提示词。', paired: true });
   await fits(page);
   await dialog.getByRole('button', { name: '继续用我的' }).tap();
   await expect(dialog).toHaveCount(0);
@@ -72,6 +78,7 @@ async function editAndPutBack(page: Page) {
 
   await version(page, '自定义 20261231.1').getByRole('button', { name: '和官方对照' }).tap();
   await expect(dialog).toContainText('＋- 只说结论，再给下一步。');
+  await expectStackedDiff(page, { paired: true });
   await fits(page);
   await dialog.getByRole('button', { name: '关闭' }).last().tap();
   await version(page, '官方').getByRole('button', { name: '用这个版本' }).tap();

@@ -4,12 +4,13 @@ import type { Page, Route } from '@playwright/test';
 import { shot } from './run-world.ts';
 import { aiWrites, body, button, changes, content, detail, editor, group, head, history, inUse, list, main, message, open, row, saveAs, saveMenu, shorterReplies,
   state, text, told, update, updated, useElsewhere, version } from './skills-fixture.ts';
+import { diffCells, expectTwoColumnDiff } from './text-diff-assertions.ts';
 
-test.use({ viewport: { width: 1360, height: 900 } });
+test.use({ viewport: { width: 1440, height: 900 } });
 
 const dialog = (page: Page) => page.getByRole('dialog');
 const press = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true }).last().click();
-const changed = (page: Page, change: 'add' | 'remove') => dialog(page).locator(`p[data-change="${change}"]`);
+const changed = (page: Page, change: 'add' | 'remove') => diffCells(dialog(page), change);
 const notice = (page: Page) => editor(page).getByRole('region', { name: '当前使用的版本已更新' });
 const names = (page: Page, kind: string) => group(page, kind).getByRole('button').locator('strong');
 
@@ -111,6 +112,7 @@ test('each save is a version, and any of them or the official one is used again'
   await version(page, '自定义 20261231.1').getByRole('button', { name: '和官方对照' }).click();
   await expect(changed(page, 'add')).toHaveText(['＋先说大概要做多久。']);
   await expect(changed(page, 'remove').first()).toHaveText('−把一件事聊到可以交给别的 AI 独立完成，再写成工单。你不写产品代码。');
+  await expectTwoColumnDiff(page);
   await press(page, '用这个版本');
   await told(page, '当前使用的是自定义 20261231.1。');
   await inUse(page, '自定义 20261231.1');
@@ -151,6 +153,7 @@ test('an official update is told until it is answered', async ({ page }) => {
   await expect(changed(page, 'add')).toHaveText(['＋- 写好再给用户看。']);
   await press(page, '和我的对照');
   await expect(changed(page, 'add')).toHaveText(['＋- 先问清用途、模型和权限。']);
+  await expectTwoColumnDiff(page);
   await shot(page, '电脑-和我的对照');
   await press(page, '继续用我的');
   await told(page, '继续使用当前版本。官方下次更新时仍会提示。');

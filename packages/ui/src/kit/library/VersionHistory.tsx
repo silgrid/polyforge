@@ -10,6 +10,7 @@ import { NewsCompareDialog, ShareNewsNotice, useShareNewsActions, useShareVersio
 import { publishableHubs, shareAuthor, shareHistoryNote } from '../shares/shares.ts';
 import type { SharesState } from '../shares/shares.ts';
 import { Button, Dialog, ErrorDetail, toast, useAction } from '../ui/index.ts';
+import { TextDiff } from './TextDiff.tsx';
 import './library.css';
 
 type Kind = { builtin: boolean; origin?: ShareOrigin };
@@ -22,7 +23,6 @@ type VersionsView<Text = unknown> = ReturnType<typeof useVersions<Text>>;
 
 const perPage = 10;
 const official = 'official';
-const signs = { add: '＋', remove: '−' };
 
 export const versionName = ({ builtin, origin }: Kind, version?: string) =>
   version ? `${builtin || origin ? '自定义 ' : ''}${version}` : origin ? `AIHub ${origin.version}` : '官方';
@@ -234,7 +234,7 @@ function ShareNewsDialog<Text>({ subject, news, shares, versions, parts, readSha
       busy={shareActions.action.busy} loading={!compare && !current?.failure} loadError={current?.failure}
       onRetry={refresh} onClose={close} footer={shareActions.footer} error={shareActions.error}
       upstream={compare && (
-        <Changes
+        <TextDiff
           before={`已安装的 ${subject.origin!.version}`}
           after={`新版本 ${news.version}`}
           changes={compare.news}
@@ -243,7 +243,7 @@ function ShareNewsDialog<Text>({ subject, news, shares, versions, parts, readSha
       )}
       mine={subject.version && compare
         ? (
-          <Changes
+          <TextDiff
             before={`新版本 ${news.version}`}
             after={versionName(subject, subject.version)}
             changes={compare.mine}
@@ -261,8 +261,8 @@ function NewsDialog<Text>({ subject, news, history, versions, parts }: OpenDialo
     busy={versions.choosing.busy} onClose={() => versions.view(undefined)}
     footer={<><KeepButton versions={versions} /><UseButton primary versions={versions}>改用官方</UseButton></>}
     error={<ChoiceError versions={versions} />}
-    upstream={<Changes before="旧版官方" after="新版官方" changes={news} title={parts.title} />}
-    mine={<Changes before="新版官方" after={versionName(subject, subject.version)} changes={own?.changes ?? []} title={parts.title} />} />;
+    upstream={<TextDiff before="旧版官方" after="新版官方" changes={news} title={parts.title} />}
+    mine={<TextDiff before="新版官方" after={versionName(subject, subject.version)} changes={own?.changes ?? []} title={parts.title} />} />;
 }
 
 function OneVersionDialog<Text>({ subject, as, version, history, versions, parts }: OpenDialogProps<Text> & { as: 'text' | 'changes'; version?: string }) {
@@ -274,10 +274,10 @@ function OneVersionDialog<Text>({ subject, as, version, history, versions, parts
   const baseLabel = versionName(subject);
   const [before, after] = hasOfficial ? [baseLabel, name] : [name, `当前版本 ${subject.version}`];
   const title = as === 'text' ? `${subject.name} · ${name}` : `${name} ${subject.origin ? `对照 ${baseLabel}` : subject.builtin ? '和官方对照' : '与当前对比'}`;
-  return <Dialog size="large" title={title} onClose={close}
+  return <Dialog size="large" className={as === 'changes' ? 'agents-diff-dialog' : undefined} title={title} onClose={close}
     footer={<><Button onClick={close}>关闭</Button>{version !== subject.version && <UseButton primary version={version} versions={versions}>用这个版本</UseButton>}</>}>
     {as === 'text' ? <WholeText text={text} parts={parts} />
-      : <Changes before={before!} after={after!} changes={row!.changes} title={parts.title} />}
+      : <TextDiff before={before!} after={after!} changes={row!.changes} title={parts.title} />}
     <ChoiceError versions={versions} />
   </Dialog>;
 }
@@ -290,28 +290,4 @@ function WholeText<Text>({ text, parts }: { text: Text; parts: VersionParts<Text
     <h3>{parts.title(part)}</h3>
     <SafeSessionMarkdown text={text} asWritten />
   </Fragment>)}</div>;
-}
-
-function Changes({ before, after, changes, title }: { before: string; after: string; changes: AgentTextChange[]; title: (part: string) => ReactNode }) {
-  if (!changes.length) return <p className="agents-note">内容相同。</p>;
-  return <div className="session-tool-diff agents-changes">
-    <p className="agents-changes-key"><span data-change="remove">− {before}</span><span data-change="add">＋ {after}</span></p>
-    {changes.map(({ part, lines }) => <Fragment key={part}>
-      <h3>{title(part)}</h3>
-      <ChangedLines lines={lines} />
-    </Fragment>)}
-  </div>;
-}
-
-function ChangedLines({ lines }: Pick<AgentTextChange, 'lines'>) {
-  const rows = lines.filter(({ change, text }) => change || text.trim()).map((row, at) => ({ ...row, at }));
-  const shown = rows.filter(({ at }) => rows.slice(Math.max(0, at - 1), at + 2).some(({ change }) => change));
-  const same = rows.length - shown.length;
-  return <>
-    {shown.map(({ change, text, at }, index) => <Fragment key={at}>
-      {index > 0 && at > shown[index - 1]!.at + 1 && <hr />}
-      <p data-change={change}><b>{change && signs[change]}</b><span>{text}</span></p>
-    </Fragment>)}
-    {same > 0 && <small>其余 {same} 行相同。</small>}
-  </>;
 }

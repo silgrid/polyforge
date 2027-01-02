@@ -1,6 +1,8 @@
-import { diff, isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual } from 'node:util';
 import type { AgentTextChange, DraftSave, ShareMark, Versions as VersionReply } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
+
+export { linesBetween } from '@polyforge/contract';
 
 type Saved<Text> = Text & { at: string; shared?: ShareMark[] };
 /** `using`: a version; none is the official text. `seen`: the official text its user last knew, there until the update is answered. */
@@ -140,20 +142,4 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
 export function checkedText(field: string, value: unknown): string {
   if (typeof value !== 'string' || !value.trim() || Array.from(value).length > 20_000) throw failure(400, `${field}须有 1 到 20000 个字。`);
   return value;
-}
-
-const unnumbered = (line: string) => line.replace(/^(\s*)\d+\. /, '$1#. ');
-const linesOf = (text: string | undefined) => text ? text.split('\n') : [];
-
-export function linesBetween(before: string | undefined, after: string | undefined): AgentTextChange['lines'] {
-  const old = linesOf(before);
-  const next = linesOf(after);
-  let from = 0;
-  let to = 0;
-  return diff(old.map(unnumbered), next.map(unnumbered)).map(([side]) => {
-    if (side === 1) return { change: 'remove', text: old[from++]! };
-    if (side === -1) return { change: 'add', text: next[to++]! };
-    from++;
-    return { text: next[to++]! };
-  });
 }
