@@ -66,6 +66,7 @@ export type ClientState = ShellPreferences & {
   agentsInstalledFolded?: boolean;
   workflowsInstalledFolded?: boolean;
   automationsInstalledFolded?: boolean;
+  automationFailedSeen?: Readonly<Record<string, string>>;
   fileTrees: readonly string[];
   fileTabs: FileTabs;
 };
@@ -78,6 +79,15 @@ export const defaultClientState: ClientState = {
 const panelChoices = new Set<unknown>(['jobs', 'queue', 'messages', 'files', 'debug', 'closed']);
 const strings = (value: unknown): string[] | undefined =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
+
+function seenMap(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) return undefined;
+  const result: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (key.trim() && typeof item === 'string' && item.trim()) result[key] = item;
+  }
+  return Object.keys(result).length ? result : undefined;
+}
 
 export function decodeClientState(raw: unknown): Partial<ClientState> {
   const saved = record(raw);
@@ -115,6 +125,8 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   for (const key of ['skillsInstalledFolded', 'agentsInstalledFolded', 'workflowsInstalledFolded', 'automationsInstalledFolded'] as const) {
     if (typeof saved[key] === 'boolean') result[key] = saved[key];
   }
+  const seen = seenMap(saved.automationFailedSeen);
+  if (seen) result.automationFailedSeen = seen;
   const days = recentDays(saved.sessionRecentDays);
   if (days !== undefined) result.sessionRecentDays = days;
   const folders = strings(saved.fileTrees);
@@ -137,6 +149,7 @@ type Request = (input: string, init: RequestInit) => Promise<Response>;
 export class ClientStateStore {
   #values = defaultClientState;
   #dirty = new Set<keyof ClientState>();
+  #pendingSeen = new Map<string, string>();
   #synced = false;
   #generation = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -162,6 +175,7 @@ export class ClientStateStore {
       next ??= { ...this.#values };
       Object.assign(next, { [key]: patch[key] });
       this.#dirty.add(key);
+      if (key === 'automationFailedSeen') this.#trackSeen(this.#values.automationFailedSeen, patch.automationFailedSeen);
     }
     if (!next) return;
     this.#values = next;
@@ -172,24 +186,48 @@ export class ClientStateStore {
     }
   }
 
-  async load(): Promise<boolean> {
-    const generation = ++this.#generation;
-    this.#synced = false;
-    clearTimeout(this.#timer);
-    let saved: Partial<ClientState> | undefined;
+  async #read(): Promise<Partial<ClientState> | undefined> {
     try {
       const response = await this.#request(clientStatePath, {
         credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000),
       });
-      if (response.ok) saved = decodeClientState(record(await response.json()).state);
+      if (response.ok) return decodeClientState(record(await response.json()).state);
     } catch {}
+    return undefined;
+  }
+
+  async load(): Promise<boolean> {
+    const generation = ++this.#generation;
+    this.#synced = false;
+    clearTimeout(this.#timer);
+    const saved = await this.#read();
     if (generation !== this.#generation || !saved) return false;
+    if (!this.#dirty.has('automationFailedSeen')) this.#pendingSeen.clear();
     const next: ClientState = { ...defaultClientState, ...saved };
     for (const key of this.#dirty) Object.assign(next, { [key]: this.#values[key] });
     this.#values = next;
     this.#synced = true;
     for (const listener of this.#listeners) listener();
     if (this.#dirty.size) void this.flush();
+    return true;
+  }
+
+  async reload(): Promise<boolean> {
+    if (!this.#synced) return false;
+    const generation = this.#generation;
+    const saved = await this.#read();
+    if (generation !== this.#generation || !this.#synced || !saved) return false;
+    const merged: Record<string, string> = { ...saved.automationFailedSeen };
+    for (const [id, runId] of this.#pendingSeen) merged[id] = runId;
+    const nextSeen = Object.keys(merged).length ? merged : undefined;
+    if (same(this.#values.automationFailedSeen, nextSeen)) return true;
+    this.#values = { ...this.#values, automationFailedSeen: nextSeen };
+    for (const listener of this.#listeners) listener();
+    if (this.#pendingSeen.size) {
+      this.#dirty.add('automationFailedSeen');
+      clearTimeout(this.#timer);
+      this.#timer = setTimeout(() => void this.flush(), saveDelayMs);
+    }
     return true;
   }
 
@@ -238,16 +276,39 @@ export class ClientStateStore {
     } catch { return 0; }
   }
 
+  #trackSeen(
+    previous: Readonly<Record<string, string>> | undefined,
+    next: Readonly<Record<string, string>> | undefined,
+  ) {
+    const prev = previous ?? {};
+    const cur = next ?? {};
+    for (const [id, runId] of Object.entries(cur)) {
+      if (prev[id] !== runId) this.#pendingSeen.set(id, runId);
+    }
+    for (const id of this.#pendingSeen.keys()) {
+      if (!cur[id]) this.#pendingSeen.delete(id);
+    }
+  }
+
   #send(leaving: boolean): Promise<number | undefined> {
     clearTimeout(this.#timer);
     this.#timer = undefined;
     if (!this.#synced || !this.#dirty.size) return this.#writes.then(() => undefined);
     const keys = [...this.#dirty];
+    const sentSeen = this.#dirty.has('automationFailedSeen') ? new Map(this.#pendingSeen) : undefined;
     this.#dirty.clear();
     const body = JSON.stringify(Object.fromEntries(keys.map(key => [key, this.#values[key] ?? null])));
     const send = async () => {
       const status = await this.#patch(body, leaving);
-      if (!((status >= 200 && status < 300) || status === 400 || status === 413)) for (const key of keys) this.#dirty.add(key);
+      if ((status >= 200 && status < 300) || status === 400 || status === 413) {
+        if (sentSeen) {
+          for (const [id, runId] of sentSeen) {
+            if (this.#pendingSeen.get(id) === runId) this.#pendingSeen.delete(id);
+          }
+        }
+      } else {
+        for (const key of keys) this.#dirty.add(key);
+      }
       return status;
     };
     // In order, so an earlier value cannot overtake a later one; a page being hidden cannot wait.

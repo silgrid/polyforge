@@ -18,6 +18,7 @@ import {
   useReadAgain,
 } from '@polyforge/ui/kit/browser';
 import { automationDraftStore } from './draft/index.ts';
+import { syncAutomationStatus } from './status.ts';
 
 const endpoint = '/api/automations';
 
@@ -64,8 +65,12 @@ export function createAutomationStore(
   const listeners = new Set<() => void>();
 
   function publish(next: StoreState) {
+    const replyChanged = next.reply !== state.reply;
     state = next;
-    if (state.reply) automationDraftStore.dropRemoved(state.reply.drafts);
+    if (replyChanged && state.reply) {
+      automationDraftStore.dropRemoved(state.reply.drafts);
+      syncAutomationStatus(state.reply.automations);
+    }
     for (const listener of listeners) listener();
   }
 
@@ -145,6 +150,13 @@ export function useAutomations(enabled = true) {
 
   useTopic(
     enabled ? topics.library('automation') : undefined,
+    () => store.read(lost, true),
+    [lost],
+    false,
+  );
+
+  useTopic(
+    enabled ? topics.automations : undefined,
     () => store.read(lost, true),
     [lost],
     false,
