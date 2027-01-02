@@ -206,73 +206,32 @@ function updateWebTab(node: PaneNode, action: Extract<PaneAction, { type: 'web-p
   return { ...node, tabs: node.tabs.with(index, { ...tab, path, title: title ?? tab.title, loads: tab.loads + (reload ? 1 : 0) }) };
 }
 
-function renameFileLayout(layout: PaneLayout, from: string, to: string): PaneLayout {
-  if (from === to || !validFilePath(from) || !validFilePath(to)) return layout;
-  const owners = new Map<string, number>();
-  for (const pane of listPanes(layout.tree)) {
-    for (const tab of pane.tabs) {
-      if (isFileTab(tab) && !withinPath(tab.path, from)) owners.set(tab.id, pane.id);
-    }
-  }
-  const activateIn = new Map<number, string>();
-  let selected = layout.selected;
-  let changed = false;
-  function rewrite(node: PaneNode): PaneNode {
-    if (node.kind === 'split') {
-      const first = rewrite(node.first);
-      const second = rewrite(node.second);
-      return first === node.first && second === node.second ? node : { ...node, first, second };
-    }
-    const tabs: Tab[] = [];
-    let paneChanged = false;
-    let active = node.active;
-    let droppedAt = -1;
-    for (const tab of node.tabs) {
-      if (!isFileTab(tab) || !withinPath(tab.path, from)) {
-        tabs.push(tab);
-        continue;
-      }
-      const next = fileTab(`${to}${tab.path.slice(from.length)}`);
-      if (!next) {
-        tabs.push(tab);
-        continue;
-      }
-      paneChanged = true;
-      changed = true;
-      const owner = owners.get(next.id);
-      if (owner === undefined) {
-        if (active === tab.id) active = next.id;
-        tabs.push(next);
-        continue;
-      }
-      if (active !== tab.id) continue;
-      if (owner === node.id) {
-        active = next.id;
-        continue;
-      }
-      droppedAt = tabs.length;
-      activateIn.set(owner, next.id);
-      if (layout.selected === node.id) selected = owner;
-    }
-    if (!paneChanged) return node;
-    if (droppedAt >= 0) active = (tabs[droppedAt] ?? tabs[droppedAt - 1])?.id;
-    return { ...node, tabs, active };
-  }
-  let tree = rewrite(layout.tree);
-  if (!changed) return layout;
-  for (const [paneId, tabId] of activateIn) {
-    tree = updateNode(tree, paneId, node => node.kind === 'pane' ? { ...uncollapsePane(node), active: tabId } : node);
-  }
-  return { ...layout, tree: syncFileTitles(tree), selected, reveal: layout.reveal + Number(activateIn.size > 0) };
-}
-
-function closeFileTabs(node: PaneNode, prefix: string): PaneNode {
+function renameFileTabs(node: PaneNode, from: string, to: string): PaneNode {
   if (node.kind === 'split') {
-    const first = closeFileTabs(node.first, prefix);
-    const second = closeFileTabs(node.second, prefix);
+    const first = renameFileTabs(node.first, from, to);
+    const second = renameFileTabs(node.second, from, to);
     return first === node.first && second === node.second ? node : { ...node, first, second };
   }
-  const removed = (tab: Tab) => isFileTab(tab) && withinPath(tab.path, prefix);
+  let changed = false;
+  let active = node.active;
+  const tabs = node.tabs.map(tab => {
+    if (!isFileTab(tab) || !withinPath(tab.path, from)) return tab;
+    const next = fileTab(`${to}${tab.path.slice(from.length)}`);
+    if (!next) return tab;
+    changed = true;
+    if (active === tab.id) active = next.id;
+    return next;
+  });
+  return changed ? { ...node, tabs, active } : node;
+}
+
+function closeFileTabs(node: PaneNode, closes: (path: string) => boolean): PaneNode {
+  if (node.kind === 'split') {
+    const first = closeFileTabs(node.first, closes);
+    const second = closeFileTabs(node.second, closes);
+    return first === node.first && second === node.second ? node : { ...node, first, second };
+  }
+  const removed = (tab: Tab) => isFileTab(tab) && closes(tab.path);
   if (!node.tabs.some(removed)) return node;
   const tabs = node.tabs.filter(tab => !removed(tab));
   let active = node.active;
@@ -282,6 +241,13 @@ function closeFileTabs(node: PaneNode, prefix: string): PaneNode {
     active = next?.id;
   }
   return { ...node, tabs, active };
+}
+
+function renameFiles(tree: PaneNode, from: string, to: string): PaneNode {
+  const open = listPanes(tree).flatMap(pane => pane.tabs.filter(isFileTab).map(tab => tab.path));
+  const taken = new Set(open.filter(path => withinPath(path, from)).map(path => `${to}${path.slice(from.length)}`));
+  const cleared = closeFileTabs(tree, path => taken.has(path) && !withinPath(path, from));
+  return renameFileTabs(cleared, from, to);
 }
 
 function replaceSessionTab(layout: PaneLayout, action: Extract<PaneAction, { type: 'replace' }>): PaneLayout {
@@ -339,9 +305,13 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
     const updated = updateWebTab(tree, action);
     return updated === tree ? layout : { ...layout, tree: updated };
   }
-  if (action.type === 'rename-file') return renameFileLayout(layout, action.from, action.to);
+  if (action.type === 'rename-file') {
+    if (action.from === action.to || !validFilePath(action.from) || !validFilePath(action.to)) return layout;
+    const renamed = renameFiles(tree, action.from, action.to);
+    return renamed === tree ? layout : { ...layout, tree: syncFileTitles(renamed) };
+  }
   if (action.type === 'close-files') {
-    const closed = closeFileTabs(tree, action.prefix);
+    const closed = closeFileTabs(tree, path => withinPath(path, action.prefix));
     return closed === tree ? layout : { ...layout, tree: syncFileTitles(closed) };
   }
   if (action.type === 'replace') return replaceSessionTab(layout, action);

@@ -279,7 +279,7 @@ test('file tabs move, split, collapse, merge, rename and close by prefix across 
   assert.equal(reducePanes(closedDir, { type: 'rename-file', from: '/work/none', to: '/work/other' }), closedDir);
 });
 
-test('renaming onto an already open file leaves one tab and activates the surviving one, including across panes', () => {
+test('renaming onto an already open file closes the old tab of that name and keeps the renamed one in place', () => {
   let same = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
   same = reducePanes(same, { type: 'open', row: fileTab('/work/target.md')! });
   same = reducePanes(same, { type: 'open', row: fileTab('/work/old.md')! });
@@ -296,12 +296,12 @@ test('renaming onto an already open file leaves one tab and activates the surviv
   cross = reducePanes(cross, { type: 'select', pane: 0 });
   const crossMerged = reducePanes(cross, { type: 'rename-file', from: '/work/old.md', to: '/work/target.md' });
   const [left, right] = listPanes(crossMerged.tree);
-  assert.deepEqual(left.tabs.map(tab => tab.id), ['a']);
-  assert.equal(left.active, 'a');
-  assert.deepEqual(right.tabs.map(tab => tab.id), ['file:/work/target.md', 'b']);
-  assert.equal(right.active, 'file:/work/target.md');
-  assert.equal(right.collapsed, undefined);
-  assert.equal(crossMerged.selected, 1);
+  assert.deepEqual(left.tabs.map(tab => tab.id), ['a', 'file:/work/target.md']);
+  assert.equal(left.active, 'file:/work/target.md');
+  assert.deepEqual(right.tabs.map(tab => tab.id), ['b']);
+  assert.equal(right.active, 'b');
+  assert.equal(right.collapsed, true);
+  assert.equal(crossMerged.selected, 0);
 
   let dirCross = reducePanes(initialPaneLayout, { type: 'open', row: fileTab('/work/docs/a.md')! });
   dirCross = reducePanes(dirCross, { type: 'split', pane: 0, axis: 'columns' });
@@ -309,8 +309,8 @@ test('renaming onto an already open file leaves one tab and activates the surviv
   dirCross = reducePanes(dirCross, { type: 'open', row: row('b'), pane: 1 });
   const dirMerged = reducePanes(dirCross, { type: 'rename-file', from: '/work/docs', to: '/work/guides' });
   assert.deepEqual(listPanes(dirMerged.tree).map(pane => [pane.tabs.map(tab => tab.id), pane.active]), [
-    [[], undefined],
-    [['file:/work/guides/a.md', 'b'], 'file:/work/guides/a.md'],
+    [['file:/work/guides/a.md'], 'file:/work/guides/a.md'],
+    [['b'], 'b'],
   ]);
 });
 
