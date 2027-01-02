@@ -99,6 +99,10 @@ test('改后重发 brings the references the message carried back beside those a
   const kept = restoreDraft({ draft: '', attachments: [], references: [ref('m1'), ref('m2')] },
     { draft: '看一下', attachments: [], references: [ref('m0'), ref('m1')] });
   assert.deepEqual(kept.references.map(item => item.id), ['m0', 'm1', 'm2']);
+  const recovered = (title: string, text: string) => ({ id: '', title, text });
+  const merged = restoreDraft({ draft: '', attachments: [], references: [recovered('甲', '正文甲'), recovered('乙', '正文乙')] },
+    { draft: '退回的', attachments: [], references: [recovered('乙', '正文乙')] });
+  assert.deepEqual(merged.references.map(item => item.title), ['乙', '甲']);
 });
 
 test('改后重发 brings the sessions the message named back beside those named since, each once', { timeout: 5_000 }, () => {

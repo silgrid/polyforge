@@ -168,6 +168,9 @@ test('a standalone runner note keeps its whole text across lines and paragraphs'
   for (const label of ['启动智能体附言', '管家附言', '执行者附言']) {
     assert.deepEqual(read(`${label}：第一行\n第二行`),
       [{ from: 'system', who: '系统 · 启动智能体附言', line: '第一行\n第二行' }], label);
+    assert.deepEqual(read(`${label}：wi_7x · build@5\n第二行`),
+      [{ from: 'system', who: '系统 · 启动智能体附言', line: 'wi_7x · build@5\n第二行' }], label);
+    assert.equal(turnGiven(`${label}：wi_7x · build@5\n第二行`), undefined, label);
   }
   assert.deepEqual(read('启动智能体附言：只看这一句'),
     [{ from: 'system', who: '系统 · 启动智能体附言', line: '只看这一句' }]);
