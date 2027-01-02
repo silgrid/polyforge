@@ -153,18 +153,57 @@ func TestButlerHandbookFormat(t *testing.T) {
 	}
 }
 
+var (
+	formalStalledClause = regexp.MustCompile(`正式步骤：[^\n]*(?:还在跑|仍在跑)[^\n]*主机不会直接停掉[^\n]*先用\s*` + "`pf run show[^`]*`" + `[^\n]*核实[^\n]*再决定是否\s*` + "`pf run stop")
+	wokenStalledClause  = regexp.MustCompile(`被叫醒成员：[^\n]*主机已(?:经)?(?:把它)?关掉[^\n]*` + "`member\\.failed`" + `[^\n]*不用再去停它`)
+)
+
+func stepStalledBlock(doc string) string {
+	lines := strings.Split(doc, "\n")
+	for i, ln := range lines {
+		if strings.HasPrefix(ln, "- ") && strings.Contains(ln, "`step.stalled`") {
+			end := i + 1
+			for end < len(lines) && strings.HasPrefix(lines[end], "  ") {
+				end++
+			}
+			return strings.Join(lines[i:end], "\n")
+		}
+	}
+	return ""
+}
+
+func checkStepStalled(doc string) []string {
+	block := stepStalledBlock(doc)
+	if block == "" {
+		return []string{"missing `step.stalled` bullet block"}
+	}
+	var problems []string
+	if !formalStalledClause.MatchString(block) {
+		problems = append(problems, "formal-step clause must state the step is still running, host does not stop it, check with `pf run show` first, then decide whether to `pf run stop`")
+	}
+	if !wokenStalledClause.MatchString(block) {
+		problems = append(problems, "woken-member clause must state the host already closed it, reports `member.failed`, and no stop is needed")
+	}
+	return problems
+}
+
 func TestButlerHandbookStepStalled(t *testing.T) {
 	for _, file := range []string{"ticket.md", "run.md"} {
 		raw, err := os.ReadFile(filepath.Join(handbookDir, file))
 		if err != nil {
 			t.Fatalf("read %s: %v", file, err)
 		}
-		doc := string(raw)
-		for _, want := range []string{"`step.stalled`", "正式步骤", "pf run show", "pf run stop", "被叫醒", "member.failed"} {
-			if !strings.Contains(doc, want) {
-				t.Errorf("%s must document step.stalled handling including %q", file, want)
-			}
+		for _, problem := range checkStepStalled(string(raw)) {
+			t.Errorf("%s: %s", file, problem)
 		}
+	}
+	reversed := strings.Join([]string{
+		"- 收到 `step.stalled` 分两种情形：",
+		"  - 正式步骤：不用核实 `pf run show`，直接 `pf run stop` 停掉。",
+		"  - 没轮到的被叫醒成员：主机不会把它关掉，不报 `member.failed`，需要手动停掉。",
+	}, "\n")
+	if got := checkStepStalled(reversed); len(got) != 2 {
+		t.Errorf("reversed step.stalled instructions must fail both checks, got %d failures: %v", len(got), got)
 	}
 }
 

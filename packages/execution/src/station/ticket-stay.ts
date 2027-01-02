@@ -74,8 +74,11 @@ export function stayRound(id: string, ctx: StayContext): boolean {
     if (!other || other === id) return false;
     const host = svc.hosts.get(other);
     return Boolean(
-      host?.status().running || host?.backgroundRunning || svc.quotaUntil(other)
-      || ctx.waitsFor(other).length > 0 || connection.tools.runningCommand?.(other),
+      svc.quotaUntil(other)
+      || (host && (
+        host.status().running || host.backgroundRunning
+        || ctx.waitsFor(other).length > 0 || connection.tools.runningCommand?.(other)
+      )),
     );
   });
   if (otherBusy) return true;

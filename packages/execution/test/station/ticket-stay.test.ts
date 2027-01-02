@@ -190,6 +190,14 @@ test('does not wait for unreplied mail once the recipient has exited or lost its
   await f.guard.setWoken('wi1', 'review', { session: reviewId, live: true });
   f.hosts.delete(reviewId);
   assert.equal(f.mail.stayRound(buildId), false);
+
+  f.waits.set(reviewId, ['subagent']);
+  assert.equal(f.mail.stayRound(buildId), false);
+  f.waits.delete(reviewId);
+
+  f.runningCommands.add(reviewId);
+  assert.equal(f.mail.stayRound(buildId), false);
+  f.runningCommands.delete(reviewId);
 });
 
 test('ignores unreplied letters sent in an earlier round', async t => {
