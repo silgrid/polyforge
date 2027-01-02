@@ -11,8 +11,8 @@ import { jsonOf, PfRefusal, settled, type api } from '@polyforge/contract/host';
 import type { OpContext } from './verbs/admin/ops.ts';
 import { isProject } from './service/accounts.ts';
 import {
-  isLifecycleAction, lifecycleCall, lifecycleInput, projectFailure as failure, projectIssue as issueOf, projectsText,
-  refusedProjectInput as refusedInput, type LifecycleWrite,
+  isLifecycleAction, lifecycleCall, lifecycleInput, projectIssue as issueOf, projectReadFailure as readFailure,
+  projectWriteFailure as writeFailure, projectsText, refusedProjectInput as refusedInput, type LifecycleWrite,
 } from './projects-lifecycle.ts';
 import { failure as problem, PfError, GoRawJSON, line } from '@polyforge/kernel';
 
@@ -322,7 +322,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
   async function detail(profile: string, project: string, verify: Verify): Promise<ProjectDetail> {
     const [who, got] = await Promise.all([whoami(profile), read('projects get', profile, ctx => projectsGet(ctx, { project }))]);
     verify();
-    if (got instanceof PfRefusal) throw failure('detail', got);
+    if (got instanceof PfRefusal) throw readFailure('detail', got);
     const answer = detailOf(profile, got, who);
     if (!answer) throw problem(502, '无法识别此 AIHub 返回的项目。');
     return answer;
@@ -331,7 +331,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
   async function search(profile: string, text: string, verify: Verify): Promise<Data> {
     const result = await read('users search', profile, ctx => usersSearch(ctx, { text }));
     verify();
-    if (result instanceof PfRefusal) throw failure('search', result);
+    if (result instanceof PfRefusal) throw readFailure('search', result);
     const doc = record(result) as { items: api.UserSummary[] | null; total: number } | undefined;
     if (!doc) throw problem(502, '无法识别此 AIHub 返回的用户列表。');
     const users = (doc.items ?? []).filter(row => row.user_type === 'human').map(row => ({ id: row.id, displayName: shown(row.display_name) || row.id }));
@@ -341,14 +341,14 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
   async function jiraCall<T>(action: 'jira' | JiraWrite['action'], profile: string, verify: Verify, run: (hub: OpContext['hub']) => Promise<T>) {
     const result = await settled(pf.hub(action, { profile, cwd }, ctx => run(ctx.hub), { timeoutMs: action === 'jira' ? readTimeoutMs : writeTimeoutMs }));
     if (action === 'jira') verify();
-    if (result instanceof PfRefusal) throw failure(action, result);
+    if (result instanceof PfRefusal) throw action === 'jira' ? readFailure(action, result) : writeFailure(action, result);
     return result;
   }
 
   async function repoPatch(input: RepoWrite, verify: Verify): Promise<ProjectWrite> {
     const got = await read('projects get', input.profile, ctx => projectsGet(ctx, { project: input.project }));
     verify();
-    if (got instanceof PfRefusal) throw failure('detail', got);
+    if (got instanceof PfRefusal) throw readFailure('detail', got);
     const doc = record(got);
     if (!doc) throw problem(502, '无法识别此 AIHub 返回的项目。');
     const { held, block } = reposOf(doc.repos);
@@ -396,7 +396,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
           ...JSON.parse(error.extra?.text ?? '{}'), ok: false, outcome: wroteNothing(result) ? 'refused' : 'unknown',
         })));
       }
-      if (result instanceof PfRefusal) throw failure(input.action, result);
+      if (result instanceof PfRefusal) throw writeFailure(input.action, result);
       const answer = detailOf(input.profile, result, who);
       return { ok: true, ...(answer ? { detail: answer } : {}) };
     } finally { writing.delete(input.profile); }

@@ -18,10 +18,10 @@ export const projectsText = {
 
 export type LifecycleAction = 'deactivate' | 'restore';
 export type LifecycleWrite = { action: LifecycleAction; profile: string; project: string };
-export type ProjectAction = 'whoami' | 'list' | 'detail' | 'search' | 'create' | 'member-add' | 'member-role' | 'member-remove'
-  | 'max-running' | 'repo-add' | 'repo-edit' | 'repo-remove' | 'jira' | 'jira-set' | 'jira-unset' | LifecycleAction;
-
-const readActions = new Set<ProjectAction>(['whoami', 'list', 'detail', 'search', 'jira']);
+export type ProjectReadAction = 'whoami' | 'list' | 'detail' | 'search' | 'jira';
+export type ProjectWriteAction = 'create' | 'member-add' | 'member-role' | 'member-remove' | 'max-running' | 'repo-add' | 'repo-edit'
+  | 'repo-remove' | 'jira-set' | 'jira-unset' | LifecycleAction;
+export type ProjectAction = ProjectReadAction | ProjectWriteAction;
 
 export function isLifecycleAction(action: unknown): action is LifecycleAction {
   return action === 'deactivate' || action === 'restore';
@@ -114,8 +114,7 @@ export function refusalText(action: ProjectAction, result: PfRefusal): string | 
   }
 }
 
-export function projectFailure(action: ProjectAction, result: PfRefusal) {
-  const write = !readActions.has(action);
+function projectFailure(action: ProjectAction, result: PfRefusal, write: boolean) {
   const extra: Data = {
     detail: result.reason(),
     ...(typeof result.extra?.reason === 'string' ? { reason: result.extra.reason } : {}),
@@ -128,10 +127,18 @@ export function projectFailure(action: ProjectAction, result: PfRefusal) {
   return rejected(result, write ? projectsText.writeUnknown : text ?? '无法读取项目信息。', { write, extra });
 }
 
-export function projectIssue(action: ProjectAction, result: PfRefusal): ProjectsIssue {
+export function projectReadFailure(action: ProjectReadAction, result: PfRefusal) {
+  return projectFailure(action, result, false);
+}
+
+export function projectWriteFailure(action: ProjectWriteAction, result: PfRefusal) {
+  return projectFailure(action, result, true);
+}
+
+export function projectIssue(action: ProjectReadAction, result: PfRefusal): ProjectsIssue {
   return {
     reason: 'unavailable',
-    error: projectFailure(action, result).detail,
+    error: projectReadFailure(action, result).detail,
     ...(result.code && { code: result.code }),
     detail: result.reason(),
   };
