@@ -35,16 +35,21 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   const item = { id: 'wi_local', project: 'demo', slug: 'demo#1', bundle_name: 'sample', seq: 1, status: 'ready', goal: 'test' };
   const comment = Promise.withResolvers<string>();
   let lost = false, failClaim = false, held = true, clean = false, paused = false, refuseCancel = true;
+  let sessionId = '';
   const hub = await recordingHub(t, ({ uri, body, method }) => {
     const json = (data: unknown, status = 200) => ({ status, body: JSON.stringify(data) });
     const req = body.length ? JSON.parse(body.toString()) : {};
     if (uri.includes('/ready-queue')) return json({ items: [{ ...item, held_by: held ? 'component demo:core is taken by demo#9 (running)' : '' }] });
     if (uri.endsWith('/projects/demo')) return json({ repos: [{ name: 'present' }, { name: 'missing' }] });
     if (uri.endsWith('/claim') && failClaim) return json({ code: 'CORE-500', detail: 'down' }, 500);
-    if (uri.endsWith('/claim')) return json({ claim: { repos: [{ name: 'present', url: source }] }, work_item: { ...item, lane_pin: req.lane_pin } });
+    if (uri.endsWith('/claim')) {
+      sessionId = req.session_id ?? '';
+      return json({ claim: { repos: [{ name: 'present', url: source }] }, work_item: { ...item, lane_pin: req.lane_pin } });
+    }
     if (uri.endsWith('/cancel')) {
       if (refuseCancel) return json({ code: 'CORE-409', detail: 'not canceled' }, 409);
       item.status = 'canceled';
+      sessionId = '';
       return json(item);
     }
     if (method === 'PATCH' && req.clean_pause === false) clean = false;
@@ -54,14 +59,26 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
       item.status = req.status;
       paused = req.status === 'paused';
       clean = req.clean_pause === true;
+      if (req.status !== 'paused' && req.status !== 'wrapping') sessionId = '';
       return json({});
     }
-    if (uri.endsWith('/session-verify')) return json({ matches: !lost, status: paused ? 'paused' : 'running', clean_pause: clean,
-      current_fingerprint: '0123456789abcdef' });
+    if (uri.endsWith('/session-verify')) {
+      const matches = !lost && sessionId !== '' && req.session_id === sessionId;
+      return json({ matches, status: paused ? 'paused' : 'running', clean_pause: clean,
+        current_fingerprint: '0123456789abcdef' });
+    }
     if (uri.endsWith('/session-attach')) {
-      if (lost) return json({ code: 'CORE-403', detail: 'session does not match the current holder', extra: { reason: 'STALE_SESSION' } }, 403);
+      if (lost || sessionId === '' || req.session_id !== sessionId) {
+        return json({
+          code: 'CORE-403', detail: 'session does not match the current holder',
+          extra: { reason: 'STALE_SESSION' },
+        }, 403);
+      }
       if (!paused || clean) {
-        return json({ code: 'CORE-409', detail: 'attach requires a paused, non-clean-paused work item', extra: { reason: 'NOT_ATTACHABLE' } }, 409);
+        return json({
+          code: 'CORE-409', detail: 'attach requires a paused, non-clean-paused work item',
+          extra: { reason: 'NOT_ATTACHABLE' },
+        }, 409);
       }
       paused = false;
       item.status = 'running';

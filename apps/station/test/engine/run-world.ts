@@ -48,7 +48,7 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
   const ws = join(root, 'ws'), data = join(root, 'data'), home = join(root, 'home'), sock = join(root, 's'), bin = join(root, 'bin');
   const config = join(home, '.config', 'polyforge', 'config.toml'), custom = join(data, 'custom-workflows', name);
   for (const dir of [ws, join(config, '..'), custom, bin]) await mkdir(dir, { recursive: true });
-  const asked: string[] = [], bound: string[] = [], cleanly = new Set<string>();
+  const asked: string[] = [], bound: string[] = [], cleanly = new Set<string>(), held = new Map<string, string>();
   const tickets = new Map<string, Ticket>(), ended: { wi: string; status: string }[] = [], refuse: { end?: number; claim?: number } = {};
   const aihub = createServer(async (req, res) => {
     const uri = decodeURIComponent(req.url!), chunks: Buffer[] = [];
@@ -64,6 +64,7 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
       if (/\/(session-)?claim$/.test(uri)) {
         if (refuse.claim) return json({ code: 'CORE-409', detail: 'refused' }, refuse.claim);
         row.status = 'running';
+        if (typeof said.session_id === 'string') held.set(row.id, said.session_id);
         return json({ claim: { repos: [] }, work_item: { ...row, lane_pin: said.lane_pin } });
       }
       if (uri.endsWith('/session-end')) {
@@ -71,14 +72,27 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
         row.status = said.status;
         if (said.clean_pause) cleanly.add(row.id);
         else cleanly.delete(row.id);
+        if (said.status !== 'paused' && said.status !== 'wrapping') held.delete(row.id);
         ended.push({ wi: row.id, status: said.status });
         return json({});
       }
-      if (uri.endsWith('/session-verify')) return json({ matches: true, status: row.status, clean_pause: cleanly.has(row.id) });
+      if (uri.endsWith('/session-verify')) {
+        const matches = held.has(row.id) && held.get(row.id) === said.session_id;
+        return json({ matches, status: row.status, clean_pause: cleanly.has(row.id) });
+      }
       if (said.clean_pause === false) cleanly.delete(row.id);
       if (uri.endsWith('/session-attach')) {
+        if (!held.has(row.id) || held.get(row.id) !== said.session_id) {
+          return json({
+            code: 'CORE-403', detail: 'session does not match the current holder',
+            extra: { reason: 'STALE_SESSION' },
+          }, 403);
+        }
         if (row.status !== 'paused' || cleanly.has(row.id)) {
-          return json({ code: 'CORE-409', detail: 'attach requires a paused, non-clean-paused work item', extra: { reason: 'NOT_ATTACHABLE' } }, 409);
+          return json({
+            code: 'CORE-409', detail: 'attach requires a paused, non-clean-paused work item',
+            extra: { reason: 'NOT_ATTACHABLE' },
+          }, 409);
         }
         row.status = 'running';
       }
@@ -87,6 +101,7 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
       if (uri.endsWith('/cancel')) {
         if (row.status === 'running') return json({ code: 'CORE-409', detail: 'ILLEGAL_TRANSITION' }, 409);
         row.status = 'canceled';
+        held.delete(row.id);
       }
       return json(row);
     }
