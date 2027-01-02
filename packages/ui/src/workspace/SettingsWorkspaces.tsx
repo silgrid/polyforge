@@ -71,7 +71,9 @@ function WorkspaceDetail({ props, index, workspace, target, refresh, navigate, p
   const { onRenameWorkspace, onSetWorkspaceDisabled } = props;
   return <ObjectPage title={workspace.name} badge={workspace.disabled ? { label: '已停用', tone: 'amber' } : undefined} actions={refresh}
     tabs={workspaceTabs} tab={tab} onTab={setTab}>
-    <TabPanel id="projects"><WorkspaceProjects props={props} index={index} workspace={workspace} navigate={navigate} projects={projects} /></TabPanel>
+    <TabPanel id="projects">
+      <WorkspaceProjects props={props} index={index} workspace={workspace} navigate={navigate} projects={projects} />
+    </TabPanel>
     <TabPanel id="basics">
       <SettingsCard>
         <SettingRow label="名称" htmlFor="workspace-name">
@@ -165,7 +167,8 @@ function BoundProject({ hub, profile, project, deactivated, onMove }: {
   hub: string; profile: string; project: string; deactivated?: boolean; onMove?: MoveProject;
 }) {
   const action = useSettingsAction();
-  return <li aria-label={project}><SettingRow label={<>{project} {deactivated && <StatusBadge label="已停用" tone="amber" />}<small>{hub}</small></>}>
+  const label = <>{project} {deactivated && <StatusBadge label="已停用" tone="amber" />}<small>{hub}</small></>;
+  return <li aria-label={project}><SettingRow label={label}>
     {onMove && <RemoveButton label={`移出 ${project}`} disabled={action.pending} onClick={() => void action.run(() => onMove(profile, project, ''))} />}
     {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
   </SettingRow></li>;
