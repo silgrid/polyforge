@@ -93,7 +93,7 @@ Bundle channel release it recorded (`sql_frozen`): the script has no git
 to compare them again. A running pre-release must be one of the
 package's `released-versions`. `/data` must be a bind mount, and
 `BACKUP_KEEP` comes from `<compose dir>/.deploy.keep` (`all` or a number;
-default 3). The mode only upgrades. One lock, `<compose dir>/.deploy.lock`,
+default 2). The mode only upgrades. One lock, `<compose dir>/.deploy.lock`,
 keeps two upgrades from running at once, and the plan is printed once more as `@plan<TAB><key><TAB><value>`
 lines (`from`, `to`, `sql`, `backup`, `prune`).
 
@@ -271,7 +271,7 @@ the Mac app's 「升级…」 above.
 
 A deploy deletes a backup only by name: step 5
 keeps `BACKUP_KEEP` verified `aihub-backup-*` directories on the server
-(default 3; `all` keeps every one), and when the plan would delete any, the plan —
+(default 2; `all` keeps every one), and when the plan would delete any, the plan —
 `--dry-run` included — lists them with the exact `--confirm-prune
 <name>,...` flag, and a real deploy refuses before any change until that
 flag names each one; step 5 then deletes only directories of that
