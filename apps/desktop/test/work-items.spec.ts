@@ -3525,3 +3525,57 @@ for (const zeroBindings of [false, true]) {
     }
   });
 }
+
+test('跨 AIHub 链接指向已删除项目时先探测来源 AIHub，不误开同名活项目，且仅在 reason 为 PROJECT_DELETED 时判已删除', async ({ page }) => {
+  for (const mode of ['deleted', 'reasonless-410'] as const) {
+    const seenProfiles: string[] = [];
+    await mock(page, { team: { aboutWi: 'shop#12', text: '请看 shop#12。' } });
+    await page.route('**/api/workspaces', route => route.fulfill({
+      json: {
+        ...index,
+        cells: [
+          { profile: 'lab', state: 'serving', configHash: null },
+          { profile: 'team', state: 'serving', configHash: null },
+        ],
+        workspaces: [
+          { path: home, name: 'polyforge', bindings: [{ profile: 'lab', projects: ['blog'] }] },
+          { path: '/fixture/store', name: 'store', bindings: [{ profile: 'team', projects: ['shop'] }] },
+        ],
+      },
+    }));
+    await page.route('**/api/polyforge/work-items/*', route => {
+      const reqUrl = new URL(route.request().url());
+      if (!reqUrl.pathname.includes('shop') && !reqUrl.pathname.includes('wi_team_shop')) return route.fallback();
+      const profile = reqUrl.searchParams.get('profile') ?? '';
+      if (reqUrl.pathname.includes('shop')) seenProfiles.push(profile);
+      if (profile === 'lab') {
+        return route.fulfill({
+          status: 410,
+          json: mode === 'deleted' ? { error: '项目已删除。', reason: 'PROJECT_DELETED' } : { error: 'gone' },
+        });
+      }
+      return route.fulfill({
+        json: {
+          item: {
+            profile: 'team', id: 'wi_team_shop', slug: 'shop#12', project: 'shop',
+            status: 'done', goal: '另一个 AIHub 的同名项目工单', updated_at: at, created_at: at,
+          },
+        },
+      });
+    });
+    await page.goto(url + '?app=1');
+    const tools = page.getByRole('group', { name: '工作区工具' });
+    await tools.getByRole('button', { name: '团队消息', exact: true }).click();
+    const team = page.getByRole('complementary', { name: '团队消息', exact: true });
+    await team.getByRole('button', { name: '周遥', exact: true }).click();
+    await team.locator('.team-messages-actions').getByRole('button', { name: 'shop#12', exact: true }).click();
+    if (mode === 'deleted') {
+      await expect(page.locator('.work-notice').getByRole('alert')).toHaveText('项目已删除。');
+      expect(seenProfiles).toEqual(['lab']);
+    } else {
+      await expect(page.locator('.work-notice')).toHaveCount(0);
+      await expect(page.getByText('另一个 AIHub 的同名项目工单')).toBeVisible();
+      expect(seenProfiles).toEqual(['lab', 'team']);
+    }
+  }
+});

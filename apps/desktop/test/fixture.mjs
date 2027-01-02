@@ -138,11 +138,12 @@ function createProjectsHub(options = {}, created, deleted) {
       const block = me.kind === 'machine' ? '机器账号不能新建项目。' : cell.scope ? '此 AIHub 连接的密钥只限一个项目，不能新建项目。' : undefined;
       const projects = visible(cell).map(project => row(cell, project))
         .sort((a, b) => a.status === b.status ? a.name.localeCompare(b.name) : a.status === 'active' ? -1 : 1);
-      const deletedProjects = canDelete(cell)
+      const deletedProjects = canDelete(cell) && !cell.deletedIssue
         ? cell.projects.filter(project => Boolean(project.deletedAt)).map(project => row(cell, project))
         : undefined;
       return { ...base, me, canCreate: !block, ...(block ? { createBlock: block } : {}), projects,
-        ...(deletedProjects !== undefined ? { deletedProjects } : {}) };
+        ...(deletedProjects !== undefined ? { deletedProjects } : {}),
+        ...(canDelete(cell) && cell.deletedIssue ? { deletedIssue: cell.deletedIssue } : {}) };
     }) };
   }
 

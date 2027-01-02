@@ -1097,11 +1097,8 @@ test('admin soft-deletes a project after full-name confirmation, unbinds workspa
 
   await pickSettings(page, '工作空间', 'work');
   await expect(detail(page).getByRole('listitem', { name: 'polyforge', exact: true })).toHaveCount(0);
-  const addProject = detail(page).getByRole('button', { name: '添加项目', exact: true });
-  if (await addProject.isVisible()) {
-    await addProject.click();
-    await expect(detail(page).getByRole('checkbox', { name: 'polyforge' })).toHaveCount(0);
-  }
+  const take = detail(page).getByRole('combobox', { name: '放一个项目进来', exact: true });
+  await expect(take.locator('option')).toHaveText(['放一个项目进来', 'workbench（default）']);
 
   await showGroup(page, 'default');
   await deletedSection.getByRole('listitem', { name: 'polyforge', exact: true }).getByRole('button', { name: '恢复', exact: true }).click();
@@ -1132,9 +1129,9 @@ test('maintainer does not see delete button or deleted projects list, while ordi
 });
 
 for (const width of [390, 1440]) {
-  test(`admin lifecycle bottom area, delete confirmation dialog with long refusal list, and deleted projects list fit at ${width} wide`, async ({ page }, info) => {
+  test(`admin lifecycle bottom area, deactivate and delete confirmation dialogs with 180 blocked IDs, and deleted projects list fit at ${width} wide`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
-    const manyOpen = Array.from({ length: 18 }, (_, i) => `polyforge#${100 + i}`);
+    const manyOpen = Array.from({ length: 180 }, (_, i) => `polyforge#${i + 1}`);
     await openProjects(page, adminHub([
       { name: 'retired-service', status: 'deactivated', deletedAt: '2026-12-20T00:00:00Z', members: [['usr_me', 'maintainer']] },
     ]), { workspaces: spaces });
@@ -1154,6 +1151,15 @@ for (const width of [390, 1440]) {
     await expectFits(page, `admin lifecycle section at ${width}`);
     await page.screenshot({ path: info.outputPath(`project-lifecycle-${width}.png`), animations: 'disabled' });
 
+    await lifecycle.getByRole('button', { name: '停用', exact: true }).click();
+    const deactivateDialog = page.getByRole('dialog', { name: '停用项目 polyforge？', exact: true });
+    await deactivateDialog.getByRole('button', { name: '停用', exact: true }).click();
+    await expect(deactivateDialog).toContainText('polyforge#1');
+    await expect(deactivateDialog).toContainText('polyforge#180');
+    await expectFits(page, `deactivate refusal long list at ${width}`);
+    await deactivateDialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(deactivateDialog).toHaveCount(0);
+
     await lifecycle.getByRole('button', { name: '删除', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '删除项目 polyforge？', exact: true });
     await expect(dialog).toBeVisible();
@@ -1162,11 +1168,29 @@ for (const width of [390, 1440]) {
 
     await dialog.getByRole('textbox', { name: '确认项目名', exact: true }).fill('polyforge');
     await dialog.getByRole('button', { name: '删除', exact: true }).click();
-    const errorBox = dialog.locator('.desktop-confirm-error');
-    await expect(errorBox).toContainText('polyforge#100');
-    await expect(errorBox).toContainText('polyforge#117');
-    expect(await errorBox.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(dialog).toContainText('polyforge#1');
+    await expect(dialog).toContainText('polyforge#180');
+    const blockers = dialog.getByRole('region', { name: '未结束的工单', exact: true });
+    await expect(blockers).toBeVisible();
+    expect(await blockers.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     await expectFits(page, `delete refusal long list at ${width}`);
     await page.screenshot({ path: info.outputPath(`project-refusal-long-ids-${width}.png`), animations: 'disabled' });
   });
 }
+
+test('admin sees deleted-list read failure in deleted projects section while active projects remain usable', async ({ page }) => {
+  await openProjects(page, {
+    cells: [{
+      profile: 'default', state: 'serving', server: 'https://hub.example.test', me: 'usr_root',
+      deletedIssue: { reason: 'unavailable', error: '无法连接 Polyforge 服务（pf daemon），请稍后重试。', code: 'DAEMON-503', detail: 'DAEMON-503: hub unavailable' },
+      projects: [
+        { name: 'polyforge', description: '主仓库', members: [['usr_me', 'maintainer']] },
+        { name: 'workbench', members: [['usr_wang', 'maintainer']] },
+      ],
+    }],
+  }, { workspaces: spaces });
+  await expect(place(page, 'polyforge')).toBeVisible();
+  const deletedSection = group(page).getByRole('region', { name: '已删除的项目', exact: true });
+  await expect(deletedSection).toBeVisible();
+  await expect(deletedSection).toContainText('无法连接 Polyforge 服务（pf daemon），请稍后重试。');
+});

@@ -142,7 +142,7 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
       });
     }
     if (req.method === 'GET' && req.path === '/api/v1/projects') {
-      return faulted(req.profile, 'projects-list', () => {
+      return faulted(req.profile, req.query.get('deleted') === '1' ? 'projects-list-deleted' : 'projects-list', () => {
         if (req.query.get('deleted') === '1') {
           if (hub.oldAihub) {
             const items = hub.projects.filter((project: any) => readable(project) && project.status === 'active').map(shown);
@@ -201,7 +201,7 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
           }
           project.status = 'deactivated';
           project.deleted_at = '2026-12-20T00:00:00Z';
-          return ok({ project_id: project.id, name: project.name, dry_run: false, work_items: 0 });
+          return ok({ id: project.id, name: project.name, work_items: 0, dry_run: false });
         }
         if (!project) return refuse('CORE-404', `project ${target} not found`);
         if (op === 'deactivate') {
