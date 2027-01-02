@@ -439,7 +439,8 @@ export class Workstation {
         if (projected) {
           if (projected.type === 'dialog') {
             watch.dialogs.set(projected.dialog.id, projected.dialog);
-            const unlocksNow = watch.head !== undefined && (watch.seq ?? 0) >= watch.head && Boolean(watch.guarded?.has(projected.dialog.id));
+            const unlocksNow = watch.head !== undefined && (watch.seq ?? 0) >= watch.head
+              && Boolean(watch.guarded?.has(projected.dialog.id));
             if (!unlocksNow) this.publishDialog(watch, projected.dialog, publish);
           } else {
             if (projected.type === 'dialog-closed') {
