@@ -1372,3 +1372,78 @@ test('a ticket previously claimed on a removed workflow that returns to ready wi
   await opened('wi_reclaim');
   assert.equal(c.guard.get('wi_reclaim').status, 'active');
 });
+
+test('POST /jobs/<wi>/session-claim enforces target workspace admission without claiming when disabled', T, async t => {
+  const items: Record<string, Record<string, unknown>> = {
+    wi_alpha: { id: 'wi_alpha', slug: 'alpha#1', project: 'alpha', status: 'ready', bundle_name: 'session', updated_at: '2026-12-23T00:00:00Z' },
+    wi_beta: { id: 'wi_beta', slug: 'beta#1', project: 'beta', status: 'ready', bundle_name: 'session', updated_at: '2026-12-23T00:00:00Z' },
+  };
+  const hub = await recordingHub(t, ({ method, uri }) => {
+    const json = (value: unknown, status = 200) => ({ status, body: JSON.stringify(value) });
+    if (method === 'POST' && uri.endsWith('/claim')) {
+      const id = Object.keys(items).find(wi => uri.includes(wi))!;
+      items[id].status = 'running';
+      return json({ claim: { repos: [] }, work_item: items[id] });
+    }
+    if (method === 'GET' && /\/work-items\/wi_/.test(uri)) {
+      const id = Object.keys(items).find(wi => uri.includes(wi));
+      return id ? json(items[id]) : json({ code: 'CORE-404', detail: 'missing' }, 404);
+    }
+    return json({ items: [], total: 0, next_cursor: '' });
+  });
+  const w = await world(true, hub.url);
+  t.after(() => dispose(w));
+  const defaultWs = join(w.dir, 'ws');
+  const wsA = join(w.dir, 'wsA');
+  const wsB = join(w.dir, 'wsB');
+  await Promise.all([wsA, wsB].map(dir => mkdir(dir, { recursive: true })));
+  await w.file.update({ workspace: defaultWs }, null, w.file.read({ workspace: defaultWs }));
+  await w.file.update({ workspace: wsA }, { name: 'wsA', project: { alpha: { hub: 'default' } } }, w.file.read({ workspace: wsA }));
+  await w.file.update({ workspace: wsB }, { name: 'wsB', project: { beta: { hub: 'default' } } }, w.file.read({ workspace: wsB }));
+  const reload = async () => {
+    const res = await w.call('POST', '/config/reload', user());
+    assert.equal(res.status, 200, res.text);
+  };
+  const claims = () => hub.seen.filter(r => r.uri.endsWith('/claim'));
+  const sessionClaim = (wi: string) => w.call('POST', `/jobs/${wi}/session-claim`, user(), '{}');
+
+  await w.file.update({ workspace: wsB }, { disabled: true }, w.file.read({ workspace: wsB }));
+  await reload();
+  hub.seen.length = 0;
+  const reloadedDisabled = await sessionClaim('wi_beta');
+  assert.equal(reloadedDisabled.status, 412, reloadedDisabled.text);
+  assert.equal(reloadedDisabled.json().code, 'DAEMON-412');
+  assert.equal(reloadedDisabled.json().detail, '项目 beta 的工作空间「wsB」停用了：去「设置 › 工作空间」启用');
+  assert.deepEqual(claims(), []);
+
+  await w.file.update({ workspace: wsB }, { disabled: false }, w.file.read({ workspace: wsB }));
+  await reload();
+  w.services.disabled = cwd => cwd === wsB;
+  hub.seen.length = 0;
+  const memoryDisabled = await sessionClaim('wi_beta');
+  assert.equal(memoryDisabled.status, 409, memoryDisabled.text);
+  assert.equal(memoryDisabled.json().code, 'DAEMON-409');
+  assert.equal(memoryDisabled.json().detail, 'Workspace is disabled');
+  assert.deepEqual(claims(), []);
+  w.services.disabled = () => false;
+
+  await w.file.update({ workspace: wsA }, { disabled: true }, w.file.read({ workspace: wsA }));
+  await w.file.update({ workspace: wsB }, { disabled: true }, w.file.read({ workspace: wsB }));
+  await reload();
+  hub.seen.length = 0;
+  const allDisabled = await sessionClaim('wi_beta');
+  assert.equal(allDisabled.status, 409, allDisabled.text);
+  assert.equal(allDisabled.json().code, 'DAEMON-409');
+  assert.match(allDisabled.json().detail, /^execution is disabled on this Cell/);
+  assert.deepEqual(hub.seen, []);
+
+  await w.file.update({ workspace: wsA }, { disabled: false }, w.file.read({ workspace: wsA }));
+  await reload();
+  hub.seen.length = 0;
+  const enabled = await sessionClaim('wi_alpha');
+  assert.equal(enabled.status, 200, enabled.text);
+  assert.equal(enabled.json().work_item_id, 'wi_alpha');
+  assert.equal(enabled.json().project, 'alpha');
+  assert.equal(enabled.json().state, 'held');
+  assert.equal(claims().length, 1);
+});
