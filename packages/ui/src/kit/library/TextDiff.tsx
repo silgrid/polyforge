@@ -20,10 +20,9 @@ const signs = { add: '＋', remove: '−' };
 const defaultTitle = (part: string) => part;
 
 export function diffRows(lines: readonly AgentTextChange['lines'][number][]): DiffRow[] {
-  const kept = lines.filter(({ change, text }) => change || text.trim());
-  const visible = kept
+  const visible = lines
     .map((line, index) => ({ line, index }))
-    .filter(({ index }) => kept.slice(Math.max(0, index - 1), index + 2).some(item => item.change));
+    .filter(({ index }) => lines.slice(Math.max(0, index - 1), index + 2).some(item => item.change));
   if (visible.length === 0) return [];
   const rows: DiffRow[] = [];
   let prevIndex = -1;
@@ -55,7 +54,7 @@ export function diffRows(lines: readonly AgentTextChange['lines'][number][]): Di
       });
     }
   }
-  if (kept.length - 1 > prevIndex) rows.push({ kind: 'fold', count: kept.length - 1 - prevIndex });
+  if (lines.length - 1 > prevIndex) rows.push({ kind: 'fold', count: lines.length - 1 - prevIndex });
   return rows;
 }
 

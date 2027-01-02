@@ -111,6 +111,7 @@ button.library-editing-tag:focus-visible { outline: 2px solid var(--blue); outli
 .agents-diff-cell[data-empty] { background: var(--sub); }
 .agents-diff-cell > b { flex: none; width: 1em; font-weight: var(--pf-ui-medium); user-select: none; }
 .agents-diff-cell > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agents-diff-cell > span:empty::after { content: '\200b'; }
 .agents-diff-fold { min-width: 0; padding: 4px 10px; background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .agents-diff-row + .agents-diff-fold { border-top: var(--hair) dashed var(--line-box); }
 .agents-diff-fold + .agents-diff-row { border-top: var(--hair) dashed var(--line-box); }

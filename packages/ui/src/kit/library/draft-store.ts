@@ -18,6 +18,8 @@ export type DraftStore<Reply, Change> = ReturnType<typeof createDraftStore<Reply
 export function createDraftStore<Reply, Change>(host: Host<Reply, Change>) {
   let state: State<Reply> = { reply: host.none };
   let turn = 0;
+  let writing = 0;
+  let pendingRead: { lost: () => void; quiet: boolean; waiters: (() => void)[] } | undefined;
   const listeners = new Set<() => void>();
   const publish = (next: State<Reply>) => {
     state = next;
@@ -26,33 +28,61 @@ export function createDraftStore<Reply, Change>(host: Host<Reply, Change>) {
   };
   const versionOf = (reply: Reply, id?: string) => host.rows(reply).find(row => row.id === id)?.version;
 
+  async function runRead(lost: () => void, quiet: boolean) {
+    const mine = ++turn;
+    try {
+      const reply = await host.read();
+      if (turn === mine) publish({ reply });
+    } catch (error) {
+      if (quiet) return;
+      if (connectionLost(error)) lost();
+      else publish({ ...state, error: errorText(error) });
+    }
+  }
+
+  function flushPendingRead() {
+    if (writing > 0 || !pendingRead) return;
+    const queued = pendingRead;
+    pendingRead = undefined;
+    void runRead(queued.lost, queued.quiet).finally(() => {
+      for (const done of queued.waiters) done();
+    });
+  }
+
   return {
     snapshot: () => state,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    async read(lost: () => void, quiet = false) {
-      const mine = ++turn;
-      try {
-        const reply = await host.read();
-        if (turn === mine) publish({ reply });
-      } catch (error) {
-        if (quiet) return;
-        if (connectionLost(error)) lost();
-        else publish({ ...state, error: errorText(error) });
-      }
+    read(lost: () => void, quiet = false) {
+      if (writing === 0) return runRead(lost, quiet);
+      return new Promise<void>(resolve => {
+        if (pendingRead) {
+          pendingRead.lost = lost;
+          pendingRead.quiet = pendingRead.quiet && quiet;
+          pendingRead.waiters.push(resolve);
+        } else {
+          pendingRead = { lost, quiet, waiters: [resolve] };
+        }
+      });
     },
     async change(input: Change) {
       const prior = state.reply;
+      writing++;
       turn++;
-      const { saved, ...next } = await host.change(input);
-      turn++;
-      const reply = next as Reply;
-      const before = versionOf(prior, saved);
-      const version = versionOf(reply, saved);
-      publish({ reply });
-      return { saved, version, ...(version !== before && { newVersion: version }) };
+      try {
+        const { saved, ...next } = await host.change(input);
+        turn++;
+        const reply = next as Reply;
+        const before = versionOf(prior, saved);
+        const version = versionOf(reply, saved);
+        publish({ reply });
+        return { saved, version, ...(version !== before && { newVersion: version }) };
+      } finally {
+        writing--;
+        flushPendingRead();
+      }
     },
   };
 }
