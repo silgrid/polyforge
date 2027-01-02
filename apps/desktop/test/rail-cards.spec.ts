@@ -181,3 +181,40 @@ test('智能体 folds and remembers across reload, showing running count and awa
   await expect(agentRow).toBeVisible();
   await expect.poll(async () => (await savedState(page)).agentsFolded).toBe(false);
 });
+
+test('desktop rail keeps the 能力 collapsible header, 智能体 subtitle, and unchanged row heights', async ({ page, request }, info) => {
+  expect((await request.post('/__fixture/reset', {
+    data: {
+      empty: true,
+      backgrounds: [],
+      agents: [
+        { id: 'watch', name: '代审', onDuty: true },
+        { id: 'review', name: '代码审查', builtin: true },
+      ],
+      sessions: [
+        { id: 'a-duty', name: '审登录页', cwd: '/fixture/work', agent: { id: 'watch', name: '代审' } },
+        { id: 'a-rev', name: '审接口', cwd: '/fixture/work', agent: { id: 'review', name: '代码审查' } },
+        { id: 'w-plain', name: '普通会话', cwd: '/fixture/work' },
+      ],
+      workspaces: {
+        list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/alpha', name: 'alpha', bindings: [] }],
+      },
+    },
+  })).ok()).toBe(true);
+
+  await signIn(page);
+  const height = async (locator: Locator) => Math.round((await locator.boundingBox())!.height);
+  const abilitiesToggle = rail(page).getByRole('button', { name: '能力', exact: true });
+  await expect(abilitiesToggle).toBeVisible();
+  await expect(abilitiesToggle).toHaveAttribute('aria-expanded', 'true');
+  const agentsToggle = rail(page).getByRole('button', { name: /智能体的会话都在这里/ });
+  await expect(agentsToggle).toBeVisible();
+  await expect(agentsToggle.locator('.shell-workspace-tags')).toHaveText('智能体的会话都在这里');
+  expect(await height(rail(page).getByRole('button', { name: '大盘', exact: true }))).toBe(28);
+  expect(await height(rail(page).getByRole('button', { name: '技能', exact: true }))).toBe(28);
+  expect(await height(agentsToggle)).toBe(36);
+  expect(await height(rail(page).locator('[data-rail-agent="watch"]'))).toBe(35);
+  expect(await height(rail(page).locator('[data-rail-agent="review"]'))).toBe(35);
+  expect(await height(rail(page).getByTitle('/fixture/work', { exact: true }))).toBe(36);
+  await rail(page).screenshot({ path: info.outputPath('desktop-rail.png'), animations: 'disabled' });
+});
