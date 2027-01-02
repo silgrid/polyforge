@@ -10,6 +10,7 @@ function workstation(saved: Record<string, unknown> = {}) {
   const sent: Sent[] = [];
   const replies = { read: 200, write: 200 };
   let release: Promise<void> | undefined;
+  let releaseWrite: Promise<void> | undefined;
   const request = async (path: string, init: RequestInit) => {
     assert.equal(path, '/api/client-state');
     const method = init.method ?? 'GET';
@@ -21,6 +22,7 @@ function workstation(saved: Record<string, unknown> = {}) {
     }
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     sent.push({ method, body, keepalive: init.keepalive });
+    await releaseWrite;
     if (replies.write === 0) throw new TypeError('network down');
     if (replies.write !== 200) return Response.json({ error: 'no' }, { status: replies.write });
     for (const [key, value] of Object.entries(body)) {
@@ -32,6 +34,7 @@ function workstation(saved: Record<string, unknown> = {}) {
   return {
     request, sent, replies, saved: () => saved,
     hold() { let open!: () => void; release = new Promise(resolve => { open = resolve; }); return () => { release = undefined; open(); }; },
+    holdWrite() { let open!: () => void; releaseWrite = new Promise(resolve => { open = resolve; }); return () => { releaseWrite = undefined; open(); }; },
     patches: () => sent.filter(row => row.method === 'PATCH').map(row => row.body),
   };
 }
@@ -307,4 +310,87 @@ test('the session filter hides by rule and last activity, counts both, and never
   assert.deepEqual(ids(all), ['a', 'b', 'c', 'd', 'e', 'f']);
   assert.deepEqual([all.filtered, all.aged], [0, 0]);
   assert.equal(filterSessions(rows, { rules: ['EXECUTE'], showFiltered: false, days: 0 }, new Set(), now).filtered, 3, 'rules ignore case');
+});
+
+test('decodeClientState keeps only non-empty string automationFailedSeen pairs', () => {
+  assert.deepEqual(decodeClientState({
+    automationFailedSeen: {
+      'ci-watch': 'arun_1',
+      'pr-watch': 'arun_2',
+      '': 'arun_empty_key',
+      '   ': 'arun_blank_key',
+      emptyVal: '',
+      blankVal: '   ',
+      numVal: 42,
+      nullVal: null,
+      objVal: { id: 'x' },
+    },
+  }), {
+    automationFailedSeen: { 'ci-watch': 'arun_1', 'pr-watch': 'arun_2' },
+  });
+  for (const bad of [{}, { '': 'r1', a: '' }, null, ['a'], 'arun_1', 1]) {
+    assert.deepEqual(decodeClientState({ automationFailedSeen: bad }), {});
+  }
+});
+
+test('ClientStateStore.reload reads remote automationFailedSeen without clobbering local changes or breaking synced state', async () => {
+  const station = workstation({ theme: 'light' });
+  const store = new ClientStateStore(station.request);
+  assert.equal(await store.reload(), false, 'reload does nothing before initial load');
+  assert.equal(station.sent.length, 0);
+
+  assert.equal(await store.load(), true);
+
+  station.saved().theme = 'mist';
+  station.saved().automationFailedSeen = { 'ci-watch': 'arun_1' };
+  store.update({ theme: 'dark' });
+  const releaseWrite = station.holdWrite();
+  const pendingFlush = store.flush();
+
+  let notified = 0;
+  const unsubscribe = store.subscribe(() => { notified++; });
+  assert.equal(await store.reload(), true);
+  unsubscribe();
+  assert.equal(notified, 1);
+  assert.deepEqual(store.snapshot().automationFailedSeen, { 'ci-watch': 'arun_1' });
+  assert.equal(store.snapshot().theme, 'dark', 'in-flight local change stays intact');
+
+  releaseWrite();
+  await pendingFlush;
+  assert.equal(station.saved().theme, 'dark');
+
+  station.replies.read = 503;
+  assert.equal(await store.reload(), false);
+  station.replies.read = 0;
+  assert.equal(await store.reload(), false);
+  station.replies.read = 200;
+  await store.save({ compact: true });
+  assert.equal(station.saved().compact, true, 'failed reload does not clear synced state');
+
+  station.saved().automationFailedSeen = { 'ci-watch': 'arun_1', 'nightly': 'arun_2' };
+  store.update({ automationFailedSeen: { 'ci-watch': 'arun_9', 'custom': 'arun_3' } });
+  const holdSeenWrite = station.holdWrite();
+  const sendingSeen = store.flush();
+
+  assert.equal(await store.reload(), true);
+  assert.deepEqual(store.snapshot().automationFailedSeen, {
+    'ci-watch': 'arun_9',
+    nightly: 'arun_2',
+    custom: 'arun_3',
+  }, 'reload merges per task id and keeps local pending entries');
+
+  holdSeenWrite();
+  await sendingSeen;
+  await store.flush();
+  assert.deepEqual(station.saved().automationFailedSeen, {
+    'ci-watch': 'arun_9',
+    nightly: 'arun_2',
+    custom: 'arun_3',
+  });
+
+  const holdRead = station.hold();
+  const reloading = store.reload();
+  store.detach();
+  holdRead();
+  assert.equal(await reloading, false);
 });

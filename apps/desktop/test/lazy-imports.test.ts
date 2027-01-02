@@ -55,12 +55,19 @@ function staticImports(file: string, source: ts.SourceFile): string[] {
 }
 
 test('a view the page loads lazily is imported by value nowhere in the page\'s code', () => {
+  const renderer = join(src, 'renderer');
   const files = [...sources(src), ...sources(resolve(root, '../../packages/ui/src'))].map(file => ({ file, source: parse(file) }));
-  const app = files.find(({ file }) => file === join(src, 'renderer/App.tsx'))!;
-  const lazy = new Set(lazyModules(app.file, app.source));
-  assert.ok(lazy.size >= 5 && lazy.has(fileURLToPath(import.meta.resolve('@polyforge/ui/workitem'))), 'App.tsx\'s lazyView() calls are read');
-  for (const view of ['files', 'memory']) assert.ok(lazy.has(fileURLToPath(import.meta.resolve(`@polyforge/ui/${view}`))));
+  const lazy = new Set(
+    files
+      .filter(({ file }) => file.startsWith(renderer))
+      .flatMap(({ file, source }) => lazyModules(file, source)),
+  );
+  assert.ok(lazy.size >= 5 && lazy.has(fileURLToPath(import.meta.resolve('@polyforge/ui/workitem'))), 'renderer lazyView() calls are read');
+  for (const view of ['files', 'memory', 'automation']) {
+    assert.ok(lazy.has(fileURLToPath(import.meta.resolve(`@polyforge/ui/${view}`))));
+  }
+  assert.equal(lazy.has(fileURLToPath(import.meta.resolve('@polyforge/ui/automation/status'))), false);
   const offences = files.flatMap(({ file, source }) => staticImports(file, source).filter(path => lazy.has(path))
-    .map(path => `${relative(root, file)} imports ${relative(root, path)}, which App.tsx loads lazily`));
+    .map(path => `${relative(root, file)} imports ${relative(root, path)}, which the renderer loads lazily`));
   assert.deepEqual(offences, []);
 });
