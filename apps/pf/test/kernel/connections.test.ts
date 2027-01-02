@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { configFile } from '@polyforge/settings';
-import { cannedWI, fakeStation, runPf, type Answer, type Seen } from '../helpers.ts';
+import { cannedWI, fakeStation, runPf, takeRequests, type Answer, type Seen } from '../helpers.ts';
 
 async function configured(socket: string) {
   const root = dirname(socket);
@@ -207,28 +207,19 @@ test('combined --server and --api-key overrides are refused with the host AIHub 
     stdout: '',
     stderr: "pf: --server, --api-key refused: a Cell's AIHub server and api key come from its config file and every business call goes through the daemon to that Cell — configure the Cell in the host page's 设置 › AIHub instead, unset --server, --api-key, and retry; nothing was sent\n",
   });
-  assert.deepEqual(st.seen, []);
+  assert.deepEqual(takeRequests(st), []);
 });
 
 test('unbound Cell forwards exact named --project requests to AIHub and refuses omitted --project, while bound Cell refuses unmapped projects', async t => {
-  const unexpected: string[] = [];
   let routes: Record<string, Answer> = {};
-  const st = await fakeStation((req): Answer => {
-    const key = `${req.method} ${req.path}`;
-    if (key === 'GET /profiles') return { body: '{"profiles":[],"index":[]}' };
-    const hit = routes[key];
-    if (!hit) {
-      unexpected.push(key);
-      return { status: 599, body: JSON.stringify({ code: 'TEST-UNEXPECTED', detail: key }) };
-    }
-    return hit;
-  });
+  const st = await fakeStation((req): Answer => routes[`${req.method} ${req.path}`] ?? { status: 599, body: JSON.stringify({ code: 'TEST-UNEXPECTED', detail: `${req.method} ${req.path}` }) });
   t.after(() => st.close());
   const root = dirname(st.socket);
   const unboundCfg = join(root, 'unbound.toml');
   const uc = configFile(unboundCfg);
   await uc.update('host', { socket: st.socket }, uc.read('host'));
   await uc.update({ hub: 'default' }, { server: 'https://default.invalid' }, uc.read({ hub: 'default' }));
+  const profiles: Answer = { body: '{"profiles":[],"index":[]}' };
 
   const named: readonly {
     argv: string[];
@@ -270,29 +261,26 @@ test('unbound Cell forwards exact named --project requests to AIHub and refuses 
     },
   ];
   for (const c of named) {
-    st.seen.length = 0;
-    unexpected.length = 0;
-    routes = { [`${c.method} ${c.path}`]: c.okReply };
-    const ok = await runPf(['--config', unboundCfg, ...c.argv], {});
-    assert.deepEqual(unexpected, [], `${c.argv[0]} ok unexpected`);
-    assert.deepEqual(ok, { code: 0, stdout: c.okOut, stderr: '' }, c.argv[0]);
-    const sent = st.seen.find(r => `${r.method} ${r.path}` === `${c.method} ${c.path}`);
-    assert.ok(sent, `${c.argv[0]} ok sent`);
-    assert.equal(sent.headers['x-pf-profile'], 'default');
-    if (c.body) assert.deepEqual(JSON.parse(sent.body), c.body, `${c.argv[0]} ok body`);
+    routes = { 'GET /profiles': profiles, [`${c.method} ${c.path}`]: c.okReply };
+    assert.deepEqual(await runPf(['--config', unboundCfg, ...c.argv], {}), { code: 0, stdout: c.okOut, stderr: '' }, c.argv[0]);
+    assert.deepEqual(takeRequests(st, { profile: true }), [
+      { method: 'GET', path: '/profiles' },
+      { method: c.method, path: c.path, ...(c.body && { body: c.body }), profile: 'default' },
+    ], `${c.argv[0]} ok`);
 
-    st.seen.length = 0;
-    unexpected.length = 0;
-    routes = { [`${c.method} ${c.deniedPath}`]: { status: 404, body: '{"code":"CORE-404","detail":"project denied not found"}' } };
-    const denied = await runPf(['--config', unboundCfg, ...c.argv.map(a => a === 'anyproj' ? 'denied' : a)], {});
-    assert.deepEqual(unexpected, [], `${c.argv[0]} denied unexpected`);
-    assert.deepEqual(denied, { code: 1, stdout: '', stderr: 'pf: CORE-404: project denied not found\n' }, `${c.argv[0]} denied`);
-    const deniedSent = st.seen.find(r => `${r.method} ${r.path}` === `${c.method} ${c.deniedPath}`);
-    assert.ok(deniedSent, `${c.argv[0]} denied sent`);
-    if (c.deniedBody) assert.deepEqual(JSON.parse(deniedSent.body), c.deniedBody, `${c.argv[0]} denied body`);
+    routes = { 'GET /profiles': profiles, [`${c.method} ${c.deniedPath}`]: { status: 404, body: '{"code":"CORE-404","detail":"project denied not found"}' } };
+    assert.deepEqual(
+      await runPf(['--config', unboundCfg, ...c.argv.map(a => a === 'anyproj' ? 'denied' : a)], {}),
+      { code: 1, stdout: '', stderr: 'pf: CORE-404: project denied not found\n' },
+      `${c.argv[0]} denied`,
+    );
+    assert.deepEqual(takeRequests(st, { profile: true }), [
+      { method: 'GET', path: '/profiles' },
+      { method: c.method, path: c.deniedPath, ...(c.deniedBody && { body: c.deniedBody }), profile: 'default' },
+    ], `${c.argv[0]} denied`);
   }
 
-  routes = {};
+  routes = { 'GET /profiles': profiles };
   const omitted: readonly [string[], string][] = [
     [['recall', 'probe'], 'recall'],
     [['remember', '--type', 'fact.note', 'probe'], 'remember'],
@@ -300,16 +288,12 @@ test('unbound Cell forwards exact named --project requests to AIHub and refuses 
     [['queue'], 'queue'],
   ];
   for (const [argv, label] of omitted) {
-    st.seen.length = 0;
-    unexpected.length = 0;
-    const r = await runPf(['--config', unboundCfg, ...argv], {});
-    assert.deepEqual(unexpected, [], label);
-    assert.deepEqual(r, {
+    assert.deepEqual(await runPf(['--config', unboundCfg, ...argv], {}), {
       code: 1,
       stdout: '',
       stderr: `pf: ${label}: --project is required — this Cell is unbound (no [workspace] mapping is configured in unbound.toml), so no project is implied: pass --project P (AIHub decides whether you may use it), or bind a workspace on the host page\n`,
     }, label);
-    assert.deepEqual(st.seen.map(s => `${s.method} ${s.path}`), ['GET /profiles'], label);
+    assert.deepEqual(takeRequests(st, { profile: true }), [{ method: 'GET', path: '/profiles' }], label);
   }
 
   const boundCfg = join(root, 'bound.toml');
@@ -324,14 +308,11 @@ test('unbound Cell forwards exact named --project requests to AIHub and refuses 
     [['remember', '--project', 'anyproj', '--type', 'fact.note', 'probe'], 'remember'],
     [['file', 'create', '--project', 'anyproj', '--goal', 'g'], 'file create'],
   ] as const) {
-    st.seen.length = 0;
-    unexpected.length = 0;
     assert.deepEqual(await runPf(['--config', boundCfg, ...argv], {}), {
       code: 1,
       stdout: '',
       stderr: `pf: ${label}: 这个 AIHub 在这台主机上没有绑项目 anyproj：核对名字，或去「设置 › 工作空间」绑定。这个 AIHub 在本机绑了：polyforge\n`,
     }, label);
-    assert.deepEqual(unexpected, [], label);
-    assert.deepEqual(st.seen.map(s => `${s.method} ${s.path}`), ['GET /profiles'], label);
+    assert.deepEqual(takeRequests(st, { profile: true }), [{ method: 'GET', path: '/profiles' }], label);
   }
 });

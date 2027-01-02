@@ -172,7 +172,7 @@ test('workflow validate refuses missing lanes, _shared, _drafts, and all twelve 
     ['negative-limit', '---\nformat: 1\nlane: negative-limit\nsummary: x\nmax_rework: -1\nsteps:\n  - {id: build, run: tool:sync}\n---\n', 'LANE.md 格式错误：max_rework'],
     ['invalid-acceptance', '---\nformat: 1\nlane: invalid-acceptance\nsummary: x\nacceptance: maybe\nsteps:\n  - {id: build, run: tool:sync}\n---\n', 'LANE.md 格式错误：acceptance'],
     ['nontext-param', '---\nformat: 1\nlane: nontext-param\nsummary: x\nparams: {n: 42}\nsteps:\n  - {id: build, run: tool:sync}\n---\n', 'LANE.md 格式错误：params'],
-    ['bad-access', '---\nformat: 1\nlane: bad-access\nsummary: x\nsteps:\n  - {id: build, run: tool:sync, access: {files: 123}}\n---\n', 'LANE.md 格式错误：build.access'],
+    ['bad-access', '---\nformat: 1\nlane: bad-access\nsummary: x\nsteps:\n  - {id: build, run: tool:sync, access: {deny: [1]}}\n---\n', 'LANE.md 格式错误：build.access'],
     ['zero-budget', '---\nformat: 1\nlane: zero-budget\nsummary: x\nsteps:\n  - {id: build, run: tool:sync, budget: 0s}\n---\n', 'LANE.md 格式错误：build.budget'],
     ['empty-hub', '---\nformat: 1\nlane: empty-hub\nsummary: x\nsteps:\n  - {id: build, run: tool:sync, hub: {verbs: [""]}}\n---\n', 'LANE.md 格式错误：build.hub'],
   ];

@@ -5,7 +5,7 @@ import { versionJSON } from '../../src/kernel/index.ts';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runPf, fakeStation, scratch, type Answer } from '../helpers.ts';
+import { runPf, fakeStation, scratch, takeRequests, type Answer } from '../helpers.ts';
 import { deadSocketPath } from '../isolation.ts';
 
 const DEAD = deadSocketPath();
@@ -180,54 +180,43 @@ test('bare invocation, unknown flags, and usage errors print independent command
   assert.equal(bogus.stdout, '');
   assert.equal(bare.stderr, help.stdout);
   assert.equal(bogus.stderr, 'flag provided but not defined: -bogus\n' + bare.stderr);
+  assert.match(bare.stderr, /^pf — polyforge client CLI\n\nWhat you can do:\n/);
 
-  const requiredLines = [
-    'pf — polyforge client CLI',
-    'What you can do:',
-    'Data-plane verbs (via the daemon to the Cell\'s aihub):',
-    '  file ',
-    '  queue ',
-    '  cancel ',
-    '  recall ',
-    '  remember ',
-    '  memory ',
-    '  fleet ',
-    '  feedback ',
-    '  msg ',
-    '  agent ',
-    'Execution-plane verbs (local daemon UDS face):',
-    '  submit ',
-    '  answer ',
-    '  pause ',
-    '  resume ',
-    '  run ',
-    '  wrap ',
-    '  override ',
-    '  ops ',
-    '  watch ',
-    '  task ',
-    '  event ',
-    '  step ',
-    'Workflows:',
-    '  workflow ',
-    'Diagnostics:',
-    '  doctor ',
-    '  version ',
-    'Process:',
-    '  aihub ',
-    'Topics (pf help <topic>):',
-    '  extensions ',
-    'Global flags (before the command; --json and --profile also after it):',
+  const headings = [
+    "Data-plane verbs (via the daemon to the Cell's aihub):\n",
+    'Execution-plane verbs (local daemon UDS face):\n',
+    'Workflows:\n',
+    'Diagnostics:\n',
+    'Process:\n',
+    'Topics (pf help <topic>):\n',
+    'Global flags (before the command; --json and --profile also after it):\n',
+  ];
+  const sectionOf = (i: number): string => {
+    const start = bare.stderr.indexOf(headings[i]!);
+    assert.ok(start >= 0, headings[i]);
+    const from = start + headings[i]!.length;
+    const end = i + 1 < headings.length ? bare.stderr.indexOf(headings[i + 1]!, from) : bare.stderr.length;
+    assert.ok(end > from, headings[i]);
+    return bare.stderr.slice(from, end);
+  };
+  const namesIn = (body: string) => body.trimEnd().split('\n').filter(Boolean).map(line => line.trim().split(/\s+/)[0]!);
+
+  assert.deepEqual(namesIn(sectionOf(0)), ['file', 'queue', 'cancel', 'recall', 'remember', 'memory', 'fleet', 'feedback', 'msg', 'agent']);
+  assert.deepEqual(namesIn(sectionOf(1)), ['submit', 'answer', 'pause', 'resume', 'run', 'wrap', 'override', 'ops', 'watch', 'task', 'event', 'step']);
+  assert.deepEqual(namesIn(sectionOf(2)), ['workflow']);
+  assert.deepEqual(namesIn(sectionOf(3)), ['doctor', 'version']);
+  assert.deepEqual(namesIn(sectionOf(4)), ['aihub']);
+  assert.deepEqual(namesIn(sectionOf(5)), ['extensions']);
+
+  const flagsBody = sectionOf(6);
+  for (const flagLine of [
     '  --json          machine-readable output (server JSON as-is)',
     '  --config PATH   config file (default ~/.config/polyforge/config.toml)',
     '  --socket PATH   daemon unix socket (env PF_DAEMON_SOCKET)',
     '  --user ID       caller identity (env PF_USER_ID)',
     '  --profile NAME  the Cell a Cell-scoped command targets',
     '  --version      print version and exit',
-  ];
-  for (const snippet of requiredLines) {
-    assert.ok(bare.stderr.includes(snippet), snippet);
-  }
+  ]) assert.ok(flagsBody.includes(flagLine), flagLine);
 
   const cases: readonly [string[], number, string][] = [
     [['no-such-verb'], 2, 'pf: unknown command "no-such-verb" (see `pf help`)\n'],
@@ -241,18 +230,11 @@ test('bare invocation, unknown flags, and usage errors print independent command
 });
 
 test('error responses map 4xx to exit 1, 5xx to exit 2, degrade bare HTTP errors, and re-emit JSON envelopes', { timeout: 30_000 }, async t => {
-  let targetPath = 'POST /jobs/wi_x/cancel';
-  let reply: Answer = { status: 200, body: '{}' };
-  const unexpected: string[] = [];
-  const st = await fakeStation((req) => {
-    const key = `${req.method} ${req.path}`;
-    if (key === 'GET /profiles') return { body: '{"profiles":[],"index":[]}' };
-    if (key === targetPath) return reply;
-    unexpected.push(key);
-    return { status: 599, body: '{}' };
-  });
+  let routes: Record<string, Answer> = {};
+  const st = await fakeStation((req) => routes[`${req.method} ${req.path}`] ?? { status: 599, body: JSON.stringify({ code: 'TEST-UNEXPECTED', detail: `${req.method} ${req.path}` }) });
   t.after(() => st.close());
   const env = { PF_DAEMON_SOCKET: st.socket };
+  const profiles: Answer = { body: '{"profiles":[],"index":[]}' };
 
   const matrix: readonly [number, string, number][] = [
     [400, 'CORE-400', 1], [401, 'CORE-401', 1], [403, 'CORE-403', 1], [404, 'CORE-404', 1], [409, 'CORE-409', 1], [413, 'CORE-413', 1],
@@ -262,32 +244,29 @@ test('error responses map 4xx to exit 1, 5xx to exit 2, degrade bare HTTP errors
     [500, 'DAEMON-500', 2], [503, 'DAEMON-503', 2], [507, 'DAEMON-507', 2], [511, 'DAEMON-511', 2], [500, 'GIT-500', 2],
   ];
   for (const [status, code, exit] of matrix) {
-    unexpected.length = 0;
-    reply = { status, body: JSON.stringify({ code, detail: 'wire detail' }) };
+    routes = { 'GET /profiles': profiles, 'POST /jobs/wi_x/cancel': { status, body: JSON.stringify({ code, detail: 'wire detail' }) } };
     assert.deepEqual(await runPf(['cancel', 'wi_x'], env), { code: exit, stdout: '', stderr: `pf: ${code}: wire detail\n` }, code);
-    assert.deepEqual(unexpected, [], code);
+    assert.deepEqual(takeRequests(st), [{ method: 'GET', path: '/profiles' }, { method: 'POST', path: '/jobs/wi_x/cancel' }], code);
   }
 
-  const bare: readonly [string[], string, number, string, number, string][] = [
-    [['cancel', 'wi_x'], 'POST /jobs/wi_x/cancel', 502, '<html>bad gateway</html>', 2, 'pf: HTTP-502: <html>bad gateway</html>\n'],
-    [['cancel', 'wi_x'], 'POST /jobs/wi_x/cancel', 504, 'gateway timeout', 2, 'pf: HTTP-504: gateway timeout\n'],
-    [['cancel', 'wi_x'], 'POST /jobs/wi_x/cancel', 404, 'not found page', 1, 'pf: HTTP-404: not found page\n'],
-    [['cancel', 'wi_x'], 'POST /jobs/wi_x/cancel', 401, 'unauthorized', 1, 'pf: HTTP-401: unauthorized\n'],
-    [['watch', 'wi_x', '--once'], 'GET /jobs/wi_x/watch?after=0', 502, 'proxy garbage', 2, 'pf: HTTP-502: proxy garbage\n'],
+  const bare: readonly [string[], string, string, number, string, number, string][] = [
+    [['cancel', 'wi_x'], 'POST', '/jobs/wi_x/cancel', 502, '<html>bad gateway</html>', 2, 'pf: HTTP-502: <html>bad gateway</html>\n'],
+    [['cancel', 'wi_x'], 'POST', '/jobs/wi_x/cancel', 504, 'gateway timeout', 2, 'pf: HTTP-504: gateway timeout\n'],
+    [['cancel', 'wi_x'], 'POST', '/jobs/wi_x/cancel', 404, 'not found page', 1, 'pf: HTTP-404: not found page\n'],
+    [['cancel', 'wi_x'], 'POST', '/jobs/wi_x/cancel', 401, 'unauthorized', 1, 'pf: HTTP-401: unauthorized\n'],
+    [['watch', 'wi_x', '--once'], 'GET', '/jobs/wi_x/watch?after=0', 502, 'proxy garbage', 2, 'pf: HTTP-502: proxy garbage\n'],
   ];
-  for (const [argv, path, status, body, exit, stderr] of bare) {
-    unexpected.length = 0;
-    targetPath = path;
-    reply = { status, body };
+  for (const [argv, method, path, status, body, exit, stderr] of bare) {
+    routes = { 'GET /profiles': profiles, [`${method} ${path}`]: { status, body } };
     assert.deepEqual(await runPf(argv, env), { code: exit, stdout: '', stderr }, `${argv[0]} ${status}`);
-    assert.deepEqual(unexpected, [], `${argv[0]} ${status}`);
+    assert.deepEqual(takeRequests(st), [{ method: 'GET', path: '/profiles' }, { method, path }], `${argv[0]} ${status}`);
   }
 
-  targetPath = 'POST /jobs/wi_x/cancel';
-  reply = { status: 409, body: '{"code":"CORE-409","detail":"already claimed"}' };
+  routes = { 'GET /profiles': profiles, 'POST /jobs/wi_x/cancel': { status: 409, body: '{"code":"CORE-409","detail":"already claimed"}' } };
   assert.deepEqual(await runPf(['--json', 'cancel', 'wi_x'], env), {
     code: 1, stdout: '', stderr: '{"code":"CORE-409","detail":"already claimed"}\n',
   });
+  assert.deepEqual(takeRequests(st), [{ method: 'GET', path: '/profiles' }, { method: 'POST', path: '/jobs/wi_x/cancel' }]);
 
   const down = await runPf(['pause', 'wi_x'], { PF_DAEMON_SOCKET: DEAD });
   assert.equal(down.code, 1);

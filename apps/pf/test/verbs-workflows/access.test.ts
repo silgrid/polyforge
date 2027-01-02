@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fakeStation } from '../helpers.ts';
+import { fakeStation, takeRequests } from '../helpers.ts';
 import { pf, startBench } from './bench.ts';
 
 const lane = (dir: string, name: string, summary: string, steps: unknown[]) => {
@@ -142,7 +142,7 @@ test('validate enforces directory name matching LANE.md lane on non-draft direct
     stdout: JSON.stringify({ format: 1, lanes: [{ name: 'notes', dir: isolated, errors: [], ok: true }], ok: true }) + '\n',
     stderr: '',
   });
-  assert.deepEqual(counter.seen, []);
+  assert.deepEqual(takeRequests(counter), []);
 });
 
 test('workflow show verifies independent files, header, and hash across built-in, user, explicit, and relative paths with zero daemon calls on path reads', async t => {
@@ -155,11 +155,19 @@ test('workflow show verifies independent files, header, and hash across built-in
   lane(join(b.root, 'feature-full'), 'feature-full', 'built-in full', [{ id: 'grill', run: 'session', brief: 'brief.md' }]);
   const builtinShow = await pf(b, ['--json', 'workflows', 'show', 'feature-full']);
   assert.equal(builtinShow.code, 0, builtinShow.stderr);
-  const builtinDoc = JSON.parse(builtinShow.stdout);
-  assert.deepEqual([builtinDoc.pin.name, builtinDoc.pin.source, builtinDoc.pin.version], ['feature-full', 'factory', 1]);
-  assert.deepEqual(builtinDoc.header, {
-    format: 1, lane: 'feature-full', summary: 'built-in full',
-    steps: [{ id: 'grill', run: 'session', brief: 'brief.md' }],
+  assert.deepEqual(JSON.parse(builtinShow.stdout), {
+    files: {
+      'LANE.md': '---\nformat: 1\nlane: feature-full\nsummary: built-in full\nsteps: [{"id":"grill","run":"session","brief":"brief.md"}]\n---\n',
+      'brief.md': 'ok',
+    },
+    header: {
+      format: 1, lane: 'feature-full', summary: 'built-in full',
+      steps: [{ id: 'grill', run: 'session', brief: 'brief.md' }],
+    },
+    pin: {
+      name: 'feature-full', source: 'factory', version: 1,
+      hash: 'sha256:2bde5409502b9db8fc0559a17ac078074bc1c8d28b7cf4d3f1ed9dc1da2a59f3',
+    },
   });
 
   const notesMd = '---\nformat: 1\nlane: notes\nsummary: Draft note\nsteps:\n  - {id: draft, run: session, brief: steps/draft.md, budget: 20m}\n---\n# notes\n';
@@ -232,5 +240,5 @@ test('workflow show verifies independent files, header, and hash across built-in
   assert.deepEqual(await pf(b, ['workflows', 'show', 'feature-full', '--workspace', b.dir], { env: zeroEnv }), {
     code: 1, stdout: '', stderr: 'pf: workflow: --workspace: pf workflow show takes no flags (see `pf help workflow`)\n',
   });
-  assert.deepEqual(counter.seen, []);
+  assert.deepEqual(takeRequests(counter), []);
 });
