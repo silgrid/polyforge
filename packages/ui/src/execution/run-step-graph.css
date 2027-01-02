@@ -6,7 +6,7 @@
 .run-conv-steps {
   position: relative;
   display: block;
-  padding: 6px 8px;
+  padding: 4px;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -66,7 +66,7 @@
   gap: 2px;
   box-sizing: border-box;
   margin: 0;
-  padding: 4px 6px;
+  padding: 3px 2px;
   border: var(--hair) solid var(--line-box);
   border-radius: var(--r8);
   background: var(--surface);
@@ -89,8 +89,8 @@
   border-style: dashed;
 }
 .run-conv-steps .run-step-tab[data-untriggered='true'] {
-  opacity: .6;
   background: var(--sub);
+  border-color: var(--line-box);
 }
 .run-conv-steps .run-step-tab[data-state='running'] {
   border-color: var(--green);
@@ -101,18 +101,24 @@
   background: var(--blue-bg);
 }
 .run-step-row {
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 5px;
-  max-width: 100%;
+  gap: 1px;
+  width: 100%;
   min-width: 0;
+}
+.run-conv-steps[data-direction='TB'] .run-step-row {
+  flex-direction: row;
+  justify-content: center;
+  gap: 5px;
 }
 .run-conv-steps .run-step-dot {
   flex: none;
   margin: 0;
-  width: 16px;
-  height: 16px;
-  font-size: 10px;
+  width: 14px;
+  height: 14px;
+  font-size: 9px;
 }
 .run-conv-steps .run-step-tab[data-state='awake'] .run-step-dot {
   border: 2px dashed var(--blue);
@@ -120,21 +126,21 @@
 }
 .run-pane .run-conv-steps .run-step-tab strong {
   max-width: 100%;
-  overflow: hidden;
-  font-size: calc(12.5px * var(--pf-ui-scale, 1));
+  font-size: calc(11.5px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-medium);
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .run-conv-steps .run-step-tab small {
   max-width: 100%;
-  overflow: hidden;
   color: var(--muted);
-  font-size: calc(10.5px * var(--pf-ui-scale, 1));
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: calc(10px * var(--pf-ui-scale, 1));
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .run-pane .run-conv-steps .run-step-tab:is([data-state='pending'], [data-state='skipped']):not([data-waiting]) strong {
   color: var(--muted);
@@ -150,36 +156,54 @@
 .run-conv-steps .run-step-tab[data-state='failed'] small {
   color: var(--red);
 }
-.run-pipe-panel {
-  border-top: var(--hair) solid var(--line);
-  padding: 4px 10px 6px;
-  background: var(--sub);
-}
 .run-pipe-toggle {
+  position: absolute;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  width: 100%;
-  min-height: max(28px, var(--phone-tap));
-  padding: 4px 6px;
-  border: var(--hair) solid var(--line);
+  gap: 4px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 2px 6px;
+  border: var(--hair) solid color-mix(in srgb, var(--blue) 45%, transparent);
   border-radius: var(--r6);
   background: var(--surface);
   color: var(--text);
-  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-size: calc(10.5px * var(--pf-ui-scale, 1));
   text-align: left;
   cursor: pointer;
+  overflow: hidden;
+}
+.run-conv-steps[data-direction='TB'] .run-pipe-toggle {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
 }
 .run-pipe-title {
+  flex: none;
   font-weight: var(--pf-ui-bold);
   color: var(--blue);
+  font-size: calc(10.5px * var(--pf-ui-scale, 1));
+  line-height: 1.15;
+  white-space: nowrap;
 }
 .run-pipe-summary {
   color: var(--dim);
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  font-size: calc(10px * var(--pf-ui-scale, 1));
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .run-pipe-body {
-  margin-top: 6px;
+  display: grid;
+  gap: 6px;
+  max-height: clamp(120px, calc(100dvh - var(--pf-keyboard-inset, 0px) - 480px), 320px);
+  padding: 6px 10px 8px;
+  border-top: var(--hair) solid var(--line);
+  background: var(--sub);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }

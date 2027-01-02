@@ -1631,6 +1631,32 @@ test('右侧栏步骤图展示条件支路、流水线运行图、状态区分�
   await expect(stepCell(page, '构建')).toContainText('审查');
   await expect(stepCell(page, '同步')).toContainText('第 2 轮');
   await expect(stepCell(page, '同步')).toContainText('合并');
+  const clipInfo = await steps(page).locator('button[data-step]').evaluateAll(els => els.map(el => [
+    el.getAttribute('data-step'),
+    ...['strong', 'small'].map(tag => {
+      const node = el.querySelector(tag)!;
+      return node.clientWidth >= node.scrollWidth;
+    }),
+  ]));
+  expect(clipInfo.every(([, a, b]) => a && b)).toBe(true);
+  const backGap = await steps(page).evaluate(el => {
+    const backs = [...el.querySelectorAll<SVGPathElement>('path.run-dag-back')];
+    return backs.filter(p => p.hasAttribute('marker-end')).map(p => {
+      const origin = p.getPointAtLength(0);
+      return Math.min(...backs.filter(s => !s.hasAttribute('marker-end')).map(s => {
+        const end = s.getPointAtLength(s.getTotalLength());
+        return Math.hypot(end.x - origin.x, end.y - origin.y);
+      }));
+    });
+  });
+  expect(backGap.length).toBeGreaterThan(0);
+  expect(backGap.every(d => d < 2)).toBe(true);
+
+  await cardOf(page, 'polyforge#703').click();
+  const frameBox = (await steps(page).locator('.run-dag-group').boundingBox())!;
+  const summaryBox = (await conversation(page).locator('.run-pipe-toggle').boundingBox())!;
+  expect(summaryBox.y).toBeGreaterThanOrEqual(frameBox.y);
+  expect(summaryBox.y + summaryBox.height).toBeLessThanOrEqual(frameBox.y + frameBox.height);
 
   await pane(page).evaluate(el => { (el as HTMLElement).style.width = '380px'; });
   await expect(steps(page)).toHaveAttribute('data-direction', 'TB');

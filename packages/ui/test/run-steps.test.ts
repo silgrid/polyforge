@@ -453,4 +453,37 @@ test('conditional branches stay pending when bypassed, activate when taken, and 
   const stepB = reorderedAtB.steps.find(s => s.id === 'b')!;
   assert.equal(stepB.round, 1);
   assert.equal(stepB.backFrom, undefined);
+
+  const reorderedReturn = viewOf([
+    ['10:00:00', start('s1', 'a')],
+    ['10:01:00', end('s1')],
+    ['10:02:00', { kind: 'decision', action: 'next', target: 'c', why: 'forward' }],
+    ['10:03:00', start('s2', 'c')],
+    ['10:04:00', end('s2')],
+    ['10:05:00', { kind: 'decision', action: 'next', target: 'b', why: 'forward to b' }],
+    ['10:06:00', start('s3', 'b')],
+    ['10:07:00', end('s3')],
+    ['10:08:00', { kind: 'decision', action: 'next', target: 'c', why: 'return to c' }],
+  ], '10:09:00', { steps: reorderedSteps });
+  const returnedC = reorderedReturn.steps.find(s => s.id === 'c')!;
+  assert.equal(returnedC.state, 'pending');
+  assert.equal(returnedC.round, 2);
+  assert.equal(returnedC.reworks, 0);
+  assert.deepEqual(returnedC.backFrom, ['b']);
+  assert.equal(reorderedReturn.steps.find(s => s.id === 'b')!.state, 'pending');
+
+  const verifyResync = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', end('s1')],
+    ['10:02:00', { kind: 'tool.started', tool: 'sync', step: 'sync' }],
+    ['10:03:00', { kind: 'tool.done', tool: 'sync' }],
+    ['10:04:00', { kind: 'tool.started', tool: 'script', step: 'verify' }],
+    ['10:05:00', { kind: 'tool.done', tool: 'script', result: { status: 'fail', exit: 1, text: '版本已变动', fields: {}, log: 'v.log', output: '' } }],
+    ['10:06:00', { kind: 'decision', action: 'next', target: 'sync', why: '版本已变动' }],
+  ], '10:07:00', { steps: dagSteps });
+  const resyncStep = verifyResync.steps.find(s => s.id === 'sync')!;
+  assert.equal(resyncStep.state, 'pending');
+  assert.equal(resyncStep.round, 2);
+  assert.equal(resyncStep.reworks, 0);
+  assert.deepEqual(resyncStep.backFrom, ['verify']);
 });

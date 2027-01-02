@@ -147,7 +147,11 @@ function downstreamMap(steps: RunStepsHeader['steps']): Map<string, Set<string>>
   return map;
 }
 
-function replayLedger(header: RunStepsHeader, ledger: readonly LedgerEntry[]) {
+function replayLedger(
+  header: RunStepsHeader,
+  ledger: readonly LedgerEntry[],
+  downstream: ReadonlyMap<string, ReadonlySet<string>>,
+) {
   const states = new Map<string, StepState>();
   const stateOf = (id: string): StepState => {
     let state = states.get(id);
@@ -157,13 +161,11 @@ function replayLedger(header: RunStepsHeader, ledger: readonly LedgerEntry[]) {
     }
     return state;
   };
-  const indexOf = (id: string) => header.steps.findIndex(step => step.id === id);
-  const rewind = (from: number) => {
-    if (from < 0) return;
-    for (const step of header.steps.slice(from)) delete stateOf(step.id).attempt;
+  const rewindStep = (id: string) => {
+    delete stateOf(id).attempt;
+    for (const nextId of downstream.get(id) ?? []) delete stateOf(nextId).attempt;
   };
   const forwardSet = new Set(forwardEdges(header.steps).map(edge => `${edge.from}\0${edge.to}`));
-  const stepById = new Map(header.steps.map(step => [step.id, step]));
   const visited = new Set<string>();
   const whole: RunDecisionView[] = [];
   const roundOf = turnRounds(ledger);
@@ -220,26 +222,30 @@ function replayLedger(header: RunStepsHeader, ledger: readonly LedgerEntry[]) {
         const targetState = stateOf(change.target!);
         targetState.reworks++;
         if (from && !targetState.backFrom.includes(from)) targetState.backFrom.push(from);
-        rewind(indexOf(change.target!));
+        rewindStep(change.target!);
       } else if (change.action === 'next' && change.target && from !== undefined
-        && from !== change.target && !forwardSet.has(`${from}\0${change.target}`) && visited.has(change.target)) {
+        && from !== change.target && !forwardSet.has(`${from}\0${change.target}`)
+        && visited.has(change.target) && !stateOf(from).attempt?.queued) {
         const targetState = stateOf(change.target);
         if (!targetState.backFrom.includes(from)) targetState.backFrom.push(from);
-        if (stepById.get(from)?.back?.includes(change.target)) rewind(indexOf(change.target));
+        rewindStep(change.target);
       }
     }
-    const queued = header.steps.findIndex(step => stateOf(step.id).attempt?.queued);
-    if (change.kind === 'run.resumed' || change.kind === 'decision' && indexOf(run.step) < queued) rewind(queued);
+    const queuedStep = header.steps.find(step => stateOf(step.id).attempt?.queued);
+    if (queuedStep && (change.kind === 'run.resumed'
+      || (change.kind === 'decision' && downstream.get(run.step)?.has(queuedStep.id)))) {
+      rewindStep(queuedStep.id);
+    }
   }
   return { run, whole, stateOf };
 }
 
 export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {}, readAt = now }: RunStepsInput): RunSteps {
-  const { run, whole, stateOf } = replayLedger(header, ledger);
+  const downstream = downstreamMap(header.steps);
+  const { run, whole, stateOf } = replayLedger(header, ledger, downstream);
   const skipSet = new Set(skip);
   const conditionalSet = conditionalSteps(header.steps);
   const branchWhenMap = conditionalBranchWhen(header.steps);
-  const downstream = downstreamMap(header.steps);
   const started = new Set(header.steps.flatMap(step => stateOf(step.id).attempt ? [step.id] : []));
   const steps: RunStepView[] = header.steps.map(step => {
     const state = stateOf(step.id);

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type DependencyList } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type DependencyList } from 'react';
 import { errorText } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import { useTopic } from '../kit/index.ts';
@@ -31,17 +31,27 @@ export function useRun(
 ): { known: boolean; snapshot?: RunSnapshot; error: string } {
   const [state, setState] = useState<{ wi: string; snapshot?: RunSnapshot }>();
   const [error, report] = useState('');
+  const readSeq = useRef(0);
+  const appliedSeq = useRef(0);
+  const activePoll = useRef<AbortController | undefined>(undefined);
   const outbox = sendQueue();
   const unsent = useSyncExternalStore(outbox.subscribe, () => outbox.list(session).length);
   useTopic(topics.run(hub, wi), async signal => {
+    const seq = ++readSeq.current;
+    activePoll.current?.abort();
+    activePoll.current = undefined;
     try {
       const snapshot = await read(hub, wi, signal);
-      if (!signal.aborted) {
+      if (!signal.aborted && seq > appliedSeq.current) {
+        appliedSeq.current = seq;
         setState({ wi, snapshot });
         report('');
       }
     } catch (reason) {
-      if (!signal.aborted) report(errorText(reason));
+      if (!signal.aborted && seq > appliedSeq.current) {
+        appliedSeq.current = seq;
+        report(errorText(reason));
+      }
     }
   }, [unsent]);
   const known = state?.wi === wi;
@@ -49,27 +59,32 @@ export function useRun(
   const polling = open && pipelineStepActive(snapshot);
   useEffect(() => {
     if (!polling) return;
-    let activeController: AbortController | undefined;
     const poll = async () => {
-      if (document.hidden || activeController) return;
+      if (document.hidden || activePoll.current) return;
       const controller = new AbortController();
-      activeController = controller;
+      const seq = ++readSeq.current;
+      activePoll.current = controller;
       try {
         const next = await read(hub, wi, controller.signal);
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && seq > appliedSeq.current) {
+          appliedSeq.current = seq;
           setState({ wi, snapshot: next });
           report('');
         }
       } catch (reason) {
-        if (!controller.signal.aborted) report(errorText(reason));
+        if (!controller.signal.aborted && seq > appliedSeq.current) {
+          appliedSeq.current = seq;
+          report(errorText(reason));
+        }
       } finally {
-        if (activeController === controller) activeController = undefined;
+        if (activePoll.current === controller) activePoll.current = undefined;
       }
     };
     const timer = window.setInterval(() => { void poll(); }, PIPELINE_POLL_MS);
     return () => {
       window.clearInterval(timer);
-      activeController?.abort();
+      activePoll.current?.abort();
+      activePoll.current = undefined;
     };
   }, [polling, hub, wi, read]);
   return { known, snapshot, error };

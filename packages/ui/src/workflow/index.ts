@@ -1,5 +1,6 @@
 export {
   layoutLaneDag,
+  smoothDagPath,
   type DagBackTrunk,
   type DagDirection,
   type DagForwardEdge,
@@ -12,7 +13,7 @@ export {
   type DagPoint,
   type DagRect,
 } from './dag-layout.ts';
-export { LaneGraph, type LaneGraphProps } from './graph.tsx';
+export { LaneGraph, useDagContainer, type LaneGraphProps } from './graph.tsx';
 export { PipelineRunGraph, pipelineSummaryText, unitBadge, type PipelineRunGraphProps } from './PipelineRunGraph.tsx';
 export { TrialResult, useTrial } from './trial.tsx';
 export * from './workflow-run-client.ts';

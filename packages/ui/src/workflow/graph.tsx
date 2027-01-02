@@ -1,9 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import type { LanePipeline, LaneStep, LaneTrialRow } from '@polyforge/contract';
 import { budgetText } from '@polyforge/ui/kit/browser';
 import {
   estimateTextWidth,
   layoutLaneDag,
+  smoothDagPath,
   wrapIdentifier,
   type DagDirection,
   type DagNode,
@@ -36,36 +37,21 @@ function subtitleOf(step: LaneStep, pipeline?: LanePipeline, concurrent = false)
   return `${runText(step)}${budget ? ` · ${budget}` : ''}`;
 }
 
-function pathFromPoints(points: readonly DagPoint[]): string {
-  if (points.length === 0) return '';
-  if (points.length === 2) {
-    return `M ${points[0]!.x} ${points[0]!.y} L ${points[1]!.x} ${points[1]!.y}`;
-  }
-  let d = `M ${points[0]!.x} ${points[0]!.y}`;
-  for (let i = 1; i < points.length - 1; i++) {
-    const curr = points[i]!;
-    const next = points[i + 1]!;
-    const mx = (curr.x + next.x) / 2;
-    const my = (curr.y + next.y) / 2;
-    d += ` Q ${curr.x} ${curr.y} ${mx} ${my}`;
-  }
-  const last = points[points.length - 1]!;
-  return `${d} L ${last.x} ${last.y}`;
-}
-
 function orthoPath(points: readonly DagPoint[]): string {
   return points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
 }
 
-function useResponsiveDirection(ref: React.RefObject<HTMLDivElement | null>, threshold = 560): DagDirection {
-  const [direction, setDirection] = useState<DagDirection>(() =>
-    typeof window !== 'undefined' && window.innerWidth < threshold ? 'TB' : 'LR',
-  );
+export function useDagContainer(
+  ref: RefObject<HTMLDivElement | null>,
+  threshold: number,
+  initialWidth: number,
+): { width: number; direction: DagDirection } {
+  const [width, setWidth] = useState(initialWidth);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const update = (width: number) => {
-      if (width > 0) setDirection(width < threshold ? 'TB' : 'LR');
+    const update = (next: number) => {
+      if (next > 0) setWidth(Math.floor(next));
     };
     update(el.clientWidth);
     if (typeof ResizeObserver === 'undefined') return;
@@ -74,15 +60,19 @@ function useResponsiveDirection(ref: React.RefObject<HTMLDivElement | null>, thr
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [ref, threshold]);
-  return direction;
+  }, [ref]);
+  return { width, direction: width < threshold ? 'TB' : 'LR' };
 }
 
 export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: LaneGraphProps) {
   const arrow = useId();
   const backArrow = useId();
   const container = useRef<HTMLDivElement>(null);
-  const direction = useResponsiveDirection(container, 560);
+  const { direction } = useDagContainer(
+    container,
+    560,
+    typeof window !== 'undefined' ? window.innerWidth : 560,
+  );
 
   const marks = useMemo(
     () => new Map(steps.map(step => [step.id, trial ? reached(step, trial) : undefined])),
@@ -156,7 +146,7 @@ export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: Lan
           className="wf-graph-edge"
           data-conditional={edge.conditional ? 'true' : undefined}
           markerEnd={`url(#${arrow})`}
-          d={pathFromPoints(edge.points)}
+          d={smoothDagPath(edge.points)}
         />
         {edge.label && <text
           className="wf-graph-label"

@@ -1,11 +1,14 @@
-import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
-import { isRunID } from '@polyforge/contract';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { isRunID, type LaneStep, type PipelineProgressView } from '@polyforge/contract';
 import { formatDuration } from '@polyforge/ui/kit/browser';
 import {
   layoutLaneDag,
   PipelineRunGraph,
   pipelineSummaryText,
+  smoothDagPath,
+  useDagContainer,
   type DagDirection,
+  type DagGroup,
   type DagLayout,
   type DagPoint,
 } from '@polyforge/ui/workflow';
@@ -32,7 +35,7 @@ export type RunStepGraphProps = {
   onStep: (step?: string) => void;
 };
 
-type StageMetrics = { ox: number; oy: number; scaleX: number; scaleY: number; stageW: number; stageH: number };
+type StageMetrics = { ox: number; oy: number; scaleX: number; stageW: number; stageH: number };
 
 const NARROW_THRESHOLD = 420;
 
@@ -44,37 +47,33 @@ function runSkipped(settings: RunSnapshot['run']['settings']): string[] {
   return step ? Object.entries(step).flatMap(([id, config]) => config.skip ? [id] : []) : [];
 }
 
-function useContainerSize(ref: RefObject<HTMLDivElement | null>, phone: boolean): { width: number; direction: DagDirection } {
-  const [width, setWidth] = useState(() => phone ? 360 : 540);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const update = (next: number) => {
-      if (next > 0) setWidth(Math.floor(next));
-    };
-    update(el.clientWidth);
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(entries => {
-      for (const entry of entries) update(entry.contentRect.width);
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [ref]);
-  return { width, direction: width < NARROW_THRESHOLD ? 'TB' : 'LR' };
+function stepsWithRuntimeBacks(
+  steps: readonly LaneStep[],
+  views: readonly RunStepView[],
+): LaneStep[] {
+  const byFrom = new Map<string, string[]>();
+  for (const view of views) {
+    for (const from of view.backFrom ?? []) {
+      const list = byFrom.get(from);
+      if (list) list.push(view.id);
+      else byFrom.set(from, [view.id]);
+    }
+  }
+  return steps.map(step => {
+    const back = byFrom.get(step.id);
+    const { back: _declared, ...rest } = step;
+    return back?.length ? { ...rest, back } : rest;
+  });
 }
 
-function pathFromPoints(points: readonly DagPoint[], m: StageMetrics): string {
-  const pt = (p: DagPoint) => `${(p.x - m.ox) * m.scaleX} ${(p.y - m.oy) * m.scaleY}`;
-  if (points.length === 2) return `M ${pt(points[0]!)} L ${pt(points[1]!)}`;
-  let d = `M ${pt(points[0]!)}`;
-  for (let i = 1; i < points.length - 1; i++) {
-    const curr = points[i]!;
-    const next = points[i + 1]!;
-    const mx = ((curr.x + next.x) / 2 - m.ox) * m.scaleX;
-    const my = ((curr.y + next.y) / 2 - m.oy) * m.scaleY;
-    d += ` Q ${pt(curr)} ${mx} ${my}`;
-  }
-  return `${d} L ${pt(points[points.length - 1]!)}`;
+function expandGroupHeaders(layout: DagLayout, extraTop: number): DagLayout {
+  if (extraTop <= 0 || layout.groups.length === 0) return layout;
+  const groups: DagGroup[] = layout.groups.map(group => ({
+    ...group,
+    y: group.y - extraTop,
+    height: group.height + extraTop,
+  }));
+  return { ...layout, groups };
 }
 
 function stepMeta(step: RunStepView, waiting: boolean, awake: boolean, waits: number, labels: WorkLabels) {
@@ -86,28 +85,57 @@ function stepMeta(step: RunStepView, waiting: boolean, awake: boolean, waits: nu
     : undefined;
   const hasBack = Boolean(step.backFrom?.length || (step.reworks > 0 && step.state !== 'done'));
   const conditionalNote = step.branchWhen ? `${step.branchWhen}才走` : '条件才走';
-  const note = waiting ? '等你'
+  const statusNote = waiting ? '等你'
     : awake || waits ? word
     : untriggered ? conditionalNote
-    : backText ? backText
     : step.word ? word
     : step.state === 'skipped' ? '跳过'
-    : step.reworks > 0 && step.state !== 'done' ? `退回 ${step.reworks} 次`
+    : undefined;
+  const fallbackNote = step.reworks > 0 && step.state !== 'done' ? `退回 ${step.reworks} 次`
     : step.durationMs === undefined || endedBad ? word ?? stateText[step.state]
     : formatDuration(step.durationMs, true);
+  const note = statusNote && backText && statusNote !== backText
+    ? `${statusNote} · ${backText}`
+    : backText ?? statusNote ?? fallbackNote;
   const ariaState = waiting ? '等你答复' : untriggered ? conditionalNote : word ?? stateText[step.state];
   return { untriggered, hasBack, note, ariaState, backText };
 }
 
-function activeBackPaths(layout: DagLayout, stepMap: ReadonlyMap<string, RunStepView>): { trunk: DagPoint[]; spurs: DagPoint[][] }[] {
-  const result: { trunk: DagPoint[]; spurs: DagPoint[][] }[] = [];
-  for (const trunk of layout.backs) {
-    const activeFroms = stepMap.get(trunk.to)?.backFrom;
-    if (!activeFroms?.length) continue;
-    const spurs = trunk.spurs.filter(spur => activeFroms.includes(spur.from)).map(spur => spur.points);
-    result.push({ trunk: trunk.trunkPoints, spurs });
+function computeMetrics(layout: DagLayout, containerWidth: number): StageMetrics {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const r of [...layout.nodes, ...layout.groups]) {
+    xs.push(r.x, r.x + r.width);
+    ys.push(r.y, r.y + r.height);
   }
-  return result;
+  for (const edge of layout.edges) {
+    for (const p of edge.points) {
+      xs.push(p.x);
+      ys.push(p.y);
+    }
+  }
+  for (const back of layout.backs) {
+    for (const p of [...back.trunkPoints, ...back.spurs.flatMap(spur => spur.points)]) {
+      xs.push(p.x);
+      ys.push(p.y);
+    }
+  }
+  const pad = 4;
+  const minX = Math.min(...xs) - pad;
+  const maxX = Math.max(...xs) + pad;
+  const minY = Math.min(...ys) - pad;
+  const maxY = Math.max(...ys) + pad;
+  const rawW = Math.max(1, maxX - minX);
+  const rawH = Math.max(1, maxY - minY);
+  const availW = Math.max(200, containerWidth - 8);
+  const scaleX = rawW > availW ? availW / rawW : 1;
+  return {
+    ox: minX,
+    oy: minY,
+    scaleX,
+    stageW: Math.floor(rawW * scaleX),
+    stageH: Math.ceil(rawH),
+  };
 }
 
 function DagConnectors({ layout, metrics, stepMap }: {
@@ -117,7 +145,10 @@ function DagConnectors({ layout, metrics, stepMap }: {
 }) {
   const arrowId = useId();
   const backArrowId = useId();
-  const backs = useMemo(() => activeBackPaths(layout, stepMap), [layout, stepMap]);
+  const mapPoint = (point: DagPoint): DagPoint => ({
+    x: (point.x - metrics.ox) * metrics.scaleX,
+    y: point.y - metrics.oy,
+  });
   return <svg
     className="run-dag-svg"
     width={metrics.stageW}
@@ -137,15 +168,16 @@ function DagConnectors({ layout, metrics, stepMap }: {
       key={group.index}
       className="run-dag-group"
       x={(group.x - metrics.ox) * metrics.scaleX}
-      y={(group.y - metrics.oy) * metrics.scaleY}
+      y={group.y - metrics.oy}
       width={group.width * metrics.scaleX}
-      height={group.height * metrics.scaleY}
+      height={group.height}
       rx="8"
     />)}
     {layout.edges.map((edge, idx) => {
       const fromView = stepMap.get(edge.from);
       const toView = stepMap.get(edge.to);
-      const active = Boolean(fromView?.state === 'done' && toView && toView.state !== 'pending' && toView.state !== 'skipped');
+      const fromTraversed = fromView?.state === 'done' || (fromView?.state === 'failed' && edge.conditional);
+      const active = Boolean(fromTraversed && toView && toView.state !== 'pending' && toView.state !== 'skipped');
       const untriggered = Boolean(toView?.conditional && toView.state === 'pending' && !toView.startedAt);
       return <path
         key={idx}
@@ -153,62 +185,58 @@ function DagConnectors({ layout, metrics, stepMap }: {
         data-active={active ? 'true' : undefined}
         data-untriggered={untriggered ? 'true' : undefined}
         markerEnd={`url(#${arrowId})`}
-        d={pathFromPoints(edge.points, metrics)}
+        d={smoothDagPath(edge.points, mapPoint)}
       />;
     })}
-    {backs.map((back, idx) => <g key={`bt-${idx}`}>
-      {back.spurs.map((spur, sIdx) => <path key={sIdx} className="run-dag-back" d={pathFromPoints(spur, metrics)} />)}
-      <path className="run-dag-back" markerEnd={`url(#${backArrowId})`} d={pathFromPoints(back.trunk, metrics)} />
+    {layout.backs.map((back, idx) => <g key={`bt-${idx}`}>
+      {back.spurs.map(spur => <path
+        key={spur.from}
+        className="run-dag-back"
+        d={smoothDagPath(spur.points, mapPoint)}
+      />)}
+      <path
+        className="run-dag-back"
+        markerEnd={`url(#${backArrowId})`}
+        d={smoothDagPath(back.trunkPoints, mapPoint)}
+      />
     </g>)}
   </svg>;
 }
 
-function computeMetrics(
-  layout: DagLayout,
-  containerWidth: number,
-  stepMap: ReadonlyMap<string, RunStepView>,
-): StageMetrics {
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (const r of [...layout.nodes, ...layout.groups]) {
-    xs.push(r.x, r.x + r.width);
-    ys.push(r.y, r.y + r.height);
-  }
-  for (const edge of layout.edges) {
-    for (const p of edge.points) {
-      xs.push(p.x);
-      ys.push(p.y);
-    }
-  }
-  for (const back of activeBackPaths(layout, stepMap)) {
-    for (const p of [...back.trunk, ...back.spurs.flat()]) {
-      xs.push(p.x);
-      ys.push(p.y);
-    }
-  }
-  const pad = 6;
-  const minX = Math.min(...xs) - pad;
-  const maxX = Math.max(...xs) + pad;
-  const minY = Math.min(...ys) - pad;
-  const maxY = Math.max(...ys) + pad;
-  const rawW = Math.max(1, maxX - minX);
-  const rawH = Math.max(1, maxY - minY);
-  const availW = Math.max(200, containerWidth - 16);
-  const scaleX = rawW > availW ? availW / rawW : 1;
-  return {
-    ox: minX,
-    oy: minY,
-    scaleX,
-    scaleY: 1,
-    stageW: Math.floor(rawW * scaleX),
-    stageH: Math.ceil(rawH),
-  };
+function PipelineFrameToggle({ group, pipe, metrics, direction, expanded, labels, onToggle }: {
+  group: DagGroup;
+  pipe: PipelineProgressView;
+  metrics: StageMetrics;
+  direction: DagDirection;
+  expanded: boolean;
+  labels: WorkLabels;
+  onToggle: () => void;
+}) {
+  const summary = pipelineSummaryText(pipe, labels.stepLabel);
+  const toggleH = direction === 'TB' ? 44 : 26;
+  return <button
+    type="button"
+    className="run-pipe-toggle"
+    style={{
+      left: `${Math.round((group.x - metrics.ox) * metrics.scaleX) + 3}px`,
+      top: `${Math.round(group.y - metrics.oy) + 2}px`,
+      width: `${Math.max(40, Math.round(group.width * metrics.scaleX) - 6)}px`,
+      height: `${toggleH}px`,
+    }}
+    aria-expanded={expanded}
+    onClick={onToggle}
+  >
+    <strong className="run-pipe-title">{pipe.label ?? '流水线'}</strong>
+    <small className="run-pipe-summary">{summary}</small>
+  </button>;
 }
 
 export function RunStepGraph({
   snapshot, wi, profile, project, labels, models, renderStep, phone, panel, step: shown, onStep,
 }: RunStepGraphProps) {
   const wrap = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const revealed = useRef('');
   const run = isRunID(wi);
   const client = useMemo(() => dispatchClient(wi, profile), [wi, profile]);
   const settings = useStepSettingsRead(client, !run);
@@ -218,28 +246,71 @@ export function RunStepGraph({
   );
   const view = useRunSteps(snapshot, stepSettings);
   const waitingId = snapshot.run.awaiting === 'owner' && !snapshot.run.held ? view.defaultStep : undefined;
-  const { width: containerWidth, direction } = useContainerSize(wrap, phone);
+  const { width: containerWidth, direction } = useDagContainer(wrap, NARROW_THRESHOLD, phone ? 360 : 560);
   const [expandedPipe, setExpandedPipe] = useState<Record<number, boolean>>({});
 
-  const layout = useMemo(() => layoutLaneDag({
-    steps: snapshot.header.steps,
-    pipelines: snapshot.header.pipelines,
-    direction,
-    nodeSize: () => direction === 'TB' ? { width: 138, height: 44 } : { width: 84, height: 48 },
-    nodesep: direction === 'TB' ? 14 : 12,
-    ranksep: direction === 'TB' ? 14 : 16,
-  }), [snapshot.header.steps, snapshot.header.pipelines, direction]);
+  const graphSteps = useMemo(
+    () => stepsWithRuntimeBacks(snapshot.header.steps, view.steps),
+    [snapshot.header.steps, view.steps],
+  );
+  const layout = useMemo(() => {
+    const raw = layoutLaneDag({
+      steps: graphSteps,
+      pipelines: snapshot.header.pipelines,
+      direction,
+      nodeSize: () => direction === 'TB' ? { width: 156, height: 48 } : { width: 76, height: 76 },
+      nodesep: direction === 'TB' ? 14 : 10,
+      ranksep: direction === 'TB' ? 14 : 18,
+    });
+    return expandGroupHeaders(raw, direction === 'TB' ? 18 : 0);
+  }, [graphSteps, snapshot.header.pipelines, direction]);
 
   const stepMap = useMemo(() => new Map(view.steps.map(item => [item.id, item])), [view.steps]);
-  const metrics = useMemo(() => computeMetrics(layout, containerWidth, stepMap), [layout, containerWidth, stepMap]);
-  const open = view.steps.find(item => item.id === shown);
-  const openSpec = snapshot.header.steps.find(item => item.id === shown);
+  const metrics = useMemo(() => computeMetrics(layout, containerWidth), [layout, containerWidth]);
   const pipelines = snapshot.pipelines ?? [];
 
+  useLayoutEffect(() => {
+    const key = `${wi}\0${direction}`;
+    if (revealed.current === key) return;
+    const box = strip.current;
+    const now = box && view.defaultStep ? stepCell(box.parentElement, view.defaultStep) : undefined;
+    if (!box || !now) return;
+    revealed.current = key;
+    const boxRect = box.getBoundingClientRect();
+    const nowRect = now.getBoundingClientRect();
+    if (direction === 'TB') {
+      box.scrollTop = Math.max(0, nowRect.top - boxRect.top + box.scrollTop - (box.clientHeight - nowRect.height) / 2);
+    } else {
+      box.scrollLeft = Math.max(0, nowRect.left - boxRect.left + box.scrollLeft - (box.clientWidth - nowRect.width) / 2);
+    }
+  }, [wi, direction, view.defaultStep, metrics.stageH]);
+
+  const open = view.steps.find(item => item.id === shown);
+  const openSpec = snapshot.header.steps.find(item => item.id === shown);
+  const openPipes = pipelines.flatMap((pipe, index) => {
+    const isError = pipe.status === 'missing' || pipe.status === 'invalid';
+    return isError || expandedPipe[index] ? [{ pipe, index }] : [];
+  });
+
   return <div ref={wrap} className="run-steps-wrap">
-    <div className="run-conv-steps" role="group" aria-label="步骤" data-direction={direction} onKeyDown={moveInRow}>
+    <div ref={strip} className="run-conv-steps" role="group" aria-label="步骤" data-direction={direction} onKeyDown={moveInRow}>
       <div className="run-dag-stage" style={{ width: metrics.stageW, height: metrics.stageH }}>
         <DagConnectors layout={layout} metrics={metrics} stepMap={stepMap} />
+        {layout.groups.map(group => {
+          const pipe = pipelines[group.index];
+          if (!pipe) return null;
+          const isError = pipe.status === 'missing' || pipe.status === 'invalid';
+          return <PipelineFrameToggle
+            key={`pt-${group.index}`}
+            group={group}
+            pipe={pipe}
+            metrics={metrics}
+            direction={direction}
+            expanded={isError || Boolean(expandedPipe[group.index])}
+            labels={labels}
+            onToggle={() => setExpandedPipe(prev => ({ ...prev, [group.index]: !prev[group.index] }))}
+          />;
+        })}
         {layout.nodes.map(node => {
           const step = stepMap.get(node.id)!;
           const waiting = step.id === waitingId;
@@ -253,9 +324,9 @@ export function RunStepGraph({
             className="run-step-tab"
             style={{
               left: `${Math.round((node.x - metrics.ox) * metrics.scaleX)}px`,
-              top: `${Math.round((node.y - metrics.oy) * metrics.scaleY)}px`,
+              top: `${Math.round(node.y - metrics.oy)}px`,
               width: `${Math.round(node.width * metrics.scaleX)}px`,
-              height: `${Math.round(node.height * metrics.scaleY)}px`,
+              height: `${Math.round(node.height)}px`,
             }}
             data-step={step.id}
             data-state={awake ? 'awake' : step.state}
@@ -281,24 +352,13 @@ export function RunStepGraph({
         })}
       </div>
     </div>
-    {pipelines.map((pipe, index) => {
-      const isError = pipe.status === 'missing' || pipe.status === 'invalid';
-      const isOpen = isError || Boolean(expandedPipe[index]);
-      return <div key={`${pipe.progress}-${index}`} className="run-pipe-panel">
-        <button
-          type="button"
-          className="run-pipe-toggle"
-          aria-expanded={isOpen}
-          onClick={() => setExpandedPipe(prev => ({ ...prev, [index]: !prev[index] }))}
-        >
-          <span className="run-pipe-title">{pipe.label ?? '流水线单元'}</span>
-          <span className="run-pipe-summary">{pipelineSummaryText(pipe, labels.stepLabel)}</span>
-        </button>
-        {isOpen && <div className="run-pipe-body">
-          <PipelineRunGraph pipeline={pipe} stepLabel={labels.stepLabel} />
-        </div>}
-      </div>;
-    })}
+    {openPipes.length > 0 && <div className="run-pipe-body">
+      {openPipes.map(({ pipe, index }) => <PipelineRunGraph
+        key={`${pipe.progress}-${index}`}
+        pipeline={pipe}
+        stepLabel={labels.stepLabel}
+      />)}
+    </div>}
     {open && openSpec && <StepFlyout step={open} spec={openSpec} ledger={snapshot.ledger}
       runTarget={{ hub: profile, project, wi }}
       waiting={open.id === waitingId} labels={labels} catalogs={models?.catalogs} renderStep={renderStep}

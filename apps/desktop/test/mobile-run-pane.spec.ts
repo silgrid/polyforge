@@ -421,6 +421,7 @@ test('手机宽下步骤图切为竖排、无横向溢出、每格高 >= 44px �
   await conversation(page).locator('.run-pipe-toggle').tap();
   await expect(conversation(page).locator('.wf-pipe-grid')).toContainText('单元 1');
   await expect(conversation(page).locator('.wf-pipe-grid')).toContainText('等待 单元 1');
+  expect((await conversation(page).locator('.run-conv-body').boundingBox())!.height).toBeGreaterThan(100);
   await stepCell(page, '审查').tap();
   await expect(stepFlyout(page)).toHaveAccessibleName('审查');
 });
