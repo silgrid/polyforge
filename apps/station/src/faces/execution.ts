@@ -1,5 +1,10 @@
-import { laneOps, ownerInbox, OwnerLocalAddress, pageRuns, RunsScope, TICKET_LANE_FIELDS, type LaneEntry, type Operation, type RunMembers, type WorkflowRun } from '@polyforge/contract';
+import {
+  laneOps, ownerInbox, OwnerLocalAddress, pageRuns, RunsScope, TICKET_LANE_FIELDS,
+  type LaneCopySummary, type LaneEntry, type Operation, type RunMembers, type WorkflowRun,
+} from '@polyforge/contract';
+import { topics } from '@polyforge/events';
 import { answerOwnerLetter, butlerHandbookParts, ensureLaneSession, laneSessionPort, listLaneSessions, ticketOnly } from '@polyforge/execution';
+import { attachDraftEditing } from '@polyforge/session/host';
 import { LaneError, readPipelineProgress, workflow } from '@polyforge/workflow/host';
 import { pageKey } from './http.ts';
 import { HttpError, json, readJson, refused, writeError, type Data } from '../http.ts';
@@ -137,7 +142,23 @@ export function executionPages(services: StationServices, { lanes, settled }: {
           },
         },
       });
-      return row === laneOps.list ? { lanes: (answer as { lanes: LaneEntry[] }).lanes.map(lane => ({ ...lane, ...(lane.header && ticketOnly.needs(lane.header) && { ticketOnly: true }) })) } : answer;
+      if (row.method !== 'GET') {
+        services.bus.publish(topics.library('workflow'), 'copy.changed', { kind: 'workflow' });
+      }
+      if (row === laneOps.copies) {
+        const { copies } = answer as { copies: LaneCopySummary[] };
+        return { copies: attachDraftEditing(copies, services.sessions.libraryEditing('workflow')) };
+      }
+      if (row === laneOps.list) {
+        const { lanes: rows } = answer as { lanes: LaneEntry[] };
+        return {
+          lanes: rows.map(lane => ({
+            ...lane,
+            ...(lane.header && ticketOnly.needs(lane.header) && { ticketOnly: true }),
+          })),
+        };
+      }
+      return answer;
     } catch (error) {
       if (error instanceof LaneRequestError) throw new HttpError(400, error.message);
       if (error instanceof LaneError) {

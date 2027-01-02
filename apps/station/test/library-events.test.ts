@@ -95,7 +95,7 @@ async function startStationFixture(t: TestContext) {
   const adapter: Adapter = {
     available: async () => true,
     async start(input) {
-      controls.set(input.sessionId, input);
+      controls.set(input.id, input);
       return {
         async prompt(text) {
           input.onEvent({ type: 'agent_start' });
@@ -179,7 +179,8 @@ test('station publishes copy.changed and reports editing state across workflow, 
   }) {
     const { topic, sessionId, readEditing } = spec;
     const beforeStart = count(topic);
-    await station.services.sessions.deliver(owner, { id: sessionId, text: 'make a change' });
+    const prompted = await api('POST', `/api/agent/${sessionId}`, { type: 'prompt', message: 'make a change' });
+    assert.equal(prompted.status, 200, `${topic}: prompt accepted`);
     assert.ok(count(topic) > beforeStart, `${topic}: start publishes copy.changed`);
     assert.equal(await readEditing(), 'running', `${topic}: running editing state`);
 

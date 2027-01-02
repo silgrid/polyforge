@@ -6,6 +6,10 @@ export { forkSession, rewindSession } from './src/fork.ts';
 export { createHarnessInstructions, maxInstructionsRequestBytes } from './src/harness-instructions.ts';
 export { agentDraftRoot, editsDraft } from './src/agent-drafts.ts';
 export { isInternalSession, isTryout, tryoutAgentId } from './src/internal-session.ts';
+export {
+  attachDraftEditing, libraryEditing, libraryEditTarget,
+  type LibraryEditKind, type LibraryEditTarget,
+} from './src/library-editing.ts';
 export { createAgents, liaisonAgent, maxAgentRequestBytes } from './src/agents.ts';
 export { hereAgents, hereSkills } from './src/here.ts';
 export { createSessionDefaults } from './src/session-defaults.ts';

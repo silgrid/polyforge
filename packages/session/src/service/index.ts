@@ -1,9 +1,10 @@
-import type { Agent, LastReply } from '@polyforge/contract';
+import type { Agent, AgentsReply, LastReply, LibraryEditingState, SkillsReply } from '@polyforge/contract';
 import { failure, PfError } from '@polyforge/kernel';
 import { allowAll, presets, sameAccess, type PresetId } from '../access/index.ts';
 import { createDraftChats } from '../draft-chat.ts';
 import { eventSendRefusal } from '../refusals.ts';
 import { createHarnessRegistry } from '../harness/registry.ts';
+import { attachDraftEditing, libraryEditing, type LibraryEditKind } from '../library-editing.ts';
 import { recordPage } from '../model/index.ts';
 import { SessionStore, type Harness, type Session } from '../store.ts';
 import { onAccountInUse, runTask, taskArgs, taskEnvironment } from '../task/dispatch.ts';
@@ -12,7 +13,52 @@ import { createSharing } from './sharing.ts';
 import { createTurns, refusal, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Task } from './turns.ts';
 import { createWorkflowSessions } from './workflow-sessions.ts';
 
-export function sessions(options: SessionOptions) {
+function wrapAgents(
+  agents: ReturnType<typeof createPages>['agents'],
+  editing: () => ReadonlyMap<string, LibraryEditingState>,
+  onChange?: () => void,
+) {
+  const attach = <T extends AgentsReply>(reply: T): T => ({
+    ...reply,
+    drafts: attachDraftEditing(reply.drafts, editing()),
+  });
+  return {
+    ...agents,
+    read: () => attach(agents.read()),
+    async change(principal: Principal, input: Record<string, unknown>) {
+      const reply = await agents.change(principal, input);
+      onChange?.();
+      return attach(reply);
+    },
+    place(input: Record<string, unknown>) {
+      const placed = agents.place(input);
+      onChange?.();
+      return placed;
+    },
+  };
+}
+
+function wrapSkills(
+  skills: ReturnType<typeof createPages>['skills'],
+  editing: () => ReadonlyMap<string, LibraryEditingState>,
+  onChange?: () => void,
+) {
+  const attach = (reply: SkillsReply): SkillsReply => ({
+    ...reply,
+    drafts: attachDraftEditing(reply.drafts, editing()),
+  });
+  return {
+    ...skills,
+    read: () => attach(skills.read()),
+    async change(principal: Principal, input: Record<string, unknown>) {
+      const reply = await skills.change(principal, input);
+      onChange?.();
+      return attach(reply);
+    },
+  };
+}
+
+export function sessions(options: SessionOptions & { onLibraryChange?: (kind: 'agent' | 'skill') => void }) {
   const store = new SessionStore(options.state);
   const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters, options.facts);
   const sharing = createSharing(options, store);
@@ -79,6 +125,10 @@ export function sessions(options: SessionOptions) {
     return { text: result.report, tokens: result.tokens, tokenCapped: result.tokenCapped, rows: rows ?? [] };
   }
 
+  const libraryEditingState = (kind: LibraryEditKind) => libraryEditing(store, turns.hostOf, pages.running, kind);
+  const agents = wrapAgents(pages.agents, () => libraryEditingState('agent'), () => options.onLibraryChange?.('agent'));
+  const skills = wrapSkills(pages.skills, () => libraryEditingState('skill'), () => options.onLibraryChange?.('skill'));
+
   return {
     pageHistory(id: string, tail: number) {
       const reply = lastReply(id);
@@ -93,7 +143,8 @@ export function sessions(options: SessionOptions) {
     tasks: { run: (...args: Parameters<typeof run>) => run(...args).catch(refusal) },
     list: (_principal: Principal): Session[] => Array.from(store.sessions.values())
       .filter(item => item.kind !== 'workflow' || _principal.kind === 'user').map(item => ({ ...item })),
-    agents: pages.agents, agentsToName: pages.agentsToName, skills: pages.skills, busyHolds: pages.busyHolds,
+    agents, agentsToName: pages.agentsToName, skills, busyHolds: pages.busyHolds,
+    libraryEditing: libraryEditingState,
     draftChats(spec: { home: (id: string) => string; dir: (id: unknown) => string; authoring: Agent }) {
       return createDraftChats<Principal>({
         store,

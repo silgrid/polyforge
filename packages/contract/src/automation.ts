@@ -1,6 +1,6 @@
 import { letterText } from './letter.ts';
 import type { ShareMark, ShareOrigin } from './shares.ts';
-import type { DraftSave, Versions } from './wire/client/contract.ts';
+import type { DraftSave, LibraryEditingState, Versions } from './wire/client/contract.ts';
 
 export const automationAuthoringId = 'automation-authoring';
 export const automationDraftDir = 'automation-drafts';
@@ -100,6 +100,7 @@ export type AutomationDraft = {
   moved?: true;
   problem?: string;
   save?: DraftSave;
+  editing?: LibraryEditingState;
 };
 
 export type AutomationsReply = {

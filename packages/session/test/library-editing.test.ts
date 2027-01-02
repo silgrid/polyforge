@@ -125,7 +125,7 @@ test('sessions attaches editing state to agent and skill drafts and invokes onLi
   const adapter: Adapter = {
     available: async () => true,
     async start(input) {
-      controls.set(input.sessionId, input);
+      controls.set(input.id, input);
       return {
         async prompt(text) {
           input.onEvent({ type: 'agent_start' });
@@ -142,6 +142,7 @@ test('sessions attaches editing state to agent and skill drafts and invokes onLi
   const service = sessions({
     state,
     workspace,
+    workspaceFor: item => item.cwd,
     adapters: { pi: adapter, claude: adapter },
     onLibraryChange(kind) { notified.push(kind); },
   });
@@ -157,6 +158,7 @@ test('sessions attaches editing state to agent and skill drafts and invokes onLi
   assert.equal('editing' in openedAgent.drafts.find(d => d.id === agentId)!, false);
 
   const agentChat = await service.ensure(principal, { draft: agentId });
+  await service.resume(principal, { id: agentChat.sessionId });
   await service.deliver(principal, { id: agentChat.sessionId, text: 'edit agent' });
   assert.equal(service.agents.read().drafts.find(d => d.id === agentId)?.editing, 'running');
 
@@ -176,6 +178,7 @@ test('sessions attaches editing state to agent and skill drafts and invokes onLi
   assert.deepEqual(notified, ['agent', 'skill']);
 
   const skillChat = await service.ensure(principal, { skill: skillId });
+  await service.resume(principal, { id: skillChat.sessionId });
   await service.deliver(principal, { id: skillChat.sessionId, text: 'edit skill' });
   assert.equal(service.skills.read().drafts.find(d => d.id === skillId)?.editing, 'running');
 

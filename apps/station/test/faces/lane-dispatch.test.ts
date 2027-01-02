@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { laneOps, type LaneFiles } from '@polyforge/contract';
+import { createBus } from '@polyforge/events';
 import { formatLane, LaneError } from '@polyforge/workflow/host';
 import { executionPages } from '../../src/faces/execution.ts';
 import { laneAnswer } from '../../src/faces/lane-requests.ts';
@@ -31,7 +32,12 @@ async function productionFace(t: TestContext) {
       if (options.ifHash !== undefined) throw new LaneError('lane-conflict', `lane ${name} changed since it was read; refresh and retry`);
     },
   };
-  const pages = executionPages({ hubs: new Map() } as unknown as StationServices, { lanes: lanes as never });
+  const stub = {
+    hubs: new Map(),
+    bus: createBus(),
+    sessions: { libraryEditing: () => new Map() },
+  };
+  const pages = executionPages(stub as unknown as StationServices, { lanes: lanes as never });
   return serveRoute(t, signedIn(pages));
 }
 

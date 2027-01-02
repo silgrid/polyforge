@@ -90,10 +90,11 @@ export type Version<Text> = { version: string; at: string; text: Text; changes: 
 /** `versions`: the oldest first. `news`: what the official update changed. */
 export type Versions<Text> = { versions: Version<Text>[]; official?: { at: string; text: Text }; news?: AgentTextChange[] };
 export type DraftSave = { next: string; overwrite?: string };
+export type LibraryEditingState = 'running' | 'awaiting';
 export type AgentVersion = Version<AgentText>;
 export type AgentVersions = Versions<AgentText>;
 export type AgentDraft = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed'> & {
-  fresh?: true; untouched?: true; moved?: true; problem?: string; save?: DraftSave;
+  fresh?: true; untouched?: true; moved?: true; problem?: string; save?: DraftSave; editing?: LibraryEditingState;
 };
 type AgentSetting = { callable: boolean } | { public: boolean } | { onDuty: boolean } | { picks: AgentPicks } | { handover: AgentHandover };
 export type AgentTimer = {
@@ -138,7 +139,7 @@ export type Skill = { id: string; builtin: boolean; name: string; note: string; 
   origin?: ShareOrigin;
   shared?: ShareMark[] };
 export type SkillDraft = { id: string; text: string; name?: string; slug?: string; when?: string;
-  fresh?: true; untouched?: true; moved?: true; problem?: string; save?: DraftSave };
+  fresh?: true; untouched?: true; moved?: true; problem?: string; save?: DraftSave; editing?: LibraryEditingState };
 export type SkillsReply = { skills: Skill[]; drafts: SkillDraft[]; saved?: string };
 export type SkillChange =
   | { action: 'draft'; id?: string }
