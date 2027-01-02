@@ -18,6 +18,7 @@ export type DeleteProject = <T>(
   profile: string,
   project: string,
   remote: () => Promise<DeleteRemoteResult<T>>,
+  beforeRemote?: () => void,
 ) => Promise<T>;
 
 export const refusedInput = (message: string) => failure(400, message, { ok: false, outcome: 'refused' });

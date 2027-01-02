@@ -430,7 +430,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin, delet
         let result: unknown;
         let cleanupError: unknown;
         try {
-          result = deleteProject ? await deleteProject(input.profile, input.project, remote) : (await remote()).value;
+          result = deleteProject ? await deleteProject(input.profile, input.project, remote, verify) : (await remote()).value;
         } catch (error) {
           cleanupError = error;
         }

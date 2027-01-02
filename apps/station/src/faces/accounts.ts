@@ -105,7 +105,8 @@ export function createWorkspaces(options: Omit<Parameters<typeof workspaceServic
     file: configFile(pf.configPath),
     async reload(profile) { await reload(pf, cwd, profile); },
     check: async (profile, mapping) => pf.engineDown() ? undefined : post(pf, cwd, profile, '/config/check', { mapping }),
-    project: (profile, project) => pf.hub('projects get', { profile, cwd }, ctx => projectsGet(ctx, { project }), read),
+    project: (profile, project) =>
+      pf.hub('projects get', { profile, cwd }, async ctx => jsonOf(await projectsGet(ctx, { project })), read),
     projects: profile => pf.hub('projects list', { profile, cwd }, async ctx => jsonOf(await projectsList(ctx, {})), read),
     deletedProjects: profile =>
       pf.hub('projects list deleted', { profile, cwd }, async ctx => jsonOf(await projectsListDeleted(ctx)), read),
