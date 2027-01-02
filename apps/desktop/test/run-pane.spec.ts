@@ -1762,7 +1762,7 @@ test('内置 develop 在中间栏宽 480、499、520 px 下横向不滚动且文
   for (const width of [520, 499, 480]) {
     await pane(page).evaluate((el, w) => { (el as HTMLElement).style.width = `${w}px`; }, width);
     await expect(steps(page)).toHaveAttribute('data-direction', 'LR');
-    const metrics = await steps(page).evaluate(el => {
+    await expect.poll(async () => steps(page).evaluate(el => {
       const buttons = [...el.querySelectorAll('button')];
       const clips: string[] = [];
       const overlaps: string[] = [];
@@ -1783,8 +1783,7 @@ test('内置 develop 在中间栏宽 480、499、520 px 下横向不滚动且文
         }
       }
       return { overflow: el.scrollWidth - el.clientWidth, clips, overlaps };
-    });
-    expect(metrics, `width ${width}`).toEqual({ overflow: 0, clips: [], overlaps: [] });
+    }), { message: `width ${width}` }).toEqual({ overflow: 0, clips: [], overlaps: [] });
   }
 });
 

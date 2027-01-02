@@ -276,8 +276,9 @@ export function RunStepGraph({
     [snapshot.header.steps, view.steps],
   );
   const layout = useMemo(() => {
-    const estScale = Math.min(1, Math.max(0.49, (containerWidth - 8) / 920));
-    const innerW = Math.max(24, Math.floor(76 * estScale) - 12);
+    const estRawW = Math.max(360, graphSteps.length * 132);
+    const estScale = Math.min(1, Math.max(0.49, (containerWidth - 8) / estRawW));
+    const innerW = Math.max(24, Math.floor(76 * estScale) - 8);
     const raw = layoutLaneDag({
       steps: graphSteps,
       pipelines: snapshot.header.pipelines,
@@ -291,7 +292,7 @@ export function RunStepGraph({
         if (direction === 'TB') return { width: 156, height: note.length > 12 ? 64 : 48 };
         const titleLines = Math.max(1, Math.ceil(estimateTextWidth(labels.stepLabel(stepSpec.id), 11.5) / innerW));
         const noteLines = Math.max(1, Math.ceil(estimateTextWidth(note, 11) / innerW));
-        return { width: 76, height: Math.max(76, 28 + titleLines * 14 + noteLines * 14) };
+        return { width: 76, height: Math.max(64, 24 + titleLines * 14 + noteLines * 14) };
       },
       nodesep: direction === 'TB' ? 14 : 10,
       ranksep: direction === 'TB' ? 14 : 18,
