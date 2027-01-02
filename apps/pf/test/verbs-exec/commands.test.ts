@@ -24,10 +24,25 @@ test('override reads effective params by step with sources, retaining models and
     effective: ['pi:ov/m-1', 'pi:ov/m-2'], source: 'project', params: [{ name: 'b', value: 'two', by: 'op' }],
   };
   const sync = { id: 'sync', skippable: true };
+  const review = { id: 'review', effective: ['pi:prov/review'], source: 'steps.proj.review.models' };
   const merge = { id: 'merge', status: 'in_progress', model_override_reason: 'busy' };
-  const st = await fakeStation(r => ({ body: JSON.stringify(r.path === '/profiles' ? { profiles: [], index: [] } : {
-    ...ticket, steps: r.path.endsWith('/params') ? [{ id: 'sync', params: syncParams }, { id: 'build', params: declared }, { id: 'merge', params: [] }] : [build, sync, merge],
-  }) }));
+  let mode: 'running' | 'queued' = 'running';
+  const st = await fakeStation(r => {
+    if (r.path === '/profiles') return { body: '{"profiles":[],"index":[]}' };
+    if (mode === 'queued') {
+      if (r.path === '/jobs/wi_q/overrides') {
+        return { body: JSON.stringify({ work_item: 'wi_q', posture: 'queued', steps: [{ id: 'build', skippable: true }, { id: 'review', skippable: true }] }) };
+      }
+      if (r.path === '/jobs/wi_q/params') {
+        return { body: JSON.stringify({ work_item: 'wi_q', posture: 'queued', steps: [{ id: 'build', params: syncParams }, { id: 'review', params: [] }] }) };
+      }
+    } else if (r.path === '/jobs/wi/overrides') {
+      return { body: JSON.stringify({ ...ticket, steps: [build, sync, review, merge] }) };
+    } else if (r.path === '/jobs/wi/params') {
+      return { body: JSON.stringify({ ...ticket, steps: [{ id: 'sync', params: syncParams }, { id: 'build', params: declared }, { id: 'review', params: [] }, { id: 'merge', params: [] }] }) };
+    }
+    throw new Error(`unexpected ${r.method} ${r.path}`);
+  });
   t.after(() => st.close());
   const env = { PF_DAEMON_SOCKET: st.socket };
   const json = await runPf(['--json', 'override', 'wi'], env);
@@ -37,6 +52,7 @@ test('override reads effective params by step with sources, retaining models and
     steps: [
       { ...build, params: [declared[0], { ...declared[1], by: 'op' }] },
       { ...sync, params: syncParams },
+      { ...review, params: [] },
       { ...merge, params: [] },
     ],
   });
@@ -53,11 +69,27 @@ test('override reads effective params by step with sources, retaining models and
       'step sync           status=not started skippable\n' +
       "              next dispatch: (none — the harness adapter's default model)\n" +
       '              param image="base-img" (bundle demo step sync params.image)\n' +
+      'step review         status=not started\n' +
+      '              next dispatch: pi:prov/review (steps.proj.review.models)\n' +
       'step merge          status=in_progress model-overlay=refused\n' +
       "              next dispatch: (none — the harness adapter's default model)\n",
   });
   const reads = ['GET /profiles', 'GET /jobs/wi/overrides', 'GET /jobs/wi/params'];
   assert.deepEqual(st.seen.map(r => `${r.method} ${r.path}`), [...reads, ...reads]);
+
+  mode = 'queued';
+  assert.deepEqual(await runPf(['override', 'wi_q'], env), {
+    code: 0,
+    stderr: '',
+    stdout:
+      'work item:  wi_q\n' +
+      'posture:    queued\n' +
+      'step build          status=not started skippable\n' +
+      "              next dispatch: (none — the harness adapter's default model)\n" +
+      '              param image="base-img" (bundle demo step sync params.image)\n' +
+      'step review         status=not started skippable\n' +
+      "              next dispatch: (none — the harness adapter's default model)\n",
+  });
 });
 
 test('override propagates a params refusal without printing partial results', async t => {
@@ -70,7 +102,11 @@ test('override propagates a params refusal without printing partial results', as
 
 test('override validates write flags locally, refuses removed --tier, and renders write outcomes', async t => {
   let reply = { status: 200, body: '{}' };
-  const st = await fakeStation(r => r.path === '/profiles' ? { body: '{"profiles":[],"index":[]}' } : reply);
+  const st = await fakeStation(r => {
+    if (r.method === 'GET' && r.path === '/profiles') return { body: '{"profiles":[],"index":[]}' };
+    if (r.method === 'POST' && r.path === '/jobs/wi/overrides') return reply;
+    throw new Error(`unexpected ${r.method} ${r.path}`);
+  });
   t.after(() => st.close());
   const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
 
@@ -102,6 +138,12 @@ test('override validates write flags locally, refuses removed --tier, and render
       'step build: overlay models=claude:strong (posture running, by usr_nd)\npublished: the capsule chain carries it\nnext dispatch: applies next\n',
     ],
     [
+      ['override', 'wi', '--step', 'merge', '--models', 'pi:ov/m-1,pi:ov/m-2', '--by', 'usr_2'],
+      { step: 'merge', operator: 'usr_2', models: ['pi:ov/m-1', 'pi:ov/m-2'] },
+      { work_item: 'wi', changed: true, posture: 'running', published: true, step: { id: 'merge', models: ['pi:ov/m-1', 'pi:ov/m-2'], models_by: 'usr_2' } },
+      'step merge: overlay models=pi:ov/m-1,pi:ov/m-2 (posture running, by usr_2)\npublished: the capsule chain carries it\n',
+    ],
+    [
       ['override', 'wi', '--step', 'merge', '--clear-models'],
       { step: 'merge', clear_models: true },
       { work_item: 'wi', changed: true, posture: 'running', published: true, step: { id: 'merge' } },
@@ -128,8 +170,8 @@ test('override validates write flags locally, refuses removed --tier, and render
     [
       ['override', 'wi', '--step', 'review', '--param', 'flag='],
       { step: 'review', param: { name: 'flag', value: '' } },
-      { work_item: 'wi', changed: true, posture: 'running', published: true, step: { id: 'review', params: [{ name: 'flag', value: '', by: 'op' }] } },
-      'step review: overlay param flag="" (posture running, by op)\npublished: the capsule chain carries it\n',
+      { work_item: 'wi', changed: true, posture: 'running', published: true, step: { id: 'review', params: [{ name: 'image', value: 'reg/img:2', by: 'usr_2' }] } },
+      'step review: overlay param image="reg/img:2" (posture running, by )\npublished: the capsule chain carries it\n',
     ],
     [
       ['override', 'wi', '--step', 'review', '--param', 'image=a=b'],
@@ -149,13 +191,19 @@ test('override validates write flags locally, refuses removed --tier, and render
     assert.deepEqual(await pf(...argv), { code: 0, stdout, stderr: '' });
     assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), wantBody);
   }
+  reply = { status: 400, body: '{"code":"DAEMON-400","detail":"the lane declares no step \\"nosuch\\""}' };
+  assert.deepEqual(await pf('override', 'wi', '--step', 'nosuch', '--skip'), {
+    code: 1, stdout: '', stderr: 'pf: DAEMON-400: the lane declares no step "nosuch"\n',
+  });
+  assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { step: 'nosuch', skip: true });
 });
 
-test('pause, resume, answer, and ops actions render daemon responses and reject retired ops verbs', async t => {
+test('pause, resume, answer, watch 404, and ops actions render daemon responses and reject retired ops verbs', async t => {
   const st = await fakeStation({
     'GET /profiles': { body: '{"profiles":[],"index":[]}' },
     'POST /jobs/wi_abc/pause': { body: '{"outcome":"sealed","status":"paused","work_item_id":"wi_abc"}' },
     'POST /jobs/wi_missing/pause': { status: 404, body: '{"code":"DAEMON-404","detail":"no local capsule for this work item"}' },
+    'GET /jobs/wi_missing/watch?after=0': { status: 404, body: '{"code":"DAEMON-404","detail":"no local capsule for this work item"}' },
     'POST /jobs/wi_abc/resume-paused': { body: '{"outcome":"session_attached","resumed":true,"work_item_id":"wi_abc"}' },
     'POST /jobs/wi_abc/answer': { body: '{"status":"accepted","at":"2026-11-11T00:00:00Z","kind":"reply","ask_at":"2026-11-10T23:59:00Z","step":"fix","spawn_n":2,"delivered":true}' },
   });
@@ -164,6 +212,8 @@ test('pause, resume, answer, and ops actions render daemon responses and reject 
 
   assert.deepEqual(await runPf(['pause', 'wi_abc'], env), { code: 0, stdout: 'pause requested for wi_abc (parked until resumed)\n', stderr: '' });
   assert.deepEqual(await runPf(['pause', 'wi_missing'], env), { code: 1, stdout: '', stderr: 'pf: DAEMON-404: no local capsule for this work item\n' });
+  assert.deepEqual(await runPf(['watch', 'wi_missing', '--once'], env), { code: 1, stdout: '', stderr: 'pf: DAEMON-404: no local capsule for this work item\n' });
+  assert.equal(st.seen.at(-1)!.path, '/jobs/wi_missing/watch?after=0');
   assert.deepEqual(await runPf(['resume', 'wi_abc'], env), { code: 0, stdout: 'resumed wi_abc\n', stderr: '' });
   assert.deepEqual(await runPf(['answer', 'wi_abc', '--text', 'yes'], env), {
     code: 0,
@@ -179,13 +229,14 @@ test('pause, resume, answer, and ops actions render daemon responses and reject 
   assert.equal(st.seen.length, before);
 });
 
-test('ops end-session validates flags locally, handles forbidden, and prints human or JSON results', async t => {
+test('ops end-session validates flags locally, reads display name, handles forbidden, and prints human or JSON results', async t => {
+  let getReply = { status: 200, body: '{"id":"wi_abc","slug":"pf-42"}' };
   let forceReply = { status: 204, body: '' };
   const st = await fakeStation(r => {
-    if (r.path === '/profiles') return { body: '{"profiles":[],"index":[]}' };
-    if (r.method === 'GET' && r.path === '/aihub/api/v1/work-items/wi_abc') return { status: 204, body: '' };
+    if (r.method === 'GET' && r.path === '/profiles') return { body: '{"profiles":[],"index":[]}' };
+    if (r.method === 'GET' && r.path === '/aihub/api/v1/work-items/wi_abc') return getReply;
     if (r.method === 'POST' && r.path === '/aihub/api/v1/work-items/wi_abc/force-end-session') return forceReply;
-    return { status: 404, body: '{}' };
+    throw new Error(`unexpected ${r.method} ${r.path}`);
   });
   t.after(() => st.close());
   const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
@@ -202,9 +253,12 @@ test('ops end-session validates flags locally, handles forbidden, and prints hum
   assert.deepEqual(await pf('ops', 'end-session', 'wi_abc', '--reason', 'holder machine died'), {
     code: 0,
     stderr: '',
-    stdout: 'ended the session of wi_abc; it is ready again — claim it on any daemon with `pf submit wi_abc`\n' +
+    stdout: 'ended the session of pf-42; it is ready again — claim it on any daemon with `pf submit wi_abc`\n' +
       '  the previous holder is fenced (its secret no longer matches)\n',
   });
+  assert.deepEqual(st.seen.map(r => `${r.method} ${r.path}`), [
+    'GET /profiles', 'GET /aihub/api/v1/work-items/wi_abc', 'POST /aihub/api/v1/work-items/wi_abc/force-end-session',
+  ]);
   assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { reason: 'holder machine died' });
 
   const asJson = await pf('--json', 'ops', 'end-session', 'wi_abc', '--reason', 'drill');
@@ -212,21 +266,26 @@ test('ops end-session validates flags locally, handles forbidden, and prints hum
   assert.equal(asJson.stderr, '');
   assert.deepEqual(JSON.parse(asJson.stdout), { work_item_id: 'wi_abc', status: 'ready' });
 
+  const before = st.seen.length;
+  getReply = { status: 403, body: '{"code":"AUTH-403","detail":"force-end-session requires admin or a project maintainer"}' };
   forceReply = { status: 403, body: '{"code":"AUTH-403","detail":"force-end-session requires admin or a project maintainer"}' };
   assert.deepEqual(await pf('ops', 'end-session', 'wi_abc', '--reason', 'drill'), {
     code: 1, stdout: '', stderr: 'pf: AUTH-403: force-end-session requires admin or a project maintainer\n',
   });
+  assert.deepEqual(st.seen.slice(before).map(r => `${r.method} ${r.path}`), [
+    'GET /profiles', 'GET /aihub/api/v1/work-items/wi_abc', 'POST /aihub/api/v1/work-items/wi_abc/force-end-session',
+  ]);
 });
 
 test('wrap relays daemon refusals, warns on --note through daemon, rejects --fail, and falls back to hubWrap on DAEMON-404', async t => {
   let daemonReply = { status: 200, body: '{"work_item_id":"wi_abc","slug":"pf-42","outcome":"sealed","reason":"wrapped"}' };
   let wiReply = { status: 200, body: JSON.stringify({ id: 'wi_abc', slug: 'pf-42', status: 'draft' }) };
   const st = await fakeStation(r => {
-    if (r.path === '/profiles') return { body: '{"profiles":[],"index":[]}' };
+    if (r.method === 'GET' && r.path === '/profiles') return { body: '{"profiles":[],"index":[]}' };
     if (r.method === 'POST' && r.path === '/jobs/wi_abc/wrap') return daemonReply;
     if (r.method === 'GET' && r.path === '/aihub/api/v1/work-items/wi_abc') return wiReply;
     if (r.method === 'POST' && r.path === '/aihub/api/v1/work-items/wi_abc/wrap') return { body: JSON.stringify({ id: 'wi_abc', slug: 'pf-42', status: 'done' }) };
-    return { status: 404, body: '{}' };
+    throw new Error(`unexpected ${r.method} ${r.path}`);
   });
   t.after(() => st.close());
   const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
@@ -248,8 +307,13 @@ test('wrap relays daemon refusals, warns on --note through daemon, rejects --fai
   assert.deepEqual(await pf('wrap', 'wi_abc', '--note', 'shipped'), { code: 0, stdout: 'pf-42 closed at aihub: status done\n', stderr: '' });
   assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { note: 'shipped' });
 
-  wiReply = { status: 200, body: JSON.stringify({ id: 'wi_abc', slug: 'pf-42', status: 'blocked', bundle_name: 'develop' }) };
-  const before = st.seen.filter(r => r.path.endsWith('/work-items/wi_abc/wrap')).length;
-  assert.deepEqual(await pf('wrap', 'wi_abc'), { code: 1, stdout: '', stderr: 'pf: DAEMON-404: no local capsule for this work item\n' });
-  assert.equal(st.seen.filter(r => r.path.endsWith('/work-items/wi_abc/wrap')).length, before);
+  for (const ticket of [
+    { id: 'wi_abc', slug: 'pf-42', status: 'blocked', bundle_name: 'develop' },
+    { id: 'wi_abc', slug: 'pf-42', status: 'canceled' },
+  ]) {
+    wiReply = { status: 200, body: JSON.stringify(ticket) };
+    const before = st.seen.filter(r => r.path.endsWith('/work-items/wi_abc/wrap')).length;
+    assert.deepEqual(await pf('wrap', 'wi_abc'), { code: 1, stdout: '', stderr: 'pf: DAEMON-404: no local capsule for this work item\n' });
+    assert.equal(st.seen.filter(r => r.path.endsWith('/work-items/wi_abc/wrap')).length, before);
+  }
 });

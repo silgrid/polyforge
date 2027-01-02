@@ -47,6 +47,32 @@ test('submit distinguishes a queued target from a confirmed claim and leaves JSO
   });
 });
 
+test('submit posts claim with the work item id and prints its slug in human output', async t => {
+  const claimBody = JSON.stringify({
+    accepted: true, work_item_id: 'wi_abc', state: 'claimed', machine_id: 'm-place',
+    capsule_path: '/ws/capsules/pf-42', missing_repos: ['ra', 'rb'],
+  });
+  const wiBody = JSON.stringify({
+    id: 'wi_abc', slug: 'pf-42', status: 'ready', bundle_name: 'develop',
+    content: '## Acceptance\n\n- AC1 ok\n\n## 分析\n\n- ok\n',
+  });
+  const station = await fakeStation({
+    'GET /workflow/status': { body: '{"runs":[]}' },
+    'GET /aihub/api/v1/work-items/wi_abc': { body: wiBody },
+    'POST /jobs/wi_abc/claim': { body: claimBody },
+  });
+  t.after(() => station.close());
+  assert.deepEqual(await runPf(['submit', 'wi_abc'], { PF_PROFILE: 'blue', PF_DAEMON_SOCKET: station.socket, ...inSession }), {
+    code: 0,
+    stdout: 'submitted pf-42 (accepted by the local daemon)\nplacement: claimed by machine m-place, capsule /ws/capsules/pf-42\nwarning: no local clone under .repo/ for repo(s) ra, rb — the claim clones fresh\n',
+    stderr: '',
+  });
+  assert.deepEqual(
+    station.seen.map(r => `${r.method} ${r.path}`),
+    ['GET /workflow/status', 'GET /aihub/api/v1/work-items/wi_abc', 'POST /jobs/wi_abc/claim'],
+  );
+});
+
 test('work starts from a session only: the command asks before it changes anything', async t => {
   let unknown = false;
   const station = await fakeStation(req => req.path === '/workflow/status' && unknown

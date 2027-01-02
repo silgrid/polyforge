@@ -41,7 +41,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }, wi: Record<s
   });
   t.after(async () => { await st.close(); sc.cleanup(); });
   const writes = () => st.seen.filter((s) => s.method !== 'GET').map((s) => [`${s.method} ${s.path}`, JSON.parse(s.body)]);
-  return { writes, seen: st.seen, pf: (...argv: string[]) => runPf(argv, { ...sc.env, PF_DAEMON_SOCKET: st.socket, ...inSession }) };
+  return { dir: sc.dir, writes, seen: st.seen, pf: (...argv: string[]) => runPf(argv, { ...sc.env, PF_DAEMON_SOCKET: st.socket, ...inSession }, { cwd: sc.dir }) };
 }
 const claimed = ['POST /jobs/pf-42/claim', { priority: 'normal' }];
 const readied = (from: string, extra = {}) => ['PATCH /aihub/api/v1/work-items/wi_abc', { expected_updated_at: 't1', transition: { from, to: 'ready', note: 'pf submit', ...extra } }];
@@ -110,36 +110,46 @@ test('session claim refuses --priority', T, async (t) => {
 test("--adopt-capsule binds the chain's lane to a draft and claims it, no review asked", T, async (t) => {
   const adopt = { lane: 'develop', head: '0123456789abcdef0123456789abcdef01234567', source_work_item: 'old#1', current_step: 'review', workflow_status: 'running', steps_done: ['build'], task_refs: ['demo-src'], wip_refs: ['demo-src'] };
   const f = await fixture(t, ticket('draft', { bundle_name: null, content: '' }), { 'POST /jobs/pf-42/adopt': { status: 200, body: JSON.stringify(adopt) } });
-  const r = await f.pf('submit', 'pf-42', '--adopt-capsule', 'chain.bundle');
+  const r = await f.pf('submit', 'pf-42', '--adopt-capsule', 'v02-import/chain.bundle');
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stdout, 'adopted capsule 0123456789ab of old#1 into pf-42: lane develop, resumes at step review, done: build, task repos: demo-src, uncommitted work: demo-src\n' +
     'submitted pf-42 (accepted by the local daemon)\nplacement: claimed by machine m1, capsule /capsules/wi_abc\n');
-  assert.deepEqual(f.writes().slice(1), [['PATCH /aihub/api/v1/work-items/pf-42', { bundle_name: 'develop' }], readied('draft'), claimed]);
+  assert.deepEqual(f.writes(), [
+    ['POST /jobs/pf-42/adopt', { bundle: join(f.dir, 'v02-import/chain.bundle') }],
+    ['PATCH /aihub/api/v1/work-items/pf-42', { bundle_name: 'develop' }],
+    readied('draft'),
+    claimed,
+  ]);
 
   const fresh = await fixture(t, ticket('ready', { bundle_name: null, content: '' }), {
     'POST /jobs/pf-42/adopt': { status: 200, body: JSON.stringify({ ...adopt, current_step: '', steps_done: [], task_refs: [], wip_refs: [] }) },
   });
-  const firstStep = await fresh.pf('submit', 'pf-42', '--adopt-capsule', 'chain.bundle');
+  const firstStep = await fresh.pf('submit', 'pf-42', '--adopt-capsule', '/abs/chain.bundle');
   assert.equal(firstStep.code, 0, firstStep.stderr);
   assert.equal(firstStep.stdout, 'adopted capsule 0123456789ab of old#1 into pf-42: lane develop, resumes at the first step\n' +
     'submitted pf-42 (accepted by the local daemon)\nplacement: claimed by machine m1, capsule /capsules/wi_abc\n');
+  assert.deepEqual(fresh.writes(), [
+    ['POST /jobs/pf-42/adopt', { bundle: '/abs/chain.bundle' }],
+    ['PATCH /aihub/api/v1/work-items/pf-42', { bundle_name: 'develop' }],
+    claimed,
+  ]);
 
   const bound = await fixture(t, ticket('ready', { bundle_name: 'develop', content: '' }), {
     'POST /jobs/pf-42/adopt': { status: 200, body: JSON.stringify({ ...adopt, work_item_id: 'wi_abc', bound_lane: 'develop' }) },
   });
-  const asJson = await bound.pf('--json', 'submit', 'pf-42', '--adopt-capsule', 'chain.bundle');
+  const asJson = await bound.pf('--json', 'submit', 'pf-42', '--adopt-capsule', '/abs/chain.bundle');
   assert.equal(asJson.code, 0, asJson.stderr);
   assert.deepEqual(JSON.parse(asJson.stdout), {
     accepted: true, work_item_id: 'wi_abc', state: 'claimed', machine_id: 'm1', capsule_path: '/capsules/wi_abc',
     adopt: { ...adopt, work_item_id: 'wi_abc', lane_bound: false },
   });
-  assert.deepEqual(bound.writes().map(([req]) => req), ['POST /jobs/pf-42/adopt', 'POST /jobs/pf-42/claim']);
+  assert.deepEqual(bound.writes(), [['POST /jobs/pf-42/adopt', { bundle: '/abs/chain.bundle' }], claimed]);
 
   const refusedBody = '{"code":"DAEMON-409","detail":"adopt refused","extra":{"reason":"ADOPT_LANE_UNFIT"}}';
   const refused = await fixture(t, ticket('ready', { bundle_name: null, content: '' }), { 'POST /jobs/pf-42/adopt': { status: 409, body: refusedBody } });
-  const stop = await refused.pf('--json', 'submit', 'pf-42', '--adopt-capsule', 'chain.bundle');
+  const stop = await refused.pf('--json', 'submit', 'pf-42', '--adopt-capsule', '/abs/chain.bundle');
   assert.deepEqual(stop, { code: 1, stdout: '', stderr: refusedBody + '\n' });
-  assert.deepEqual(refused.writes().map(([req]) => req), ['POST /jobs/pf-42/adopt']);
+  assert.deepEqual(refused.writes(), [['POST /jobs/pf-42/adopt', { bundle: '/abs/chain.bundle' }]]);
 });
 
 test('submit acceptance check enforces criteria with default required lanes, accepts Chinese heading, and exempts unbound queued tickets', T, async (t) => {
@@ -175,11 +185,20 @@ test('submit refuses missing analysis even with --allow-no-acceptance, unless pr
     'and its lane requires acceptance (LANE.md `acceptance`, default required), so it was not submitted.\n' +
     'Write the section, then review its plan: pf file review pf-42 --content @<conclusion>\n';
 
-  const f1 = await fixture(t, noAnalysis, {
-    'GET /aihub/api/v1/work-items/pf-42?include=events': { status: 200, body: JSON.stringify({ ...noAnalysis, attrs: { events: [{ type: 'work_item_filed' }] } }) },
-  });
-  assert.deepEqual(await f1.pf('submit', 'pf-42', '--allow-no-acceptance'), { code: 1, stdout: '', stderr: expectedErr });
-  assert.deepEqual(f1.writes(), []);
+  for (const [label, wi, argv] of [
+    ['missing both acceptance and analysis with --allow-no-acceptance', ticket('ready', { content: '## 背景\n\nan idea\n' }), ['submit', 'pf-42', '--allow-no-acceptance']],
+    ['empty analysis heading only', ticket('ready', { content: '## Acceptance\n\n- AC1 ok\n\n## 分析\n' }), ['submit', 'pf-42']],
+    ['ordinary filed and edited events only', noAnalysis, ['submit', 'pf-42']],
+  ] as const) {
+    const f = await fixture(t, wi, {
+      'GET /aihub/api/v1/work-items/pf-42?include=events': {
+        status: 200,
+        body: JSON.stringify({ ...wi, attrs: { events: [{ type: 'work_item_filed' }, { type: 'wi_content_updated' }] } }),
+      },
+    });
+    assert.deepEqual(await f.pf(...argv), { code: 1, stdout: '', stderr: expectedErr }, label);
+    assert.deepEqual(f.writes(), [], label);
+  }
 
   for (const [label, eventsAnswer] of [
     ['progress event', { status: 200, body: JSON.stringify({ ...noAnalysis, attrs: { events: [{ type: 'work_item_filed' }, { type: 'session_claimed' }] } }) }],
