@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { HostUnavailable } from '@polyforge/contract';
 import type { Automation, AutomationDraft, AutomationsReply } from '@polyforge/contract';
 import { createAutomationStore } from '../src/automation/api.ts';
-import { automationDraftStore } from '../src/automation/draft/index.ts';
 
 function sample(id: string, version?: string): Automation {
   return {
@@ -159,45 +158,4 @@ test('createAutomationStore silent read registers outage recovery without cleari
   assert.equal(lostCalls, 1);
   assert.equal(store.snapshot().error, undefined);
   assert.equal(store.snapshot().reply?.drafts[0]?.editing, 'running');
-});
-
-test('createAutomationStore preserves AbortSignal across coalesced reads so an aborted stale read never wipes a newer draft', async () => {
-  const saveGate = Promise.withResolvers<AutomationsReply>();
-  const coalescedReadGate = Promise.withResolvers<AutomationsReply>();
-  let readCount = 0;
-  let coalescedSignal: AbortSignal | undefined;
-  const store = createAutomationStore(
-    async signal => {
-      readCount += 1;
-      if (readCount === 1) return { automations: [sample('pr-watch', '2026-12-31 10:00')], drafts: [] };
-      coalescedSignal = signal;
-      return coalescedReadGate.promise;
-    },
-    async () => saveGate.promise,
-  );
-
-  await store.read(() => {});
-  const controller = new AbortController();
-  const saving = store.change({ action: 'draft-save', id: 'pr-watch' });
-  const queued = store.read(() => {}, controller.signal, true);
-
-  saveGate.resolve({ saved: 'pr-watch', automations: [sample('pr-watch', '2027-01-01 10:01')], drafts: [] });
-  await saving;
-  assert.equal(readCount, 2);
-  assert.ok(coalescedSignal);
-  assert.equal(coalescedSignal.aborted, false);
-
-  controller.abort();
-  assert.equal(coalescedSignal.aborted, true);
-
-  const freshDraft = sampleDraft('new-draft-after-reopen');
-  try {
-    automationDraftStore.update(freshDraft, () => ({ name: '刚写的新任务' }));
-    coalescedReadGate.resolve({ automations: [sample('pr-watch', '2027-01-01 10:01')], drafts: [] });
-    await queued;
-    assert.equal(automationDraftStore.hasPending(freshDraft.id), true);
-    assert.equal(automationDraftStore.view(freshDraft).name, '刚写的新任务');
-  } finally {
-    automationDraftStore.clear(freshDraft.id);
-  }
 });

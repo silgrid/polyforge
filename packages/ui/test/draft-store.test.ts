@@ -206,3 +206,117 @@ test('savedEditingStates maps only editing drafts outside the unsaved list', () 
     ['saved-awaiting', 'awaiting'],
   ]);
 });
+
+test('createDraftStore keeps the error when a silent reset read overlaps an initial read or merges with an ordinary read and both fail with 500', async () => {
+  const firstGate = deferred<Reply>();
+  const secondGate = deferred<Reply>();
+  let readCalls = 0;
+  const store = createDraftStore<Reply, { id: string }>({
+    none: { items: [], drafts: [] },
+    read: () => {
+      readCalls++;
+      return readCalls === 1 ? firstGate.promise : secondGate.promise;
+    },
+    change: async () => ({ saved: 'a', items: [], drafts: [] }),
+    rows: current => current.items,
+    shown: () => {},
+  });
+
+  const initial = store.read(() => {});
+  const reset = store.read(() => {}, true);
+  assert.equal(readCalls, 1);
+  firstGate.reject(new Error('主机请求失败（HTTP 500）。'));
+  await initial;
+  assert.equal(store.snapshot().error, '主机请求失败（HTTP 500）。');
+  assert.equal(readCalls, 2);
+
+  secondGate.reject(new Error('主机请求失败（HTTP 500）。'));
+  await reset;
+  assert.equal(store.snapshot().error, '主机请求失败（HTTP 500）。');
+
+  const saveGate = deferred<Reply & { saved?: string }>();
+  const mergedGate = deferred<Reply>();
+  const store2 = createDraftStore<Reply, { id: string }>({
+    none: { items: [], drafts: [] },
+    read: () => mergedGate.promise,
+    change: () => saveGate.promise,
+    rows: current => current.items,
+    shown: () => {},
+  });
+  const saving = store2.change({ id: 'a' });
+  const quietQueued = store2.read(() => {}, true);
+  const ordinaryQueued = store2.read(() => {});
+  saveGate.resolve({ saved: 'a', items: [], drafts: [] });
+  await saving;
+  mergedGate.reject(new Error('主机请求失败（HTTP 500）。'));
+  await Promise.all([quietQueued, ordinaryQueued]);
+  assert.equal(store2.snapshot().error, '主机请求失败（HTTP 500）。');
+});
+
+test('createDraftStore delivers updates to a surviving subscriber when another subscriber closes mid-read', async () => {
+  const firstGate = deferred<Reply>();
+  const secondGate = deferred<Reply>();
+  let readCalls = 0;
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const store = createDraftStore<Reply, { id: string }>({
+    none: { items: [], drafts: [] },
+    read: async () => {
+      readCalls++;
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        return await (readCalls === 1 ? firstGate.promise : secondGate.promise);
+      } finally {
+        inFlight--;
+      }
+    },
+    change: async () => ({ saved: 'a', items: [], drafts: [] }),
+    rows: current => current.items,
+    shown: () => {},
+  });
+
+  const seenByA: (string | undefined)[] = [];
+  const unsubA = store.subscribe(() => {
+    seenByA.push(store.snapshot().reply.items[0]?.version);
+  });
+  const unsubB = store.subscribe(() => {});
+
+  const readA = store.read(() => {}, true);
+  const readB = store.read(() => {}, true);
+  unsubB();
+
+  firstGate.resolve({ items: [{ id: 'a', version: '20261231.1' }], drafts: [] });
+  await readA;
+  secondGate.reject(new Error('closed'));
+  await readB;
+  unsubA();
+
+  assert.equal(maxInFlight, 1);
+  assert.deepEqual(seenByA, ['20261231.1']);
+  assert.equal(store.snapshot().reply.items[0]?.version, '20261231.1');
+});
+
+test('createDraftStore calls lost for every merged subscriber on outage so all reload on recovery', async () => {
+  const saveGate = deferred<Reply & { saved?: string }>();
+  const store = createDraftStore<Reply, { id: string }>({
+    none: { items: [], drafts: [] },
+    read: async () => { throw new HostUnavailable('host offline'); },
+    change: () => saveGate.promise,
+    rows: current => current.items,
+    shown: () => {},
+  });
+
+  let lostA = 0;
+  let lostB = 0;
+  const saving = store.change({ id: 'a' });
+  const readA = store.read(() => { lostA++; }, true);
+  const readB = store.read(() => { lostB++; }, true);
+  saveGate.resolve({ saved: 'a', items: [{ id: 'a', version: '20261230.1' }], drafts: [] });
+  await saving;
+  await Promise.all([readA, readB]);
+
+  assert.equal(lostA, 1);
+  assert.equal(lostB, 1);
+  assert.equal(store.snapshot().error, undefined);
+});
