@@ -789,14 +789,11 @@ test('a truncated interactive turn keeps doing and skips auto-handover without r
   assert.equal(service.rows(principal).sessions.find(row => row.id === id)?.handover?.step, 'waiting');
 });
 
-async function settleWithin(promise: Promise<unknown>, ms: number) {
+async function settleWithin<T>(promise: Promise<T>, ms: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      promise.then(
-        () => ({ settled: true as const, rejected: false as const, error: undefined }),
-        error => ({ settled: true as const, rejected: true as const, error }),
-      ),
+      promise.then(value => ({ settled: true as const, value })),
       new Promise<{ settled: false }>(resolve => {
         timer = setTimeout(() => resolve({ settled: false }), ms);
       }),
@@ -804,6 +801,13 @@ async function settleWithin(promise: Promise<unknown>, ms: number) {
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+function observe(promise: Promise<unknown>) {
+  return promise.then(
+    () => ({ rejected: false as const, error: undefined }),
+    error => ({ rejected: true as const, error }),
+  );
 }
 
 test('deleting a running session with a queued turn removes it without restarting and rejects the queued turn', { timeout: 30_000 }, async t => {
@@ -834,7 +838,7 @@ test('deleting a running session with a queued turn removes it without restartin
 
   const running = service.turn(principal, { id, text: 'first' }).catch(() => undefined);
   await started.promise;
-  const queued = service.turn(principal, { id, text: 'queued' });
+  const queued = observe(service.turn(principal, { id, text: 'queued' }));
 
   const deleted = await service.erase(principal, { id, removeWorktrees: false });
   await running;
@@ -846,12 +850,12 @@ test('deleting a running session with a queued turn removes it without restartin
 
   const outcome = await settleWithin(queued, 2_000);
   assert.equal(outcome.settled, true, 'queued turn must reject immediately when session is erased');
-  assert.equal(outcome.rejected, true);
+  assert.equal(outcome.value.rejected, true);
   assert.ok(
-    outcome.error instanceof PfError
-      && ((outcome.error.httpStatus === 409 && outcome.error.detail === '会话已归档。')
-        || (outcome.error.httpStatus === 404 && outcome.error.detail === 'Session not found.')),
-    `unexpected queued turn error: ${String(outcome.error)}`,
+    outcome.value.error instanceof PfError
+      && ((outcome.value.error.httpStatus === 409 && outcome.value.error.detail === '会话已归档。')
+        || (outcome.value.error.httpStatus === 404 && outcome.value.error.detail === 'Session not found.')),
+    `unexpected queued turn error: ${String(outcome.value.error)}`,
   );
 });
 
@@ -876,17 +880,17 @@ test('dropping a session via removeUnused or idle erase wakes queued turns and o
   const hold = Promise.withResolvers<void>();
   t.after(() => hold.resolve());
   const held = await service.start(principal, { harness: 'pi', cwd: state, lifecycle: { hold: hold.promise } });
-  const waiting = service.turn(principal, { id: held.id, text: 'waiting' });
+  const waiting = observe(service.turn(principal, { id: held.id, text: 'waiting' }));
   service.removeUnused(principal, { id: held.id });
 
   const heldOutcome = await settleWithin(waiting, 500);
   assert.equal(heldOutcome.settled, true, 'queued turn must fail before hold resolves when removeUnused drops the session');
-  assert.equal(heldOutcome.rejected, true);
+  assert.equal(heldOutcome.value.rejected, true);
   assert.ok(
-    heldOutcome.error instanceof PfError
-      && heldOutcome.error.httpStatus === 404
-      && heldOutcome.error.detail === 'Session not found.',
-    `unexpected removeUnused waiter error: ${String(heldOutcome.error)}`,
+    heldOutcome.value.error instanceof PfError
+      && heldOutcome.value.error.httpStatus === 404
+      && heldOutcome.value.error.detail === 'Session not found.',
+    `unexpected removeUnused waiter error: ${String(heldOutcome.value.error)}`,
   );
   hold.resolve();
 
