@@ -113,14 +113,14 @@ function PaneTab({
       tabIndex={row.id === pane.active ? 0 : -1}
       aria-keyshortcuts="Delete Shift+ArrowLeft Shift+ArrowRight"
       {...grip(row.id)} onClick={() => show(row)}
-      onMouseDown={event => {
+      onMouseDown={isFileTab(row) ? event => {
         if (event.button === 1) event.preventDefault();
-      }}
-      onAuxClick={event => {
+      } : undefined}
+      onAuxClick={isFileTab(row) ? event => {
         if (event.button !== 1) return;
         event.preventDefault();
         closeTab(index);
-      }}
+      } : undefined}
       onKeyDown={event => {
         if (event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
           event.preventDefault();
