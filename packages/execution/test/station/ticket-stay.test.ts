@@ -204,7 +204,7 @@ test('ignores unreplied letters sent in an earlier round', async t => {
   await f.sendStep('build', 'review', 'stale review request');
   assert.equal(f.mail.stayRound(round1), true);
 
-  await f.guard.apply('wi1', { kind: 'step.ended', step: 'build', session: round1, cause: 'stopped' });
+  await f.guard.apply('wi1', { kind: 'step.ended', session: round1, cause: 'stopped' });
   await f.guard.apply('wi1', { kind: 'step.started', step: 'build', session: round1 });
   assert.equal(f.guard.get('wi1').round, 2);
   assert.equal(f.mail.stayRound(round1), false);

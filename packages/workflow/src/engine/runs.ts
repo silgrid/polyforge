@@ -36,7 +36,7 @@ export const openerOf = (run: Run) => run.opener ?? laneOf(run).opener;
 const refused = (text: string) => new PfError(ERROR_CODES.ErrDaemonConflict, text);
 
 export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlineCause' | 'heldMs' | 'sessionMessages' | 'crashpoint'>
-  & Pick<RunOptions, 'sessionHarness' | 'dispatch' | 'memberFailed' | 'waitsFor' | 'stopStarted'> & {
+  & Pick<RunOptions, 'sessionHarness' | 'dispatch' | 'memberFailed' | 'waitsFor' | 'stopStarted' | 'onStepCommand'> & {
   bus: Bus;
   sessions: NonNullable<RunOptions['sessions']> & SessionOptions['sessions'];
   mailbox: NonNullable<RunOptions['mailbox']> & SessionOptions['mailbox'];
@@ -148,8 +148,9 @@ export function workflowRuns(options: WorkflowRunsOptions) {
       return runId && noteAt(runId, Number(seq)) !== undefined ? { ref: { wi: runId } } : undefined;
     } } };
   const background: RunParts['background'] = async (run, step) => [askedText(run), ...await options.steps.background(run, step)];
-  const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, actions: options.actions, background, dir, words,
-    keepsQuestion: true, ask: async () => {} });
+  const { handlers, life, decide, decideStopped, runningCommand } = runs(runOptions, {
+    ...options.steps, actions: options.actions, background, dir, words, keepsQuestion: true, ask: async () => {},
+  });
   const lastMoveOf = (ledger: readonly LedgerEntry[]) => ledger.findLast(({ change }) => movesRun(change))!;
   const lastMove = (runId: string) => lastMoveOf(guard.ledger(runId));
   function noteAt(runId: string, seq: number) {
@@ -337,7 +338,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     await guard.close();
   }
   return {
-    guard, rows, life, answering: (runId: string) => answers.pending(runId).length > 0,
+    guard, rows, life, runningCommand, answering: (runId: string) => answers.pending(runId).length > 0,
     start, stop, speak, admission: options.admission, goOn: resumed, recover, serve: serveRuns, close,
     find: (runId: string) => view(find(runId)),
     list: () => present().map(view),

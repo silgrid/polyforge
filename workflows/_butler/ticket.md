@@ -106,6 +106,9 @@ pf run decide <票> --next <步骤> --why <理由> --evidence <证据号> --expe
 ### 卡住、限流和额度
 
 - 无交接结束、超时或卡住时先核实状态，仍在跑且确需重启才用 `pf run stop`。
+- 收到 `step.stalled` 分两种情形：
+  - 正式步骤：步骤还在跑，主机不会直接停掉；先用 `pf run show <票>` 和日志核实是否真的卡住，确认卡住再决定是否 `pf run stop <票>`（随后按车道决定 `--resume` 续开或换候选模型）。
+  - 没轮到的被叫醒成员：主机已经把它关掉并另报 `member.failed`，不用再去停它，按 `member.failed` 处理。
 - 对同一问题只重试一次：给 `pf agent start --role step <票> <步骤>` 加 `--resume` 续开；再遇到就问用户。
 - 等模型额度超过一小时（`step.model_wait`），提醒用户原因和可选动作，不自行改执行人或模型。
 - 订阅额度用完由主机自己等、到点自己接着跑，不会叫醒你；`pf run show` 的 `quota` 写着谁在等、几点恢复，别停、别重开。

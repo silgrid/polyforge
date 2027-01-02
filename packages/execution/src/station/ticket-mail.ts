@@ -9,6 +9,7 @@ import { type Guard as RunGuard, type butlerSession, type speaking } from '@poly
 import type { Guard, Run, runTools } from '../index.ts';
 import { ownerPaused } from './card-facts.ts';
 import type { projectDrivers } from './projects.ts';
+import { stayRound as checkStayRound } from './ticket-stay.ts';
 
 const owner = { kind: 'user' } as const;
 
@@ -41,7 +42,9 @@ export interface Connected {
 }
 export type MailCell = Pick<Connected, 'memberMailbox' | 'turnLimits' | 'projectOf' | 'directory'> & {
   guard: RunGuard;
-  tools: Pick<Connected['tools'], 'wake' | 'ended' | 'undelivered' | 'dispatched' | 'takeBrief'>;
+  tools: Pick<Connected['tools'], 'wake' | 'ended' | 'undelivered' | 'dispatched' | 'takeBrief'> & {
+    runningCommand?(id: string): boolean;
+  };
   projects: { rowFor(project: string, wi: string): Pick<ReturnType<typeof butlerSession>, 'pair' | 'view' | 'attach' | 'restart'> | undefined };
   answering?(wi: string): boolean;
   speak: ReturnType<typeof speaking>['speak'];
@@ -116,21 +119,9 @@ export function ticketMail({
     }
   }
   const refusedTurn = () => new PfError('AUTH-403', '还没轮到你，不能派。先用 pf msg send 说。');
-  function stayRound(id: string): boolean {
-    const found = viewOf(id);
-    const run = found && runOf(found.connection, found.view.wi);
-    if (!found || run?.status !== 'active') return false;
-    const { connection, view } = found;
-    if (view.round === 0) {
-      return waking.has(`${found.profile}\0${run.wi}\0${view.step}`) ||
-        mailbox().pending([`session:${connection.guard.members(run.wi).agents[view.step]}` as LocalAddress]).length > 0;
-    }
-    if (waitsFor(id).length || mailbox().pending([`session:${id}`]).some(({ message }) => startedBy(id, String(message.from)))) return true;
-    const butler = connection.projects.rowFor(run.lane.project, run.wi)?.view().sessionId;
-    return connection.tools.undelivered(id) || [...waking].some(key => key.startsWith(`${found.profile}\0${run.wi}\0`)) ||
-      [...memberSessions(connection, run), butler].some(other => other && other !== id && (service().hosts.get(other)?.status().running || service().quotaUntil(other))) ||
-      memberMail(connection, run).length > 0;
-  }
+  const stayRound = (id: string): boolean => checkStayRound(id, {
+    viewOf, runOf, waking, service, mailbox, waitsFor, startedBy, memberSessions, memberMail,
+  });
   function runForWi(scope: Project, wi: string | undefined) {
     if (!wi) return;
     const connection = cells().get(scope.hub);

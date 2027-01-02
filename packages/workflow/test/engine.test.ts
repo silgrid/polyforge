@@ -311,7 +311,7 @@ test('step command tracking reports active and queued commands and notifies only
   assert.equal(runningCommand(s1), true);
   assert.deepEqual(events, [[s1, true], [s1, false], [s1, true]]);
 
-  await life.close(s1, 'stopped');
+  await life.ended(s1, 'stopped');
   await assert.rejects(queued);
   slots.release('heavy', 'other-holder');
   assert.equal(runningCommand(s1), false);
@@ -323,7 +323,7 @@ test('step command tracking reports active and queued commands and notifies only
   await call(step2, '/step/run', { phase: 'begin', argv: ['one'] });
   await call(step2, '/step/run', { phase: 'begin', argv: ['two'] });
   assert.equal(runningCommand(s2), true);
-  await life.close(s2, 'stopped');
+  await life.ended(s2, 'stopped');
   assert.equal(runningCommand(s2), false);
   assert.deepEqual(events, [[s1, true], [s1, false], [s1, true], [s1, false], [s2, true], [s2, false]]);
 });

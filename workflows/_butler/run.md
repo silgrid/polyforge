@@ -16,6 +16,9 @@ description: 启动智能体手册。按 LANE.md 推进一次没有工单的工�
 - `step.handed_off`：读交接（done、fail、ask），用 `pf run check <编号> <步骤>` 核对它欠的产物，再决定。
 - `tool.done`：脚本步或登记的动作步（`run: tool:<名字>`）跑完了。脚本步的 `result` 是 done、fail 或 ask，交接由主机写好了，照样核对再决定。带 `cause` 的是没跑完：超时、叫停、没交结果就退出，或主机重启打断。
 - `step.ended`、`step.overtime`、`member.failed`：步骤中途停了。先看原因，用 `--resume` 续开一次；同一个问题第二次出现就停下来问。
+- `step.stalled`：步骤静默超时，分两种情形：
+  - 正式步骤：步骤还在跑，主机不会直接停掉；先用 `pf run show <编号>` 和日志核实状态，确认真的卡住再决定是否 `pf run stop <编号>` 并用 `--resume` 续开（同一问题第二次出现就停下来问）。
+  - 没轮到的被叫醒成员：主机已经把它关掉并另报 `member.failed`，不用再去停它，按 `member.failed` 处理。
 - `run.stuck`：你上一轮结束了，却没有东西在跑。补上漏掉的动作，做不下去就停下来问。
 
 ## 你能做的
