@@ -254,6 +254,39 @@ function WorkflowStartFromConfirmDialog({
   </Dialog>;
 }
 
+function buildCompareView(input: {
+  selected: { label: string; mode: 'diff' | 'official-diff' };
+  entry: LaneEntry;
+  current?: LaneRead;
+  state?: ContentState;
+  officialState?: ContentState;
+  officialTitle: string;
+  displayLabel: (label: string) => string;
+}) {
+  const { selected, entry, current, state, officialState, officialTitle, displayLabel } = input;
+  const versionContent = state?.content;
+  const currentDiff = current ? contentDiff(current) : undefined;
+  const versionTicket = versionContent ? isTicketLane(versionContent.header) : Boolean(entry.ticketOnly);
+  const labelText = displayLabel(selected.label);
+  const currentLabel = current?.versionLabel ? `当前版本 ${displayLabel(current.versionLabel)}` : '当前版本';
+  const isOfficial = selected.mode === 'official-diff';
+  const changes = !isOfficial && versionContent && currentDiff
+    ? workflowChanges(contentDiff(versionContent), currentDiff, versionTicket || isTicketLane(currentDiff.header, entry.ticketOnly))
+    : isOfficial && versionContent && officialState?.content
+      ? workflowChanges(contentDiff(officialState.content), contentDiff(versionContent))
+      : undefined;
+  const rawError = state?.error ?? officialState?.error;
+  return {
+    title: isOfficial ? `${labelText} ${entry.origin ? `对照 ${officialTitle}` : '和官方对照'}` : `${labelText} 与当前对比`,
+    before: isOfficial ? officialTitle : labelText,
+    after: isOfficial ? labelText : currentLabel,
+    loading: Boolean(state?.loading || officialState?.loading),
+    loadingText: `正在读取版本 ${labelText}…`,
+    error: rawError ? `版本 ${labelText} 读取失败：${rawError}` : undefined,
+    changes,
+  };
+}
+
 export function WorkflowHistory(props: WorkflowHistoryProps) {
   const {
     client, entry, current, versions, onReloadVersions, copies, copiesLoading, copiesUnknown,
@@ -349,20 +382,12 @@ export function WorkflowHistory(props: WorkflowHistoryProps) {
   const state = selected ? loaded[selected.label] : undefined;
   const officialState = selected?.mode === 'official-diff' ? loaded[OFFICIAL] : undefined;
   const versionContent = state?.content;
-  const currentDiff = current ? contentDiff(current) : undefined;
   const versionTicket = versionContent ? isTicketLane(versionContent.header) : Boolean(entry.ticketOnly);
   const comparing = selected?.mode === 'diff' || selected?.mode === 'official-diff';
-  const changes = selected?.mode === 'diff' && versionContent && currentDiff
-    ? workflowChanges(contentDiff(versionContent), currentDiff, versionTicket || isTicketLane(currentDiff.header, entry.ticketOnly))
-    : selected?.mode === 'official-diff' && versionContent && officialState?.content
-      ? workflowChanges(contentDiff(officialState.content), contentDiff(versionContent))
-      : undefined;
+  const compareView = comparing && selected
+    ? buildCompareView({ selected, entry, current, state, officialState, officialTitle, displayLabel })
+    : undefined;
   const selectedRow = selected ? rows.find(row => row.label === selected.label) : undefined;
-  const currentLabel = current?.versionLabel ? `当前版本 ${displayLabel(current.versionLabel)}` : '当前版本';
-  const compareTitle = selected?.mode === 'official-diff'
-    ? `${displayLabel(selected.label)} ${entry.origin ? `对照 ${officialTitle}` : '和官方对照'}`
-    : selected ? `${displayLabel(selected.label)} 与当前对比` : '';
-  const compareError = state?.error ?? officialState?.error;
   const totalCount = rows.length + (hasOfficial ? 1 : 0);
   const historyNote = totalCount > 1
     ? `新任务默认使用当前版本，运行中的不受影响。${shareHistoryNote}`
@@ -417,14 +442,8 @@ export function WorkflowHistory(props: WorkflowHistoryProps) {
       settings={settings}
       ticket={versionTicket}
     />}
-    {comparing && selected && <WorkflowCompareDialog
-      title={compareTitle}
-      before={selected.mode === 'official-diff' ? officialTitle : displayLabel(selected.label)}
-      after={selected.mode === 'official-diff' ? displayLabel(selected.label) : currentLabel}
-      loading={Boolean(state?.loading || officialState?.loading)}
-      loadingText={`正在读取版本 ${displayLabel(selected.label)}…`}
-      error={compareError ? `版本 ${displayLabel(selected.label)} 读取失败：${compareError}` : undefined}
-      changes={changes}
+    {compareView && selected && <WorkflowCompareDialog
+      {...compareView}
       actionError={actionError}
       canUse={!readOnly && Boolean(selectedRow && !selectedRow.current)}
       busy={Boolean(usingVersion)}
