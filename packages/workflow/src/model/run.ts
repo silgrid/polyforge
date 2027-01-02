@@ -12,7 +12,15 @@ export interface LaneSnapshot {
     max_rework?: number;
     exclusive?: boolean;
     pipelines?: readonly LanePipeline[];
-    steps: readonly { id: string; run: string; script?: string; budget?: string; brief?: string; interrupt?: string; next?: readonly LaneNext[] }[];
+    steps: readonly {
+      id: string;
+      run: string;
+      script?: string;
+      budget?: string;
+      brief?: string;
+      interrupt?: string;
+      next?: readonly LaneNext[];
+    }[];
   };
   [key: string]: unknown;
 }
