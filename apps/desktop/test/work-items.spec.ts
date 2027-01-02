@@ -129,7 +129,11 @@ async function mock(page: Page, options: {
   ticketButler?: boolean;
   elsewhere?: boolean;
   displayStatuses?: boolean;
+  stepAccess?: Record<string, { network?: string }>;
 } = {}) {
+  const header = options.stepAccess
+    ? { ...runHeader, steps: runHeader.steps.map(step => options.stepAccess?.[step.id] ? { ...step, access: options.stepAccess[step.id] } : step) }
+    : runHeader;
   const watches = new Map<string, unknown>();
   const requests: string[] = [];
   const overrides: unknown[] = [];
@@ -333,10 +337,10 @@ async function mock(page: Page, options: {
     }
     if (pathname === '/api/web-auth') return send({ enabled: true, authenticated: true });
     if (pathname === '/api/inbox') return send(inbox);
-    if (pathname === '/api/polyforge/runs/wi_286') return send({run:{wi:'wi_286',lane:{project:'polyforge',header:runHeader},step:'review',round:1,
+    if (pathname === '/api/polyforge/runs/wi_286') return send({run:{wi:'wi_286',lane:{project:'polyforge',header},step:'review',round:1,
       status: options.ownerAsk ? 'needs_owner' : 'active', ...(options.ownerAsk ? { awaiting: 'owner' } : {})},
       ledger:[
-        {seq:1,at,change:{kind:'run.opened',lane:{project:'polyforge',header:runHeader},settings:{}}},
+        {seq:1,at,change:{kind:'run.opened',lane:{project:'polyforge',header},settings:{}}},
         {seq:2,at,change:{kind:'step.started',session:'step-review',step:'review',model:'claude:claude-opus-5-5:high'}},
       ]});
     if (pathname === '/api/sessions/step-review') return send({sessionId:'step-review',context:{entryIds:['msg'],messages:[{role:'assistant',content:[{type:'text',text:'步骤正在审查'}]}]}});
@@ -524,7 +528,7 @@ async function openRunningItem(page: Page) {
 
 
 test('实际工单页的步骤设置读取 Antigravity 目录并保存下次派发', async ({ page }) => {
-  const { overrides, requests } = await mock(page);
+  const { overrides, requests } = await mock(page, { stepAccess: { review: { network: 'open' } } });
   await openRunningItem(page);
   const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
   const settings = execution.getByRole('region', { name: '步骤设置', exact: true });

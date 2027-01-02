@@ -1138,3 +1138,134 @@ test('a project note edited before leaving warns on conflict when another writer
   await expect(saveNote(page)).toBeDisabled();
   expect(await beforeUnloadPrevented(page)).toBe(false);
 });
+
+const stepAccessLanes = [workflowLane('develop', 'factory', [
+  { id: 'build', run: 'session' },
+  { id: 'research', run: 'session', access: { network: 'open' } },
+])];
+const agyStepCatalogs = {
+  claude: [{ id: 'm1', name: 'Model 1', efforts: ['low', 'high'] }],
+  pi: [
+    { id: 'swift', name: 'Fast Model', provider: 'fixture', providerName: 'fixture', efforts: ['off', 'low', 'high'] },
+    { id: 'spare', name: 'Spare Model', provider: 'fixture', providerName: 'fixture', efforts: ['off', 'low', 'high'] },
+  ],
+  antigravity: [
+    { id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low', provider: 'antigravity', providerName: 'Antigravity' },
+    { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon High', provider: 'antigravity', providerName: 'Antigravity' },
+  ],
+};
+const agyShortReason = '这一步没开联网，Antigravity 用不了';
+const agyStepRefusal = '这一步没开联网，Antigravity 关不掉联网搜索，不能用 antigravity:gemini-4-neon-low。在工作流里给这一步写 access: {network: open}，或换模型。';
+const threeModelChain = ['claude:m1', 'antigravity:gemini-4-neon-low', 'pi:fixture/swift'];
+
+async function openStepWithAccess(page: Page, stepId: 'build' | 'research', models: string[] = threeModelChain) {
+  await openOwn(page, {
+    lanes: stepAccessLanes,
+    harnessCatalogs: agyStepCatalogs,
+    settings: { workflows: { develop: { step: { [stepId]: { models } } } } },
+  });
+  if (stepId !== 'build') await own(page).getByRole('button', { name: new RegExp(`^${stepId}\\b`) }).click();
+  return step(page, stepId);
+}
+
+test('workflow project step marks unusable Antigravity, blocks new picks, and allows reordering or switching usable models', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openStepWithAccess(page, 'build');
+  const rows = build.locator('.pf-settings-candidates > li');
+  await expect(rows).toHaveCount(3);
+  const claudeRow = rows.nth(0);
+  const agyRow = rows.nth(1);
+  const piRow = rows.nth(2);
+
+  await expect(agyRow).toHaveAttribute('data-unavailable', 'true');
+  await expect(agyRow).toContainText('不可用');
+  await expect(agyRow).toContainText(agyShortReason);
+
+  await build.getByRole('button', { name: '添加模型', exact: true }).click();
+  const add = build.getByRole('group', { name: '添加模型', exact: true });
+  await expect(add.getByRole('checkbox', { name: /^Gemini 4 Neon High/ })).toBeDisabled();
+  await expect(add.locator('li[data-unavailable="true"]')).toContainText(agyShortReason);
+  await add.getByRole('button', { name: '撤销修改' }).click();
+
+  await claudeRow.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  const agyHarness = page.getByRole('listbox').getByRole('option', { name: /Antigravity/ });
+  await expect(agyHarness).toBeDisabled();
+  await expect(agyHarness).toContainText(agyShortReason);
+  await page.keyboard.press('Escape');
+
+  await agyRow.getByRole('button', { name: '选择模型', exact: true }).click();
+  const modelOptions = page.getByRole('listbox').getByRole('option');
+  await expect(modelOptions).toHaveCount(1);
+  await expect(modelOptions.first()).toContainText('Gemini 4 Neon Low');
+  await page.keyboard.press('Escape');
+
+  await piRow.getByRole('button', { name: /^调整候选顺序/ }).press('Home');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({
+    settings: { workflows: { develop: { step: { build: { models: ['pi:fixture/swift', 'claude:m1', 'antigravity:gemini-4-neon-low'] } } } } },
+    expected_rev: '2',
+  });
+
+  const movedAgyRow = build.locator('.pf-settings-candidates > li').nth(2);
+  await movedAgyRow.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: /^Pi/ }).click();
+  await movedAgyRow.getByRole('button', { name: '选择模型', exact: true }).click();
+  await page.getByRole('option', { name: /^Spare Model/ }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({
+    settings: { workflows: { develop: { step: { build: { models: ['pi:fixture/swift', 'claude:m1', 'pi:fixture/spare'] } } } } },
+    expected_rev: '3',
+  });
+});
+
+test('workflow project step refuses promoting Antigravity to primary on the frontend without sending PUT', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openStepWithAccess(page, 'build');
+  const agyRow = build.locator('.pf-settings-candidates > li').nth(1);
+  await agyRow.getByRole('button', { name: /^调整候选顺序/ }).press('ArrowUp');
+  await expect(agyRow.getByRole('alert')).toHaveText(agyStepRefusal);
+  expect(puts).toEqual([]);
+  await expect(projectOf(page).locator('.wf-own-failed')).toHaveCount(0);
+});
+
+test('workflow project step refuses deleting primary when it would promote Antigravity, while deleting Antigravity succeeds', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openStepWithAccess(page, 'build');
+  await build.locator('.pf-settings-candidates > li').nth(0).getByRole('button', { name: /^删除 / }).click();
+  const dialog = page.getByRole('dialog', { name: '从步骤 build 删除模型？' });
+  await dialog.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('alert')).toHaveText(agyStepRefusal);
+  expect(puts).toEqual([]);
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+
+  await build.locator('.pf-settings-candidates > li').nth(1).getByRole('button', { name: /^删除 / }).click();
+  const removeAgy = page.getByRole('dialog', { name: '从步骤 build 删除模型？' });
+  await removeAgy.getByRole('button', { name: '删除', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({
+    settings: { workflows: { develop: { step: { build: { models: ['claude:m1', 'pi:fixture/swift'] } } } } },
+    expected_rev: '2',
+  });
+});
+
+test('workflow project step allows Antigravity when step access opens network', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const research = await openStepWithAccess(page, 'research');
+  const rows = research.locator('.pf-settings-candidates > li');
+  const agyRow = rows.nth(1);
+  await expect(agyRow).not.toHaveAttribute('data-unavailable', 'true');
+  await expect(agyRow).not.toContainText('不可用');
+
+  await research.getByRole('button', { name: '添加模型', exact: true }).click();
+  const add = research.getByRole('group', { name: '添加模型', exact: true });
+  await expect(add.getByRole('checkbox', { name: /^Gemini 4 Neon High/ })).toBeEnabled();
+  await add.getByRole('button', { name: '撤销修改' }).click();
+
+  await agyRow.getByRole('button', { name: /^调整候选顺序/ }).press('ArrowUp');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({
+    settings: { workflows: { develop: { step: { research: { models: ['antigravity:gemini-4-neon-low', 'claude:m1', 'pi:fixture/swift'] } } } } },
+    expected_rev: '2',
+  });
+});
