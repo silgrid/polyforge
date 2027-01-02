@@ -4,6 +4,9 @@ import type { Locator, Page } from '@playwright/test';
 import { signIn as enter } from './page-fixture.ts';
 import { routeFiles } from './file-explorer-fixture.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
+import { buildDashboardFixture, routeDashboardFixture } from './dashboard-fixture.ts';
+import { fakeAndroidApp } from './fake-bridges.ts';
+import { openPane, queueCard, queueWorld, stepCell, stepFlyout, world } from './run-world.ts';
 
 const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 const panel = (page: Page, name: string) => page.getByRole('complementary', { name, exact: true });
@@ -581,4 +584,157 @@ test('floating right panel visual checks across light, dark and misty themes', a
     await expect(page.locator('html')).toHaveAttribute('data-theme', attr);
     await page.screenshot({ path: info.outputPath(`side-panel-float-${slug}.png`), animations: 'disabled' });
   }
+});
+
+test('center-page content panes chain real horizontal wheel and Shift+wheel under the floating right panel', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const dash = buildDashboardFixture();
+  const cells = [
+    { profile: 'own', state: 'serving', configHash: 'sha-0', builtin: 'unknown' },
+    { profile: 'team', state: 'serving', configHash: 'sha-1' },
+  ];
+  const workspaces = [
+    { path: '/fixture/work', name: 'polyforge', bindings: [{ profile: 'team', projects: ['商城前端', '订单服务', '移动端'] }] },
+  ];
+  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', workspaces: { cells, list: workspaces } } })).ok()).toBe(true);
+  await routeDashboardFixture(page, dash);
+  await page.route(/\/api\/dashboard\/agents(\?.*)?$/, route => route.fulfill({
+    json: { profile: 'team', readAt: new Date(dash.now).toISOString(), me: 'me', agents: [] },
+  }));
+  await page.route(/\/api\/polyforge\/work-items\/wi_[\w-]+(\?.*)?$/, route => {
+    const reqUrl = new URL(route.request().url());
+    return route.fulfill({
+      json: {
+        item: {
+          id: reqUrl.pathname.split('/').at(-1),
+          slug: '商城前端#10',
+          project: '商城前端',
+          profile: reqUrl.searchParams.get('profile') ?? 'team',
+          goal: '检查工单详情横滑联动',
+          status: 'draft',
+          displayStatus: 'draft',
+          content: Array.from({ length: 25 }, (_, i) => `第 ${i + 1} 段工单详情正文内容。`).join('\n\n'),
+          createdAt: '2026-11-29T12:00:00Z',
+          thread: [],
+        },
+      },
+    });
+  });
+  await enter(page);
+
+  const slot = page.locator('#workstation-panels');
+  const scroller = page.locator('.shell-center-scroll').first();
+  const inner = page.locator('.shell-center-page').first();
+  const ensurePanelOpen = async () => {
+    if (await tool(page, '运行中的工作流').getAttribute('aria-expanded') !== 'true') await tool(page, '运行中的工作流').click();
+    await expect(slot).toBeVisible();
+  };
+  const wheelOver = async (label: string, target: Locator, startScroll = 0) => {
+    await expect(target).toBeVisible();
+    expect(await target.evaluate(el => getComputedStyle(el).overscrollBehaviorY), `${label} vertical contain`).toBe('contain');
+    for (const mode of ['wheel', 'shift'] as const) {
+      await scroller.evaluate((el, left) => { el.scrollLeft = left; }, startScroll);
+      const [panelBox, targetBox, scrollerBox] = await Promise.all([rectOf(slot), rectOf(target), rectOf(scroller)]);
+      const minLeft = Math.max(targetBox.left + 8, scrollerBox.left + 8);
+      const maxRight = Math.min(targetBox.right - 8, panelBox.left - 8);
+      expect(maxRight, `${label} uncovered x range`).toBeGreaterThan(minLeft);
+      const x = Math.round((minLeft + maxRight) / 2);
+      const y = Math.round(targetBox.top + Math.min(60, targetBox.height / 2));
+      const delta = Math.round(panelBox.width + 300);
+      await page.mouse.move(x, y);
+      if (mode === 'shift') {
+        await page.keyboard.down('Shift');
+        await page.mouse.wheel(0, delta);
+        await page.keyboard.up('Shift');
+      } else {
+        await page.mouse.wheel(delta, 0);
+      }
+      await expect.poll(
+        async () => Math.abs((await rectOf(inner)).right - (await rectOf(slot)).left),
+        { message: `${label} [${mode}]`, timeout: 2500 },
+      ).toBeLessThanOrEqual(1);
+    }
+    await scroller.evaluate(el => { el.scrollLeft = 0; });
+  };
+
+  await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
+  await ensurePanelOpen();
+  await page.locator('.work-list .work-row').first().click();
+  await expect(page.locator('.work-detail h2').first()).toBeVisible();
+  await wheelOver('工单 .work-list', page.locator('.work-list'));
+  await wheelOver('工单 .work-detail', page.locator('.work-detail'));
+
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
+  await ensurePanelOpen();
+  await page.getByRole('navigation', { name: '大盘', exact: true }).getByRole('button', { name: /^协作/ }).click();
+  await wheelOver('大盘(协作) .graph-side', page.locator('.graph-side'), 340);
+  await page.getByRole('navigation', { name: '大盘', exact: true }).getByRole('button', { name: /^团队/ }).click();
+  await expect(page.locator('.team-heat-scroll')).toHaveCSS('overscroll-behavior-x', 'contain');
+
+  await rail(page).getByRole('button', { name: '技能', exact: true }).click();
+  await ensurePanelOpen();
+  await expect(page.locator('.agents-page .agents-list')).toBeVisible();
+  await scroller.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+  await page.locator('.agents-page').getByRole('button', { name: '新建技能', exact: true }).click();
+  await ensurePanelOpen();
+  await wheelOver('编辑页 .split-editor > article', page.locator('.split-editor > article'));
+});
+
+test('portaled RunFlyout and StepFlyout stay below and inert behind the open left navigation drawer on phone and <=760px windows', async ({ browser, baseURL }) => {
+  const verify = async (vp: { width: number; height: number }, phone: boolean, step: boolean) => {
+    const context = await browser.newContext({
+      baseURL, viewport: vp, isMobile: phone, hasTouch: phone, deviceScaleFactor: phone ? 2 : 1,
+    });
+    const page = await context.newPage();
+    try {
+      if (phone) await fakeAndroidApp(page);
+      await openPane(page, step
+        ? world({ wi: 'wi_a', changes: [{ kind: 'step.started', step: 'build', session: 'step-review', model: 'claude:claude-opus-5-5:high' }] })
+        : queueWorld());
+      const trigger = step
+        ? stepCell(page, '审查')
+        : queueCard(page, 'polyforge#611').getByRole('button', { name: /^polyforge#611 / });
+      const sel = step ? '.step-flyout' : '.run-flyout';
+      const flyout = step ? stepFlyout(page) : page.locator(sel);
+      await trigger.click();
+      await expect(flyout).toBeVisible();
+
+      await page.getByRole('button', { name: /^会话导航/ }).click();
+      await expect(page.locator('.shell-rail.is-open')).toBeVisible();
+
+      const openState = await page.evaluate(selector => {
+        const railEl = document.querySelector<HTMLElement>('.shell-rail.is-open')!;
+        const scrimEl = document.querySelector<HTMLElement>('.shell-nav-scrim')!;
+        const flyEl = document.querySelector<HTMLElement>(selector);
+        const rb = railEl.getBoundingClientRect();
+        const sb = scrimEl.getBoundingClientRect();
+        const railHit = document.elementFromPoint(Math.round(rb.left + Math.min(120, rb.width / 2)), 90);
+        const scrimHit = document.elementFromPoint(Math.round(rb.right + Math.min(40, (sb.right - rb.right) / 2)), 90);
+        return {
+          inRail: Boolean(railHit?.closest('.shell-rail')),
+          inFlyout: Boolean(railHit?.closest(selector)),
+          scrimAboveFlyout: Boolean(scrimHit?.closest('.shell-nav-scrim')),
+          flyoutInert: Boolean(flyEl?.closest('[inert]')),
+        };
+      }, sel);
+      expect(openState).toEqual({ inRail: true, inFlyout: false, scrimAboveFlyout: true, flyoutInert: true });
+
+      await page.locator('.shell-nav-scrim').click({ position: { x: vp.width - 12, y: 90 } });
+      await expect(page.locator('.shell-rail.is-open')).toHaveCount(0);
+      await expect(flyout).toBeVisible();
+      const restored = await page.evaluate(selector => {
+        const flyEl = document.querySelector<HTMLElement>(selector)!;
+        const fb = flyEl.getBoundingClientRect();
+        const hit = document.elementFromPoint(Math.round(fb.left + fb.width / 2), Math.round(fb.top + 24));
+        return { inert: Boolean(flyEl.closest('[inert]')), hitFlyout: Boolean(hit?.closest(selector)) };
+      }, sel);
+      expect(restored).toEqual({ inert: false, hitFlyout: true });
+    } finally {
+      await context.close();
+    }
+  };
+
+  await verify({ width: 390, height: 844 }, true, false);
+  await verify({ width: 700, height: 800 }, false, false);
+  await verify({ width: 700, height: 800 }, false, true);
 });
