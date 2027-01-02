@@ -2339,14 +2339,14 @@ test('quiet refresh registers recovery after disconnect and a quiet failure does
     if (listAttempt === 1) {
       firstHeld();
       await firstGate;
-      await route.continue();
+      await route.fallback();
       return;
     }
     if (listAttempt === 2) {
       await route.fulfill({ status: 500, json: { error: 'quiet boom' } });
       return;
     }
-    await route.continue();
+    await route.fallback();
   });
   await page.goto(url);
   await firstArrived;
@@ -2439,13 +2439,13 @@ test('quiet refresh keeps the implicitly shown first workflow while filling Star
   await listDone;
 
   await expect(list(page).locator('.wf-item').first()).toContainText('aaa');
-  await expect(detail(page).getByRole('heading', { name: 'beta' })).toBeVisible();
+  await expect(detail(page).getByRole('heading', { name: 'beta', exact: true })).toBeVisible();
   await expect(startDialog).toBeVisible();
   await expect(input).toHaveValue('不要丢掉这段输入');
 
   await startDialog.getByRole('button', { name: '取消' }).click();
   await page.getByRole('searchbox', { name: '搜索工作流' }).fill('gamma');
-  await expect(detail(page).getByRole('heading', { name: 'gamma' })).toBeVisible();
+  await expect(detail(page).getByRole('heading', { name: 'gamma', exact: true })).toBeVisible();
 });
 
 test.describe('on a phone, history is readable but copies and edit entries are absent', () => {
