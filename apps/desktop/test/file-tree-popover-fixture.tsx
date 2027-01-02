@@ -1,0 +1,58 @@
+import { useState } from 'react';
+import type { ComponentType } from 'react';
+import { createRoot } from 'react-dom/client';
+import * as filesUi from '@polyforge/ui/files';
+import type { FilesWorkspace } from '@polyforge/ui/kit/browser';
+import { useDocumentTheme } from '@polyforge/ui/kit/components';
+import { Icon } from '../src/renderer/pages/ShellIcon.tsx';
+import '../src/renderer/style.css';
+import '../src/renderer/app-shell.css';
+
+type PopoverProps = {
+  anchor: HTMLElement;
+  places: readonly FilesWorkspace[];
+  roots: readonly FilesWorkspace[];
+  session?: { id: string; cwd: string };
+  activePath?: string;
+  expanded: readonly string[];
+  onExpandedChange: (paths: readonly string[]) => void;
+  downloading: ReadonlySet<string>;
+  onDownload: (path: string) => void;
+  onOpenFile: (path: string) => void;
+  onOpenTerminal: (place: FilesWorkspace, folder: string) => void;
+  onRefresh: () => void;
+  onClose: (how: 'escape' | 'outside' | 'button') => void;
+  icon: typeof Icon;
+};
+
+const Popover = (filesUi as { FileTreePopover?: ComponentType<PopoverProps> }).FileTreePopover;
+const places: readonly FilesWorkspace[] = [{ id: 'ws-work', name: 'work', path: '/fixture/work' }];
+const downloading = new Set<string>();
+
+function Fixture() {
+  useDocumentTheme('light');
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [activePath, setActivePath] = useState<string>();
+  const [opened, setOpened] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<readonly string[]>(['/fixture/work']);
+  return <div style={{ display: 'flex', height: '100vh' }}>
+    <aside style={{ width: 220, padding: 16, borderRight: '1px solid var(--line)' }}>
+      <button type="button" className="shell-button shell-icon-button" aria-label="文件" aria-haspopup="dialog"
+        aria-expanded={Boolean(anchor)} onClick={event => setAnchor(current => current ? null : event.currentTarget)}>
+        <Icon name="folder" />
+      </button>
+    </aside>
+    <main style={{ flex: 1, padding: 24 }}>
+      <button type="button">外部区域</button>
+      <output aria-label="已打开文件">{opened.join(',')}</output>
+    </main>
+    {anchor && Popover && <Popover anchor={anchor} places={places} roots={places} session={{ id: 'ws-work', cwd: '/fixture/work' }}
+      activePath={activePath} expanded={expanded} onExpandedChange={setExpanded} downloading={downloading}
+      onDownload={() => undefined} onOpenFile={path => {
+        setActivePath(path);
+        setOpened(list => [...list, path]);
+      }} onOpenTerminal={() => undefined} onRefresh={() => undefined} onClose={() => setAnchor(null)} icon={Icon} />}
+  </div>;
+}
+
+createRoot(document.getElementById('root')!).render(<Fixture />);
