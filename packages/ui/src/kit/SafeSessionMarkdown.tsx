@@ -2,6 +2,7 @@ import { Component, createContext, memo, useContext, useMemo, useState } from 'r
 import type { ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Components, Options } from 'react-markdown';
+import remarkCjkFriendly from 'remark-cjk-friendly';
 import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
 import { remarkAsWritten } from './as-written.ts';
@@ -22,8 +23,12 @@ import './code-highlight.css';
 import './session-markdown.css';
 
 const MAX_MARKDOWN_CHARS = 100_000;
-const remarkPlugins = [remarkGfm, remarkPreviewLinks];
-const writtenPlugins: NonNullable<Options['remarkPlugins']> = [[remarkGfm, { singleTilde: false }], remarkAsWritten];
+const remarkPlugins = [remarkGfm, remarkCjkFriendly, remarkPreviewLinks];
+const writtenPlugins: NonNullable<Options['remarkPlugins']> = [
+  [remarkGfm, { singleTilde: false }],
+  remarkCjkFriendly,
+  remarkAsWritten,
+];
 
 const webLink = (url: string) => /^https?:\/\//i.test(url);
 
