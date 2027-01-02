@@ -1,6 +1,6 @@
 package server
 
-// carries: internal/aihub/server/landinglock.go, internal/aihub/core/lease.go, internal/aihub/core/workitem.go
+// carries: internal/aihub/server/landinglock.go, internal/aihub/core/lease.go, internal/aihub/core/workitem.go, internal/aihub/core/workitem_read.go, internal/aihub/core/workitem_patch.go
 
 import (
 	"encoding/json"

@@ -1,4 +1,4 @@
-// carries: internal/aihub/core/workitem.go, internal/aihub/core/owner.go, internal/aihub/core/queue.go, internal/aihub/core/session.go
+// carries: internal/aihub/core/workitem*.go, internal/aihub/core/owner.go, internal/aihub/core/queue.go, internal/aihub/core/session.go
 
 package test
 
@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 	"github.com/silgrid/polyforge/internal/common/api"
+	"github.com/silgrid/polyforge/internal/testenv/aihubclient"
 )
 
 func w140Setup(t *testing.T, name string) *v1Install {

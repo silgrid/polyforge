@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
 func TestDirectCancelStaleDaemonHold(t *testing.T) {
@@ -61,7 +59,7 @@ func TestDirectCancelStaleDaemonHold(t *testing.T) {
 	}
 }
 
-func w217Hold(t *testing.T, d *v1Daemon, wi string) *pfstatus.StatusJob {
+func w217Hold(t *testing.T, d *v1Daemon, wi string) *StatusJob {
 	t.Helper()
 	st := d.status(t)
 	for i := range st.Jobs {

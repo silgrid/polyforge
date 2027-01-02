@@ -1,4 +1,4 @@
-// carries: packages/execution/src/tools/start.ts, packages/workflow/src/engine/start.ts, packages/workflow/src/engine/members.ts, packages/execution/src/station/connect.ts, packages/execution/src/station/projects.ts, packages/messaging/src/mailbox/*, apps/station/src/services.ts, packages/execution/src/station/ticket-mail.ts, test/fakepi/*
+// carries: packages/execution/src/tools/start.ts, packages/workflow/src/engine/start.ts, packages/workflow/src/engine/members.ts, packages/execution/src/station/connect.ts, packages/execution/src/station/projects.ts, packages/messaging/src/mailbox/*, apps/station/src/services.ts, packages/execution/src/station/session-directory.ts, packages/execution/src/station/session-restart.ts, packages/execution/src/station/delivery-failure.ts, packages/execution/src/station/ticket-mail.ts, test/fakepi/*
 
 package test
 

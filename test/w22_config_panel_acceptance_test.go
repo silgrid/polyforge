@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
 func w22Read(t *testing.T, path string) []byte {
@@ -61,7 +59,7 @@ func TestConfigListCarriesReloadClass(t *testing.T) {
 	if strings.Contains(raw, "w22-SENTINEL-KEY") {
 		t.Fatal("reload disclosed a key")
 	}
-	var reload pfstatus.ReloadStatus
+	var reload ReloadStatus
 	if err := json.Unmarshal([]byte(raw), &reload); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +101,7 @@ func TestDaemonMaxConfiguredFact(t *testing.T) {
 		t.Helper()
 		host := w3Status(t, d.sock)
 		code, out := w348UDS(t, d.sock, "GET", "/status", map[string]string{"X-PF-Profile": "default"}, "")
-		var cell pfstatus.StatusResponse
+		var cell StatusResponse
 		if code != 200 || json.Unmarshal([]byte(out), &cell) != nil {
 			t.Fatalf("hub status: HTTP %d", code)
 		}

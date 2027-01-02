@@ -1,6 +1,6 @@
 package server
 
-// carries: internal/aihub/memory/store.go, internal/aihub/memory/browse.go, internal/aihub/server/server.go, internal/aihub/server/w107_writer_test.go, docs/design/polyforge-vnext/06-memory-search.md
+// carries: internal/aihub/memory/store.go, internal/aihub/memory/browse.go, internal/aihub/server/server.go, internal/aihub/server/memory.go, internal/aihub/server/w107_writer_test.go, docs/design/polyforge-vnext/06-memory-search.md
 
 import (
 	"encoding/json"

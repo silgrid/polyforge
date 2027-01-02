@@ -1,6 +1,6 @@
 package server
 
-// carries: internal/aihub/server/server.go, internal/aihub/core/workitem.go
+// carries: internal/aihub/server/server.go, internal/aihub/server/workitem.go, internal/aihub/core/workitem.go
 
 import (
 	"bytes"
