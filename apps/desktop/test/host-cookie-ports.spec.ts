@@ -36,12 +36,12 @@ async function host(port: number, password: string, outsideHome: string) {
   const home = join(root, 'home');
   await mkdir(join(root, 'work'));
   await mkdir(home);
+  const origin = `http://localhost:${port}`;
   let served: ReturnType<typeof createStation> | undefined;
   const restoreHome = isolateHome(home);
   try {
     expect(homedir()).toBe(home);
     expect(homedir()).not.toBe(outsideHome);
-    const origin = `http://localhost:${port}`;
     const config = readConfig({
       PF_STATION_PASSWORD: password,
       PF_STATION_ORIGIN: origin,
