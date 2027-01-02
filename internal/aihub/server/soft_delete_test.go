@@ -690,7 +690,7 @@ func TestSoftDeleteSlackQuestionMutationsBlocked(t *testing.T) {
 	if kept, err := h.srv.Slack.Answer(id1, "A"); err != nil || !kept {
 		t.Fatalf("seed answer: kept=%v err=%v", kept, err)
 	}
-	if code, raw := h.do(t, "POST", "/api/v1/projects/alpha/delete", h.key, nil, nil); code != http.StatusOK {
+	if code, raw := h.do(t, "POST", "/api/v1/projects/alpha/delete", h.srvEnv.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("delete: %d %s", code, raw)
 	}
 
@@ -718,7 +718,7 @@ func TestSoftDeleteSlackQuestionMutationsBlocked(t *testing.T) {
 	checkRow(id2, core.QuestionWaiting, "", "*")
 	checkRow(id3, core.QuestionWaiting, "", "")
 
-	if code, raw := h.do(t, "POST", "/api/v1/projects/alpha/restore", h.key, nil, nil); code != http.StatusOK {
+	if code, raw := h.do(t, "POST", "/api/v1/projects/alpha/restore", h.srvEnv.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("restore: %d %s", code, raw)
 	}
 	if err := h.srv.Slack.SetQuestionTS(id3, "999.111"); err != nil {
