@@ -277,6 +277,7 @@ test('运行结果的小标题在深浅主题下都使用 --muted 颜色', async
   await history(page).getByRole('listitem').filter({ hasText: 'run_16' }).getByRole('button', { name: '打开' }).click();
   const result = conversation(page).locator('.run-result');
   const subheading = result.locator('h5');
+  await expect(composer(page)).toBeEnabled();
   await expect(subheading).toHaveText('最后一次交接');
   await result.scrollIntoViewIfNeeded();
   for (const theme of ['light', 'dark'] as const) {
