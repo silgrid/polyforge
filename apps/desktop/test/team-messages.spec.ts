@@ -760,7 +760,9 @@ for (const width of [1440, 390]) test.describe(`unread elsewhere at ${width}`, (
   test(`unread of another AIHub counts and leads there (${width})`, async ({ page }, testInfo) => {
     for (const chat of index) chat.unread = 0;
     lab.conversations = [{ id: 'lab-lin', kind: 'direct', peer: 'lin', name: '林一', unread: 3 }];
+    const workspaces = page.waitForResponse(res => new URL(res.url()).pathname === '/api/workspaces' && res.ok());
     await signIn(page, { origin });
+    await workspaces;
     const three = async () => {
       await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
       await expect(elsewhere).toHaveText(/^其他 AIHublab有新消息3$/);
@@ -778,13 +780,11 @@ for (const width of [1440, 390]) test.describe(`unread elsewhere at ${width}`, (
     await three();
     expect((await elsewhere.boundingBox())!.y).toBeLessThan((await panel(page).getByRole('region', { name: '单聊', exact: true }).boundingBox())!.y);
     await page.screenshot({ path: testInfo.outputPath(`unread-elsewhere-${width}.png`) });
-
     lab.down = true;
     await again();
     await expect(row(page, '周遥')).toBeVisible();
     await three();
     delete lab.down;
-
     unavailable = '连不上 AIHub，稍后会再试。';
     await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
     await expect(panel(page).getByText(unavailable, { exact: true })).toBeVisible();

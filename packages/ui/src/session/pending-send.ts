@@ -112,6 +112,9 @@ export function takeBack(entries: readonly QueuedMessage[], requestId: string): 
   return entry && entry.state !== 'sending' && entry.state !== 'delivered' ? entry : undefined;
 }
 
+const sameReference = (a: MemoryReference, b: MemoryReference) =>
+  a.id || b.id ? a.id === b.id : a.title === b.title && a.text === b.text;
+
 export function restoreDraft<T extends PendingDraft>(
   current: T, restore: PendingDraft, unsure = false): T {
   const { draft, letter, attachments, references, mentions, editing } = restore;
@@ -120,7 +123,7 @@ export function restoreDraft<T extends PendingDraft>(
     draft: current.draft.trim() ? `${draft.trimEnd()}\n\n${current.draft}` : draft,
     ...(letter && !current.letter && { letter }),
     attachments: [...attachments, ...current.attachments],
-    references: current.references.length ? current.references : references,
+    references: [...references, ...current.references.filter(item => !references.some(kept => sameReference(kept, item)))],
     ...(mentions?.length && { mentions: (current.mentions ?? []).reduce(addMention, mentions) }),
     editing: (unsure ? undefined : editing) ?? current.editing,
   };

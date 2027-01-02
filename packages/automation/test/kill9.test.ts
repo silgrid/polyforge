@@ -70,13 +70,21 @@ const server = createServer(conn => {
   });
 });
 
-await new Promise(resolve => server.listen(socketPath, resolve));
-await automations.start({ socket: socketPath, configDir: state, pfDir });
-
+let stopping = false;
+let ready = Promise.resolve();
 process.on('SIGTERM', async () => {
+  if (stopping) return;
+  stopping = true;
+  await ready;
   await automations.stop();
   server.close(() => process.exit(0));
 });
+
+ready = (async () => {
+  await new Promise(resolve => server.listen(socketPath, resolve));
+  await automations.start({ socket: socketPath, configDir: state, pfDir });
+})();
+await ready;
 `);
   return runnerFile;
 }

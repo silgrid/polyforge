@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryView } from '@polyforge/ui/memory';
-import { emptyComposer, toggleReference } from '@polyforge/ui/session/pane';
-import type { ComposerState } from '@polyforge/ui/session/pane';
-import { TeamMessages } from '@polyforge/ui/messaging';
+import type { MemoryView as MemoryViewComponent } from '@polyforge/ui/memory';
+import type { TeamMessages as TeamMessagesComponent } from '@polyforge/ui/messaging';
+import type { ComposerState, toggleReference as toggleReferenceFn } from '@polyforge/ui/session/pane';
 import { FixturePageState, useFixtureWorkspaces } from './fixture-workspaces.ts';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
@@ -25,46 +24,81 @@ function Icon({ name }: { name: keyof typeof paths }) {
 }
 
 const session = '评审会话';
+const shell: CSSProperties = { height: '100vh', position: 'relative', display: 'flex' };
+const minimalComposer: ComposerState = { draft: '', attachments: [], references: [] };
 
-function Fixture() {
-  const query = new URLSearchParams(location.search);
+function scopeFrom(query: URLSearchParams) {
+  const scoped = query.get('scope') ?? '/workspace/polyforge';
+  return { workspace: scoped === 'none' ? undefined : scoped };
+}
+
+function MemoryFixture({ query, MemoryView, initialComposer, toggleReference }: {
+  query: URLSearchParams;
+  MemoryView: typeof MemoryViewComponent;
+  initialComposer: ComposerState;
+  toggleReference?: typeof toggleReferenceFn;
+}) {
+  const [opened, setOpened] = useState<string[]>([]);
+  const workspaces = useFixtureWorkspaces();
+  const [composer, setComposer] = useState<ComposerState>(() => ({
+    ...initialComposer,
+    draft: '草'.repeat(Number(query.get('draft') ?? 0)),
+  }));
+  const scope = scopeFrom(query);
+  const referencing = query.get('sessionWorkspace') ?? scope.workspace;
+  const { references } = composer;
+  return <div className="app-shell" data-theme="light">
+    <div className="shell-center" style={shell}>
+      <MemoryView icon={Icon} target={query.get('session') === 'none' ? undefined : session} workspaces={workspaces}
+        connectionAction={{ label: '设置 Polyforge', run: () => setOpened(current => [...current, 'settings']) }}
+        {...query.get('hub') ? {} : {
+          scope,
+          sessionWorkspace: referencing === 'none' ? undefined : referencing,
+          referencedIds: references.map(row => row.id),
+          truncatedIds: references.flatMap(row => row.truncated ? [row.id] : []),
+          ...(toggleReference ? { onToggleReference: memory => setComposer(current => toggleReference(current, memory)) } : {}),
+        }} />
+    </div>
+    <output className="shell-visually-hidden" aria-label="已引用的记忆">{JSON.stringify(references)}</output>
+    <output className="shell-visually-hidden" aria-label="打开的设置">{opened.join(' ')}</output>
+    <button type="button" className="shell-visually-hidden" onClick={workspaces.changed}>重读工作空间</button>
+  </div>;
+}
+
+function MessagingFixture({ query, TeamMessages }: { query: URLSearchParams; TeamMessages: typeof TeamMessagesComponent }) {
   const [opened, setOpened] = useState<string[]>([]);
   const [unread, setUnread] = useState(0);
   const [contactsWidth, setContactsWidth] = useState<number>();
   const [talking, setTalking] = useState(false);
   const workspaces = useFixtureWorkspaces();
-  const [composer, setComposer] = useState<ComposerState>(() => ({ ...emptyComposer, draft: '草'.repeat(Number(query.get('draft') ?? 0)) }));
-  const shell = { height: '100vh', position: 'relative', display: 'flex' } as CSSProperties;
-  const scoped = query.get('scope') ?? '/workspace/polyforge';
-  const scope = { workspace: scoped === 'none' ? undefined : scoped };
-  const referencing = query.get('sessionWorkspace') ?? scope.workspace;
-  if (query.get('view') === 'memory') {
-    const { references } = composer;
-    return <div className="app-shell" data-theme="light">
-      <div className="shell-center" style={shell}>
-        <MemoryView icon={Icon} target={query.get('session') === 'none' ? undefined : session} workspaces={workspaces}
-          connectionAction={{ label: '设置 Polyforge', run: () => setOpened(current => [...current, 'settings']) }}
-          {...query.get('hub') ? {} : {
-            scope, sessionWorkspace: referencing === 'none' ? undefined : referencing,
-            referencedIds: references.map(row => row.id),
-            truncatedIds: references.flatMap(row => row.truncated ? [row.id] : []),
-            onToggleReference: memory => setComposer(current => toggleReference(current, memory)),
-          }} />
-      </div>
-      <output className="shell-visually-hidden" aria-label="已引用的记忆">{JSON.stringify(references)}</output>
-      <output className="shell-visually-hidden" aria-label="打开的设置">{opened.join(' ')}</output>
-      <button type="button" className="shell-visually-hidden" onClick={workspaces.changed}>重读工作空间</button>
-    </div>;
-  }
   return <div className="app-shell" data-theme="light">
     <div style={{ ...shell, width: 520 }}>
-      <TeamMessages open icon={Icon} scope={scope} workspaces={workspaces} onClose={() => undefined} onUnread={setUnread} onOpenWorkItem={id => setOpened(current => [...current, id])}
-        contactsWidth={contactsWidth} onContactsWidth={setContactsWidth} onOpenSession={() => undefined}
-        liaison={{ sessions: [], create: () => new Promise(() => {}), render: () => null, onEdit: () => undefined, restart: null, open: talking, onOpen: setTalking, pass: () => null }} />
+      <TeamMessages open icon={Icon} scope={scopeFrom(query)} workspaces={workspaces} onClose={() => undefined} onUnread={setUnread}
+        onOpenWorkItem={id => setOpened(current => [...current, id])} contactsWidth={contactsWidth} onContactsWidth={setContactsWidth}
+        onOpenSession={() => undefined} liaison={{ sessions: [], create: () => new Promise(() => {}), render: () => null,
+          onEdit: () => undefined, restart: null, open: talking, onOpen: setTalking, pass: () => null }} />
     </div>
     <output className="shell-visually-hidden" aria-label="打开的工单">{opened.join(' ')}</output>
     <output className="shell-visually-hidden" aria-label="未读总数">{unread}</output>
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<FixturePageState><Fixture /></FixturePageState>);
+async function mount() {
+  const query = new URLSearchParams(location.search);
+  const root = createRoot(document.getElementById('root')!);
+  if (query.get('view') === 'memory') {
+    const [{ MemoryView }, pane] = await Promise.all([
+      import('@polyforge/ui/memory'),
+      query.get('mode') === 'scope' ? Promise.resolve(undefined) : import('@polyforge/ui/session/pane'),
+    ]);
+    root.render(<FixturePageState>
+      <MemoryFixture query={query} MemoryView={MemoryView} initialComposer={pane ? pane.emptyComposer : minimalComposer}
+        toggleReference={pane?.toggleReference} />
+    </FixturePageState>);
+    return;
+  }
+  const { TeamMessages } = await import('@polyforge/ui/messaging');
+  root.render(<FixturePageState><MessagingFixture query={query} TeamMessages={TeamMessages} /></FixturePageState>);
+}
+
+void mount();
