@@ -11,7 +11,7 @@ import type { Connection } from './connect.ts';
 import { ackLetter, readLetters, sendLetter, type MailContext } from './letters.ts';
 import { dispatcher, formalParty, stationLocalContext, stationSessionID, type LocalStationServices } from './local.ts';
 import { jobTicket, toolCall, type EngineServices } from './routes.ts';
-import { owner } from './station-helpers.ts';
+import { owner } from './session-directory.ts';
 import { changeSettings, settingsView } from './step-settings.ts';
 import type { Connected } from './ticket-mail.ts';
 import { readArtifact, remoteWatch, snapshot, transcript } from './watch.ts';

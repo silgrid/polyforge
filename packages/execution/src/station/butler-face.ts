@@ -6,7 +6,7 @@ import { parseHandoverChange, readHandoverSettings, saveHandoverSettings } from 
 import type { workflow } from '@polyforge/workflow/host';
 import { butlerHandbookParts, maxHandbookBytes, type butlerPf } from '../butler.ts';
 import type { projectDrivers } from './projects.ts';
-import { owner } from './station-helpers.ts';
+import { owner } from './session-directory.ts';
 import type { MailCell } from './ticket-mail.ts';
 
 type ProjectDrivers = ReturnType<typeof projectDrivers>;
