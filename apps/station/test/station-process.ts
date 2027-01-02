@@ -11,14 +11,14 @@ import { cookieOf, freePort, jsonApi } from './faces/http-station.ts';
 
 export const workflows = fileURLToPath(new URL('../../../../workflows', import.meta.url));
 
-export async function stationProcess(t: TestContext, toml: (workspace: string) => string, args: string[]) {
+export async function stationProcess(t: TestContext, toml: (workspace: string) => string, args: string[], pickPort: () => Promise<number> = freePort) {
   const dir = await mkdtemp(join(tmpdir(), 'station-engine-'));
   later(t, () => rm(dir, { recursive: true, force: true }));
   const home = join(dir, 'home'), configDir = join(home, '.config', 'polyforge'), workspace = join(dir, 'workspace');
   const data = join(dir, 'data'), state = join(dir, 'state'), sock = join(dir, 'station.sock'), config = join(configDir, 'config.toml');
   for (const path of [configDir, workspace, state]) await mkdir(path, { recursive: true });
   await writeFile(config, toml(workspace), { mode: 0o600 });
-  const port = await freePort();
+  const port = await pickPort();
   const origin = `http://127.0.0.1:${port}`;
   const password = 'fixture station password';
   const child = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', fileURLToPath(new URL('../src/src.ts', import.meta.url)),
