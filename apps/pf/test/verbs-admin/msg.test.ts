@@ -9,7 +9,7 @@ import { projectsMembersSetRole } from '@polyforge/hub';
 import { msgAck, msgContacts } from '@polyforge/messaging';
 import { newProxyClient } from '../../src/transport/index.ts';
 import type { OpContext } from '@polyforge/execution';
-import { fakeStation, noIndex, runPf, type FakeStation } from '../helpers.ts';
+import { fakeStation, noIndex, runPf, scratch, type FakeStation } from '../helpers.ts';
 
 const T = { timeout: 20_000 };
 
@@ -271,4 +271,172 @@ test('pf agent start carries --about-wi and documents it in help', T, async t =>
   const withoutTicket = await pf('agent', 'start', '--agent', 'review', '--text', '看文档');
   assert.equal(withoutTicket.code, 0, withoutTicket.stderr);
   assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { agent: 'review', text: '看文档' });
+});
+
+test('msg mailbox enforces argument boundaries and relays send, inbox, and ack requests', T, async t => {
+  const inboxRows = [{ id: 'm2', from: 'butler:blue/demo', to: 'owner', text: 'Update' }];
+  const st = await fakeStation({
+    'GET /profiles': noIndex,
+    'POST /msg/send': { body: '{"id":"m1"}' },
+    'GET /msg/inbox?project=demo&since=m1&unread=true': { body: JSON.stringify(inboxRows) },
+    'POST /msg/ack': { body: '{}' },
+  });
+  t.after(() => st.close());
+  const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
+
+  for (const [argv, stderr] of [
+    [['msg', 'send', '--conversation', 'c', '--to', 'owner', '--text', 'x'], 'pf: msg send: --to and --conversation are exclusive\n'],
+    [['msg', 'send', '--to', 'butler'], 'pf: msg send: expected a message or question\n'],
+    [['msg', 'send', '--to', 'owner', '--text', 'why', 'other'], 'pf: msg send: expected a message or question\n'],
+    [['msg', 'send', '--to', 'owner', '--text', 'why', '--reply-to', 'm1'], 'pf: msg send: expected a message or question\n'],
+    [['msg', 'send', '--to', 'u', '--title', 'Question'], 'pf: msg send: mailbox options need an address\n'],
+    [['msg', 'send', '--conversation', 'c', '--text', 'body', '--option', 'yes'], 'pf: msg send: mailbox options need an address\n'],
+    [['msg', 'send', '--project', 'p', '--text', 'x'], 'pf: msg send: mailbox options need an address\n'],
+    [['msg', 'inbox', 'owner'], 'pf: msg inbox: no positional arguments\n'],
+    [['msg', 'ack', '--id='], 'pf: msg ack: expected --id for mailbox\n'],
+    [['msg', 'ack', 'c', '--id', 'm1'], 'pf: msg ack: expected --id for mailbox\n'],
+  ] as const) {
+    assert.deepEqual(await pf(...argv), { code: 1, stdout: '', stderr });
+  }
+  assert.equal(st.seen.length, 0);
+
+  assert.deepEqual(await pf('msg', 'send', '--to', 'owner', '--title', 'Choose', '--text', 'Details', '--about-wi', 'wi_demo', '--option', 'Yes', '--option', 'No'), {
+    code: 0, stdout: 'sent m1 to owner\n', stderr: '',
+  });
+  assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), {
+    to: 'owner', text: 'Choose\nDetails', ref: { wi: 'wi_demo' }, options: [{ id: '1', label: 'Yes' }, { id: '2', label: 'No' }],
+  });
+
+  assert.deepEqual(await pf('msg', 'inbox', '--unread', '--project', 'demo', '--since', 'm1'), {
+    code: 0, stdout: 'm2  butler:blue/demo -> owner  [pending]  Update\n', stderr: '',
+  });
+  assert.deepEqual(await pf('msg', 'ack', '--id', 'm1', '--reply', 'Yes', '--project', 'demo'), {
+    code: 0, stdout: 'acknowledged m1\n', stderr: '',
+  });
+  assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { id: 'm1', reply: 'Yes', project: 'demo' });
+  assert.deepEqual(await pf('--json', 'msg', 'ack', '--id', 'm1', '--reply', 'Yes'), { code: 0, stdout: '{}\n', stderr: '' });
+});
+
+test('msg direct send, list, show, ack, and contacts render human and JSON forms and refuse step agents', T, async t => {
+  const sc = await scratch();
+  const hub = { hub: 'default' };
+  const ws = { workspace: sc.ws };
+  await sc.file.update(ws, { name: 'ws', project: { pz: hub, pbroken: hub, pa: hub } }, sc.file.read(ws));
+  const conv = { id: 'conv_1', kind: 'direct', last_seq: 7, unread: 1, members: ['u_1', 'u_2'], member_names: { u_1: 'Alice', u_2: 'Bob' } };
+  const msg = { id: 'msg_9', seq: 9, conversation_id: 'conv_1', sender_id: 'u_1', text: 'hi', about_wi: 'wi_1', reply_to: 'msg_1' };
+  const st = await fakeStation({
+    'GET /profiles': noIndex,
+    'POST /aihub/api/v1/messages': { body: JSON.stringify(msg) },
+    'GET /aihub/api/v1/conversations': { body: JSON.stringify({ conversations: [conv] }) },
+    'GET /aihub/api/v1/conversations/conv_1/messages?after=3&limit=2': { body: JSON.stringify({ messages: [{ ...msg, about_wi: '' }], last_seq: 9 }) },
+    'GET /aihub/api/v1/conversations/conv_1/messages?before=9223372036854775807&limit=1': { body: JSON.stringify({ messages: [msg], last_seq: 12 }) },
+    'POST /aihub/api/v1/messages/ack': { body: '{"ok":true}' },
+    'GET /aihub/api/v1/messages/msg_9': { body: JSON.stringify(msg) },
+    'GET /aihub/api/v1/projects/pz/members': { body: '{"contacts":[{"id":"u_z","display_name":"Zoe"},{"id":"u_s","display_name":"First"}]}' },
+    'GET /aihub/api/v1/projects/pbroken/members': { status: 500, body: '{"code":"CORE-500","detail":"boom"}' },
+    'GET /aihub/api/v1/projects/pa/members': { body: '{"contacts":[{"id":"u_s","display_name":"Second"},{"id":"u_a","display_name":"Abe"}]}' },
+  });
+  t.after(async () => { await st.close(); sc.cleanup(); });
+  const pf = (...argv: string[]) => runPf(argv, { ...sc.env, PF_DAEMON_SOCKET: st.socket }, { cwd: sc.ws });
+
+  assert.deepEqual(await pf('msg', 'send', '--to', 'u_2', '--text', 'hi', '--about-wi', 'wi_1', '--reply-to', 'msg_1'), {
+    code: 0, stdout: 'sent msg_9 to u_2 (conversation conv_1)\n', stderr: '',
+  });
+  assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { to: 'u_2', text: 'hi', about_wi: 'wi_1', reply_to: 'msg_1' });
+  assert.deepEqual(await pf('--json', 'msg', 'send', '--to', 'u_2', '--text', 'hi'), { code: 0, stdout: JSON.stringify(msg) + '\n', stderr: '' });
+  assert.deepEqual(await pf('msg', 'list'), {
+    code: 0, stdout: '1 conversation(s)\n  conv_1               direct last=7 unread=1 members=[u_1 u_2]\n', stderr: '',
+  });
+  assert.deepEqual(await pf('msg', 'list', '--conversation', 'conv_1', '--after', '3', '--limit', '2'), {
+    code: 0, stdout: '#9 msg_9 u_1->conv_1: hi\n', stderr: '',
+  });
+  assert.deepEqual(await pf('msg', 'show', 'msg_9'), { code: 0, stdout: '#9 msg_9 u_1->conv_1 about=wi_1: hi\n', stderr: '' });
+  assert.deepEqual(await pf('msg', 'ack', 'conv_1'), { code: 0, stdout: 'acknowledged conv_1 through seq 12\n', stderr: '' });
+  assert.deepEqual(await pf('msg', 'ack', 'conv_1', '--seq', '0'), { code: 0, stdout: 'acknowledged conv_1 through seq 0\n', stderr: '' });
+  assert.deepEqual(await pf('msg', 'contacts'), { code: 0, stdout: 'u_z  Zoe\nu_s  First\nu_a  Abe\n', stderr: '' });
+  assert.deepEqual(await pf('msg', 'contacts', 'extra'), { code: 1, stdout: '', stderr: 'pf: msg contacts: no arguments\n' });
+  assert.deepEqual(await runPf(['--json', 'msg', 'contacts'], { PF_DAEMON_SOCKET: st.socket }), { code: 0, stdout: '{"contacts":[]}\n', stderr: '' });
+
+  const before = st.seen.length;
+  const stepEnv = { PF_DAEMON_SOCKET: st.socket, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test' };
+  for (const argv of [['msg', 'send', '--to', 'u_2', '--text', 'hi'], ['msg', 'list'], ['msg', 'ack', 'conv_1'], ['msg', 'show', 'msg_9'], ['msg', 'contacts']]) {
+    const r = await runPf(argv, stepEnv);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /^pf: DAEMON-403: pf msg refused inside a workflow step/);
+  }
+  assert.equal(st.seen.length, before);
+});
+
+test('msg group commands, members, and conversation send validate inputs, render output, and refuse step agents', T, async t => {
+  const group = {
+    id: 'conv_g', kind: 'group', name: 'core team', created_by: 'u_1',
+    members: ['u_1', 'u_2', 'u_3'], member_names: { u_1: 'Alice', u_2: 'Bob', u_3: '' }, last_seq: 9, unread: 2,
+  };
+  const msg = { id: 'msg_9', seq: 9, conversation_id: 'conv_g', sender_id: 'u_1', text: 'hi' };
+  const st = await fakeStation({
+    'GET /profiles': noIndex,
+    'POST /aihub/api/v1/conversations': { body: JSON.stringify(group) },
+    'POST /aihub/api/v1/conversations/conv_g/members': { body: JSON.stringify(group) },
+    'POST /aihub/api/v1/conversations/conv_g/leave': { body: '{"ok":true}' },
+    'DELETE /aihub/api/v1/conversations/conv_g': { body: '{"ok":true}' },
+    'GET /aihub/api/v1/conversations/conv_g': { body: JSON.stringify(group) },
+    'GET /aihub/api/v1/conversations': { body: JSON.stringify({ conversations: [group] }) },
+    'POST /aihub/api/v1/messages': { body: JSON.stringify(msg) },
+  });
+  t.after(() => st.close());
+  const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
+
+  for (const [argv, stderr] of [
+    [['msg', 'group'], 'pf: msg group: expected create|add|leave|delete\n'],
+    [['msg', 'group', 'rename', 'conv_g'], 'pf: msg group: unknown action (expected create|add|leave|delete)\n'],
+    [['msg', 'group', 'create', '--name', 'x'], 'pf: msg group create: --name and at least one --member are required\n'],
+    [['msg', 'group', 'create', '--member', 'u_2'], 'pf: msg group create: --name and at least one --member are required\n'],
+    [['msg', 'group', 'add', 'conv_g'], 'pf: msg group add: expected one conversation id and at least one --member\n'],
+    [['msg', 'group', 'add', '--member', 'u_2'], 'pf: msg group add: expected one conversation id and at least one --member\n'],
+    [['msg', 'group', 'leave'], 'pf: msg group leave: expected exactly one conversation id\n'],
+    [['msg', 'group', 'delete'], 'pf: msg group delete: expected exactly one conversation id\n'],
+    [['msg', 'members'], 'pf: msg members: expected exactly one conversation id\n'],
+    [['msg', 'send', '--text', 'hi'], 'pf: msg send: --to (or --conversation) and --text are required\n'],
+    [['msg', 'send', '--conversation', 'conv_g'], 'pf: msg send: --to (or --conversation) and --text are required\n'],
+  ] as const) {
+    assert.deepEqual(await pf(...argv), { code: 1, stdout: '', stderr });
+  }
+  const stepEnv = { PF_DAEMON_SOCKET: st.socket, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test' };
+  for (const argv of [
+    ['msg', 'send', '--conversation', 'conv_g', '--text', 'hi'],
+    ['msg', 'members', 'conv_g'],
+    ['msg', 'group', 'create', '--name', 'x', '--member', 'u_2'],
+    ['msg', 'group', 'add', 'conv_g', '--member', 'u_2'],
+    ['msg', 'group', 'leave', 'conv_g'],
+    ['msg', 'group', 'delete', 'conv_g'],
+  ]) {
+    const r = await runPf(argv, stepEnv);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /^pf: DAEMON-403: pf msg refused inside a workflow step/);
+  }
+  assert.equal(st.seen.length, 0);
+
+  assert.deepEqual(await pf('msg', 'group', 'create', '--name', 'core team', '--member', 'u_2', '--member', 'u_3'), {
+    code: 0, stdout: 'created group conv_g "core team" with 3 member(s)\n', stderr: '',
+  });
+  assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { name: 'core team', members: ['u_2', 'u_3'] });
+  assert.deepEqual(await pf('msg', 'group', 'add', 'conv_g', '--member', 'u_4', '--member', 'u_5'), {
+    code: 0, stdout: 'group conv_g now has 3 member(s)\n', stderr: '',
+  });
+  assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { members: ['u_4', 'u_5'] });
+  assert.deepEqual(await pf('msg', 'group', 'leave', 'conv_g'), { code: 0, stdout: 'left group conv_g\n', stderr: '' });
+  assert.deepEqual(await pf('msg', 'group', 'delete', 'conv_g'), { code: 0, stdout: 'deleted group conv_g\n', stderr: '' });
+  assert.deepEqual(await pf('msg', 'members', 'conv_g'), {
+    code: 0, stdout: 'conv_g group "core team": 3 member(s)\n  u_1  Alice  (creator)\n  u_2  Bob\n  u_3  \n', stderr: '',
+  });
+  assert.deepEqual(await pf('msg', 'list'), {
+    code: 0, stdout: '1 conversation(s)\n  conv_g               group  last=9 unread=2 members=[u_1 u_2 u_3] name="core team"\n', stderr: '',
+  });
+  assert.deepEqual(await pf('msg', 'send', '--conversation', 'conv_g', '--text', 'hi'), {
+    code: 0, stdout: 'sent msg_9 to conversation conv_g\n', stderr: '',
+  });
+  assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { conversation_id: 'conv_g', text: 'hi' });
+  assert.deepEqual(await pf('--json', 'msg', 'send', '--conversation', 'conv_g', '--text', 'hi'), {
+    code: 0, stdout: JSON.stringify(msg) + '\n', stderr: '',
+  });
 });

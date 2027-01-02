@@ -185,3 +185,149 @@ test('pf step followup: the report and the project list go to the station as fol
     assert.equal((await runPf(['step', 'followup', 'x'], env)).code, 1, 'no --title');
   });
 });
+
+test('step recall and step remember enforce search-only queries, policy rules, and step actor boundaries', T, async () => {
+  const hit = { items: [{ id: 'mem_1', type: 'experience.debug', title: 'sqlite busy' }], total: 1 };
+  let reply: Answer = { body: JSON.stringify(hit) };
+  await inStep(() => reply, async (env, seen) => {
+    assert.deepEqual(await runPf(['step', 'recall', '--any', '--type', 'experience.*', 'sqlite', 'busy'], env), {
+      code: 0,
+      stderr: '',
+      stdout: '1 hit(s)\nID     TYPE              AUTHOR  WRITER  SUMMARY      UPDATED  TAGS\n-----  ----------------  ------  ------  -----------  -------  ----\nmem_1  experience.debug  -       -       sqlite busy           -\n',
+    });
+    assert.deepEqual(JSON.parse(seen[0]!.body), { verb: 'recall', args: { q: 'sqlite busy', type: 'experience.*', limit: 20, match: 'any' } });
+
+    const before = seen.length;
+    for (const [argv, stderr] of [
+      [['step', 'recall'], 'pf: step recall: a query is required (a step searches only)\n'],
+      [['step', 'recall', '--limit', '0', 'x'], 'pf: step recall: --limit must be 1..200\n'],
+      [['step', 'recall', '--limit', '201', 'x'], 'pf: step recall: --limit must be 1..200\n'],
+      [['step', 'remember', '--type', 'experience.debug', '--title', 't', 'b'], 'pf: step remember: refused — a workflow step writes only its experience.wrap summary (got type "experience.debug")\n'],
+      [['step', 'remember', '--type', 'experience.wrap', 'b'], 'pf: step remember: refused — a title is required\n'],
+      [['step', 'remember', '--type', 'experience.wrap', '--title', 't', 'token ghp_abcdefghijklmnopqrstuvwxyz0123'], 'pf: step remember: refused — the memory looks like it carries a credential value — name where the secret lives, never the value\n'],
+    ] as const) {
+      assert.deepEqual(await runPf([...argv], env), { code: 1, stdout: '', stderr });
+    }
+    for (const argv of [['doctor'], ['file', 'create', '--project', 'p', '--goal', 'g'], ['queue', '--project', 'p'], ['cancel', 'wi_x'], ['recall', '--project', 'p', 'x'], ['memory', 'show', 'm1'], ['remember', '--project', 'p', '--type', 'fact.note', 'x']]) {
+      const r = await runPf(argv, env);
+      assert.equal(r.code, 1);
+      assert.match(r.stderr, /^pf: DAEMON-403: pf \S+ refused inside a workflow step/);
+    }
+    assert.equal(seen.length, before);
+
+    reply = { status: 409, body: '{"code":"DAEMON-409","detail":"already stored"}' };
+    assert.deepEqual(await runPf(['step', 'remember', '--type', 'experience.wrap', '--title', 't', 'second'], env), {
+      code: 1, stdout: '', stderr: 'pf: DAEMON-409: already stored\n',
+    });
+  });
+});
+
+test('step handoff, step plan, and step run validate arguments locally and forward tool calls', T, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-step-'));
+  const report = join(dir, 'report.md');
+  const log = join(dir, 'run.log');
+  writeFileSync(report, '---\nverdict: merge\n---\nReady\n');
+  let waiting = false;
+  let handoffReply: Answer = { body: '{"status":"done","step":"build"}' };
+  const st = await fakeStation((req) => {
+    if (req.path === '/step/handoff') return handoffReply;
+    if (req.path === '/step/plan') return { body: '{"commands":[]}' };
+    if (req.path === '/step/run') {
+      const body = JSON.parse(req.body) as { phase: string; exit?: number };
+      if (body.phase === 'begin') return { body: JSON.stringify(waiting ? { waiting: 'exclusive gate' } : { id: '1', path: log, cwd: dir }) };
+      return { body: JSON.stringify({ id: '1', exit: body.exit }) };
+    }
+    return { status: 404, body: '{}' };
+  });
+  const env = { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'pfst_test', PF_DAEMON_SOCKET: st.socket };
+  try {
+    for (const [argv, stderr] of [
+      [['step', 'handoff', '--body', `@${report}`], 'pf: Expected --status\n'],
+      [['step', 'handoff', '--status', 'done'], 'pf: Expected --body\n'],
+      [['step', 'handoff', '--status', 'done', 'extra'], 'pf: Unexpected handoff argument\n'],
+      [['step', 'handoff', '--status', 'ask', '--body', 'inline'], 'pf: step handoff --body is @file (or - for stdin), not inline text\n'],
+      [['step', 'handoff', '--status', 'fail', '--body', `@${join(dir, 'missing')}`], `pf: step handoff --body: open ${join(dir, 'missing')}: no such file or directory\n`],
+      [['step', 'plan', 'extra'], 'pf: Unexpected plan argument\n'],
+      [['step', 'run', 'true'], 'pf: Expected -- <command>\n'],
+      [['step', 'run', '--heavy', '--'], 'pf: Expected -- <command>\n'],
+      [['step', 'run', 'arg', '--', 'true'], 'pf: Unexpected step run argument\n'],
+    ] as const) {
+      assert.deepEqual(await runPf([...argv], env), { code: 1, stdout: '', stderr });
+    }
+    assert.equal(st.seen.length, 0);
+
+    assert.deepEqual(await runPf(['step', 'handoff', '--status', 'done', '--body', `@${report}`], env), {
+      code: 0, stdout: '{"status":"done","step":"build"}\n', stderr: '',
+    });
+    assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { status: 'done', body: '---\nverdict: merge\n---\nReady\n' });
+
+    handoffReply = { status: 400, body: '{"code":"DAEMON-400","detail":"Invalid status or empty handoff"}' };
+    assert.deepEqual(await runPf(['step', 'handoff', '--status', 'other', '--body', `@${report}`], env), {
+      code: 1, stdout: '', stderr: 'pf: DAEMON-400: Invalid status or empty handoff\n',
+    });
+
+    assert.deepEqual(await runPf(['step', 'plan', '--check-carries', '--repo', 'app', '--tier', 'light'], env), {
+      code: 0, stdout: '{"commands":[]}\n', stderr: '',
+    });
+    assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { tier: 'light', repo: 'app', checkCarries: true });
+
+    const ran = await runPf(['step', 'run', '--heavy', '--label', 'unit', '--unit', 'parser', '--expect', 'fail', '--', 'sh', '-c', 'exit 3'], env);
+    assert.deepEqual(ran, { code: 3, stdout: '{"id":"1","exit":3}\n', stderr: '' });
+    const begin = JSON.parse(st.seen.at(-2)!.body) as Record<string, unknown>;
+    assert.equal(begin.phase, 'begin');
+    assert.equal(begin.heavy, true);
+    assert.equal(begin.label, 'unit');
+    assert.equal(begin.unit, 'parser');
+    assert.equal(begin.expect, 'fail');
+
+    waiting = true;
+    assert.deepEqual(await runPf(['step', 'run', '--', 'true'], env), {
+      code: 75, stdout: '{"waiting":"exclusive gate"}\n', stderr: 'pf step run: exclusive gate，原样再跑一次这条命令\n',
+    });
+  } finally {
+    await st.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('step hub covers all six verbs and validation, and step subaction help stays offline', T, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-hub-'));
+  writeFileSync(join(dir, 'ticket.md'), 'the body\n');
+  try {
+    await inStep((verb) => ({ body: verb === 'hub.get' ? '{"id":"wi_x"}' : '{"pending":["4.1"],"note":"recorded pending"}' }), async (env, seen) => {
+      assert.deepEqual(await runPf(['step', 'hub', 'get', 'wi_x'], env), { code: 0, stdout: '{"id":"wi_x"}\n', stderr: '' });
+      assert.deepEqual(await runPf(['step', 'hub', 'list', '--status', 'wrapped', '--attr', 'a=1', '--limit', '5'], env), {
+        code: 0, stdout: '{"pending":["4.1"],"note":"recorded pending"}\n', stderr: '',
+      });
+      assert.deepEqual(JSON.parse(seen.at(-1)!.body), { verb: 'hub.list', args: { status: 'wrapped', bundle: '', attrs: ['a=1'], limit: 5 } });
+
+      assert.deepEqual(await runPf(['step', 'hub', 'file', '--key', 'K1', '--lane', 'develop', '--goal', 'g', '--content', '@ticket.md', '--label', 'a', '--relation', 'after:wi_0'], env, { cwd: dir }), {
+        code: 0, stdout: '4.1: recorded pending\n', stderr: '',
+      });
+      assert.deepEqual(JSON.parse(seen.at(-1)!.body), {
+        verb: 'hub.file',
+        args: { key: 'K1', lane: 'develop', goal: 'g', content: 'the body\n', priority: '', labels: ['a'], relations: [{ kind: 'after', from: 'wi_0' }] },
+      });
+      assert.deepEqual(await runPf(['step', 'hub', 'wrap-attrs', 'landing', '{"state":"landed"}'], env), { code: 0, stdout: '4.1: recorded pending\n', stderr: '' });
+
+      const before = seen.length;
+      for (const [argv, stderr] of [
+        [['step', 'hub'], 'pf: step hub: expected get, list, file, attrs, wrap-attrs or batch\n'],
+        [['step', 'hub', 'attrs', 'wi_x', '--set', 'integration', '{not json'], 'pf: step hub attrs --set integration is not valid JSON\n'],
+        [['step', 'hub', 'attrs', 'wi_x', '--set', 'integration', '{}', '--if', 'integration.state'], 'pf: step hub attrs: --if "integration.state" is not <path>=<value>\n'],
+        [['step', 'hub', 'move', 'wi_x'], 'pf: step hub: unknown verb "move" (get, list, file, attrs, wrap-attrs, batch)\n'],
+      ] as const) {
+        assert.deepEqual(await runPf([...argv], env), { code: 1, stdout: '', stderr });
+      }
+      for (const argv of [['step', '-h'], ['step', 'handoff', '--help'], ['step', 'recall', '--help'], ['step', 'memory', 'show', '-h'], ['step', 'hub', 'get', '-h'], ['step', 'hub', 'batch', '-h']]) {
+        const h = await runPf(argv, env);
+        assert.equal(h.code, 0, h.stderr);
+        assert.equal(h.stderr, '');
+        assert.match(h.stdout, /^usage: pf step handoff/);
+      }
+      assert.equal(seen.length, before);
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
