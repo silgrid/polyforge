@@ -220,7 +220,7 @@ function createProjectsHub(options = {}, created, deleted) {
       if (project.openWorkItems?.length) {
         return refuse(response, 409, `还有未结束的工单（${project.openWorkItems.join('、')}），请先处理完再删除。`,
           { code: 'CORE-409', reason: 'NON_TERMINAL_WORK_ITEMS', work_items: [...project.openWorkItems],
-            detail: `CORE-409: project ${project.name} has non-terminal work items: ${project.openWorkItems.join(', ')}` });
+            detail: `CORE-409: project ${project.name} has non-terminal work items: ${project.openWorkItems.join(', ')}`.slice(0, 2000) });
       }
       project.status = 'deactivated';
       project.deletedAt = '2026-12-20T00:00:00Z';
@@ -239,7 +239,7 @@ function createProjectsHub(options = {}, created, deleted) {
         if (project.openWorkItems?.length) {
           return refuse(response, 409, `还有未结束的工单（${project.openWorkItems.join('、')}），请先处理完再停用。`,
             { code: 'CORE-409', reason: 'NON_TERMINAL_WORK_ITEMS', work_items: [...project.openWorkItems],
-              detail: `CORE-409: project ${project.name} has non-terminal work items: ${project.openWorkItems.join(', ')}` });
+              detail: `CORE-409: project ${project.name} has non-terminal work items: ${project.openWorkItems.join(', ')}`.slice(0, 2000) });
         }
         project.status = 'deactivated';
         return send(response, { ok: true, detail: detail(cell, project) });

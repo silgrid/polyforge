@@ -1154,7 +1154,10 @@ for (const width of [390, 1440]) {
     await lifecycle.getByRole('button', { name: '停用', exact: true }).click();
     const deactivateDialog = page.getByRole('dialog', { name: '停用项目 polyforge？', exact: true });
     await deactivateDialog.getByRole('button', { name: '停用', exact: true }).click();
-    await expect(deactivateDialog).toContainText('polyforge#1');
+    const deactivateBlockers = deactivateDialog.getByRole('region', { name: '未结束的工单', exact: true });
+    await expect(deactivateBlockers).toBeVisible();
+    await expect(deactivateBlockers).toContainText('polyforge#1');
+    await expect(deactivateBlockers).toContainText('polyforge#180');
     await expect(deactivateDialog).toContainText('polyforge#180');
     await expectFits(page, `deactivate refusal long list at ${width}`);
     await deactivateDialog.getByRole('button', { name: '取消', exact: true }).click();
@@ -1168,10 +1171,10 @@ for (const width of [390, 1440]) {
 
     await dialog.getByRole('textbox', { name: '确认项目名', exact: true }).fill('polyforge');
     await dialog.getByRole('button', { name: '删除', exact: true }).click();
-    await expect(dialog).toContainText('polyforge#1');
-    await expect(dialog).toContainText('polyforge#180');
     const blockers = dialog.getByRole('region', { name: '未结束的工单', exact: true });
     await expect(blockers).toBeVisible();
+    await expect(blockers).toContainText('polyforge#1');
+    await expect(blockers).toContainText('polyforge#180');
     expect(await blockers.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     await expectFits(page, `delete refusal long list at ${width}`);
     await page.screenshot({ path: info.outputPath(`project-refusal-long-ids-${width}.png`), animations: 'disabled' });
