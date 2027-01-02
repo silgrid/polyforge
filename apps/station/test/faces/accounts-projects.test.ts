@@ -622,7 +622,7 @@ test('deactivates and restores a project: admin and maintainer may, status updat
   assert.equal(deactivated.status, 200);
   assert.equal(deactivated.body.ok, true);
   assert.equal(deactivated.body.detail.project.status, 'deactivated');
-  assert.equal((await f.calls()).at(-1)?.request, 'POST /api/v1/projects/polyforge/deactivate');
+  assert.ok((await f.calls()).some(call => call.profile === 'public' && call.request === 'POST /api/v1/projects/polyforge/deactivate'));
 
   const again = await f.post({ action: 'deactivate', profile: 'public', project: 'polyforge' });
   assert.deepEqual([again.status, again.body.error, again.body.code, again.body.reason, again.body.outcome],
@@ -632,7 +632,7 @@ test('deactivates and restores a project: admin and maintainer may, status updat
   assert.equal(restored.status, 200);
   assert.equal(restored.body.ok, true);
   assert.equal(restored.body.detail.project.status, 'active');
-  assert.equal((await f.calls()).at(-1)?.request, 'POST /api/v1/projects/polyforge/restore');
+  assert.ok((await f.calls()).some(call => call.profile === 'public' && call.request === 'POST /api/v1/projects/polyforge/restore'));
 
   const active = await f.post({ action: 'restore', profile: 'public', project: 'polyforge' });
   assert.deepEqual([active.status, active.body.error, active.body.code, active.body.reason, active.body.outcome],

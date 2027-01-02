@@ -9,7 +9,11 @@ import { isProfile, record, profileOf, type Accounts, type Data, type ReadInput,
 import type { Principal } from '@polyforge/contract';
 import { jsonOf, PfRefusal, settled, type api } from '@polyforge/contract/host';
 import type { OpContext } from './verbs/admin/ops.ts';
-import { isProject, rejected } from './service/accounts.ts';
+import { isProject } from './service/accounts.ts';
+import {
+  isLifecycleAction, lifecycleCall, lifecycleInput, projectFailure as failure, projectIssue as issueOf, projectsText,
+  refusedProjectInput as refusedInput, type LifecycleWrite,
+} from './projects-lifecycle.ts';
 import { failure as problem, PfError, GoRawJSON, line } from '@polyforge/kernel';
 
 const listTimeoutMs = 30_000;
@@ -21,20 +25,6 @@ const controls = /[\x00-\x1f\x7f-\x9f]/;
 const searchChars = 64;
 const shownChars = 2000;
 
-const projectsText = {
-  lastMaintainer: '项目至少要保留一名维护者。',
-  keyRejected: 'AIHub 不接受此连接的 AIHub 密钥。',
-  daemon: '无法连接 Polyforge 服务（pf daemon），请稍后重试。',
-  busy: '此 AIHub 正有一项项目操作进行中，请稍后再试。',
-  writeUnknown: '无法确认操作是否已生效，请刷新核对。',
-  registry: '无法读取 AIHub 列表',
-  inactive: '此 AIHub 当前未运行，无法读取项目。',
-  repoUnwritable: '此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。',
-  repoUnreadable: '无法识别此项目的仓库列表，暂不能在此修改仓库。',
-} as const;
-
-type Action = 'whoami' | 'list' | 'detail' | 'search' | 'create' | 'member-add' | 'member-role' | 'member-remove'
-  | 'max-running' | 'repo-add' | 'repo-edit' | 'repo-remove' | 'jira' | 'jira-set' | 'jira-unset';
 type Verify = () => void;
 
 function isRole(value: unknown): value is ProjectRole {
@@ -133,70 +123,6 @@ function createBlock(me: ProjectsMe | undefined): string | undefined {
   if (me.projectScope) return '此 AIHub 连接的密钥只限一个项目，不能新建项目。';
 }
 
-function refusalText(action: Action, result: PfRefusal): string | undefined {
-  const { code } = result;
-  if (code === 'CORE-409' && result.extra?.reason === 'LAST_MAINTAINER') return projectsText.lastMaintainer;
-  if (result.extra?.reason === 'JIRA') return result.detail;
-  if (code === 'AUTH-401') return projectsText.keyRejected;
-  if (code?.startsWith('DAEMON-')) return projectsText.daemon;
-  switch (action) {
-    case 'create':
-      if (code === 'CORE-409') return '项目名已被占用，请换一个名称。';
-      if (code === 'CORE-400') return '项目名或描述不符合 AIHub 的要求。';
-      if (code === 'AUTH-403') return '此 AIHub 账号不能新建项目（机器账号或只限一个项目的密钥）。';
-      break;
-    case 'search':
-      if (code === 'AUTH-403') return '只有项目维护者或管理员能搜索用户。';
-      break;
-    case 'jira':
-    case 'jira-set':
-    case 'jira-unset':
-      if (code === 'AUTH-403') return '只有项目维护者或管理员能改 Jira 的设置。';
-      if (code === 'CORE-404') return '项目不存在，或你已不是该项目的成员，请刷新后重试。';
-      break;
-    case 'detail':
-      if (code === 'CORE-404') return '项目不存在，或你已不是该项目的成员。';
-      if (code === 'AUTH-403') return '无权查看此项目。';
-      break;
-    case 'list':
-      if (code === 'AUTH-403') return '无权读取此 AIHub 的项目列表。';
-      break;
-    case 'max-running':
-      if (code === 'AUTH-403') return '只有项目维护者或管理员能修改最大并发。';
-      if (code === 'CORE-404') return '项目不存在，或你已不是该项目的成员，请刷新后重试。';
-      if (code === 'CORE-400') return '最大并发须为 1–1000 的整数。';
-      break;
-    case 'whoami':
-      break;
-    case 'repo-add':
-    case 'repo-edit':
-    case 'repo-remove':
-      if (code === 'AUTH-403') return '只有项目维护者或管理员能管理仓库。';
-      if (code === 'CORE-404') return '项目不存在，或你已不是该项目的成员，请刷新后重试。';
-      if (code === 'CORE-400') return '仓库信息不符合 AIHub 的要求。';
-      break;
-    default:
-      if (code === 'AUTH-403') return '只有项目维护者或管理员能管理成员。';
-      if (code === 'CORE-404') return '项目或用户不存在，请刷新后重试。';
-      if (!code && /is not a member/.test(result.detail)) return '该用户已不是此项目的成员，请刷新后重试。';
-  }
-}
-
-function failure(action: Action, result: PfRefusal) {
-  const write = action === 'create' || action === 'max-running' || action.startsWith('member-') || action.startsWith('repo-')
-    || action.startsWith('jira-');
-  const extra: Data = { detail: result.reason(), ...(typeof result.extra?.reason === 'string' ? { reason: result.extra.reason } : {}) };
-  const text = refusalText(action, result);
-  if (result.declined) {
-    return rejected(result, text ?? `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`, { write, extra });
-  }
-  return rejected(result, write ? projectsText.writeUnknown : text ?? '无法读取项目信息。', { write, extra });
-}
-
-function issueOf(action: Action, result: PfRefusal): ProjectsIssue {
-  return { reason: 'unavailable', error: failure(action, result).detail, ...(result.code && { code: result.code }), detail: result.reason() };
-}
-
 function byStatusThenName(a: ProjectRow, b: ProjectRow): number {
   if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
   return a.name.localeCompare(b.name);
@@ -214,14 +140,11 @@ type WriteInput =
   | { action: 'member-add' | 'member-role'; profile: string; project: string; user: string; role: ProjectRole }
   | { action: 'member-remove'; profile: string; project: string; user: string }
   | { action: 'max-running'; profile: string; project: string; maxRunning: number }
-  | RepoWrite | JiraWrite;
+  | LifecycleWrite | RepoWrite | JiraWrite;
 
 const isJiraWrite = (input: WriteInput): input is JiraWrite => input.action.startsWith('jira-');
 const isRepoWrite = (input: WriteInput): input is RepoWrite => input.action.startsWith('repo-');
-
-function refusedInput(message: string, field?: 'name' | 'url' | 'description' | 'maxRunning') {
-  return problem(400, message, { ok: false, outcome: 'refused', ...(field ? { field } : {}) });
-}
+const isLifecycleWrite = (input: WriteInput): input is LifecycleWrite => isLifecycleAction(input.action);
 
 function repoUrl(value: unknown): string {
   const problem = repoUrlProblem(value);
@@ -297,6 +220,7 @@ function writeInput(input: Data): WriteInput {
   }
   if (action === 'repo-add' || action === 'repo-edit' || action === 'repo-remove') return repoInput(input, action, profile, keys);
   if (action === 'jira-set' || action === 'jira-unset') return jiraInput(input, action, profile, keys);
+  if (isLifecycleAction(action)) return lifecycleInput(input, action, profile, keys);
   if (action === 'max-running') {
     if (keys !== 'action,maxRunning,profile,project') throw refusedInput('最大并发的请求无效。');
     const { project, maxRunning } = input;
@@ -320,6 +244,7 @@ function writeInput(input: Data): WriteInput {
 type ProjectWrite = { op: string; run: (ctx: OpContext) => Promise<Buffer | null> };
 
 function writeCall(input: Exclude<WriteInput, RepoWrite | JiraWrite>): ProjectWrite {
+  if (isLifecycleWrite(input)) return lifecycleCall(input);
   switch (input.action) {
     case 'create':
       return { op: 'projects create', run: ctx => projectsCreate(ctx, { name: input.name, description: input.description ?? '' }) };

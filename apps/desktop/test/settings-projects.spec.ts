@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/library/*, packages/ui/src/kit/settings/inline.tsx, packages/ui/src/kit/settings/select-options.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/ProjectSettings.tsx, packages/ui/src/hub/projects-client.ts, packages/ui/src/hub/settings-projects.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/kit/settings/types.ts, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/kit/settings/unsaved.ts, packages/ui/src/execution/ButlerHandbook.tsx, apps/desktop/src/renderer/pages/SettingsPageView.tsx, apps/desktop/test/fixture.mjs, packages/ui/src/workflow/**
+// carries: packages/ui/src/kit/library/*, packages/ui/src/kit/settings/inline.tsx, packages/ui/src/kit/settings/select-options.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/ProjectLifecycle.tsx, packages/ui/src/hub/ProjectSettings.tsx, packages/ui/src/hub/projects-client.ts, packages/ui/src/hub/settings-projects.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx, packages/ui/src/kit/settings/types.ts, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/kit/settings/unsaved.ts, packages/ui/src/execution/ButlerHandbook.tsx, apps/desktop/src/renderer/pages/SettingsPageView.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/test/fixture.mjs, packages/ui/src/workflow/**
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { expectFits, signIn } from './page-fixture.ts';
@@ -989,4 +989,63 @@ test('why a project did not move runs under its select, which keeps its place', 
   const after = (await select.boundingBox())!, reason = (await group(page).getByRole('alert').boundingBox())!;
   expect(Math.abs(after.x - before.x)).toBeLessThan(1);
   expect(reason.y).toBeGreaterThanOrEqual(after.y + after.height);
+});
+
+test('maintainer deactivates a project, workspaces tab keeps binding with 已停用 badge, and restoring clears it', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: spaces });
+  await pickProject(page, 'polyforge');
+  const lifecycle = detail(page).getByRole('region', { name: '项目状态', exact: true });
+  await lifecycle.getByRole('button', { name: '停用', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '停用项目 polyforge？', exact: true });
+  await expect(confirm).toContainText('工作空间绑定保留');
+  await expect(confirm).toContainText('已有工单和记忆保持只读');
+  await confirm.getByRole('button', { name: '停用', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(detail(page).getByRole('heading', { name: /polyforge.*已停用/ })).toBeVisible();
+  await expect(lifecycle.getByRole('button', { name: '恢复', exact: true })).toBeVisible();
+
+  await pickSettings(page, '工作空间', 'work');
+  const bound = detail(page).getByRole('list', { name: '项目列表', exact: true }).getByRole('listitem', { name: 'polyforge', exact: true });
+  await expect(bound).toBeVisible();
+  await expect(bound).toContainText('已停用');
+
+  await pickProject(page, 'polyforge');
+  await lifecycle.getByRole('button', { name: '恢复', exact: true }).click();
+  await expect(detail(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
+  await expect(lifecycle.getByRole('button', { name: '停用', exact: true })).toBeVisible();
+
+  await pickSettings(page, '工作空间', 'work');
+  await expect(bound).toBeVisible();
+  await expect(bound).not.toContainText('已停用');
+  expect(await writes(page)).toEqual(['deactivate', 'restore']);
+});
+
+test('deactivating a project with open work items shows refusal and work item IDs in the dialog', async ({ page }) => {
+  await openProject(page, 'polyforge');
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
+    openWorkItems: ['polyforge#12', 'polyforge#15'] } });
+  const lifecycle = detail(page).getByRole('region', { name: '项目状态', exact: true });
+  await lifecycle.getByRole('button', { name: '停用', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '停用项目 polyforge？', exact: true });
+  await confirm.getByRole('button', { name: '停用', exact: true }).click();
+  await expect(confirm.getByRole('alert')).toContainText('还有未结束的工单（polyforge#12、polyforge#15），请先处理完再停用。');
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(detail(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
+});
+
+test('ordinary member does not see deactivate or restore buttons and lifecycle section fits at 390 and 1440 wide', async ({ page }) => {
+  await openProjects(page);
+  await pickProject(page, 'workbench');
+  await expect(detail(page).getByRole('region', { name: '项目状态', exact: true })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: /^(停用|恢复)$/ })).toHaveCount(0);
+
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await pickProject(page, 'polyforge');
+    const lifecycle = detail(page).getByRole('region', { name: '项目状态', exact: true });
+    await lifecycle.scrollIntoViewIfNeeded();
+    await expect(lifecycle.getByRole('button', { name: '停用', exact: true })).toBeVisible();
+    await expectFits(page, `project lifecycle at ${width}`);
+  }
 });

@@ -38,7 +38,8 @@ export type ProjectWrite =
   | { action: 'repo-edit'; profile: string; project: string; name: string; was: string; description: string; wasDescription: string }
   | { action: 'repo-remove'; profile: string; project: string; name: string; was: string }
   | { action: 'jira-set'; profile: string; project: string; jira: ProjectJira }
-  | { action: 'jira-unset'; profile: string; project: string };
+  | { action: 'jira-unset'; profile: string; project: string }
+  | { action: 'deactivate' | 'restore'; profile: string; project: string };
 
 /** AIHub's own rule: internal/aihub/core/admin.go. */
 export const newProjectName = /^[a-z0-9][a-z0-9-_]{0,39}$/;
