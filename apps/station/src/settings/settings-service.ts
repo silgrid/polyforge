@@ -1,20 +1,15 @@
-import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
-import { hubNamePattern, LANE_AGENT_FILE, object as record, nameProviders, readCandidate, TICKET_LANE_FIELDS, type Catalog } from '@polyforge/contract';
+import { isAbsolute } from 'node:path';
+import { object as record, nameProviders, type Catalog } from '@polyforge/contract';
 import { failureReport, PfRefusal, pfStatus, readFailure, settled, type Pf } from '@polyforge/contract/host';
-import { engineTextPrefix } from '@polyforge/execution';
+import { engineTextPrefix, modelReferences as stationModelReferences } from '@polyforge/execution';
 import { cellSettings, cellsAddIssue, cellsFrom, configUnavailable, hubs } from '@polyforge/hub';
-import { readRegistry, registryTimeoutMs } from '@polyforge/hub/host';
-import { capacityFrom, configFile, conflict, defaultConfigPath, hostWrites, projectSettings, save, text, valueOrUndefined } from '@polyforge/settings';
-import { readPi, readPublicSessions, savePublicSessions } from '@polyforge/settings/host';
+import { defaultHubFacts, defaultHubIdentity, editSection, readRegistry, registryTimeoutMs } from '@polyforge/hub/host';
+import { capacityFrom, configFile, conflict, defaultConfigPath, hostWrites, valueOrUndefined } from '@polyforge/settings';
+import { piSettings, readPi, readPiAuthorizations, readPublicSessions, savePublicSessions } from '@polyforge/settings/host';
 import { versionJSON } from '@polyforge/host';
-import { defaultHubFacts, defaultHubIdentity } from '@polyforge/hub/host';
 import { PfError } from '@polyforge/kernel';
 import { piCatalog } from '@polyforge/session';
 import { workspaces } from '@polyforge/workspace';
-import { parseAgent } from '@polyforge/workflow';
-import { workflow } from '@polyforge/workflow/host';
 import { httpErrorOf } from '../faces/http.ts';
 import { HttpError, type Data } from '../http.ts';
 import { post, reload } from './reload.ts';
@@ -27,43 +22,9 @@ function executionDisabledReason(value: unknown) {
   if (value.startsWith('no workspace configured')) return 'no-workspace' as const;
 }
 
-function piSettings(catalog: ReturnType<typeof piCatalog>, state: unknown) {
-  if (!catalog) return;
-  type Model = Omit<(typeof catalog.models)[number], 'provider' | 'providerName'>;
-  const groups = new Map<string, { name: string; models: Model[] }>();
-  for (const { provider, providerName, ...row } of catalog.models) {
-    const group = groups.get(provider) ?? { name: providerName ?? provider, models: [] };
-    if (!groups.has(provider)) groups.set(provider, group);
-    group.models.push(row);
-  }
-  const native = catalog.defaultModel;
-  const model = native?.provider ? `${native.provider} / ${native.id}` : undefined;
-  const modelOptions = [...groups].flatMap(([provider, { name, models }]) => models.map(row => ({ value: `${provider} / ${row.id}`,
-    label: `${row.name} · ${name}` })));
-  const effort = valueOrUndefined(record(state)?.thinkingLevel);
-  return { harnessDefaults: [{ harness: 'pi' as const, model, modelOptions, effort, effortDescription: '可用档位由模型决定。' }] };
-}
-
-type PiAuthorization = { provider: string; method: 'api-key' | 'oauth' | 'unknown' };
-
 function publicClaudeModels(catalog: Catalog | null) {
   return catalog?.models.map(({ id, name, provider, efforts }) => ({ id, name,
     ...(provider === undefined ? {} : { provider }), ...(efforts === undefined ? {} : { efforts }) }));
-}
-
-async function readPiAuthorizations(): Promise<PiAuthorization[] | undefined> {
-  try {
-    const data = record(JSON.parse(await readFile(join(homedir(), '.pi', 'agent', 'auth.json'), 'utf8')));
-    if (!data) return;
-    return Object.entries(data).flatMap(([provider, value]): PiAuthorization[] => {
-      const entry = record(value);
-      if (!entry || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(provider)) return [];
-      const method = entry.type === 'api_key' ? 'api-key' : entry.type === 'oauth' ? 'oauth' : 'unknown';
-      return [{ provider, method }];
-    });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-  }
 }
 
 export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude, catalogAgy, catalogCodex, piConnectionNames, engineIssue, onCellsChanged, onSharingChanged }: {
@@ -158,26 +119,6 @@ export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude,
       canWriteCells: !!cells && !!config, canAddCells: !issues.cellAdd, ...piSettings(catalog, piResult?.state), harnessCatalogs, piAuthorizations };
   }
 
-  async function editSection(input: Data) {
-    const { kind, cas, id } = input;
-    const patch = record(input.patch);
-    if (!patch || !Object.keys(patch).length || !text(cas)) throw new HttpError(400, '配置字段或值无效。');
-    const keys = Object.keys(patch);
-    let profile: string;
-    if (kind === 'hub') {
-      if (Object.keys(input).length !== 4 || !text(id) || !hubNamePattern.test(id) || keys.some(k => k !== 'heartbeat_every')) {
-        throw new HttpError(400, '配置字段或值无效。');
-      }
-      if (!readConfigured(() => connections.read(id).value)) conflict();
-      await save(() => connections.update(id, patch as Record<string, never>, { cas }));
-      profile = id;
-    } else {
-      throw new HttpError(400, '配置字段或值无效。');
-    }
-    await reload(pf, cwd, profile).catch(() => conflict('配置已写入，但无法确认已生效。'));
-    return { kind: 'hub' } as const;
-  }
-
   let reading: ReturnType<typeof read> | undefined;
   let writing = false;
   return {
@@ -191,7 +132,9 @@ export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude,
         let result;
         if (kind === 'tier' || kind === 'host-capacity' || kind === 'host-timeout') result = await writes.writeHost(input);
         else if (kind === 'host') result = await writes.editHost(input);
-        else if (kind === 'hub') result = await editSection(input);
+        else if (kind === 'hub') {
+          result = await editSection(input, { connections, readConfigured, reload: profile => reload(pf, cwd, profile) });
+        }
         else if (kind === 'session-sharing') {
           if (typeof input.public !== 'boolean') throw new HttpError(400, '配置字段或值无效。');
           savePublicSessions(state, input.public);
@@ -216,62 +159,9 @@ export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude,
       verify();
       return result;
     },
-    async modelReferences(provider: string, ids: readonly string[]) {
-      try {
-        const roots = await ready(() => pf.local('workflows', { cwd }, cli => cli.laneRoots(), { timeoutMs: readTimeoutMs }));
-        if (!roots) return;
-        const { lanes } = workflow({ ...roots, fields: TICKET_LANE_FIELDS });
-        const installed = await Promise.all((await lanes.list()).filter(({ error }) => !error).map(async ({ name }) => {
-          const { header, files } = await lanes.read(name);
-          return { name, header, agent: parseAgent(files[LANE_AGENT_FILE]) };
-        }));
-        const chain = file.read('host').value.default_models;
-        const pairs = new Map<string, { hub: string; project: string }>();
-        for (const ws of spaces.list()) {
-          for (const [project, { hub }] of Object.entries(ws.projects)) {
-            pairs.set(`${hub}\0${project}`, { hub, project });
-          }
-        }
-        const hubsByProject = new Map<string, Set<string>>();
-        for (const { hub, project } of pairs.values()) {
-          const set = hubsByProject.get(project) ?? new Set<string>();
-          set.add(hub);
-          hubsByProject.set(project, set);
-        }
-        const laneNames = installed.map(({ name }) => name);
-        const projects = [...pairs.values()].map(({ hub, project }) => ({
-          label: hubsByProject.get(project)!.size > 1 ? `${hub}/${project}` : project,
-          settings: projectSettings(path, hub, project, laneNames),
-        }));
-        return new Map(ids.map(id => {
-          const names = (list?: string[]) => list?.some(candidate => {
-            const read = readCandidate(candidate, { strict: false });
-            return read.ok && read.harness === 'pi' && (read.model === `${provider}/${id}` || read.model === id);
-          });
-          const references = new Map<string, { kind: 'chain' | 'workflow'; label: string }>();
-          if (names(chain)) references.set('chain:主机默认回退链', { kind: 'chain', label: '主机默认回退链' });
-          for (const { name, header, agent } of installed) {
-            if (names(agent.models)) {
-              const label = `Workflow ${name} · 启动智能体`;
-              references.set(`wf:${label}`, { kind: 'workflow', label });
-            }
-            for (const project of projects) {
-              const wf = project.settings.workflows?.[name];
-              if (names(wf?.agent?.models)) {
-                const label = `项目 ${project.label} · Workflow ${name} · 启动智能体`;
-                references.set(`wf:${label}`, { kind: 'workflow', label });
-              }
-              for (const step of header.steps) {
-                if (names(wf?.step?.[step.id]?.models)) {
-                  const label = `项目 ${project.label} · Workflow ${name} · 步骤 ${step.id}`;
-                  references.set(`wf:${label}`, { kind: 'workflow', label });
-                }
-              }
-            }
-          }
-          return [id, [...references.values()]] as const;
-        }));
-      } catch { return undefined; }
+    modelReferences(provider: string, ids: readonly string[]) {
+      const laneRoots = () => ready(() => pf.local('workflows', { cwd }, cli => cli.laneRoots(), { timeoutMs: readTimeoutMs }));
+      return stationModelReferences({ laneRoots, file, spaces, configPath: path }, provider, ids);
     },
   };
 }

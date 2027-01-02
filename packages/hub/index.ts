@@ -6,3 +6,4 @@ export * from './src/projects.ts';
 export * from './src/shares.ts';
 export * from './src/users.ts';
 export * from './src/host-aihub.ts';
+export * from './src/cell-settings-edit.ts';

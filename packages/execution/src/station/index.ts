@@ -17,3 +17,6 @@ export * from './letters.ts';
 export { forwardSessionEvent, stepCommandWatcher } from './step-events.ts';
 export * from './step-settings.ts';
 export * from './owner-answers.ts';
+export * from './model-refs.ts';
+export * from './local-agents.ts';
+export * from './workspace-busy.ts';

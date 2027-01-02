@@ -1,34 +1,25 @@
 import type { EventStore } from '@polyforge/automation/host';
 import { agentRoundGroups } from '@polyforge/contract';
-import { PfRefusal, type AihubAgents, type api, type LocalAgent } from '@polyforge/contract/host';
-import type { DefaultHub } from '@polyforge/hub/host';
-import { sessionIDOf } from '@polyforge/messaging';
+import type { AihubAgents } from '@polyforge/contract/host';
+import { aihubAgents as listAihubAgents, joinLocalAgents, type AgentSearch, type LocalAgentPorts } from '@polyforge/execution';
+import { PfError } from '@polyforge/kernel';
 import { localAction, localFilter, localList, localSelf, localUserContext,
   type AgentRounds, type Drafts, type Liaison, type LocalServices, type Notices, type RoundsWanted } from '@polyforge/messaging/host';
 import type { Sessions } from '@polyforge/session/host';
-import { cellsOf, scopePairs, type Cell, type WorkspaceScope } from '@polyforge/workspace';
 import { HttpError, json, queryKeys, readJson, requestAborted } from '../http.ts';
 import { eventsPages } from './events.ts';
+import { httpErrorOf } from './http.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
-export type AgentSearch = { q?: string; after?: string; limit: number; notMachine: string };
-type HubAt = { profile: string; cwd: string; signal: AbortSignal };
-export type LocalPagePorts = {
+export type { AgentSearch };
+export type LocalPagePorts = LocalAgentPorts & {
   sessions: Pick<Sessions, 'rows' | 'store'> & Partial<Pick<Sessions, 'retryEventDelivery'>>;
   events?: EventStore;
   rounds: Pick<AgentRounds, 'letters'>;
   liaison: Pick<Liaison, 'list' | 'waitsHere' | 'closed' | 'finished' | 'mark' | 'pass' | 'speaks'>;
   notices: Notices;
   drafts: Pick<Drafts, 'list' | 'start' | 'done'>;
-  scope: WorkspaceScope;
-  workspaceOf(cwd: string): string | undefined;
-  hubs(): ReadonlyMap<string, { machine: string }>;
-  defaultHub(): Promise<DefaultHub>;
-  ticketSlug(profile: string, wi: string): string | undefined;
-  who(at: HubAt): Promise<{ owner?: string }>;
-  searchAgents(at: HubAt, search: AgentSearch): Promise<api.AgentsList | PfRefusal>;
 };
-const agentsLimit = 8;
 const maxRounds = 1000;
 
 export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
@@ -57,61 +48,21 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
   async function aihubAgents(call: PageCall): Promise<AihubAgents> {
     const query = call.url.searchParams;
     queryKeys(query, ['session', 'q', 'after']);
-    const session = svc.sessions.store.sessions.get(query.get('session') ?? '');
-    if (!session) throw new HttpError(404, '找不到这个会话。');
-    const workspace = svc.workspaceOf(session.cwd);
-    const cells = workspace === undefined ? [] : cellsOf(await scopePairs(svc.scope, workspace) ?? []);
-    const q = query.get('q')?.trim();
-    const signal = requestAborted(call.res);
-    const [from, cursor] = query.get('after')?.split(/:(.*)/s) ?? [];
-    const first = Math.max(0, cells.findIndex(cell => cell.profile === from));
-    const missing: string[] = [];
-    for (let at = first; at < cells.length; at++) {
-      const following = cells[at + 1]?.profile;
-      const page = await agentsPage(cells[at]!, signal, { ...(q && { q }), ...(at === first && cursor && { after: cursor }) })
-        .catch((error: Error): AihubAgents => {
-          if (!following) throw error;
-          missing.push(error.message);
-          return { agents: [] };
-        });
-      const next = page.next_cursor ? `${cells[at]!.profile}:${page.next_cursor}` : following && `${following}:`;
-      if (page.agents.length || !following) return { ...page, ...(next && { next_cursor: next }), ...(missing.length && { missing }) };
+    try {
+      return await listAihubAgents(
+        svc, query.get('session') ?? '', query.get('q') ?? undefined, query.get('after') ?? undefined, requestAborted(call.res),
+      );
+    } catch (error) {
+      throw error instanceof PfError ? httpErrorOf(error) : error;
     }
-    throw new HttpError(409, '这个会话的工作空间没有绑定 AIHub 项目。');
-  }
-  const hubName = async (profile: string) =>
-    profile === 'default' && (await svc.defaultHub()).identity === 'builtin' ? '内置 AIHub' : ` AIHub「${profile}」`;
-  async function agentsPage({ profile, cwd }: Cell, signal: AbortSignal, search: { q?: string; after?: string }): Promise<AihubAgents> {
-    const hubs = svc.hubs();
-    const machine = hubs.get(profile)?.machine;
-    if (!machine) throw new HttpError(503, `还没连上${await hubName(profile)}。`);
-    const at = { profile, cwd, signal };
-    const [{ owner }, found] = await Promise.all([svc.who(at),
-      svc.searchAgents(at, { ...search, limit: agentsLimit, notMachine: machine })]);
-    if (found instanceof PfRefusal) throw new HttpError(502, `读不到${await hubName(profile)}：${found.reason()}`);
-    return { agents: found.agents ?? [], ...(found.next_cursor && { next_cursor: found.next_cursor }),
-      ...(owner && { me: owner }), ...(hubs.size > 1 && { profile }) };
   }
   return {
-    'GET /api/local-agents': call => answer(call, async ctx => {
-      const rows = new Map(svc.sessions.rows(call.principal).sessions.map(row => [row.id, row]));
-      const pairs = await scopePairs(svc.scope, undefined) ?? [];
-      const { store } = svc.sessions;
-      const agents = localList(svc, ctx, localFilter(call.url.searchParams)).map((agent): LocalAgent => {
-        const id = sessionIDOf(agent.address)!;
-        const row = rows.get(id);
-        const { cell, project, wi } = agent.scope;
-        const butler = agent.role === 'butler' ? [...store.sessions.values()].find(({ butler: key }) =>
-          key?.cell === cell && key?.wi === wi && key?.generation === agent.generation) : undefined;
-        const slug = cell && wi && svc.ticketSlug(cell, wi);
-        const lastMessageAt = row?.lastMessageAt ?? (butler && store.lastMessageAt(butler));
-        return { ...agent, name: row?.name ?? agent.member!,
-          ...((row ?? butler) && { session: (row ?? butler)!.id }), ...(slug && { workItem: slug }),
-          projects: wi && project ? [project] : [...new Set(pairs.filter(pair => pair.workspace === agent.workspace).map(pair => pair.project))],
-          ...(lastMessageAt !== undefined && { lastMessageAt }) };
-      });
-      return { self: localSelf(svc, ctx), agents };
-    }),
+    'GET /api/local-agents': call => answer(call, ctx => joinLocalAgents(
+      svc,
+      localList(svc, ctx, localFilter(call.url.searchParams)),
+      localSelf(svc, ctx),
+      svc.sessions.rows(call.principal).sessions,
+    )),
     'GET /api/aihub-agents': call => answer(call, () => aihubAgents(call)),
     'GET /api/local-agents/show': call => host(call, ctx => localAction(svc, ctx, 'show', { query: call.url.searchParams })),
     'GET /api/agent-rounds': async call => {
