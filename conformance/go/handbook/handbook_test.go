@@ -153,6 +153,21 @@ func TestButlerHandbookFormat(t *testing.T) {
 	}
 }
 
+func TestButlerHandbookStepStalled(t *testing.T) {
+	for _, file := range []string{"ticket.md", "run.md"} {
+		raw, err := os.ReadFile(filepath.Join(handbookDir, file))
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		doc := string(raw)
+		for _, want := range []string{"`step.stalled`", "正式步骤", "pf run show", "pf run stop", "被叫醒", "member.failed"} {
+			if !strings.Contains(doc, want) {
+				t.Errorf("%s must document step.stalled handling including %q", file, want)
+			}
+		}
+	}
+}
+
 func pfVerbs(t *testing.T) map[string]bool {
 	t.Helper()
 	raw, err := os.ReadFile("../../../docs/reference/commands.md")

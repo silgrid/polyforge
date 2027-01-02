@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { progressMark, runButler, runWords, type ButlerTurn, type LaneSnapshot, type LedgerEntry } from '@polyforge/workflow/host';
+import { Guard, progressMark, runButler, runs, runWords, serve, Slots, type ButlerTurn, type LaneSnapshot, type LedgerEntry, type RunOptions, type RunParts } from '@polyforge/workflow/host';
 import { engine, id, owner, project, stage } from './engine-world.ts';
-import { until } from './stand-ins.ts';
+import { fakeHost, until } from './stand-ins.ts';
 
 const header = { lane: 'note', max_rework: 1,
   done: [{ file: 'artifacts/note.md' }, { handoff: 'verdict' }, { evidence: 'words' }],
@@ -251,4 +251,79 @@ test('step fields check allowed values on handoff and passing values on done, wh
   await e.decide('done', 'finished');
   assert.equal(e.guard.get(id).status, 'done');
   await e.die();
+});
+
+test('step command tracking reports active and queued commands and notifies only on zero boundaries', async t => {
+  const on = stage(t);
+  const events: [string, boolean][] = [];
+  const host = fakeHost(on);
+  const slots = new Slots({ job: 1, task: 1, heavy: 1 });
+  const guard: Guard = new Guard({
+    root: on.root, hub: 'here', bus: host.bus, slots, stepTimeoutMs: 3_600_000,
+    stop: (_, session, cause) => life.close(session, cause), sessionMessages: session => [session],
+  }, { dir: on.place, apart: () => undefined });
+  const options: RunOptions = {
+    hub: 'here', guard, sessions: host.steps,
+    dispatch: () => ({ env: {}, revoke() {} }),
+    mailbox: { async resume() {}, async expireDispatch() {} },
+    onStepCommand(session, running) { events.push([session, running]); },
+  };
+  const parts: RunParts = {
+    dir: on.place, words: runWords, ask: async () => {},
+    candidate: () => ({ harness: 'pi' }), prepare: () => ({}),
+    opening: () => 'Be brief.', background: async () => [], cleanup() {},
+    program: async () => ({ workspace: on.root, env: {} }),
+  };
+  const { handlers, life, runningCommand } = runs(options, parts);
+  const call = serve(options, handlers);
+  t.after(() => { host.die(); return guard.close(); });
+
+  await guard.open(id, { project, header }, {});
+  await call({ kind: 'butler' }, '/agent/start', { wi: id, role: 'step', step: 'write' });
+  const s1 = guard.get(id).session!;
+  const step1 = { kind: 'step', wi: id, session: s1 } as const;
+
+  assert.equal(typeof runningCommand, 'function');
+  assert.equal(runningCommand(s1), false);
+  assert.deepEqual(events, []);
+
+  const first = await call(step1, '/step/run', { phase: 'begin', argv: ['first'], heavy: true }) as { id: string };
+  assert.equal(runningCommand(s1), true);
+  assert.deepEqual(events, [[s1, true]]);
+
+  const secondPending = call(step1, '/step/run', { phase: 'begin', argv: ['second'], heavy: true }) as Promise<{ id: string }>;
+  await Promise.resolve();
+  assert.equal(runningCommand(s1), true);
+  assert.deepEqual(events, [[s1, true]]);
+
+  await call(step1, '/step/run', { phase: 'end', id: first.id, exit: 0 });
+  const second = await secondPending;
+  assert.equal(runningCommand(s1), true);
+  assert.deepEqual(events, [[s1, true]]);
+
+  await call(step1, '/step/run', { phase: 'end', id: second.id, exit: 0 });
+  assert.equal(runningCommand(s1), false);
+  assert.deepEqual(events, [[s1, true], [s1, false]]);
+
+  await slots.acquire('heavy', 'other-holder');
+  const queued = call(step1, '/step/run', { phase: 'begin', argv: ['queued'], heavy: true });
+  await Promise.resolve();
+  assert.equal(runningCommand(s1), true);
+  assert.deepEqual(events, [[s1, true], [s1, false], [s1, true]]);
+
+  await life.close(s1, 'stopped');
+  await assert.rejects(queued);
+  slots.release('heavy', 'other-holder');
+  assert.equal(runningCommand(s1), false);
+  assert.deepEqual(events, [[s1, true], [s1, false], [s1, true], [s1, false]]);
+
+  await call({ kind: 'butler' }, '/agent/start', { wi: id, role: 'step', step: 'write' });
+  const s2 = guard.get(id).session!;
+  const step2 = { kind: 'step', wi: id, session: s2 } as const;
+  await call(step2, '/step/run', { phase: 'begin', argv: ['one'] });
+  await call(step2, '/step/run', { phase: 'begin', argv: ['two'] });
+  assert.equal(runningCommand(s2), true);
+  await life.close(s2, 'stopped');
+  assert.equal(runningCommand(s2), false);
+  assert.deepEqual(events, [[s1, true], [s1, false], [s1, true], [s1, false], [s2, true], [s2, false]]);
 });
