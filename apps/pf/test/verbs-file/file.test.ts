@@ -491,7 +491,7 @@ test('file show json passthrough, comment validation, auto-record replies, and c
   assert.deepEqual(st.seen.map(route), ['GET /profiles', 'GET /aihub/api/v1/work-items/wi_raw']);
   st.seen.length = 0;
   assert.deepEqual(await runPf(['file', 'comment', 'wi_abc'], env), { code: 1, stdout: '', stderr: 'pf: file comment: --body is required\n' });
-  assert.deepEqual(st.seen, []);
+  assert.equal(st.seen.length, 0);
   const shown = await runPf(['file', 'show', 'wi_abc'], env);
   assert.equal(shown.code, 0, shown.stderr);
   assert.ok(shown.stdout.includes('  auto records: 2\n    wic_1  2026-11-03T01:00:00Z\n      first note\n    wic_2  2026-11-03T02:00:00Z  reply-to wic_1\n      second note\n'), shown.stdout);
@@ -539,7 +539,7 @@ test('file create --after, file dep actions, cycle conflict reason, and file sho
   assert.equal(st.seen.find((s) => s.method === 'POST')!.body, '{"project":"polyforge","goal":"g","after":["polyforge#3","wi_b"]}');
   st.seen.length = 0;
   assert.deepEqual(await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--after', ' '], env), { code: 1, stdout: '', stderr: 'pf: file create: --after needs a work item id or slug\n' });
-  assert.deepEqual(st.seen, []);
+  assert.equal(st.seen.length, 0);
   createStatus = 400;
   createBody = '{"code":"CORE-400","detail":"blocker polyforge#9 must be an execution ticket","extra":{"reason":"BLOCKER_NOT_EXECUTABLE"}}';
   assert.deepEqual(await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--after', 'polyforge#9'], env), { code: 1, stdout: '', stderr: 'pf: CORE-400: blocker polyforge#9 must be an execution ticket\n' });
