@@ -2,7 +2,6 @@ import {
   laneOps, ownerInbox, OwnerLocalAddress, pageRuns, RunsScope, TICKET_LANE_FIELDS,
   type LaneCopySummary, type LaneEntry, type Operation, type RunMembers, type WorkflowRun,
 } from '@polyforge/contract';
-import { topics } from '@polyforge/events';
 import { answerOwnerLetter, butlerHandbookParts, ensureLaneSession, laneSessionPort, listLaneSessions, ticketOnly } from '@polyforge/execution';
 import { attachDraftEditing } from '@polyforge/session/host';
 import { LaneError, readPipelineProgress, workflow } from '@polyforge/workflow/host';
@@ -143,7 +142,7 @@ export function executionPages(services: StationServices, { lanes, settled }: {
         },
       });
       if (row.method !== 'GET') {
-        services.bus.publish(topics.library('workflow'), 'copy.changed', { kind: 'workflow' });
+        services.libraryEvents.notify('workflow');
       }
       if (row === laneOps.copies) {
         const { copies } = answer as { copies: LaneCopySummary[] };

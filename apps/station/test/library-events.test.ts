@@ -66,6 +66,12 @@ test('createLibraryEvents batches rapid tool_execution_end events per kind and c
   assert.equal(events.length, 1);
 
   events.length = 0;
+  library.onSessionRow(wfSession, { type: 'tool_execution_end' });
+  library.stop();
+  t.mock.timers.tick(500);
+  assert.equal(events.length, 0);
+
+  events.length = 0;
   const autoSession = { agent: { id: automationAuthoringId, name: '编辑自动化', prompt: '' }, cwd: `/${automationDraftDir}/auto-1` } as Session;
   const { events: autoEvents, stop: stopAuto } = collect(bus, [topics.library('automation')]);
   t.after(stopAuto);
@@ -74,6 +80,22 @@ test('createLibraryEvents batches rapid tool_execution_end events per kind and c
   assert.deepEqual(autoEvents.map(e => [e.topic, e.kind]), [[topics.library('automation'), 'copy.changed']]);
   t.mock.timers.tick(500);
   assert.equal(autoEvents.length, 1);
+});
+
+test('station close cancels pending batched library copy events', async t => {
+  const { station } = await startStationFixture(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const workflowTopic = topics.library('workflow');
+  const { events, stop } = collect(station.services.bus, [workflowTopic]);
+  t.after(stop);
+
+  const wfSession = { kind: 'workflow', workflow: { id: 'wf_close' }, cwd: '/wf/wf_close' } as Session;
+  station.services.libraryEvents.onSessionRow(wfSession, { type: 'tool_execution_end' });
+  assert.equal(events.length, 0);
+
+  await station.close();
+  t.mock.timers.tick(500);
+  assert.equal(events.length, 0);
 });
 
 async function startStationFixture(t: TestContext) {
@@ -97,9 +119,8 @@ async function startStationFixture(t: TestContext) {
     async start(input) {
       controls.set(input.id, input);
       return {
-        async prompt(text) {
+        async prompt() {
           input.onEvent({ type: 'agent_start' });
-          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
         },
         async abort() { input.onEvent({ type: 'agent_settled', aborted: true }); },
         async answer() {},
@@ -181,10 +202,17 @@ test('station publishes copy.changed and reports editing state across workflow, 
     const beforeStart = count(topic);
     const prompted = await api('POST', `/api/agent/${sessionId}`, { type: 'prompt', message: 'make a change' });
     assert.equal(prompted.status, 200, `${topic}: prompt accepted`);
-    assert.ok(count(topic) > beforeStart, `${topic}: start publishes copy.changed`);
+    assert.equal(count(topic), beforeStart + 1, `${topic}: agent_start alone publishes copy.changed`);
     assert.equal(await readEditing(), 'running', `${topic}: running editing state`);
 
     const control = controls.get(sessionId)!;
+    const beforeUserMsg = count(topic);
+    control.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text: 'make a change' }] } });
+    assert.equal(count(topic), beforeUserMsg + 1, `${topic}: user message_end alone publishes copy.changed`);
+
+    const beforeAssistantMsg = count(topic);
+    control.onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'working' }] } });
+    assert.equal(count(topic), beforeAssistantMsg, `${topic}: assistant message_end does not publish copy.changed`);
     const beforeAsk = count(topic);
     control.onEvent({ type: 'extension_ui_request', id: `ask-${topic}`, method: 'confirm', title: '确认', message: '继续？' });
     assert.equal(count(topic), beforeAsk + 1, `${topic}: question publishes copy.changed`);
@@ -228,6 +256,18 @@ test('station publishes copy.changed and reports editing state across workflow, 
       return 'editing' in row ? row.editing : undefined;
     },
   });
+
+  const wfPrompted = await api('POST', `/api/agent/${wfChat.body.sessionId as string}`, { type: 'prompt', message: 'edit again' });
+  assert.equal(wfPrompted.status, 200);
+  const wfControl = controls.get(wfChat.body.sessionId as string)!;
+  const wfPendingBefore = count(wfTopic);
+  wfControl.onEvent({ type: 'tool_execution_end', toolCallId: 't-cancel', toolName: 'write', isError: false, result: {} });
+  const secondWf = await api('POST', '/api/lanes/copies', { kind: 'new', name: 'my-lane-2', summary: 'desc' });
+  assert.equal(secondWf.status, 200);
+  assert.equal(count(wfTopic), wfPendingBefore + 1);
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.equal(count(wfTopic), wfPendingBefore + 1, 'workflow route mutation cancels pending tool batch');
+  wfControl.onEvent({ type: 'agent_settled' });
 
   const agentTopic = topics.library('agent');
   const openedAgent = await api('POST', '/api/settings/agents', { action: 'draft' });

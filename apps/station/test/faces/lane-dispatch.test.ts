@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { laneOps, type LaneFiles } from '@polyforge/contract';
-import { createBus } from '@polyforge/events';
 import { formatLane, LaneError } from '@polyforge/workflow/host';
 import { executionPages } from '../../src/faces/execution.ts';
 import { laneAnswer } from '../../src/faces/lane-requests.ts';
@@ -34,7 +33,7 @@ async function productionFace(t: TestContext) {
   };
   const stub = {
     hubs: new Map(),
-    bus: createBus(),
+    libraryEvents: { notify: () => {} },
     sessions: { libraryEditing: () => new Map() },
   };
   const pages = executionPages(stub as unknown as StationServices, { lanes: lanes as never });

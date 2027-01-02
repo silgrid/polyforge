@@ -25,8 +25,7 @@ import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub, machineRemovals } from '@polyforge/hub/host';
 import { emptyLocalCardFacts, RunsScope } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
-import { HttpError, json, readJson } from './http.ts';
-import type { Data } from './http.ts';
+import { HttpError, json, readJson, type Data } from './http.ts';
 import { createHarnessInstructions, createHarnessMcp } from '@polyforge/session/host';
 import { createRequestIds } from './request-ids.ts';
 import { polyforgeDataRoot } from '@polyforge/session/host';
@@ -531,6 +530,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     if (closing) return;
     closing = true;
     services.sessions.stopTimers();
+    services.libraryEvents.stop();
     const automationsClosed = services.automations.stop();
     const harnessesClosed = harnesses.close();
     const accountsClosed = harnessAccounts.close();
