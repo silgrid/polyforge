@@ -4,7 +4,7 @@ import { PfError } from '@polyforge/kernel';
 import { LaneError } from '@polyforge/workflow/host';
 import { HttpError, json, queryKeys, readJson, requestAborted, verifyRefusal, writeError } from '../http.ts';
 import { httpErrorOf } from './http.ts';
-import { laneErrorCode, laneErrorStatus } from './lane-requests.ts';
+import { laneErrorCode, laneErrorStatus } from '@polyforge/execution';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
 function translateError(error: unknown, write: boolean): unknown {
