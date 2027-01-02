@@ -47,9 +47,9 @@ test('a letter marked done before its named reader is archived stays done in the
   const state = mkdtempSync(join(tmpdir(), 'mail-close-done-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));
   const sessions = new Map([[other, { name: '发信会话', archived: false }], [reader, { name: '收信会话', archived: false }]]);
-  const start = () => createMailbox({
+  const start = (publish: (topic: string, kind: string, data: unknown) => void = () => {}) => createMailbox({
     state,
-    bus: { publish() {}, snapshotOf() {} },
+    bus: { publish, snapshotOf() {} },
     projectOf: () => undefined,
     agent(id) {
       const row = sessions.get(id);
@@ -61,7 +61,13 @@ test('a letter marked done before its named reader is archived stays done in the
       return { outcome: 'deferred', reason: 'busy', wait: false };
     },
   });
-  const mailbox = start();
+  const seenOnReceive: Record<string, string | undefined> = {};
+  let mailbox!: ReturnType<typeof createMailbox>;
+  mailbox = start((topic, kind, data) => {
+    if (topic !== 'mailbox/user:owner@localhost' || kind !== 'msg.received') return;
+    const { id } = data as { id: string };
+    seenOnReceive[id] = mailbox.rounds().find(round => round.id === id)?.state;
+  });
   const sender = mailbox.local({ kind: 'agent', address: `session:${other}` });
   const owner = mailbox.local(user);
   const markedBySender = await sender.send({ to: `session:${reader}`, text: '发信方标了办完了' });
@@ -72,6 +78,11 @@ test('a letter marked done before its named reader is archived stays done in the
   await owner.done(markedByUser.id);
   sessions.get(reader)!.archived = true;
   await mailbox.flush(`session:${reader}`);
+  assert.deepEqual(seenOnReceive, {
+    [markedBySender.id]: 'done',
+    [markedByUser.id]: 'done',
+    [control.id]: 'pending',
+  });
   const returned = await owner.inbox();
   assert.deepEqual(returned.map(message => message.id).sort(), [markedBySender.id, markedByUser.id, control.id].sort());
   for (const message of returned) {
