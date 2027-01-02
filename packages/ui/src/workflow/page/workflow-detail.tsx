@@ -168,7 +168,9 @@ function WorkflowNewsDialog({
       <Button disabled={anyVersionBusy} busy={versionAction.isBusy('keep')} onClick={onKeepMine}>继续用我的</Button>
       <Button kind="primary" disabled={anyVersionBusy} busy={versionAction.isBusy('official')} onClick={onUseOfficial}>改用官方</Button>
     </>}
-    error={mode === 'share' ? shareActions.error : versionAction.error && <ErrorDetail className="desktop-form-error">{versionAction.error}</ErrorDetail>}
+    error={mode === 'share'
+      ? shareActions.error
+      : versionAction.error && <ErrorDetail className="desktop-form-error">{versionAction.error}</ErrorDetail>}
     upstream={upstreamChanges && <TextDiff before={upstreamBefore} after={upstreamAfter} changes={upstreamChanges} />}
     mine={mode === 'official' || !usingInstalledOfficial
       ? (mineChanges ? <TextDiff before={mineBefore} after={label} changes={mineChanges} /> : null)

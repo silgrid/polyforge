@@ -108,7 +108,9 @@ function WorkflowVersionRow({
     <div className="wf-version-actions">
       <Button kind="plain" size="small" onClick={() => onChoose(version.label, 'view')}>查看内容</Button>
       {hasOfficial
-        ? <Button kind="plain" size="small" onClick={() => onChoose(version.label, 'official-diff')}>{entry.origin ? '对照原版' : '和官方对照'}</Button>
+        ? <Button kind="plain" size="small" onClick={() => onChoose(version.label, 'official-diff')}>
+          {entry.origin ? '对照原版' : '和官方对照'}
+        </Button>
         : <Button kind="plain" size="small" disabled={!hasCurrent} title={!hasCurrent ? '当前版本内容尚未读取' : undefined}
           onClick={() => onChoose(version.label, 'diff')}>与当前对比</Button>}
       {!readOnly && !version.current && <Button size="small" busy={usingVersion === version.label} disabled={!!usingVersion}
@@ -116,7 +118,10 @@ function WorkflowVersionRow({
       {!readOnly && <Button size="small" busy={starting === version.label} disabled={!!starting || copiesLoading}
         title={copiesLoading ? '正在核对未保存的改动…' : undefined}
         onClick={() => onStartFrom(version)}>以此版本开始编辑</Button>}
-      {available.length > 0 && <Button size="small" onClick={() => onPublish({ version: version.label, label, hubs: available })}>公开</Button>}
+      {available.length > 0 && <Button
+        size="small"
+        onClick={() => onPublish({ version: version.label, label, hubs: available })}
+      >公开</Button>}
       {online.length > 0 && <Button size="small" kind="danger-outline" onClick={() => onWithdraw(online)}>取消公开</Button>}
     </div>
   </li>;
@@ -176,23 +181,7 @@ function WorkflowCompareDialog({
   </Dialog>;
 }
 
-export function WorkflowHistory({
-  client,
-  entry,
-  current,
-  versions,
-  onReloadVersions,
-  copies,
-  copiesLoading,
-  copiesUnknown,
-  readOnly,
-  settings,
-  shares,
-  onEditCopy,
-  usingVersion,
-  onUseVersion,
-  onShareChanged,
-}: {
+type WorkflowHistoryProps = {
   client: LaneClient;
   entry: LaneEntry;
   current?: LaneRead;
@@ -208,7 +197,44 @@ export function WorkflowHistory({
   usingVersion: string;
   onUseVersion: (version?: string, onError?: (text: string) => void) => Promise<void> | void;
   onShareChanged?: () => void;
+};
+
+function WorkflowOfficialRow({
+  title,
+  meta,
+  usingOfficial,
+  readOnly,
+  usingVersion,
+  onView,
+  onUse,
+}: {
+  title: string;
+  meta: string;
+  usingOfficial: boolean;
+  readOnly: boolean;
+  usingVersion: string;
+  onView: () => void;
+  onUse: () => void;
 }) {
+  return <li className="wf-version-row" data-version={OFFICIAL}>
+    <div className="wf-version-main">
+      <strong>{title}</strong>
+      {usingOfficial && <span className="pf-tag" data-tone="blue">当前版本</span>}
+      <span className="wf-item-meta">{meta}</span>
+    </div>
+    <div className="wf-version-actions">
+      <Button kind="plain" size="small" onClick={onView}>查看内容</Button>
+      {!readOnly && !usingOfficial && <Button size="small" busy={usingVersion === OFFICIAL} disabled={!!usingVersion}
+        onClick={onUse}>用这个版本</Button>}
+    </div>
+  </li>;
+}
+
+export function WorkflowHistory(props: WorkflowHistoryProps) {
+  const {
+    client, entry, current, versions, onReloadVersions, copies, copiesLoading, copiesUnknown,
+    readOnly, settings, shares, onEditCopy, usingVersion, onUseVersion, onShareChanged,
+  } = props;
   const [selected, setSelected] = useState<{ label: string; mode: 'view' | 'diff' | 'official-diff' }>();
   const [loaded, setLoaded] = useState<Record<string, ContentState>>({});
   const [confirming, setConfirming] = useState<LaneVersionView>();
@@ -326,18 +352,15 @@ export function WorkflowHistory({
     </div> : versions.loading && !rows.length && !hasOfficial ? <p className="wf-history-body wf-muted" role="status">正在读取历史版本…</p>
       : !totalCount ? <p className="wf-history-body wf-muted">暂无历史版本：保存有内容的变更后会在这里列出。</p>
         : <ol className="wf-versions">
-          {hasOfficial && <li key={OFFICIAL} className="wf-version-row" data-version={OFFICIAL}>
-            <div className="wf-version-main">
-              <strong>{officialTitle}</strong>
-              {usingOfficial && <span className="pf-tag" data-tone="blue">当前版本</span>}
-              <span className="wf-item-meta">{officialMeta}</span>
-            </div>
-            <div className="wf-version-actions">
-              <Button kind="plain" size="small" onClick={() => choose(OFFICIAL, 'view')}>查看内容</Button>
-              {!readOnly && !usingOfficial && <Button size="small" busy={usingVersion === OFFICIAL} disabled={!!usingVersion}
-                onClick={() => void useVersion()}>用这个版本</Button>}
-            </div>
-          </li>}
+          {hasOfficial && <WorkflowOfficialRow
+            title={officialTitle}
+            meta={officialMeta}
+            usingOfficial={usingOfficial}
+            readOnly={readOnly}
+            usingVersion={usingVersion}
+            onView={() => choose(OFFICIAL, 'view')}
+            onUse={() => void useVersion()}
+          />}
           {rows.map(version => <WorkflowVersionRow
             key={version.label}
             entry={entry}
