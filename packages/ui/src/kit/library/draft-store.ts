@@ -8,34 +8,18 @@ type Row = { id: string; version?: string };
 type State<Reply> = { reply: Reply; error?: string };
 type Host<Reply, Change> = {
   none: Reply;
-  read: (signal?: AbortSignal) => Promise<Reply>;
+  read: () => Promise<Reply>;
   change: (input: Change) => Promise<Reply & { saved?: string }>;
   rows: (reply: Reply) => readonly Row[];
   shown: (reply: Reply) => void;
 };
-type ReadTask = { lost: () => void; quiet: boolean; signal?: AbortSignal };
-type ReadWaiter = { resolve: () => void; signal?: AbortSignal };
+type ReadTask = { lost: () => void; quiet: boolean };
+type QueuedRead = { losts: Set<() => void>; quiet: boolean; waiters: (() => void)[] };
 type VersionBaseline<Reply> = (reply: Reply, id?: string) => { before?: string; version?: string; newVersion?: string };
 export type DraftStore<Reply, Change> = ReturnType<typeof createDraftStore<Reply, Change>>;
 
-function linkSignals(waiters: readonly ReadWaiter[]): { signal?: AbortSignal; cleanup: () => void } {
-  if (waiters.some(waiter => !waiter.signal)) return { cleanup: () => {} };
-  const signals = waiters.map(waiter => waiter.signal!).filter(signal => !signal.aborted);
-  const controller = new AbortController();
-  const onAbort = () => {
-    if (signals.every(signal => signal.aborted)) controller.abort();
-  };
-  for (const signal of signals) signal.addEventListener('abort', onAbort, { once: true });
-  return {
-    signal: controller.signal,
-    cleanup: () => {
-      for (const signal of signals) signal.removeEventListener('abort', onAbort);
-    },
-  };
-}
-
 export function createLibrarySync<Reply>(options: {
-  read: (signal?: AbortSignal) => Promise<Reply>;
+  read: () => Promise<Reply>;
   versionOf: (reply: Reply | undefined, id?: string) => string | undefined;
   current: () => Reply | undefined;
   onRead: (reply: Reply) => void;
@@ -43,50 +27,45 @@ export function createLibrarySync<Reply>(options: {
 }) {
   let turn = 0;
   let writing = 0;
-  let pending: { lost: () => void; quiet: boolean; waiters: ReadWaiter[] } | undefined;
+  let reading = false;
+  let pending: QueuedRead | undefined;
 
-  async function runRead({ lost, quiet, signal }: ReadTask): Promise<void> {
-    if (signal?.aborted) return;
+  async function runRead(losts: Set<() => void>, quiet: boolean, waiters: (() => void)[]): Promise<void> {
+    reading = true;
     const mine = ++turn;
     try {
-      const reply = await options.read(signal);
-      if (signal?.aborted || turn !== mine) return;
-      options.onRead(reply);
+      const reply = await options.read();
+      if (turn === mine) options.onRead(reply);
     } catch (error) {
-      if (signal?.aborted || turn !== mine) return;
-      const offline = connectionLost(error);
-      if (offline) lost();
-      if (quiet) return;
-      options.onReadError(error, offline);
+      if (turn === mine) {
+        const offline = connectionLost(error);
+        if (offline) for (const lost of losts) lost();
+        if (!quiet) options.onReadError(error, offline);
+      }
+    } finally {
+      reading = false;
+      for (const done of waiters) done();
+      flushPending();
     }
   }
 
   function flushPending(): void {
-    if (writing > 0 || !pending) return;
+    if (reading || writing > 0 || !pending) return;
     const queued = pending;
     pending = undefined;
-    if (!queued.waiters.some(waiter => !waiter.signal?.aborted)) {
-      for (const waiter of queued.waiters) waiter.resolve();
-      return;
-    }
-    const { signal, cleanup } = linkSignals(queued.waiters);
-    void runRead({ lost: queued.lost, quiet: queued.quiet, signal }).finally(() => {
-      cleanup();
-      for (const waiter of queued.waiters) waiter.resolve();
-    });
+    void runRead(queued.losts, queued.quiet, queued.waiters);
   }
 
   return {
-    read(task: ReadTask): Promise<void> {
-      if (task.signal?.aborted) return Promise.resolve();
-      if (writing === 0) return runRead(task);
+    read({ lost, quiet }: ReadTask): Promise<void> {
+      if (!reading && writing === 0) return runRead(new Set([lost]), quiet, []);
       return new Promise<void>(resolve => {
         if (pending) {
-          pending.lost = task.lost;
-          pending.quiet = pending.quiet && task.quiet;
-          pending.waiters.push({ resolve, signal: task.signal });
+          pending.losts.add(lost);
+          pending.quiet = pending.quiet && quiet;
+          pending.waiters.push(resolve);
         } else {
-          pending = { lost: task.lost, quiet: task.quiet, waiters: [{ resolve, signal: task.signal }] };
+          pending = { losts: new Set([lost]), quiet, waiters: [resolve] };
         }
       });
     },
@@ -123,7 +102,7 @@ export function createDraftStore<Reply, Change>(host: Host<Reply, Change>) {
     for (const listener of listeners) listener();
   };
   const sync = createLibrarySync<Reply>({
-    read: signal => host.read(signal),
+    read: () => host.read(),
     versionOf: (reply, id) => reply ? host.rows(reply).find(row => row.id === id)?.version : undefined,
     current: () => state.reply,
     onRead: reply => publish({ reply }),
@@ -138,8 +117,8 @@ export function createDraftStore<Reply, Change>(host: Host<Reply, Change>) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    read(lost: () => void, quiet = false, signal?: AbortSignal) {
-      return sync.read({ lost, quiet, signal });
+    read(lost: () => void, quiet = false) {
+      return sync.read({ lost, quiet });
     },
     async change(input: Change) {
       let outcome!: { saved?: string; version?: string; newVersion?: string };
@@ -169,7 +148,7 @@ export function useDraftStore<Reply extends { drafts: readonly { id: string }[] 
   const reload = useCallback(() => { void store?.read(lost); }, [store, lost]);
   const refresh = useCallback(() => { void store?.read(lost, true); }, [store, lost]);
   useEffect(reload, [reload]);
-  useTopic(store ? topic : undefined, signal => store?.read(lost, true, signal), [store, lost], false);
+  useTopic(store ? topic : undefined, () => store?.read(lost, true), [store, lost], false);
   const change = useCallback(async (input: Change) => store?.change(input), [store]);
   const latestDraft = useCallback(
     (id: string) => store?.snapshot().reply.drafts.find(row => row.id === id) as Reply['drafts'][number] | undefined,

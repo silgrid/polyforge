@@ -91,8 +91,8 @@ export function createAutomationStore(
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    read(lost: () => void, signal?: AbortSignal, quiet = false): Promise<void> {
-      return sync.read({ lost, signal, quiet });
+    read(lost: () => void, _signal?: AbortSignal, quiet = false): Promise<void> {
+      return sync.read({ lost, quiet });
     },
     async change(input: AutomationChange): Promise<AutomationChangeResult> {
       const id = 'id' in input ? input.id : undefined;
