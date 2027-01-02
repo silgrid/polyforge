@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, Dispatch, ReactNode, RefObject } from 'react';
 import type { Session } from '@polyforge/contract';
 import { menuClosing } from '../kit/details-menu.ts';
+import { placePopover } from '../kit/menu.ts';
 import { Button } from '../kit/ui/Button.tsx';
 import { PaneFoldIcon } from '../kit/ui/icons.tsx';
 import { CollapsedPane } from './CollapsedPane.tsx';
@@ -23,6 +24,7 @@ type Props = {
   connected: boolean;
   view: 'split' | 'single' | 'phone';
   minPaneWidth: number;
+  panelCover?: number;
   icon: PaneIcon;
   activity: (id: string) => SessionActivity | undefined;
   renderContent: (pane: Pane, session?: Session) => ReactNode;
@@ -32,9 +34,25 @@ type Props = {
 
 function PaneMenu({ button, children, switcher = false }: { button: ReactNode; children: ReactNode; switcher?: boolean }) {
   const label = switcher ? '切换会话窗格' : '窗格布局';
-  return <details className={switcher ? 'pane-menu pane-switcher' : 'pane-menu pane-layout-menu'} {...menuClosing}>
-    <summary className="shell-button shell-icon-button" aria-label={label} title={label}>{button}</summary>
-    <div className="pane-menu-popover" onClick={event => {
+  const summaryRef = useRef<HTMLElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const stopRef = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => {
+    stopRef.current?.();
+    stopRef.current = undefined;
+  }, []);
+  return <details className={switcher ? 'pane-menu pane-switcher' : 'pane-menu pane-layout-menu'} {...menuClosing}
+    onToggle={event => {
+      stopRef.current?.();
+      stopRef.current = undefined;
+      if (event.currentTarget.open && popoverRef.current && summaryRef.current) {
+        stopRef.current = placePopover(popoverRef.current, summaryRef.current, {
+          gap: 4, maxWidth: switcher ? 230 : 220, prefer: 'below', align: switcher ? undefined : 'end',
+        });
+      }
+    }}>
+    <summary ref={summaryRef} className="shell-button shell-icon-button" aria-label={label} title={label}>{button}</summary>
+    <div ref={popoverRef} popover="manual" className="pane-menu-popover" onClick={event => {
       const detail = event.currentTarget.closest('details');
       if (!detail || !(event.target instanceof Element) || !event.target.closest('button:enabled')) return;
       detail.open = false;
@@ -252,17 +270,20 @@ function PaneDivider({ item, dispatch, canvasWidth, minPaneWidth }: {
 }
 
 export function SessionPanes(props: Props) {
-  const { layout, view, dispatch, minPaneWidth } = props;
+  const { layout, view, dispatch, minPaneWidth, panelCover = 0 } = props;
   const viewport = useRef<HTMLDivElement>(null);
   const focusAfter = useRef<{ pane: number; target: string }>(undefined);
   const revealed = useRef({ revision: layout.reveal, view });
+  const prevCover = useRef(panelCover);
+  const savedScrollLeft = useRef<number | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const panes = listPanes(layout.tree);
   const single = view !== 'split' || panes.length === 1;
   const minimumWidth = minSize(layout.tree, 'columns', minPaneWidth);
   const width = !single && minimumWidth > minPaneWidth ? Math.max(size.width, minimumWidth) : size.width;
   const height = single ? size.height : Math.max(size.height, minSize(layout.tree, 'rows', minPaneWidth));
-  const overflow = width > size.width + 1;
+  const overflowX = !single && width > size.width + 1;
+  const overflowY = !single && height > size.height + 1;
   const [moved, setMoved] = useState('');
   const move = (id: string, to: TabPlace) => {
     const action = { type: 'move', id, ...to } as const;
@@ -292,23 +313,37 @@ export function SessionPanes(props: Props) {
     return () => observer.disconnect();
   }, [single]);
 
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (el) {
+      if (prevCover.current === 0 && panelCover > 0) savedScrollLeft.current = el.scrollLeft;
+      else if (prevCover.current > 0 && panelCover === 0 && savedScrollLeft.current !== null) {
+        el.scrollLeft = savedScrollLeft.current;
+        savedScrollLeft.current = null;
+      }
+    }
+    prevCover.current = panelCover;
+  }, [panelCover]);
+
   const revealPane = (id: number) => {
     const el = viewport.current;
     const pane = el?.querySelector<HTMLElement>(`#session-pane-${id}`);
     if (!el || !pane || view !== 'split') return;
     const target = pane.getBoundingClientRect();
     const visible = el.getBoundingClientRect();
-    if (target.left < visible.left || target.right > visible.left + el.clientWidth) el.scrollLeft += target.left - visible.left;
+    const visibleRight = visible.left + el.clientWidth - panelCover;
+    if (target.left < visible.left || target.right > visibleRight) el.scrollLeft += target.left - visible.left;
     if (target.top < visible.top || target.bottom > visible.top + el.clientHeight) el.scrollTop += target.top - visible.top;
   };
 
   const revealElement = (element: HTMLElement) => {
     const el = viewport.current;
-    if (!el || view !== 'split') return;
+    if (!el || (view !== 'split' && panelCover === 0)) return;
     const target = element.getBoundingClientRect();
     const visible = el.getBoundingClientRect();
+    const visibleRight = visible.left + el.clientWidth - panelCover;
     if (target.left < visible.left) el.scrollLeft += target.left - visible.left;
-    else if (target.right > visible.left + el.clientWidth) el.scrollLeft += target.right - (visible.left + el.clientWidth);
+    else if (target.right > visibleRight) el.scrollLeft += target.right - visibleRight;
     if (target.top < visible.top) el.scrollTop += target.top - visible.top;
     else if (target.bottom > visible.top + el.clientHeight) el.scrollTop += target.bottom - (visible.top + el.clientHeight);
   };
@@ -329,9 +364,11 @@ export function SessionPanes(props: Props) {
   }, [layout.selected, layout.reveal, layout.tree, view]);
 
   return <div className="pane-workspace" data-single={single} data-split={panes.length > 1} data-tab-drag={tabDrag.drag ? true : undefined}>
-    <div ref={viewport} className="pane-viewport" tabIndex={overflow ? 0 : undefined} role="region" aria-label="会话分屏区域">
+    <div ref={viewport} className="pane-viewport" tabIndex={overflowX || panelCover > 0 ? 0 : undefined}
+      data-pane-overflow-x={overflowX || undefined} data-pane-overflow-y={overflowY || undefined}
+      role="region" aria-label="会话分屏区域">
       <span className="session-sr-only" aria-live="polite">{moved}</span>
-      <div className="pane-canvas" style={single ? undefined : { width: overflow ? width : '100%', height: height > size.height ? height : '100%' }}>
+      <div className="pane-canvas" style={single ? undefined : { width: overflowX ? width : '100%', height: overflowY ? height : '100%' }}>
         {items.map(item => <div key={item.node.id} className="pane-placement" style={item.rect}
           hidden={view !== 'split' && item.node.id !== layout.selected}>
           {'resizable' in item ? (

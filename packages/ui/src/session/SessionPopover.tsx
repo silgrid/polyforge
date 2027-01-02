@@ -59,8 +59,12 @@ export function SessionPopover({ label, buttonClassName, buttonTap, buttonProps,
       box.style.maxWidth = row ? 'none' : `${Math.max(0, Math.min(maxWidth, right - left))}px`;
       box.style.bottom = `${window.innerHeight - top + 6}px`;
       box.style.maxHeight = `${Math.max(0, Math.min(maxHeight, top - Math.max(0, bounds.top) - 12))}px`;
-      if (row) box.style.width = `${row.width}px`;
-      box.style.left = `${row ? row.left : Math.max(left, Math.min(button.right - box.offsetWidth, right - box.offsetWidth))}px`;
+      const seen = row ? anchor.closest('.pane-viewport')?.getBoundingClientRect() : undefined;
+      const rowLeft = row ? (seen ? Math.max(row.left, seen.left + 8) : row.left) : undefined;
+      const rowRight = row ? (seen ? Math.min(row.right, seen.right - 8) : row.right) : undefined;
+      if (rowLeft !== undefined && rowRight !== undefined) box.style.width = `${Math.max(0, rowRight - rowLeft)}px`;
+      const popoverLeft = rowLeft ?? Math.max(left, Math.min(button.right - box.offsetWidth, right - box.offsetWidth));
+      box.style.left = `${popoverLeft}px`;
       if (row) clipToPanes(box);
     };
     box.showPopover();

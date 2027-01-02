@@ -331,14 +331,8 @@ test('Top Layer pane layout menu renders above the floating right panel without 
 });
 
 test('between 701 and 1000 px the right panel floats when main area is at least 701 px and falls back to full width below 701 px', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await signIn(page);
-  const first = page.locator('.conversation-pane').first();
-  await first.locator('summary[aria-label="窗格布局"]').click();
-  await first.getByRole('button', { name: '左右分屏', exact: true }).click();
-  await expect(page.locator('.conversation-pane')).toHaveCount(2);
-
   await page.setViewportSize({ width: 900, height: 800 });
+  await signIn(page);
   const slot = page.locator('#workstation-panels');
   const center = page.locator('.shell-center');
   const shell = page.locator('.app-shell');
@@ -354,16 +348,22 @@ test('between 701 and 1000 px the right panel floats when main area is at least 
   expect(Math.abs(metrics900.scrollWidth - metrics900.clientWidth - 460)).toBeLessThanOrEqual(1);
 
   const selectedPane = page.locator('.conversation-pane[data-selected="true"]');
-  const switcher = selectedPane.locator('summary[aria-label="切换会话窗格"]');
-  await viewport.evaluate(node => { node.scrollLeft = 460; });
-  await switcher.focus();
-  await page.keyboard.press('Enter');
-  await selectedPane.locator('.pane-switcher .pane-menu-popover button:not([aria-current])').first().click();
-  await expect.poll(async () => (await scrollMetrics(viewport)).scrollLeft).toBe(0);
+  const send = selectedPane.getByRole('button', { name: '发送', exact: true });
+  await selectedPane.getByRole('textbox', { name: '消息', exact: true }).fill('窄窗覆盖测试');
+  await viewport.evaluate(node => { node.scrollLeft = 0; });
+  await send.focus();
+  await expect.poll(async () => (await rectOf(send)).right).toBeLessThanOrEqual((await rectOf(slot)).left + 1);
 
-  await page.locator('.conversation-pane[data-selected="true"]').getByRole('textbox', { name: '消息', exact: true }).focus();
+  await selectedPane.getByRole('textbox', { name: '消息', exact: true }).focus();
   await page.keyboard.press('Escape');
   await expect(slot).toBeVisible();
+
+  await viewport.evaluate(node => { node.scrollLeft = node.scrollWidth; });
+  await selectedPane.locator('summary[aria-label="窗格布局"]').click();
+  await selectedPane.getByRole('button', { name: '左右分屏', exact: true }).click();
+  await expect(page.locator('.conversation-pane')).toHaveCount(2);
+  await expect.poll(async () => (await rectOf(page.locator('.conversation-pane').nth(1).getByRole('button', { name: '选择会话', exact: true }))).right)
+    .toBeLessThanOrEqual((await rectOf(slot)).left + 1);
 
   await page.getByRole('separator', { name: '调整会话导航宽度', exact: true }).press('End');
   await page.setViewportSize({ width: 780, height: 800 });

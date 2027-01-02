@@ -27,7 +27,9 @@ async function expectNoPaneNav(page: Page) {
 
 async function split(pane: Locator, axis: '左右分屏' | '上下分屏') {
   await pane.locator('summary[aria-label="窗格布局"]').click();
-  expect(await pane.locator('.pane-layout-menu .pane-menu-popover').evaluate(node => node.matches(':popover-open'))).toBe(true);
+  const popover = pane.locator('.pane-layout-menu .pane-menu-popover');
+  await expect(popover).toBeVisible();
+  expect(await popover.evaluate(node => node.matches(':popover-open'))).toBe(true);
   await expect(pane.locator('xpath=..')).toHaveCSS('z-index', 'auto');
   await pane.getByRole('button', { name: axis, exact: true }).click();
 }
@@ -176,7 +178,7 @@ test('pointer and keyboard resize tracks, extra splits stop at four, and mobile 
   const handle = (await columns.boundingBox())!;
   await page.mouse.move(handle.x + handle.width / 2, handle.y + 100);
   await page.mouse.down();
-  await page.mouse.move(handle.x - 100, handle.y + 100, { steps: 5 });
+  await page.mouse.move(handle.x - 140, handle.y + 100, { steps: 5 });
   const cursor = () => message(left).evaluate(node => [getComputedStyle(node).cursor, getComputedStyle(node).userSelect].join(' '));
   expect(await cursor()).toBe('col-resize none');
   await page.mouse.up();
@@ -335,6 +337,7 @@ const dotHits = (pane: Locator) => pane.locator('.session-turn-rail button[aria-
 
 test('split panes are one line apart, and the turn rails beside it stand on the page\'s own ground and take their clicks', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true }).click();
   const left = panes(page).nth(0);
   const right = panes(page).nth(1);
   await open(page, 'Pi 历史');

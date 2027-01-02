@@ -167,7 +167,7 @@ test('the floating terminal stays below topbar menus, dialogs, context menus, ra
   await page.keyboard.press('Escape');
 
   await rail(page).getByRole('button', { name: '收起侧栏', exact: true }).click();
-  await rail(page).getByRole('button', { name: '工作空间', exact: true }).click();
+  await rail(page).getByRole('button', { name: '工作空间', exact: true }).focus();
   const flyout = page.locator('.shell-flyout');
   await expect(flyout).toBeVisible();
   expect(await hitAt(flyout, '.shell-flyout')).toBe(true);
@@ -177,7 +177,7 @@ test('the floating terminal stays below topbar menus, dialogs, context menus, ra
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await expect(settings).toBeVisible();
-  expect(await hitAt(settings, '[role="dialog"]')).toBe(true);
+  expect(await hitAt(settings, 'dialog, [role="dialog"]')).toBe(true);
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
   const piItem = rail(page).locator('.shell-session-item').filter({ hasText: 'Pi 历史' }).first();
