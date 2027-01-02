@@ -963,3 +963,86 @@ test('the opening message that did not go stays and follows to the next Harness'
   expect(said).toHaveLength(1);
   expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
 });
+
+async function waitForTopic(page: Page, topic: string) {
+  await expect.poll(async () => {
+    const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
+    return streams.some(stream => Object.values(stream).some(({ topics }) => topics?.includes(topic)));
+  }, { timeout: 5_000 }).toBe(true);
+}
+
+async function expectRowTagFits(page: Page, rowButton: ReturnType<typeof row>, tagButton: ReturnType<typeof row>) {
+  const [nameBox, rowBox, tagBox, listBox] = await Promise.all([
+    rowButton.locator('strong').boundingBox(),
+    rowButton.boundingBox(),
+    tagButton.boundingBox(),
+    list(page).boundingBox(),
+  ]);
+  expect(nameBox).not.toBeNull();
+  expect(rowBox).not.toBeNull();
+  expect(tagBox).not.toBeNull();
+  expect(listBox).not.toBeNull();
+  expect(nameBox!.width).toBeGreaterThanOrEqual(48);
+  const separate = tagBox!.x >= rowBox!.x + rowBox!.width - 1 || tagBox!.y >= rowBox!.y + rowBox!.height - 1;
+  expect(separate).toBe(true);
+  expect(tagBox!.x + tagBox!.width).toBeLessThanOrEqual(listBox!.x + listBox!.width + 1);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+test('updates unsaved list and AI editing tags from library/agent events without losing search, selection, or scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const longPrompt = Array.from({ length: 45 }, (_, i) => `第 ${i + 1} 条审查要求。`).join('\n');
+  await open(page, {
+    agents: world.agents.map(item => item.id === 'review' ? { ...item, prompt: longPrompt } : item),
+  });
+  await waitForTopic(page, 'library/agent');
+
+  await row(page, '代码审查').click();
+  const search = list(page).getByRole('searchbox', { name: '搜索智能体' });
+  await search.fill('代码');
+  await expect(row(page, '代码审查')).toHaveAttribute('aria-pressed', 'true');
+  const beforeScroll = await main(page).evaluate(el => {
+    el.scrollTop = 120;
+    return el.scrollTop;
+  });
+  expect(beforeScroll).toBeGreaterThan(0);
+
+  await fixture(page, 'agent-draft', { id: 'review', create: true, draft: { editing: 'running' } });
+  await fixture(page, 'publish', { topic: 'library/agent', kind: 'copy.changed' });
+
+  await expect(unsaved(page)).toHaveCount(0);
+  const savedWrap = list(page).locator('.library-row-wrap', { has: row(page, '代码审查') });
+  const runningTag = savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true });
+  await expect(runningTag).toBeVisible();
+  await expect(runningTag).toHaveAttribute('data-tone', 'blue');
+  await expect(row(page, '代码审查').locator('.library-editing-tag')).toHaveCount(0);
+  await expect(search).toHaveValue('代码');
+  await expect(row(page, '代码审查')).toHaveAttribute('aria-pressed', 'true');
+  const afterScroll = await main(page).evaluate(el => el.scrollTop);
+  expect(Math.abs(afterScroll - beforeScroll)).toBeLessThanOrEqual(1);
+  await expectRowTagFits(page, row(page, '代码审查'), runningTag);
+
+  await fixture(page, 'agent-draft', { id: 'review', draft: { editing: 'awaiting' } });
+  await fixture(page, 'publish', { topic: 'library/agent', kind: 'copy.changed' });
+  const awaitingTag = savedWrap.getByRole('button', { name: '等你回答', exact: true });
+  await expect(awaitingTag).toBeVisible();
+  await expect(awaitingTag).toHaveAttribute('data-tone', 'amber');
+
+  await awaitingTag.click();
+  await expect(editor(page).getByRole('heading', { name: '编辑「代码审查」' })).toBeVisible();
+  await head(page, '返回列表').click();
+  await expect(editor(page)).toHaveCount(0);
+
+  await fixture(page, 'agent-draft', { id: 'review', draft: { prompt: `${longPrompt}\n新增一行。`, editing: 'running' } });
+  await fixture(page, 'publish', { topic: 'library/agent', kind: 'copy.changed' });
+  const draftGroup = unsaved(page).getByRole('group', { name: '代码审查' });
+  await expect(draftGroup).toBeVisible();
+  await expect(draftGroup.getByRole('button', { name: 'AI 正在编辑', exact: true })).toBeVisible();
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+
+  await fixture(page, 'agent-draft', { id: 'review', draft: { prompt: longPrompt, editing: null } });
+  await fixture(page, 'publish', { topic: 'library/agent', kind: 'copy.changed' });
+  await expect(unsaved(page)).toHaveCount(0);
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+});

@@ -462,7 +462,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let projectsHub;
   let settingsRead;
   let rows, streams, shellTerms, shellReattach, termSeq, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
-  let skills, sharesHost, automationsFixture;
+  let skills, sharesHost, automationsFixture, draftEditing;
   let agents, agentHistories, agentSerial, agentDrafts, agentTimers, agentListeners, hostHandover, duties;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
@@ -595,6 +595,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       const row = draftSession(`automation/${id}`);
       if (row) row.archived = true;
     });
+    draftEditing = new Map();
     hostHandover = { auto: true, messages: 1800, megabytes: 300, ...options.hostHandover };
     agentDrafts = structuredClone(options.agentDrafts ?? []).map(row => ({ name: '', note: '', prompt: '', ...row }));
     agentTimers = structuredClone(options.agentTimers ?? {});
@@ -1135,6 +1136,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     return { ...row, ...(opening?.trim() && { opening }), ...(written.length && { openings: Object.fromEntries(written) }) };
   };
   const draftSession = id => [...rows.values()].find(row => row.draft === id && !row.archived);
+  const editingOf = row => (row?.awaiting ? 'awaiting' : row?.running ? 'running' : undefined);
+  const attachEditing = (kind, list) => list.map(draft => {
+    const state = draft.editing ?? draftEditing.get(`${kind}:${draft.id}`)
+      ?? editingOf(draftSession(kind === 'agent' ? draft.id : `${kind}/${draft.id}`));
+    return state ? { ...draft, editing: state } : draft;
+  });
   function draftStanding(content, base, saved, version) {
     if (sameAgentText(content, saved) || (base && sameAgentText(content, base))) {
       return isDeepStrictEqual(withAgentText(content, saved), saved) ? { untouched: true, textChanged: false } : { textChanged: false };
@@ -1149,13 +1156,14 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     return { next, ...(overwrite && { overwrite }) };
   }
   function draftView(draft) {
-    const { fresh, problem, base, ...content } = draft;
+    const { fresh, problem, base, editing, ...content } = draft;
+    const editingState = editing === null ? undefined : (editing ?? draftEditing.get(`agent:${draft.id}`) ?? editingOf(draftSession(draft.id)));
     const agent = agents.find(row => row.id === draft.id);
     const { builtin: _builtin, version, news: _news, fixed: _fixed, ...saved } = agent ?? { id: draft.id, name: '', note: '', prompt: '' };
-    if (problem) return { ...saved, name: saved.name || '未命名', prompt: draft.prompt, ...(fresh && { fresh }), problem };
+    if (problem) return { ...saved, name: saved.name || '未命名', prompt: draft.prompt, ...(fresh && { fresh }), ...(editingState && { editing: editingState }), problem };
     const { untouched, moved, textChanged } = draftStanding(content, base, saved, version);
     const save = agent && textChanged ? draftSaveChoice(draft.id, base, saved, version) : undefined;
-    return { ...content, ...(fresh && { fresh }), ...(untouched && { untouched }), ...(agent && moved && { moved }), ...(save && { save }) };
+    return { ...content, ...(fresh && { fresh }), ...(untouched && { untouched }), ...(agent && moved && { moved }), ...(save && { save }), ...(editingState && { editing: editingState }) };
   }
   const agentsReply = saved => ({
     agents,
@@ -1571,20 +1579,46 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         return json(response, { ok: true });
       }
       if (pathname === '/__fixture/agent-draft' && method === 'POST') {
-        const at = agentDrafts.findIndex(row => row.id === input?.id), row = draftSession(input?.id);
-        if (at < 0 || !row) return json(response, { error: 'Fixture draft not found' }, 404);
+        let at = agentDrafts.findIndex(row => row.id === input?.id);
+        if (at < 0 && input?.create) {
+          changeDraft({ action: 'draft', id: input.id });
+          at = agentDrafts.findIndex(row => row.id === input?.id);
+        }
+        const row = draftSession(input?.id);
+        if (at < 0) return json(response, { error: 'Fixture draft not found' }, 404);
         agentDrafts[at] = { ...agentDrafts[at], ...input.draft };
-        const call = { toolCallId: `draft-${++next}`, toolName: 'Edit' };
-        emit(row.id, { type: 'tool_execution_start', ...call, args: { file_path: 'prompt.md' } });
-        emit(row.id, { type: 'tool_execution_end', ...call, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } });
+        if (row && input?.emit !== false) {
+          const call = { toolCallId: `draft-${++next}`, toolName: 'Edit' };
+          emit(row.id, { type: 'tool_execution_start', ...call, args: { file_path: 'prompt.md' } });
+          emit(row.id, { type: 'tool_execution_end', ...call, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } });
+        }
         return json(response, { ok: true });
       }
       if (pathname === '/__fixture/skill-draft' && method === 'POST') {
+        if (input?.create && !skills.editing(input.id)) {
+          skills.route('POST', '/api/settings/skills', { action: 'draft', id: input.id });
+        }
+        const hasWrite = input?.text !== undefined || input?.name !== undefined || input?.when !== undefined;
+        if (hasWrite && !skills.write(input.id, input.text !== undefined ? input.text : input)) {
+          return json(response, { error: 'Fixture draft not found' }, 404);
+        }
+        if (!hasWrite && !skills.editing(input?.id)) return json(response, { error: 'Fixture draft not found' }, 404);
+        if ('editing' in (input ?? {})) {
+          if (input.editing) draftEditing.set(`skill:${input.id}`, input.editing);
+          else draftEditing.delete(`skill:${input.id}`);
+        }
         const row = draftSession(`skill/${input?.id}`);
-        if (!row || !skills.write(input.id, input.text)) return json(response, { error: 'Fixture draft not found' }, 404);
-        const call = { toolCallId: `draft-${++next}`, toolName: 'Edit' };
-        emit(row.id, { type: 'tool_execution_start', ...call, args: { file_path: 'skill.md' } });
-        emit(row.id, { type: 'tool_execution_end', ...call, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } });
+        if (row && hasWrite && input?.emit !== false) {
+          const call = { toolCallId: `draft-${++next}`, toolName: 'Edit' };
+          emit(row.id, { type: 'tool_execution_start', ...call, args: { file_path: 'skill.md' } });
+          emit(row.id, { type: 'tool_execution_end', ...call, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } });
+        }
+        return json(response, { ok: true });
+      }
+      if (pathname === '/__fixture/automation-draft' && method === 'POST') {
+        if (!automationsFixture.writeDraft(input?.id, input ?? {})) {
+          return json(response, { error: 'Fixture draft not found' }, 404);
+        }
         return json(response, { ok: true });
       }
       if (pathname === '/__fixture/shares' && method === 'POST') {
@@ -1896,9 +1930,15 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           return agents.some(row => row.id === id) ? json(response, agentVersions(id)) : json(response, { error: '这个智能体已经不在了。' }, 404);
         }
         const skillsAnswer = skills.route(method, pathname, input);
-        if (skillsAnswer) return json(response, ...skillsAnswer);
+        if (skillsAnswer) {
+          const [body, status] = skillsAnswer;
+          return json(response, body?.drafts ? { ...body, drafts: attachEditing('skill', body.drafts) } : body, status);
+        }
         const automationsAnswer = automationsFixture.route(method, pathname, searchParams, input);
-        if (automationsAnswer) return json(response, ...automationsAnswer);
+        if (automationsAnswer) {
+          const [body, status] = automationsAnswer;
+          return json(response, body?.drafts ? { ...body, drafts: attachEditing('automation', body.drafts) } : body, status);
+        }
         const sharesAnswer = sharesHost.route(method, pathname, searchParams, input);
         if (sharesAnswer) return json(response, ...sharesAnswer);
         const settingsRoute = /^\/api\/projects\/([^/]+)\/([^/]+)\/settings$/.exec(pathname);

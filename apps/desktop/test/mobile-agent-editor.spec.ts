@@ -313,3 +313,65 @@ test('sessions may start it by themselves @phone-390-only', async ({ page }) => 
   await toggle(content).tap();
   await expect(toggle(content)).toBeChecked();
 });
+
+test('updates unsaved list and AI editing tags on a phone without squeezing the name @phone-390-only', async ({ page }) => {
+  await open(page, {});
+  await expect.poll(async () => {
+    const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
+    return streams.some(stream => Object.values(stream).some(({ topics }) => topics?.includes('library/agent')));
+  }, { timeout: 5_000 }).toBe(true);
+
+  const reviewPrompt = presetAgents.find(item => item.id === 'review')!.prompt;
+  expect((await page.request.post('/__fixture/agent-draft', {
+    data: { id: 'review', create: true, draft: { editing: 'running' } },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/agent', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+
+  const savedWrap = list(page).locator('.library-row-wrap', { has: row(page, '代码审查') });
+  const runningTag = savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true });
+  await expect(runningTag).toBeVisible();
+  await fits(page);
+  const [nameBox, rowBox, tagBox] = await Promise.all([
+    row(page, '代码审查').locator('strong').boundingBox(),
+    row(page, '代码审查').boundingBox(),
+    runningTag.boundingBox(),
+  ]);
+  expect(nameBox!.width).toBeGreaterThanOrEqual(48);
+  expect(tagBox!.x >= rowBox!.x + rowBox!.width - 1 || tagBox!.y >= rowBox!.y + rowBox!.height - 1).toBe(true);
+  expect(tagBox!.x + tagBox!.width).toBeLessThanOrEqual(390);
+
+  expect((await page.request.post('/__fixture/agent-draft', {
+    data: { id: 'review', draft: { editing: 'awaiting' } },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/agent', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  const awaitingTag = savedWrap.getByRole('button', { name: '等你回答', exact: true });
+  await expect(awaitingTag).toBeVisible();
+  await awaitingTag.tap();
+  await expect(editor(page)).toBeVisible();
+  await editor(page).getByRole('button', { name: '返回列表' }).tap();
+  await expect(editor(page)).toHaveCount(0);
+
+  expect((await page.request.post('/__fixture/agent-draft', {
+    data: { id: 'review', draft: { prompt: `${reviewPrompt}\n手机修改。`, editing: 'running' } },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/agent', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  const unsavedRegion = list(page).getByRole('region', { name: '未保存' });
+  await expect(unsavedRegion.getByRole('button', { name: 'AI 正在编辑', exact: true })).toBeVisible();
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+  await fits(page);
+
+  expect((await page.request.post('/__fixture/agent-draft', {
+    data: { id: 'review', draft: { prompt: reviewPrompt, editing: null } },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/agent', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  await expect(unsavedRegion).toHaveCount(0);
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+});

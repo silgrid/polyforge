@@ -1,3 +1,4 @@
+import { linesBetween } from '@polyforge/contract';
 import { nextTimerAt, zonedTime } from '@polyforge/session/host';
 
 const now = () => Date.now();
@@ -96,21 +97,6 @@ function pickText(row) {
 
 function sameText(a, b) {
   return JSON.stringify(pickText(a)) === JSON.stringify(pickText(b));
-}
-
-function linesBetween(before, after) {
-  const left = before.split('\n');
-  const right = after.split('\n');
-  const out = [];
-  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
-    if (left[i] === right[i]) {
-      if (left[i] !== undefined) out.push({ text: left[i] });
-    } else {
-      if (left[i] !== undefined) out.push({ change: 'remove', text: left[i] });
-      if (right[i] !== undefined) out.push({ change: 'add', text: right[i] });
-    }
-  }
-  return out;
 }
 
 function diffText(before, after) {
@@ -953,8 +939,49 @@ export function createAutomationsFixture(options, onDropSession) {
     origin: id => entries.get(id)?.automation.origin,
   };
 
+  function writeDraft(id, patch = {}) {
+    if (!drafts.has(id) && patch.create) {
+      const entry = entries.get(id);
+      if (entry) {
+        drafts.set(id, {
+          id,
+          ...pickText(entry.automation),
+          base: pickText(entry.automation),
+          untouched: true,
+        });
+      } else if (patch.fresh) {
+        drafts.set(id, {
+          id, name: '', note: '', slug: '', topics: [], script: '', fresh: true, untouched: true,
+        });
+      }
+    }
+    const draft = drafts.get(id);
+    if (!draft) return false;
+    let contentTouched = false;
+    for (const field of ['name', 'note', 'script', 'schedule', 'topics', 'slug']) {
+      if (patch[field] !== undefined) {
+        draft[field] = structuredClone(patch[field]);
+        contentTouched = true;
+      }
+    }
+    if (patch.timeoutMinutes === null) {
+      delete draft.timeoutMinutes;
+      contentTouched = true;
+    } else if (patch.timeoutMinutes !== undefined) {
+      draft.timeoutMinutes = patch.timeoutMinutes;
+      contentTouched = true;
+    }
+    if (contentTouched) delete draft.untouched;
+    if ('editing' in patch) {
+      if (patch.editing) draft.editing = patch.editing;
+      else delete draft.editing;
+    }
+    return true;
+  }
+
   return {
     updateRun,
+    writeDraft,
     editing: id => drafts.has(id),
     sharePort,
     route(method, pathname, searchParams, input) {

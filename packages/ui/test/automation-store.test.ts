@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Automation, AutomationDraft, AutomationsReply } from '@polyforge/contract';
+import { createAutomationStore } from '../src/automation/api.ts';
+
+function sample(id: string, version?: string): Automation {
+  return {
+    id,
+    name: '检查 PR',
+    note: '',
+    script: 'console.log(1);',
+    schedule: { kind: 'repeat', everyMinutes: 5 },
+    topics: ['github.review'],
+    enabled: false,
+    running: false,
+    ...(version && { version }),
+  };
+}
+
+function sampleDraft(id: string, editing?: 'running' | 'awaiting'): AutomationDraft {
+  return {
+    id,
+    name: '检查 PR',
+    note: '',
+    script: 'console.log(1);',
+    schedule: { kind: 'repeat', everyMinutes: 5 },
+    topics: ['github.review'],
+    ...(editing && { editing }),
+  };
+}
+
+test('createAutomationStore keeps the pre-save version baseline when a read arrives during save and runs one fresh read after save', async () => {
+  let readCount = 0;
+  const saveGate = Promise.withResolvers<AutomationsReply>();
+  const postReadGate = Promise.withResolvers<AutomationsReply>();
+  const store = createAutomationStore(
+    async () => {
+      readCount += 1;
+      if (readCount === 1) {
+        return { automations: [sample('pr-watch', '2026-12-31 10:00')], drafts: [sampleDraft('pr-watch', 'running')] };
+      }
+      return postReadGate.promise;
+    },
+    async () => saveGate.promise,
+  );
+
+  await store.read(() => {});
+  assert.equal(readCount, 1);
+
+  const saving = store.change({ action: 'draft-save', id: 'pr-watch' });
+  const refresh1 = store.read(() => {}, undefined, true);
+  const refresh2 = store.read(() => {}, undefined, true);
+  assert.equal(readCount, 1);
+
+  saveGate.resolve({
+    saved: 'pr-watch',
+    automations: [sample('pr-watch', '2027-01-01 10:01')],
+    drafts: [sampleDraft('pr-watch', 'running')],
+  });
+  const result = await saving;
+  assert.equal(result.version, '2027-01-01 10:01');
+  assert.equal(result.newVersion, '2027-01-01 10:01');
+  assert.equal(readCount, 2);
+
+  postReadGate.resolve({
+    automations: [sample('pr-watch', '2027-01-01 10:01')],
+    drafts: [sampleDraft('pr-watch', 'awaiting')],
+  });
+  await Promise.all([refresh1, refresh2]);
+  assert.equal(readCount, 2);
+  assert.equal(store.snapshot().reply?.drafts[0]?.editing, 'awaiting');
+});
+
+test('createAutomationStore.change returns no newVersion when the version did not change', async () => {
+  const reply: AutomationsReply = { automations: [sample('pr-watch', '2026-12-31 10:00')], drafts: [] };
+  const saveGate = Promise.withResolvers<AutomationsReply>();
+  const store = createAutomationStore(
+    async () => reply,
+    async () => saveGate.promise,
+  );
+
+  await store.read(() => {});
+  const saving = store.change({ action: 'draft-save', id: 'pr-watch' });
+  const refresh = store.read(() => {}, undefined, true);
+  saveGate.resolve({ saved: 'pr-watch', ...reply });
+  const result = await saving;
+  await refresh;
+  assert.equal(result.version, '2026-12-31 10:00');
+  assert.equal(result.newVersion, undefined);
+});
+
+test('createAutomationStore.change reports newVersion for a newly created automation while a refresh is queued', async () => {
+  let readReply: AutomationsReply = { automations: [], drafts: [] };
+  const saveGate = Promise.withResolvers<AutomationsReply>();
+  const store = createAutomationStore(
+    async () => readReply,
+    async () => saveGate.promise,
+  );
+
+  await store.read(() => {});
+  const saving = store.change({ action: 'draft-save', id: 'fresh-draft' });
+  readReply = { automations: [sample('fresh-auto', '2027-01-01 10:01')], drafts: [] };
+  const refresh = store.read(() => {}, undefined, true);
+  saveGate.resolve({ saved: 'fresh-auto', ...readReply });
+  const result = await saving;
+  await refresh;
+  assert.equal(result.newVersion, '2027-01-01 10:01');
+});
+
+test('createAutomationStore silent read ignores errors and flushes a queued read after a failed write', async () => {
+  let readCalls = 0;
+  let failRead = false;
+  const saveGate = Promise.withResolvers<AutomationsReply>();
+  const postFailGate = Promise.withResolvers<AutomationsReply>();
+  const store = createAutomationStore(
+    async () => {
+      readCalls += 1;
+      if (failRead) throw new Error('临时断开');
+      if (readCalls === 1) return { automations: [sample('pr-watch', '2026-12-31 10:00')], drafts: [] };
+      return postFailGate.promise;
+    },
+    async () => saveGate.promise,
+  );
+
+  await store.read(() => {});
+  failRead = true;
+  await store.read(() => {}, undefined, true);
+  assert.equal(store.snapshot().error, undefined);
+  assert.equal(store.snapshot().reply?.automations[0]?.version, '2026-12-31 10:00');
+
+  failRead = false;
+  const failing = store.change({ action: 'draft-save', id: 'pr-watch' });
+  const queued = store.read(() => {}, undefined, true);
+  saveGate.reject(new Error('保存失败'));
+  await assert.rejects(failing, /保存失败/);
+  assert.equal(store.snapshot().writingIds.has('pr-watch'), false);
+
+  postFailGate.resolve({ automations: [sample('pr-watch', '2027-01-01 10:02')], drafts: [] });
+  await queued;
+  assert.equal(store.snapshot().reply?.automations[0]?.version, '2027-01-01 10:02');
+});

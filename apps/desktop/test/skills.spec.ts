@@ -354,3 +354,86 @@ test('a list that cannot be read says why, and is read again on request', async 
   await main(page).getByRole('button', { name: '重试' }).click();
   await expect(row(page, '聊票')).toBeVisible();
 });
+
+test('updates unsaved list and AI editing tags from library/skill events without losing search, selection, or scroll', async ({ page }) => {
+  await open(page);
+  await expect.poll(async () => {
+    const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
+    return streams.some(stream => Object.values(stream).some(({ topics }) => topics?.includes('library/skill')));
+  }, { timeout: 5_000 }).toBe(true);
+
+  const initialSkills = (await (await page.request.get('/api/settings/skills')).json()).skills as { id: string; text: string }[];
+  const originalText = initialSkills.find(item => item.id === 'lane-authoring')!.text;
+
+  await row(page, '写工作流').click();
+  const search = list(page).getByRole('searchbox', { name: '搜索技能' });
+  await search.fill('工作流');
+  await expect(row(page, '写工作流')).toHaveAttribute('aria-pressed', 'true');
+  const beforeScroll = await main(page).evaluate(el => {
+    el.scrollTop = 100;
+    return el.scrollTop;
+  });
+  expect(beforeScroll).toBeGreaterThan(0);
+
+  expect((await page.request.post('/__fixture/skill-draft', {
+    data: { id: 'lane-authoring', create: true, editing: 'running' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/skill', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+
+  await expect(group(page, '未保存')).toHaveCount(0);
+  const savedWrap = list(page).locator('.library-row-wrap', { has: row(page, '写工作流') });
+  const runningTag = savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true });
+  await expect(runningTag).toBeVisible();
+  await expect(runningTag).toHaveAttribute('data-tone', 'blue');
+  await expect(row(page, '写工作流').locator('.library-editing-tag')).toHaveCount(0);
+  await expect(search).toHaveValue('工作流');
+  await expect(row(page, '写工作流')).toHaveAttribute('aria-pressed', 'true');
+  const afterScroll = await main(page).evaluate(el => el.scrollTop);
+  expect(Math.abs(afterScroll - beforeScroll)).toBeLessThanOrEqual(1);
+  const [nameBox, rowBox, tagBox, listBox] = await Promise.all([
+    row(page, '写工作流').locator('strong').boundingBox(),
+    row(page, '写工作流').boundingBox(),
+    runningTag.boundingBox(),
+    list(page).boundingBox(),
+  ]);
+  expect(nameBox!.width).toBeGreaterThanOrEqual(48);
+  expect(tagBox!.x >= rowBox!.x + rowBox!.width - 1 || tagBox!.y >= rowBox!.y + rowBox!.height - 1).toBe(true);
+  expect(tagBox!.x + tagBox!.width).toBeLessThanOrEqual(listBox!.x + listBox!.width + 1);
+
+  expect((await page.request.post('/__fixture/skill-draft', {
+    data: { id: 'lane-authoring', editing: 'awaiting' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/skill', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  const awaitingTag = savedWrap.getByRole('button', { name: '等你回答', exact: true });
+  await expect(awaitingTag).toBeVisible();
+  await expect(awaitingTag).toHaveAttribute('data-tone', 'amber');
+
+  await awaitingTag.click();
+  await expect(editor(page).getByRole('heading', { name: '编辑「写工作流」' })).toBeVisible();
+  await head(page, '返回列表').click();
+  await expect(editor(page)).toHaveCount(0);
+
+  expect((await page.request.post('/__fixture/skill-draft', {
+    data: { id: 'lane-authoring', text: `${originalText}\n31. 补一条。`, editing: 'running' },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/skill', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  const draftGroup = group(page, '未保存').getByRole('group', { name: '写工作流' });
+  await expect(draftGroup).toBeVisible();
+  await expect(draftGroup.getByRole('button', { name: 'AI 正在编辑', exact: true })).toBeVisible();
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+
+  expect((await page.request.post('/__fixture/skill-draft', {
+    data: { id: 'lane-authoring', text: originalText, editing: null },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/publish', {
+    data: { topic: 'library/skill', kind: 'copy.changed' },
+  })).ok()).toBe(true);
+  await expect(group(page, '未保存')).toHaveCount(0);
+  await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+});
