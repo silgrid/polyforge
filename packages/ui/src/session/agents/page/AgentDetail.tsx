@@ -48,7 +48,8 @@ export function AgentDetail({
   const { id, builtin, fixed, ...own } = agent;
   const { handOver, ...listed } = sessions;
   const [anchor, setAnchor] = useState<HTMLElement>();
-  const closed = useClosed(), where = own.onDuty ? '在哪个工作空间值守？' : '在哪个项目干活？';
+  const closed = useClosed();
+  const where = own.onDuty ? '在哪个工作空间值守？' : '在哪个项目干活？';
   const shareRows = shares?.rows ?? [];
   const shareNews = hasNews('agent', agent.origin, shareRows, agent.shared);
   const author = agent.origin ? shareAuthor(agent.origin, shares) : undefined;
@@ -108,7 +109,9 @@ export function AgentDetail({
     />
     {fixed && <LiaisonRestart session={onDutyRow(sessions.rows, id)} handOver={handOver} />}
     {agent.news && <OfficialUpdate versions={versions} />}
-    {shareNews && shares && <ShareUpdate subject={agent} news={shareNews} shares={shares} versions={versions} onChanged={() => onReload?.()} />}
+    {shareNews && shares && <ShareUpdate
+      subject={agent} news={shareNews} shares={shares} versions={versions} onChanged={() => onReload?.()}
+    />}
     {!versions.viewed && <ChoiceError versions={versions} />}
     <div className="agents-cols">
       {!fixed && <AgentRuns key={picked} agent={id} workspaces={workspaces} {...listed} />}
@@ -116,7 +119,10 @@ export function AgentDetail({
         {openings.map(({ key, name, place, text }) => <details key={key}>
           <summary className="pf-disclosure"><b>{name}</b>{place && <small>{place}</small>}<span>{text.split('\n', 1)}</span></summary>
           <SafeSessionMarkdown text={text} asWritten /></details>)}</section>}
-      <section className="agents-card" aria-label="提示词"><header><h2>提示词</h2></header><FoldedMarkdown text={own.prompt} asWritten /></section>
+      <section className="agents-card" aria-label="提示词">
+        <header><h2>提示词</h2></header>
+        <FoldedMarkdown text={own.prompt} asWritten />
+      </section>
       {fixed && <FixedText text={fixed} />}
       <VersionHistory subject={agent} versions={versions} shares={shares} onShareChanged={onReload}
         note={own.onDuty ? '值守会话在下次切换新会话时使用当前版本。' : '此后新建的会话使用当前版本，已打开的不受影响。'} />
@@ -150,7 +156,10 @@ export function AgentDetail({
     {anchor && <MenuPopup anchor={anchor} label={where} onClose={() => setAnchor(undefined)}>
       <p aria-hidden="true">{where}</p>
       <AgentPlaces icon={icon} agent={agent} sessions={sessions.rows} workspaces={workspaces.filter(item => !item.disabled)}
-        onPick={start => { setAnchor(undefined); onStart(start); }} />
+        onPick={start => {
+          setAnchor(undefined);
+          onStart(start);
+        }} />
     </MenuPopup>}
     <VersionDialog subject={agent} versions={versions} parts={agentParts(workspaces)} shareNews={shareNews} shares={shares}
       readShareCompare={(news, signal) => readShareContent({

@@ -220,8 +220,10 @@ function WorkflowPageDialogs({
   </>;
 }
 
-export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensureSession, renderSession, addToDraft, sessionShare, onSessionShare, settings,
-  configure, runs, onOpenHubs }: WorkflowPageProps) {
+export function WorkflowPage({
+  lanes, workspaces, blocked, registerUnsaved, ensureSession, renderSession, addToDraft, sessionShare, onSessionShare,
+  settings, configure, runs, onOpenHubs,
+}: WorkflowPageProps) {
   const scope = useScope(undefined, 'pair', workspaces);
   const client = blocked ? undefined : lanes;
   const phone = usePhone();
@@ -286,7 +288,8 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   }, []);
 
   const { detail, reread } = useWorkflowDetailRead({ client, activeName, activeSig, reloadTick, lost });
-  const projects = selectedEntry && detail.read && <WorkflowProjects key={`own-${selectedEntry.name}`} name={selectedEntry.name} header={detail.read.header}
+  const projects = selectedEntry && detail.read && <WorkflowProjects
+    key={`own-${selectedEntry.name}`} name={selectedEntry.name} header={detail.read.header}
     models={startModels(detail.read, settings.hostModels)} lanes={list.entries} settings={settings} data={projectData} />;
   const selectSaved = (read: LaneRead) => {
     const saved = read?.header?.lane ?? read?.pin?.name;

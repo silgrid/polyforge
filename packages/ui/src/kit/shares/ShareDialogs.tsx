@@ -16,8 +16,10 @@ import {
 import type { SharesState } from './shares.ts';
 import './shares.css';
 
-export const shareSearchIcon = <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3"
-  strokeLinecap="round"><path d="M11 11l3 3M12 7.4a4.6 4.6 0 1 1-9.2 0 4.6 4.6 0 0 1 9.2 0Z" /></svg>;
+export const shareSearchIcon = <svg
+  className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+  strokeWidth="1.3" strokeLinecap="round"
+><path d="M11 11l3 3M12 7.4a4.6 4.6 0 1 1-9.2 0 4.6 4.6 0 0 1 9.2 0Z" /></svg>;
 
 const publishScopes: Record<ShareKind, ReactNode> = {
   skill: <p><strong>会带上：</strong>名称、使用场景和正文。</p>,
@@ -192,7 +194,9 @@ export function RenameInstallDialog({ kind, row, taken, notice, initialError, on
             setValue(event.target.value);
           }} />
       </Field>
-      {(action.error || initialError) && <ErrorDetail className="desktop-form-error" detail={action.detail}>{action.error || initialError}</ErrorDetail>}
+      {(action.error || initialError) && <ErrorDetail className="desktop-form-error" detail={action.detail}>
+        {action.error || initialError}
+      </ErrorDetail>}
     </div>
   </Dialog>;
 }

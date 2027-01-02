@@ -15,7 +15,8 @@ export type DetailState = { loading: boolean; read?: LaneRead; error?: string };
 export type LaneVersionsState = { loading: boolean; rows: LaneVersionView[]; error?: string };
 
 function owesText(step: LaneStep) {
-  if (!step.owes?.length) return '—'; return step.owes.map(item => typeof item === 'string' ? item
+  if (!step.owes?.length) return '—';
+  return step.owes.map(item => typeof item === 'string' ? item
     : 'file' in item ? `file:${item.file}` : 'evidence' in item ? `evidence:${item.evidence}` : `handoff:${item.handoff}`).join('、');
 }
 function Props({ header, ticket }: { header: LaneHeader; ticket: boolean }) {
@@ -351,8 +352,10 @@ function WorkflowDetailBody({
   </>;
 }
 
-export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
-  onBack, onRetry, onReloadList, onAnalyze, onAskTrial, onEdit, onClone, onDelete, settings, projects, runs, shares }: DetailProps) {
+export function WorkflowDetail({
+  entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
+  onBack, onRetry, onReloadList, onAnalyze, onAskTrial, onEdit, onClone, onDelete, settings, projects, runs, shares,
+}: DetailProps) {
   const phone = usePhone();
   const deleting = useConfirmAction<LaneEntry>();
   const [deleteConflict, setDeleteConflict] = useState(false);
@@ -418,7 +421,8 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     </>
     : <StartRun key={entry.name} {...runs} name={entry.name} params={header.params} />);
   const extraActions = <>
-    <Button disabled={!hash} busy={trial.run?.busy} onClick={() => { if (hash) trial.start(hash, () => client.trial(entry.name)); }}>试跑</Button>
+    <Button disabled={!hash} busy={trial.run?.busy}
+      onClick={() => { if (hash) trial.start(hash, () => client.trial(entry.name)); }}>试跑</Button>
     <Button disabled={!canAnalyze} title={!canAnalyze ? analyzeNote : undefined} onClick={onAnalyze}>分析</Button>
   </>;
   const ticket = header ? isTicketLane(header, entry.ticketOnly) : Boolean(entry.ticketOnly);
@@ -447,7 +451,8 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
       <div>
         <Button kind="plain" size="small" disabled={anyVersionBusy} onClick={() => openCompare('official')}>查看改动</Button>
         {!readOnly && <>
-          <Button size="small" disabled={anyVersionBusy} busy={versionAction.isBusy('official')} onClick={() => void useVersion()}>改用官方</Button>
+          <Button size="small" disabled={anyVersionBusy} busy={versionAction.isBusy('official')}
+            onClick={() => void useVersion()}>改用官方</Button>
           <Button size="small" disabled={anyVersionBusy} busy={versionAction.isBusy('keep')} onClick={keepMine}>继续用我的</Button>
         </>}
       </div>
@@ -481,7 +486,10 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name ?? ''}」？`}
       points={deletePoints} confirmLabel="删除" onConfirm={confirmDelete}
       more={deleting.failure && deleteConflict
-        ? <Button size="small" onClick={() => { deleting.cancel(); onReloadList(); }}>重新加载</Button>
+        ? <Button size="small" onClick={() => {
+          deleting.cancel();
+          onReloadList();
+        }}>重新加载</Button>
         : undefined} />
   </section>;
 }

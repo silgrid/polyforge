@@ -20,10 +20,14 @@ const parts: VersionParts<SkillText> = {
   ],
   title: part => partTitles[part] ?? part,
 };
-type DetailProps = { skill: Skill; shares?: SharesState; change: ChangeSkill; onReload?: () => void; opening: boolean; onEdit: () => void; onDelete: () => void; onBack: () => void };
+type DetailProps = {
+  skill: Skill; shares?: SharesState; change: ChangeSkill; onReload?: () => void;
+  opening: boolean; onEdit: () => void; onDelete: () => void; onBack: () => void;
+};
 
 export const SkillDetail = (props: DetailProps) => props.skill.fixed
-  ? <SkillSheet skill={props.skill} shares={props.shares} onBack={props.onBack} notice={<p className="skills-note">{props.skill.fixed}</p>} />
+  ? <SkillSheet skill={props.skill} shares={props.shares} onBack={props.onBack}
+    notice={<p className="skills-note">{props.skill.fixed}</p>} />
   : <OwnVersions {...props} />;
 
 function OwnVersions({ skill, shares, change, onReload, opening, onEdit, onDelete, onBack }: DetailProps) {
@@ -41,7 +45,9 @@ function OwnVersions({ skill, shares, change, onReload, opening, onEdit, onDelet
   const published = onlineMark('skill', currentShared, skill.id, shares?.rows ?? []).length > 0;
   const notice = <>
     {skill.news && <OfficialUpdate versions={versions} />}
-    {shareNews && shares && <ShareUpdate subject={skill} news={shareNews} shares={shares} versions={versions} onChanged={() => onReload?.()} />}
+    {shareNews && shares && <ShareUpdate
+      subject={skill} news={shareNews} shares={shares} versions={versions} onChanged={() => onReload?.()}
+    />}
     {!versions.viewed && <ChoiceError versions={versions} />}
   </>;
 
@@ -102,7 +108,10 @@ function SkillSheet({ skill, shares, published, notice, onEdit, editBusy, onDele
     <SkillPlaces skill={skill} />
     <div className="skills-cols">
       <section className="agents-card skills-when" aria-label="使用场景"><header><h2>使用场景</h2></header><p>{when}</p></section>
-      <section className="agents-card skills-body" aria-label="正文"><header><h2>正文</h2></header><FoldedMarkdown text={text} asWritten /></section>
+      <section className="agents-card skills-body" aria-label="正文">
+        <header><h2>正文</h2></header>
+        <FoldedMarkdown text={text} asWritten />
+      </section>
       {history}
     </div>
   </section>;
