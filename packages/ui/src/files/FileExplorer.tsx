@@ -76,7 +76,7 @@ export function FileExplorer({ places, roots, unread, session, hidden, icon: Ico
   const panelId = useId();
   const aside = useRef<HTMLElement>(null);
   const [evicted, setEvicted] = useState<{ name: string; serial: number }>();
-  const { downloading, downloadNote, download, clearDownloadNote } = useFileDownload();
+  const { downloading, downloadNotice, downloadFailure, download, clearDownloadFailure } = useFileDownload();
   const viewed = useRef(new Map<string, number>());
   const viewSerial = useRef(0);
   const focusTab = useRef(false);
@@ -278,10 +278,10 @@ export function FileExplorer({ places, roots, unread, session, hidden, icon: Ico
         {fileView}
       </>)}
     </>}
-    {downloadNote?.failed && <div className="file-explorer-download-failure" role="alert">
-      <span>{downloadNote.text}</span>
+    {downloadFailure && <div className="file-explorer-download-failure" role="alert">
+      <span>{downloadFailure.text}</span>
       <button type="button" className="shell-button shell-icon-button" aria-label="关闭提示" title="关闭提示"
-        onClick={clearDownloadNote}><Icon name="close" /></button>
+        onClick={clearDownloadFailure}><Icon name="close" /></button>
     </div>}
     {closing && <Dialog size="small" title={`关闭 ${tabLabel(closing.path, open.paths)}？`} onClose={() => setClosing(undefined)}
       footer={<>
@@ -297,7 +297,7 @@ export function FileExplorer({ places, roots, unread, session, hidden, icon: Ico
     </Dialog>}
     <span className="shell-visually-hidden" role="status">
       {evicted && <span key={evicted.serial}>已关闭最久未看的 {evicted.name}（最多同时打开 {maxFileTabs} 个文件）。</span>}
-      {downloadNote && !downloadNote.failed && <span key={`download-${downloadNote.serial}`}>{downloadNote.text}</span>}
+      {downloadNotice && <span key={`download-${downloadNotice.serial}`}>{downloadNotice.text}</span>}
     </span>
   </aside>;
 }
