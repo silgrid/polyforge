@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as filesUi from '@polyforge/ui/files';
+import { useFileFolds } from '@polyforge/ui/files/model';
 import type { FilesWorkspace } from '@polyforge/ui/kit/browser';
 import { useDocumentTheme } from '@polyforge/ui/kit/components';
 import { Icon } from '../src/renderer/pages/ShellIcon.tsx';
@@ -16,6 +17,8 @@ type PopoverProps = {
   activePath?: string;
   expanded: readonly string[];
   onExpandedChange: (paths: readonly string[]) => void;
+  folded: readonly string[];
+  onFoldedChange: (paths: readonly string[]) => void;
   downloading: ReadonlySet<string>;
   onDownload: (path: string) => void;
   onOpenFile: (path: string) => void;
@@ -43,6 +46,7 @@ function Fixture() {
   const [activePath, setActivePath] = useState<string>();
   const [opened, setOpened] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<readonly string[]>([]);
+  const { folded, setFolded } = useFileFolds(sessions[sessionKey]);
   return <div style={{ display: 'flex', height: '100vh' }}>
     <aside style={{ width: 220, padding: 16, display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-start', borderRight: '1px solid var(--line)' }}>
       <button type="button" className="shell-button shell-icon-button" aria-label="文件" aria-haspopup="dialog"
@@ -59,8 +63,8 @@ function Fixture() {
       <button type="button">外部区域</button>
     </main>
     {anchor && Popover && <Popover anchor={anchor} places={places} roots={places} session={sessions[sessionKey]}
-      activePath={activePath} expanded={expanded} onExpandedChange={setExpanded} downloading={downloading}
-      onDownload={() => undefined} onOpenFile={path => {
+      activePath={activePath} expanded={expanded} onExpandedChange={setExpanded} folded={folded} onFoldedChange={setFolded}
+      downloading={downloading} onDownload={() => undefined} onOpenFile={path => {
         setActivePath(path);
         setOpened(list => [...list, path]);
       }} onOpenTerminal={() => undefined} onRefresh={() => undefined} onClose={() => setAnchor(null)} icon={Icon} />}

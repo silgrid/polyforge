@@ -21,7 +21,7 @@
 :root[data-titlebar='inset'] .shell-topbar :is(button, a, input, select, textarea, summary, label,
   [tabindex], [role='menu'], [role='listbox'], [popover], .shell-station-popover) { -webkit-app-region: no-drag; }
 /* A press on a drag region never reaches the page, so a click could not close the popover. */
-:root[data-titlebar='inset']:has(.pf-version:popover-open) :is(.shell-topbar, .shell-brand) { -webkit-app-region: no-drag; }
+:root[data-titlebar='inset']:has(.pf-version:popover-open, .file-tree-pop:popover-open) :is(.shell-topbar, .shell-brand) { -webkit-app-region: no-drag; }
 :root[data-titlebar='inset'] .shell-brand { padding-inline-start: max(12px, var(--titlebar-inset)); }
 :root[data-titlebar='inset'][data-fullscreen] .shell-brand { padding-bottom: 0; }
 .app-shell[data-state-pending] { visibility: hidden; }
@@ -272,7 +272,8 @@
   :hover, :has(:focus-visible), :has(> .shell-group-menu[open])) { background: var(--nav-hover); }
 .shell-rail :is(.shell-section-toggle, .shell-directory-toggle, .shell-session-row, .rail-agent-row):hover:not(:disabled) { background: transparent; }
 .shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row, .shell-session-item)
-  :is(.shell-icon-button, .shell-session-restore):hover:not(:disabled) { background: var(--nav-hover-layer); }
+  :is(.shell-icon-button:not([aria-expanded='true']), .shell-session-restore):hover:not(:disabled) { background: var(--nav-hover-layer); }
+.shell-projects-heading .shell-icon-button[aria-expanded='true'] { color: var(--text); background: var(--nav-active); }
 /* Zero-width yet still in the tab order; 28px keeps the header from moving. */
 @media (hover: hover) {
   .shell-directory-head:not(:hover, :has(:focus-visible)) > .shell-group-menu:not([open]) { width: 0; overflow: hidden; }
@@ -365,7 +366,7 @@
 .app-shell[data-rail-folded] :is(.shell-rail-top-links, .shell-polyforge-card) { display: none; }
 .shell-fold-strip { display: grid; gap: 2px; justify-items: center; }
 .shell-fold-strip > .shell-icon-button, .shell-fold-card > .shell-icon-button { width: 36px; min-height: 32px; }
-.shell-fold-strip > .shell-icon-button[aria-current='page'], .shell-fold-card > .shell-icon-button[aria-expanded='true'] { color: var(--text); background: var(--nav-active); }
+.shell-fold-strip > .shell-icon-button:is([aria-current='page'], [aria-expanded='true']), .shell-fold-card > .shell-icon-button[aria-expanded='true'] { color: var(--text); background: var(--nav-active); }
 .shell-fold-strip > .shell-icon-button .shell-icon, .shell-fold-card > .shell-icon-button .shell-icon { width: 16px; height: 16px; }
 .shell-flyout { position: fixed; z-index: 20; left: calc(var(--shell-rail-width) + 4px); width: 264px; max-height: calc(100dvh - 16px);
   overflow: auto; padding: 4px 6px 6px; border: var(--hair) solid var(--line); border-radius: var(--desktop-menu-radius);
@@ -470,7 +471,7 @@
 .shell-panel-slot { position: absolute; z-index: 2; inset: 0 0 0 auto; width: var(--shell-panel-width); min-width: 0; box-shadow: var(--desktop-menu-shadow); }
 .app-shell > :is(.run-flyout, .step-flyout)[inert] { z-index: 2; }
 .shell-sidepanel { width: 100%; height: 100%; background: var(--surface); border-inline-start: var(--hair) solid var(--line); overflow: auto; }
-:is(.shell-sidepanel, .file-ide-main) > header { display: flex; flex: none; justify-content: space-between; align-items: center; height: var(--shell-tabs-height); min-height: 0; padding-inline: 8px 4px; border-bottom: var(--hair) solid var(--line); background: var(--surface); }
+.shell-sidepanel > header { display: flex; flex: none; justify-content: space-between; align-items: center; height: var(--shell-tabs-height); min-height: 0; padding-inline: 8px 4px; border-bottom: var(--hair) solid var(--line); background: var(--surface); }
 .shell-sidepanel > header > .shell-icon-button { width: 24px; min-height: 24px; border-radius: var(--r6); }
 .shell-sidepanel > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .lazy-panel-head { display: flex; justify-content: flex-end; align-items: center; height: var(--shell-tabs-height); padding-inline: 8px max(4px, (var(--phone-tap) - var(--phone-button)) / 2); border-bottom: var(--hair) solid var(--line); background: var(--surface); }
@@ -682,3 +683,6 @@
   .rail-agent-sheet .shell-group-popover .shell-button { min-height: 44px; }
   .rail-agent-more { min-height: var(--phone-button, 36px); padding-inline: 10px; }
 }
+.desktop-file-download-failure:popover-open { display: flex; align-items: center; gap: 6px; }
+.desktop-file-download-failure > span { min-width: 0; }
+.desktop-file-download-failure > .shell-icon-button { width: 24px; min-height: 24px; margin-inline-start: 0; color: var(--muted); }

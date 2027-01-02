@@ -16,6 +16,8 @@ export type FileTreePopoverProps = {
   activePath?: string;
   expanded: readonly string[];
   onExpandedChange: (paths: readonly string[]) => void;
+  folded: readonly string[];
+  onFoldedChange: (paths: readonly string[]) => void;
   downloading: ReadonlySet<string>;
   onDownload: (path: string) => void;
   onOpenFile: (path: string) => void;
@@ -52,7 +54,7 @@ function placeTreePopover(popup: HTMLElement, anchor: HTMLElement) {
 }
 
 export function FileTreePopover({
-  anchor, places, roots, unread, session, activePath, expanded, onExpandedChange,
+  anchor, places, roots, unread, session, activePath, expanded, onExpandedChange, folded, onFoldedChange,
   downloading, onDownload, onOpenFile, onOpenTerminal, onRefresh, onRenamed, onDeleted,
   reveal, onRevealDone, revision = 0, icon: Icon, onClose,
 }: FileTreePopoverProps) {
@@ -146,8 +148,9 @@ export function FileTreePopover({
     <div className="file-explorer-body">
       <FileTree places={places} roots={roots} unread={unread} session={session} revision={`${revision}:${localRevision}`}
         icon={Icon} activePath={activePath} expanded={expanded} onExpandedChange={onExpandedChange}
-        downloading={downloading} onDownload={onDownload} onOpenFile={onOpenFile} onOpenTerminal={onOpenTerminal}
-        onRenamed={onRenamed} onDeleted={onDeleted} reveal={reveal} onRevealDone={onRevealDone} />
+        folded={folded} onFoldedChange={onFoldedChange} downloading={downloading} onDownload={onDownload}
+        onOpenFile={onOpenFile} onOpenTerminal={onOpenTerminal} onRenamed={onRenamed} onDeleted={onDeleted}
+        reveal={reveal} onRevealDone={onRevealDone} />
     </div>
   </div>;
 }

@@ -127,12 +127,12 @@ test('the session\'s workspace comes first, unfolded down to its directory; the 
   await popRow(page, `${gmi}/docs`).click();
   await popRow(page, `${gmi}/docs/README.md`).click();
   await page.keyboard.press('Escape');
-  await expect(paneFileTab(page, 'README.md · osp-ws')).toBeVisible();
-  await expect(paneFileTab(page, 'README.md · gmi-ws')).toHaveAttribute('aria-selected', 'true');
+  await expect(paneFileTab(page, 'README.md · osp-ws/docs')).toBeVisible();
+  await expect(paneFileTab(page, 'README.md · gmi-ws/docs')).toHaveAttribute('aria-selected', 'true');
   await paneButton(page, '插入草稿').click();
   await selected(page).getByRole('tab', { name: '写发布说明', exact: true }).click();
   await expect(draft(page)).toHaveValue(`@docs/README.md @${gmi}/docs/README.md `);
-  await paneFileTab(page, 'README.md · osp-ws').click();
+  await paneFileTab(page, 'README.md · osp-ws/docs').click();
   await shot(page, 'desktop');
 
   await openSession(page, '改文件浏览器', 'polyforge');
@@ -265,6 +265,7 @@ test('an edit in a deleted chat\'s directory saves through another chat in the s
   await expect(rail(page).getByRole('button', { name: /^随便聊聊/ })).toHaveCount(0, { timeout: 20_000 });
   await openSession(page, '接着聊');
   await selected(page).locator('.pane-tab[data-kind="file"]').getByRole('tab', { name: /^notes\.md/ }).click();
+  await paneButton(page, '源码').click();
   await expect(paneEditor(page, 'notes.md')).toHaveValue('改过\n');
   await paneButton(page, '保存').click();
   await expect.poll(() => saved).toEqual(['talk-2 notes.md 改过\n']);

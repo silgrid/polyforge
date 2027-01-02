@@ -45,7 +45,7 @@ async function openFile(page: Page, name: string) {
 
 test.use({ viewport: { width: 1440, height: 980 } });
 test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: twoWorkspaces })).ok()).toBe(true);
+  expect((await request.post('/__fixture/reset', { data: { ...twoWorkspaces, clientState: { conversationPanel: 'closed' } } })).ok()).toBe(true);
   await signIn(page);
 });
 
@@ -152,10 +152,15 @@ test('opening a file from a non-session page, folded rail strip, or narrow non-p
     await expect(popover(page)).toHaveCount(0);
     await expect(fileView(page).locator('.file-code-body')).toBeVisible();
   }
+});
 
+test('at 700px with conversation right panel saved open, opening a file from a non-session page closes it and clears inert', async ({ page, request }) => {
+  await page.goto('about:blank');
   expect((await request.post('/__fixture/reset', { data: { ...twoWorkspaces, clientState: { conversationPanel: 'jobs', workItemsPanel: 'closed' } } })).ok()).toBe(true);
+  await routeFiles(page);
   await page.setViewportSize({ width: 700, height: 800 });
-  await signIn(page);
+  await signIn(page, { ready: false });
+  await expect(page.locator('#workstation-panels')).toBeVisible();
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
   await expect(page.locator('#workstation-panels')).toBeHidden();
@@ -198,12 +203,10 @@ test('split panes open files in the selected pane, insert drafts to the recent s
   await expect(composer(page, 'seed-claude')).toHaveValue('右侧草稿 @"docs/design brief #1.md" ');
   await expect(composer(page, 'seed-pi')).toHaveValue('左侧草稿');
 
-  await leftPane.getByRole('tab', { name: 'Pi 历史', exact: true }).click();
   await rightPane.getByRole('tab', { name: 'design brief #1.md', exact: true }).click();
+  await leftPane.getByRole('tab', { name: 'Pi 历史', exact: true }).click();
   await fileView(page, rightPane).getByRole('button', { name: '插入草稿', exact: true }).click();
-  await expect(composer(page, 'seed-pi')).toHaveValue('左侧草稿 @/fixture/side/docs/"design brief #1.md" ').catch(async () => {
-    await expect(composer(page, 'seed-pi')).toHaveValue('左侧草稿 @"/fixture/side/docs/design brief #1.md" ');
-  });
+  await expect(composer(page, 'seed-pi')).toHaveValue('左侧草稿 @"/fixture/side/docs/design brief #1.md" ');
 
   const leftStrip = (await leftPane.locator('.pane-tabs').boundingBox())!;
   const release = await dragTab(page, fileTab(page, 'design brief #1.md', rightPane), { x: leftStrip.x + leftStrip.width - 10, y: leftStrip.y + leftStrip.height / 2 });
@@ -310,19 +313,20 @@ test('renders endpoint errors, a binary file, literal source, truncation, disamb
   await popover(page).locator('.file-explorer-row[title="/fixture/side/docs"]').click();
   await popover(page).locator('.file-explorer-row[title="/fixture/work/docs/upgrade.md"]').click();
   await popover(page).locator('.file-explorer-row[title="/fixture/side/docs/upgrade.md"]').click();
-  await expect(fileTab(page, 'upgrade.md · work')).toHaveAttribute('title', '/fixture/work/docs/upgrade.md');
-  await expect(fileTab(page, 'upgrade.md · side')).toHaveAttribute('aria-selected', 'true');
-  await fileTab(page, 'upgrade.md · work').click();
+  await expect(fileTab(page, 'upgrade.md · work/docs')).toHaveAttribute('title', '/fixture/work/docs/upgrade.md');
+  await expect(fileTab(page, 'upgrade.md · side/docs')).toHaveAttribute('aria-selected', 'true');
+  await fileTab(page, 'upgrade.md · work/docs').click();
   await expect(fileView(page)).toContainText('首启记录');
 
   await openTree(page);
   const refresh = popover(page).getByRole('button', { name: '刷新文件', exact: true });
+  const beforeRefresh = requests.filter(request => request.id === work && request.endpoint === 'files' && request.path === '').length;
   written = true;
   await refresh.click();
   await expect(fileView(page)).toContainText('已补充回退步骤。');
   await expect(entry(page, 'NOTES.md')).toBeVisible();
   await expect(popover(page).locator('.file-explorer-row[title="/fixture/work/docs"]')).toHaveAttribute('aria-expanded', 'true');
-  expect(requests.filter(request => request.id === work && request.endpoint === 'files' && request.path === '')).toHaveLength(2);
+  expect(requests.filter(request => request.id === work && request.endpoint === 'files' && request.path === '')).toHaveLength(beforeRefresh + 1);
 });
 
 test('a folder the host cannot read says why in the page\'s language: missing or host failure', async ({ page }) => {
@@ -345,8 +349,8 @@ test('tree rows are 24px without gaps and pane file tabs support middle-click an
   await entry(page, 'docs').click();
   const boxes = await rows(page).evaluateAll(elements => elements.slice(1, 5).map(element => element.getBoundingClientRect()));
   expect(boxes.map(box => box.height)).toEqual([24, 24, 24, 24]);
-  expect(boxes[2].top - boxes[1].top).toBe(24);
-  expect(boxes[2].left - boxes[1].left).toBe(14);
+  expect(boxes[1].top - boxes[0].top).toBe(24);
+  expect(boxes[1].left - boxes[0].left).toBe(14);
   await expect(entry(page, 'docs').locator('.file-type-icon')).toHaveAttribute('data-icon', 'folder');
   await expect(entry(page, 'README.md').locator('.file-type-icon')).toHaveAttribute('data-icon', 'markdown');
 

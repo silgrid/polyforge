@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, CSSProperties, MouseEvent as ReactMouseEvent, RefObject } from 'react';
 import { errorText, matchWorkspace } from '@polyforge/contract';
 import { useAfterOutage } from '../kit/after-outage.ts';
@@ -13,6 +13,8 @@ import { Button, Dialog, toast } from '../kit/ui/index.ts';
 import { fileEdits, useDirtyFiles } from './file-edit.ts';
 import { changeFileEntry, parentPath, within } from './file-entry.ts';
 import type { EntryKind } from './file-entry.ts';
+import { locateFile } from './file-folds.ts';
+import type { LocatedFile } from './file-folds.ts';
 import { scrollIntoContainer } from './file-ide-layout.ts';
 import { fileIcon, fileIconPaths } from './file-types.ts';
 import type { FileIconName } from './file-types.ts';
@@ -25,13 +27,8 @@ type MenuAt = { target: Entry; x: number; y: number; origin: HTMLElement | null;
 type Editing = { mode: 'create'; parent: string; kind: EntryKind } | { mode: 'rename'; path: string };
 
 export type FileTreeIcon = ComponentType<{ name: 'chevron' | 'close' | 'refresh' }>;
-export type LocatedFile = { place: FilesWorkspace; path: string };
-
-export function locateFile(places: readonly FilesWorkspace[], path: string): LocatedFile | undefined {
-  const owner = matchWorkspace(places, path);
-  const place = places.find(item => item.path === owner);
-  return place && { place, path: path.slice(place.path.length + 1) };
-}
+export { locateFile };
+export type { LocatedFile };
 
 export function FileTypeIcon({ name }: { name: FileIconName | 'folder' }) {
   return <svg className="shell-icon file-type-icon" data-icon={name} viewBox="0 0 16 16" fill="none" stroke="currentColor"
@@ -238,23 +235,6 @@ function copyEntryPath({ path }: Entry) {
   void copyText(path).then(() => toast(`已复制路径 ${path}`), () => toast('浏览器拒绝了复制，请重试。', { tone: 'error' }));
 }
 
-type FoldState = { key: string; paths: readonly string[] };
-let foldState: FoldState = { key: '', paths: [] };
-const foldListeners = new Set<() => void>();
-
-function subscribeFolds(listener: () => void) {
-  foldListeners.add(listener);
-  return () => { foldListeners.delete(listener); };
-}
-
-function updateFolds(key: string, update: (paths: readonly string[]) => readonly string[]) {
-  const current = foldState.key === key ? foldState.paths : [];
-  const next = update(current);
-  if (foldState.key === key && next === current) return;
-  foldState = { key, paths: next };
-  for (const listener of foldListeners) listener();
-}
-
 export type FileTreeProps = {
   places: readonly FilesWorkspace[];
   roots: readonly FilesWorkspace[];
@@ -265,6 +245,8 @@ export type FileTreeProps = {
   activePath?: string;
   expanded: readonly string[];
   onExpandedChange: (paths: readonly string[]) => void;
+  folded: readonly string[];
+  onFoldedChange: (paths: readonly string[]) => void;
   downloading: ReadonlySet<string>;
   onDownload: (path: string) => void;
   onOpenFile: (path: string) => void;
@@ -277,7 +259,7 @@ export type FileTreeProps = {
 
 export function FileTree({
   places, roots, unread, session, revision, icon: Icon, activePath, expanded: paths, onExpandedChange,
-  downloading, onDownload, onOpenFile, onOpenTerminal, onRenamed, onDeleted, reveal, onRevealDone,
+  folded, onFoldedChange, downloading, onDownload, onOpenFile, onOpenTerminal, onRenamed, onDeleted, reveal, onRevealDone,
 }: FileTreeProps) {
   const [localRevision, setLocalRevision] = useState(0);
   const [menu, setMenu] = useState<MenuAt>();
@@ -295,30 +277,24 @@ export function FileTree({
   const cwd = session?.cwd.replace(/\/+$/, '') || undefined;
   const home = cwd && rootOf(cwd);
   const here = home && cwd ? foldersTo(home, cwd) : [];
-  const foldKey = `${session?.id ?? ''}\0${cwd ?? ''}`;
-  const storedFolds = useSyncExternalStore(subscribeFolds, () => foldState, () => foldState);
-  const folded = storedFolds.key === foldKey ? storedFolds.paths : [];
   const expanded = new Set([...paths, ...here].filter(path => !folded.includes(path)));
 
   const unfold = (folders: readonly string[]) => {
-    updateFolds(foldKey, list => {
-      const next = list.filter(path => !folders.includes(path));
-      return next.length === list.length ? list : next;
-    });
+    const nextFolded = folded.filter(path => !folders.includes(path));
+    if (nextFolded.length !== folded.length) onFoldedChange(nextFolded);
     const added = folders.filter(path => !expanded.has(path));
     if (added.length) onExpandedChange(withFileTree([...paths, ...added]));
   };
   const toggle = (path: string, isOpen: boolean) => {
     if (isOpen) return unfold([path]);
-    if (here.includes(path)) updateFolds(foldKey, list => list.includes(path) ? list : [...list, path]);
+    if (here.includes(path) && !folded.includes(path)) onFoldedChange([...folded, path]);
     if (paths.includes(path)) onExpandedChange(paths.filter(item => item !== path));
   };
 
   useEffect(() => {
-    if (foldState.key !== foldKey) updateFolds(foldKey, () => []);
     revealRow.current = cwd;
     setRevealed(value => value + 1);
-  }, [foldKey, cwd]);
+  }, [session?.id, cwd]);
 
   useEffect(() => {
     if (!reveal || !at(reveal.path) || applied.current === reveal.serial) return;

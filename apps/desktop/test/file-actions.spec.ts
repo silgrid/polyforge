@@ -102,7 +102,7 @@ test('a right click opens the row menu; 新建文件 and 新建文件夹 type th
   await popover(page).getByRole('textbox', { name: '新文件夹的名称' }).press('Enter');
   await expect(row(page, 'assets')).toBeVisible();
   expect(changes.at(-1)?.body).toEqual({ parent: '', name: 'assets', kind: 'directory' });
-  await popover(page).locator('.file-explorer-tree').click({ button: 'right', position: { x: 60, y: 300 } });
+  await popover(page).locator('.file-tree-pop-head').click({ button: 'right' });
   await expect(menu(page)).toHaveCount(0);
   await row(page, 'work').click({ button: 'right' });
   await expect(menu(page).getByRole('menuitem')).toHaveText(['新建文件', '新建文件夹', '复制路径', '在终端打开']);

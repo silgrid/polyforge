@@ -150,7 +150,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: {
     generalOpen, workspacesOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle, all,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull,
-    terminalButton, terminalOpen, toggleTerminal } = state;
+    terminalButton, terminalOpen, toggleTerminal, desktopFiles } = state;
   const feedback = useContext(FeedbackContext);
   const { askRefresh, refreshDialog } = useRefreshAsk();
   const [openPopup, setOpenPopup] = useState<RailPopup>();
@@ -220,9 +220,12 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: {
     { icon: 'folder', label: '记忆', name: '记忆', current: memoryOpen, onOpen: showMemory },
   ] as const;
   const abilityPages = <AbilityLinks state={state} />;
-  const workspaceTools = <>
+  const workspaceTools = (withFiles = false) => <>
     <button className="shell-button shell-icon-button shell-filter-toggle" aria-label="筛选会话" aria-expanded={showFilter} disabled={!connection}
       onClick={() => { if (showFilter) setFilter(''); setShowFilter(!showFilter); }}><Icon name="search" /></button>
+    {withFiles && !phone && <button ref={desktopFiles.railButton} type="button" className="shell-button shell-icon-button"
+      aria-label="文件" title="文件" aria-haspopup="dialog" aria-expanded={desktopFiles.treeOpen}
+      onClick={event => desktopFiles.toggleTree(event.currentTarget)}><Icon name="folder" /></button>}
     <button className="shell-button shell-icon-button" aria-label="添加工作空间" title="添加工作空间" disabled={!connection}
       onClick={() => openWorkspaceAdd()}><Icon name="plus" /></button>
   </>;
@@ -308,9 +311,12 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: {
           <div className="shell-flyout-head"><span>能力</span></div>
           <div className="shell-rail-links" onClick={close}>{abilityPages}</div></>}</RailFlyout>
         <RailFlyout label="工作空间" icon={<Icon name="workspace" />} hold={openPopup?.flyout?.name === 'workspaces'}>{close => <>
-          <div className="shell-flyout-head"><span>工作空间</span>{workspaceTools}</div>
+          <div className="shell-flyout-head"><span>工作空间</span>{workspaceTools()}</div>
           {showFilter && filterField}
           <div className="shell-flyout-list">{workspaceGroupsView({ name: 'workspaces', close })}</div></>}</RailFlyout>
+        {!phone && <button ref={desktopFiles.foldButton} type="button" className="shell-button shell-icon-button"
+          aria-label="文件" title="文件" aria-haspopup="dialog" aria-expanded={desktopFiles.treeOpen}
+          onClick={event => desktopFiles.toggleTree(event.currentTarget)}><Icon name="folder" /></button>}
         <RailFlyout label="对话" icon={<Icon name="session" />} hold={openPopup?.flyout?.name === 'general'}>{close => <>
           <div className="shell-flyout-head"><span>对话</span>{generalNew(close)}</div>
           <div className="shell-flyout-list">{generalRowsView({ name: 'general', close })}</div></>}</RailFlyout>
@@ -328,7 +334,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: {
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
           onClick={() => setWorkspacesExpanded(!workspacesExpanded)}><Icon name={workspacesOpen ? 'chevron' : 'arrow'} /><span>工作空间</span></button>
-        {workspaceTools}
+        {workspaceTools(true)}
       </div>
       {showFilter && !railFolded && filterField}
       <div className="shell-session-list" aria-label="会话列表" {...listPull.handlers}>

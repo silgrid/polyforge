@@ -388,12 +388,12 @@ test('两个空的「对话」在同一目录：关第一个不问，修改还�
   await tabs(page).first().click();
   await expect(selected(page)).toHaveAttribute('data-session', id);
   await selected(page).getByRole('button', { name: '关闭 新会话', exact: true }).first().click();
-  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
+  await expect(tabs(page)).toHaveCount(1);
   await expect(asked(page)).toHaveCount(0);
   await expect.poll(() => seen.deletes).toEqual([id]);
-  await fileTabs(page).first().click();
   await expect(editor).toHaveValue('beta\n');
   await tabs(page).first().click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
   await expectAsks(page);
   await answer(page, '取消');
   expect(seen.deletes).toEqual([id]);

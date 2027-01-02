@@ -43,8 +43,9 @@ test('the session tab bar and every side panel header share one 32px height, and
       page.locator(selector).first().evaluate(element => element.getBoundingClientRect().bottom)));
     expect(head, which).toBe(bar);
   }
+  await page.goto('about:blank');
   expect((await request.post('/__fixture/reset', { data: { clientState: { conversationPanel: 'files' } } })).ok()).toBe(true);
-  await page.reload();
+  await enter(page);
   await expect(page.locator('#workstation-panels')).toBeHidden();
 });
 

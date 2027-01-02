@@ -47,7 +47,7 @@ test.describe('1280px pane file editor', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
   test.describe.configure({ timeout: 30_000 });
   test.beforeEach(async ({ page, request }) => {
-    expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+    expect((await request.post('/__fixture/reset', { data: { clientState: { conversationPanel: 'closed' } } })).ok()).toBe(true);
     files = hostFiles();
     saves = await editableHost(page, files);
     await signIn(page);
