@@ -312,6 +312,18 @@ test('renaming onto an already open file closes the old tab of that name and kee
     [['file:/work/guides/a.md'], 'file:/work/guides/a.md'],
     [['b'], 'b'],
   ]);
+
+  let both = reducePanes(initialPaneLayout, { type: 'open', row: fileTab('/new/b.md')! });
+  both = reducePanes(both, { type: 'open', row: fileTab('/old/a.md')! });
+  both = reducePanes(both, { type: 'split', pane: 0, axis: 'columns' });
+  both = reducePanes(both, { type: 'open', row: fileTab('/old/b.md')!, pane: 1 });
+  both = reducePanes(both, { type: 'select', pane: 0 });
+  const bothRenamed = reducePanes(both, { type: 'rename-file', from: '/old', to: '/new' });
+  assert.equal(bothRenamed.selected, 0);
+  assert.deepEqual(listPanes(bothRenamed.tree).map(pane => [pane.tabs.map(tab => tab.id), pane.active]), [
+    [['file:/new/a.md'], 'file:/new/a.md'],
+    [['file:/new/b.md'], 'file:/new/b.md'],
+  ]);
 });
 
 test('file tabs persist as file:<path> and restore with pane placement, active tab and disambiguated titles', () => {
