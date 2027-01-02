@@ -150,3 +150,7 @@ export const cannedWI = JSON.stringify({
   id: 'wi_abc', slug: 'pf-42', seq: 42, project: 'polyforge', goal: 'the goal', status: 'ready', priority: 'normal', labels: ['a'],
   reporter: 'usr_1', created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
 });
+
+export function takeRequests(st: FakeStation): { method: string; path: string; body?: unknown }[] {
+  return st.seen.splice(0).map(({ method, path, body }) => ({ method, path, ...(body !== '' && { body: JSON.parse(body) }) }));
+}

@@ -24,6 +24,12 @@ test('submit distinguishes a queued target from a confirmed claim and leaves JSO
 
   reply.body = JSON.stringify({ ...accepted, state: 'claimed', ...target });
   assert.deepEqual(await submit(), { code: 0, stdout: line + `placement: claimed by machine m1, capsule ${target.capsule_path}\n`, stderr: '' });
+  reply.body = JSON.stringify({ ...accepted, state: 'claimed', ...target, missing_repos: ['ra', 'rb'] });
+  assert.deepEqual(await submit(), {
+    code: 0,
+    stdout: line + `placement: claimed by machine m1, capsule ${target.capsule_path}\nwarning: no local clone under .repo/ for repo(s) ra, rb — the claim clones fresh\n`,
+    stderr: '',
+  });
   for (const facts of [target, { ...target, state: 'unknown' }, { machine_id: 'm1', state: 'claimed' }, {}]) {
     reply.body = JSON.stringify({ ...accepted, ...facts });
     assert.deepEqual(await submit(), { code: 0, stdout: line, stderr: '' });
@@ -33,6 +39,38 @@ test('submit distinguishes a queued target from a confirmed claim and leaves JSO
   assert.equal(refused.code, 1);
   assert.equal(refused.stdout, '');
   assert.match(refused.stderr, /CORE-409: w was not submitted.*not claimable/);
+  reply = { status: 403, body: '{"code":"CORE-403","detail":"project polyforge is deactivated: it is read-only, restore it first (pf projects restore polyforge)","extra":{"reason":"PROJECT_DEACTIVATED"}}' };
+  assert.deepEqual(await submit(), {
+    code: 1,
+    stdout: '',
+    stderr: 'pf: CORE-403: w was not submitted — aihub refused the claim; nothing stays queued: project polyforge is deactivated: it is read-only, restore it first (pf projects restore polyforge)\n',
+  });
+});
+
+test('submit posts claim with the work item id and prints its slug in human output', async t => {
+  const claimBody = JSON.stringify({
+    accepted: true, work_item_id: 'wi_abc', state: 'claimed', machine_id: 'm-place',
+    capsule_path: '/ws/capsules/pf-42', missing_repos: ['ra', 'rb'],
+  });
+  const wiBody = JSON.stringify({
+    id: 'wi_abc', slug: 'pf-42', status: 'ready', bundle_name: 'develop',
+    content: '## Acceptance\n\n- AC1 ok\n\n## 分析\n\n- ok\n',
+  });
+  const station = await fakeStation({
+    'GET /workflow/status': { body: '{"runs":[]}' },
+    'GET /aihub/api/v1/work-items/wi_abc': { body: wiBody },
+    'POST /jobs/wi_abc/claim': { body: claimBody },
+  });
+  t.after(() => station.close());
+  assert.deepEqual(await runPf(['submit', 'wi_abc'], { PF_PROFILE: 'blue', PF_DAEMON_SOCKET: station.socket, ...inSession }), {
+    code: 0,
+    stdout: 'submitted pf-42 (accepted by the local daemon)\nplacement: claimed by machine m-place, capsule /ws/capsules/pf-42\nwarning: no local clone under .repo/ for repo(s) ra, rb — the claim clones fresh\n',
+    stderr: '',
+  });
+  assert.deepEqual(
+    station.seen.map(r => `${r.method} ${r.path}`),
+    ['GET /workflow/status', 'GET /aihub/api/v1/work-items/wi_abc', 'POST /jobs/wi_abc/claim'],
+  );
 });
 
 test('work starts from a session only: the command asks before it changes anything', async t => {

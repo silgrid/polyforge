@@ -9,7 +9,7 @@ import { projectsMembersSetRole } from '@polyforge/hub';
 import { msgAck, msgContacts } from '@polyforge/messaging';
 import { newProxyClient } from '../../src/transport/index.ts';
 import type { OpContext } from '@polyforge/execution';
-import { fakeStation, noIndex, runPf, type FakeStation } from '../helpers.ts';
+import { fakeStation, noIndex, runPf, scratch, takeRequests, type FakeStation } from '../helpers.ts';
 
 const T = { timeout: 20_000 };
 
@@ -271,4 +271,218 @@ test('pf agent start carries --about-wi and documents it in help', T, async t =>
   const withoutTicket = await pf('agent', 'start', '--agent', 'review', '--text', '看文档');
   assert.equal(withoutTicket.code, 0, withoutTicket.stderr);
   assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { agent: 'review', text: '看文档' });
+});
+
+test('msg direct send, list, show, ack, and contacts render human and JSON forms, reload projects, and refuse step agents', T, async t => {
+  const sc = await scratch();
+  const hub = { hub: 'default' };
+  const ws = { workspace: sc.ws };
+  await sc.file.update(ws, { name: 'ws', project: { pz: hub, pbroken: hub, pa: hub } }, sc.file.read(ws));
+  const conv = { id: 'conv_1', kind: 'direct', last_seq: 7, unread: 1, members: ['u_1', 'u_2'], member_names: { u_1: 'Alice', u_2: 'Bob' } };
+  const msg = { id: 'msg_9', seq: 9, conversation_id: 'conv_1', sender_id: 'u_1', text: 'hi', about_wi: 'wi_1', reply_to: 'msg_1' };
+  const routes: Record<string, { status?: number; body: string }> = {
+    'GET /profiles': noIndex,
+    'POST /aihub/api/v1/messages': { body: JSON.stringify(msg) },
+    'GET /aihub/api/v1/conversations': { body: JSON.stringify({ conversations: [conv] }) },
+    'GET /aihub/api/v1/conversations/conv_1/messages?after=3&limit=2': { body: JSON.stringify({ messages: [{ ...msg, about_wi: '' }], last_seq: 9 }) },
+    'GET /aihub/api/v1/conversations/conv_1/messages?before=71&limit=50': { body: JSON.stringify({ messages: [{ ...msg, about_wi: '' }], last_seq: 9 }) },
+    'GET /aihub/api/v1/conversations/conv_1/messages?before=9223372036854775807&limit=1': { body: JSON.stringify({ messages: [msg], last_seq: 12 }) },
+    'GET /aihub/api/v1/conversations/conv_missing/messages?before=9223372036854775807&limit=1': { status: 404, body: '{"code":"CORE-404","detail":"conversation conv_missing does not exist"}' },
+    'POST /aihub/api/v1/messages/ack': { body: '{"ok":true}' },
+    'GET /aihub/api/v1/messages/msg_9': { body: JSON.stringify(msg) },
+    'GET /aihub/api/v1/projects/pz/members': { body: '{"contacts":[{"id":"u_z","display_name":"Zoe"},{"id":"u_shared","display_name":"First"}]}' },
+    'GET /aihub/api/v1/projects/pbroken/members': { status: 403, body: '{"code":"AUTH-403","detail":"api key is scoped to another project"}' },
+    'GET /aihub/api/v1/projects/pa/members': { body: '{"contacts":[{"id":"u_shared","display_name":"Second"},{"id":"u_a","display_name":"Abe"}]}' },
+    'GET /aihub/api/v1/projects/pm/members': { body: '{"contacts":[{"id":"u_shared","display_name":"Dup"},{"id":"u_m","display_name":"Mia"}]}' },
+  };
+  const st = await fakeStation(r => {
+    const ans = routes[`${r.method} ${r.path}`];
+    if (!ans) return { status: 500, body: JSON.stringify({ code: 'UNEXPECTED', detail: `unexpected ${r.method} ${r.path}` }) };
+    return ans;
+  });
+  t.after(async () => { await st.close(); sc.cleanup(); });
+  const pf = (...argv: string[]) => runPf(argv, { ...sc.env, PF_DAEMON_SOCKET: st.socket }, { cwd: sc.ws });
+  const prof = { method: 'GET', path: '/profiles' };
+
+  const table: { argv: string[]; reqs: { method: string; path: string; body?: unknown }[]; code: number; stdout: string; stderr: string }[] = [
+    {
+      argv: ['msg', 'send', '--to', 'u_2', '--text', 'hi', '--about-wi', 'wi_1', '--reply-to', 'msg_1'],
+      reqs: [prof, { method: 'POST', path: '/aihub/api/v1/messages', body: { to: 'u_2', text: 'hi', about_wi: 'wi_1', reply_to: 'msg_1' } }],
+      code: 0, stdout: 'sent msg_9 to u_2 (conversation conv_1)\n', stderr: '',
+    },
+    {
+      argv: ['--json', 'msg', 'send', '--to', 'u_2', '--text', 'hi'],
+      reqs: [prof, { method: 'POST', path: '/aihub/api/v1/messages', body: { to: 'u_2', text: 'hi' } }],
+      code: 0, stdout: JSON.stringify(msg) + '\n', stderr: '',
+    },
+    {
+      argv: ['msg', 'list'], reqs: [prof, { method: 'GET', path: '/aihub/api/v1/conversations' }],
+      code: 0, stdout: '1 conversation(s)\n  conv_1               direct last=7 unread=1 members=[u_1 u_2]\n', stderr: '',
+    },
+    {
+      argv: ['--json', 'msg', 'list'], reqs: [prof, { method: 'GET', path: '/aihub/api/v1/conversations' }],
+      code: 0, stdout: JSON.stringify({ conversations: [conv] }) + '\n', stderr: '',
+    },
+    {
+      argv: ['msg', 'list', '--conversation', 'conv_1', '--after', '3', '--limit', '2'],
+      reqs: [prof, { method: 'GET', path: '/aihub/api/v1/conversations/conv_1/messages?after=3&limit=2' }],
+      code: 0, stdout: '#9 msg_9 u_1->conv_1: hi\n', stderr: '',
+    },
+    {
+      argv: ['msg', 'list', '--conversation', 'conv_1', '--before', '71', '--limit', '50'],
+      reqs: [prof, { method: 'GET', path: '/aihub/api/v1/conversations/conv_1/messages?before=71&limit=50' }],
+      code: 0, stdout: '#9 msg_9 u_1->conv_1: hi\n', stderr: '',
+    },
+    {
+      argv: ['msg', 'show', 'msg_9'], reqs: [prof, { method: 'GET', path: '/aihub/api/v1/messages/msg_9' }],
+      code: 0, stdout: '#9 msg_9 u_1->conv_1 about=wi_1: hi\n', stderr: '',
+    },
+    {
+      argv: ['--json', 'msg', 'show', 'msg_9'], reqs: [prof, { method: 'GET', path: '/aihub/api/v1/messages/msg_9' }],
+      code: 0, stdout: JSON.stringify(msg) + '\n', stderr: '',
+    },
+    {
+      argv: ['msg', 'ack', 'conv_1'],
+      reqs: [
+        prof,
+        { method: 'GET', path: '/aihub/api/v1/conversations/conv_1/messages?before=9223372036854775807&limit=1' },
+        { method: 'POST', path: '/aihub/api/v1/messages/ack', body: { conversation_id: 'conv_1', seq: 12 } },
+      ],
+      code: 0, stdout: 'acknowledged conv_1 through seq 12\n', stderr: '',
+    },
+    {
+      argv: ['msg', 'ack', 'conv_1', '--seq', '0'],
+      reqs: [prof, { method: 'POST', path: '/aihub/api/v1/messages/ack', body: { conversation_id: 'conv_1', seq: 0 } }],
+      code: 0, stdout: 'acknowledged conv_1 through seq 0\n', stderr: '',
+    },
+    {
+      argv: ['msg', 'ack', 'conv_missing'],
+      reqs: [prof, { method: 'GET', path: '/aihub/api/v1/conversations/conv_missing/messages?before=9223372036854775807&limit=1' }],
+      code: 1, stdout: '', stderr: 'pf: CORE-404: conversation conv_missing does not exist\n',
+    },
+  ];
+  for (const row of table) {
+    assert.deepEqual(await pf(...row.argv), { code: row.code, stdout: row.stdout, stderr: row.stderr }, row.argv.join(' '));
+    assert.deepEqual(takeRequests(st), row.reqs, row.argv.join(' '));
+  }
+
+  const byPath = (reqs: { method: string; path: string; body?: unknown }[]) => [...reqs].sort((a, b) => a.path.localeCompare(b.path));
+  const initialReads = [
+    { method: 'GET', path: '/aihub/api/v1/projects/pa/members' },
+    { method: 'GET', path: '/aihub/api/v1/projects/pbroken/members' },
+    { method: 'GET', path: '/aihub/api/v1/projects/pz/members' },
+    prof,
+  ];
+  assert.deepEqual(await pf('msg', 'contacts'), { code: 0, stdout: 'u_z  Zoe\nu_shared  First\nu_a  Abe\n', stderr: '' });
+  assert.deepEqual(byPath(takeRequests(st)), initialReads);
+  assert.deepEqual(await pf('--json', 'msg', 'contacts'), {
+    code: 0, stdout: '{"contacts":[{"id":"u_z","display_name":"Zoe"},{"id":"u_shared","display_name":"First"},{"id":"u_a","display_name":"Abe"}]}\n', stderr: '',
+  });
+  assert.deepEqual(byPath(takeRequests(st)), initialReads);
+
+  await sc.file.update(ws, { name: 'ws', project: { pz: hub, pbroken: hub, pa: hub, pm: hub } }, sc.file.read(ws));
+  assert.deepEqual(await pf('--json', 'msg', 'contacts'), {
+    code: 0, stdout: '{"contacts":[{"id":"u_z","display_name":"Zoe"},{"id":"u_shared","display_name":"First"},{"id":"u_a","display_name":"Abe"},{"id":"u_m","display_name":"Mia"}]}\n', stderr: '',
+  });
+  assert.deepEqual(byPath(takeRequests(st)), [
+    { method: 'GET', path: '/aihub/api/v1/projects/pa/members' },
+    { method: 'GET', path: '/aihub/api/v1/projects/pbroken/members' },
+    { method: 'GET', path: '/aihub/api/v1/projects/pm/members' },
+    { method: 'GET', path: '/aihub/api/v1/projects/pz/members' },
+    prof,
+  ]);
+  assert.deepEqual(await runPf(['--json', 'msg', 'contacts'], { PF_DAEMON_SOCKET: st.socket }), { code: 0, stdout: '{"contacts":[]}\n', stderr: '' });
+  assert.deepEqual(takeRequests(st), [prof]);
+
+  assert.deepEqual(await pf('msg', 'contacts', 'extra'), { code: 1, stdout: '', stderr: 'pf: msg contacts: no arguments\n' });
+  const stepEnv = { PF_DAEMON_SOCKET: st.socket, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test' };
+  for (const argv of [['msg', 'send', '--to', 'u_2', '--text', 'hi'], ['msg', 'list'], ['msg', 'ack', 'conv_1'], ['msg', 'show', 'msg_9'], ['msg', 'contacts']]) {
+    const r = await runPf(argv, stepEnv);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /^pf: DAEMON-403: pf msg refused inside a workflow step/);
+  }
+  assert.deepEqual(takeRequests(st), []);
+});
+
+test('msg group commands, members, and conversation send validate inputs, render human and JSON output, and refuse step agents', T, async t => {
+  const group = {
+    id: 'conv_g', kind: 'group', name: 'core team', created_by: 'u_1',
+    members: ['u_1', 'u_2', 'u_3'], member_names: { u_1: 'Alice', u_2: 'Bob', u_3: '' }, last_seq: 9, unread: 2,
+  };
+  const groupRaw = JSON.stringify(group);
+  const msg = { id: 'msg_9', seq: 9, conversation_id: 'conv_g', sender_id: 'u_1', text: 'hi' };
+  const routes: Record<string, { body: string }> = {
+    'GET /profiles': noIndex,
+    'POST /aihub/api/v1/conversations': { body: groupRaw },
+    'POST /aihub/api/v1/conversations/conv_g/members': { body: groupRaw },
+    'POST /aihub/api/v1/conversations/conv_g/leave': { body: '{"ok":true}' },
+    'DELETE /aihub/api/v1/conversations/conv_g': { body: '{"ok":true}' },
+    'GET /aihub/api/v1/conversations/conv_g': { body: groupRaw },
+    'GET /aihub/api/v1/conversations': { body: JSON.stringify({ conversations: [group] }) },
+    'POST /aihub/api/v1/messages': { body: JSON.stringify(msg) },
+  };
+  const st = await fakeStation(r => {
+    const ans = routes[`${r.method} ${r.path}`];
+    if (!ans) return { status: 500, body: JSON.stringify({ code: 'UNEXPECTED', detail: `unexpected ${r.method} ${r.path}` }) };
+    return ans;
+  });
+  t.after(() => st.close());
+  const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
+
+  for (const [argv, stderr] of [
+    [['msg', 'group'], 'pf: msg group: expected create|add|leave|delete\n'],
+    [['msg', 'group', 'rename', 'conv_g'], 'pf: msg group: unknown action (expected create|add|leave|delete)\n'],
+    [['msg', 'group', 'create', '--name', 'x'], 'pf: msg group create: --name and at least one --member are required\n'],
+    [['msg', 'group', 'create', '--member', 'u_2'], 'pf: msg group create: --name and at least one --member are required\n'],
+    [['msg', 'group', 'add', 'conv_g'], 'pf: msg group add: expected one conversation id and at least one --member\n'],
+    [['msg', 'group', 'add', '--member', 'u_2'], 'pf: msg group add: expected one conversation id and at least one --member\n'],
+    [['msg', 'group', 'add', 'conv_g', 'conv_h', '--member', 'u_2'], 'pf: msg group add: expected one conversation id and at least one --member\n'],
+    [['msg', 'group', 'leave'], 'pf: msg group leave: expected exactly one conversation id\n'],
+    [['msg', 'group', 'leave', 'conv_g', 'conv_h'], 'pf: msg group leave: expected exactly one conversation id\n'],
+    [['msg', 'group', 'delete'], 'pf: msg group delete: expected exactly one conversation id\n'],
+    [['msg', 'group', 'delete', 'conv_g', 'conv_h'], 'pf: msg group delete: expected exactly one conversation id\n'],
+    [['msg', 'members'], 'pf: msg members: expected exactly one conversation id\n'],
+    [['msg', 'members', 'conv_g', 'conv_h'], 'pf: msg members: expected exactly one conversation id\n'],
+    [['msg', 'send', '--text', 'hi'], 'pf: msg send: --to (or --conversation) and --text are required\n'],
+    [['msg', 'send', '--conversation', 'conv_g'], 'pf: msg send: --to (or --conversation) and --text are required\n'],
+  ] as const) {
+    assert.deepEqual(await pf(...argv), { code: 1, stdout: '', stderr });
+  }
+  const stepEnv = { PF_DAEMON_SOCKET: st.socket, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test' };
+  for (const argv of [
+    ['msg', 'send', '--conversation', 'conv_g', '--text', 'hi'],
+    ['msg', 'members', 'conv_g'],
+    ['msg', 'group', 'create', '--name', 'x', '--member', 'u_2'],
+    ['msg', 'group', 'add', 'conv_g', '--member', 'u_2'],
+    ['msg', 'group', 'leave', 'conv_g'],
+    ['msg', 'group', 'delete', 'conv_g'],
+  ]) {
+    const r = await runPf(argv, stepEnv);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /^pf: DAEMON-403: pf msg refused inside a workflow step/);
+  }
+  assert.deepEqual(takeRequests(st), []);
+
+  const ops: { argv: string[]; method: string; path: string; body?: unknown; stdout: string }[] = [
+    { argv: ['msg', 'group', 'create', '--name', 'core team', '--member', 'u_2', '--member', 'u_3'], method: 'POST', path: '/aihub/api/v1/conversations', body: { name: 'core team', members: ['u_2', 'u_3'] }, stdout: 'created group conv_g "core team" with 3 member(s)\n' },
+    { argv: ['--json', 'msg', 'group', 'create', '--name', 'core team', '--member', 'u_2'], method: 'POST', path: '/aihub/api/v1/conversations', body: { name: 'core team', members: ['u_2'] }, stdout: groupRaw + '\n' },
+    { argv: ['msg', 'group', 'add', 'conv_g', '--member', 'u_4', '--member', 'u_5'], method: 'POST', path: '/aihub/api/v1/conversations/conv_g/members', body: { members: ['u_4', 'u_5'] }, stdout: 'group conv_g now has 3 member(s)\n' },
+    { argv: ['--json', 'msg', 'group', 'add', 'conv_g', '--member', 'u_4'], method: 'POST', path: '/aihub/api/v1/conversations/conv_g/members', body: { members: ['u_4'] }, stdout: groupRaw + '\n' },
+    { argv: ['msg', 'group', 'leave', 'conv_g'], method: 'POST', path: '/aihub/api/v1/conversations/conv_g/leave', stdout: 'left group conv_g\n' },
+    { argv: ['--json', 'msg', 'group', 'leave', 'conv_g'], method: 'POST', path: '/aihub/api/v1/conversations/conv_g/leave', stdout: '{"ok":true}\n' },
+    { argv: ['msg', 'group', 'delete', 'conv_g'], method: 'DELETE', path: '/aihub/api/v1/conversations/conv_g', stdout: 'deleted group conv_g\n' },
+    { argv: ['--json', 'msg', 'group', 'delete', 'conv_g'], method: 'DELETE', path: '/aihub/api/v1/conversations/conv_g', stdout: '{"ok":true}\n' },
+    { argv: ['msg', 'members', 'conv_g'], method: 'GET', path: '/aihub/api/v1/conversations/conv_g', stdout: 'conv_g group "core team": 3 member(s)\n  u_1  Alice  (creator)\n  u_2  Bob\n  u_3  \n' },
+    { argv: ['--json', 'msg', 'members', 'conv_g'], method: 'GET', path: '/aihub/api/v1/conversations/conv_g', stdout: groupRaw + '\n' },
+    { argv: ['msg', 'list'], method: 'GET', path: '/aihub/api/v1/conversations', stdout: '1 conversation(s)\n  conv_g               group  last=9 unread=2 members=[u_1 u_2 u_3] name="core team"\n' },
+    { argv: ['msg', 'send', '--conversation', 'conv_g', '--text', 'hi'], method: 'POST', path: '/aihub/api/v1/messages', body: { conversation_id: 'conv_g', text: 'hi' }, stdout: 'sent msg_9 to conversation conv_g\n' },
+    { argv: ['--json', 'msg', 'send', '--conversation', 'conv_g', '--text', 'hi'], method: 'POST', path: '/aihub/api/v1/messages', body: { conversation_id: 'conv_g', text: 'hi' }, stdout: JSON.stringify(msg) + '\n' },
+  ];
+  for (const op of ops) {
+    assert.deepEqual(await pf(...op.argv), { code: 0, stdout: op.stdout, stderr: '' }, op.argv.join(' '));
+    assert.deepEqual(takeRequests(st), [
+      { method: 'GET', path: '/profiles' },
+      { method: op.method, path: op.path, ...(op.body !== undefined && { body: op.body }) },
+    ], op.argv.join(' '));
+  }
 });
