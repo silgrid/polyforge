@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { RunsScope } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import { connect } from '@polyforge/execution';
 import { TokenRegistry } from '@polyforge/identity';
@@ -423,7 +424,7 @@ test('workflow runs wire /step/run command supervision and runningCommand into s
   assert.equal(typeof runs.tools.runningCommand, 'function');
   const opened = await runs.start({ name: 'check', workspace: ws });
   const events: { kind: string; data: Record<string, unknown> }[] = [];
-  station.bus.subscribe([topics.run('runs', opened.id)], null, event => {
+  station.bus.subscribe([topics.run(RunsScope.hub, opened.id)], null, event => {
     if (!('reset' in event)) events.push({ kind: event.kind, data: event.data as Record<string, unknown> });
   });
   const started = await runs.call({ kind: 'user' }, '/agent/start', { wi: opened.id, role: 'step', step: 'work' }) as { session: string };

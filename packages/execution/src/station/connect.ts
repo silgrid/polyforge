@@ -127,6 +127,16 @@ export function taskCandidates(project: string, defaultModels: readonly string[]
   return list;
 }
 
+function stepCommandWatcher(hub: string, guard: Guard, station: Pick<StationWiring, 'sessions' | 'recheckTicket'>) {
+  return (session: string, active: boolean) => {
+    station.sessions.stepCommand(session, active);
+    if (active) return;
+    station.sessions.reconsider(session);
+    const view = guard.view(session);
+    if (view) station.recheckTicket(hub, view.wi);
+  };
+}
+
 export type Connection = ReturnType<typeof connect>;
 export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegistry, taskSlots: TaskSlots,
   opts: EngineInputs) {
@@ -282,7 +292,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       starts.cancel(wi);
       claims.forget(wi);
     },
-    waitsFor: station.waitsFor, stopStarted: station.stopStarted,
+    waitsFor: station.waitsFor, stopStarted: station.stopStarted, onStepCommand: stepCommandWatcher(hub, guard, station),
     stepServices: productionSteps({ root, guard, hub: client, message: (id, project) => mailbox.ownerMessage({ hub, project }, id) }),
     questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
     dispatch: stepDispatch(tokens, () => c, opts.env, {

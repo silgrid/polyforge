@@ -5,6 +5,7 @@ package test
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -112,6 +113,13 @@ func TestStepWedgeDetectedWithoutOperator(t *testing.T) {
 	wi := inst.newWI(t, "silent provider mid-turn", w114Plan(), nil)
 	d := newSessionDaemon(t, inst, optSupervision(supBounds{silence: 2 * time.Second}), optHostChain())
 	supervisedButler(t, d)
+	if nodeBin, err := exec.LookPath("node"); err == nil {
+		nodeDir := t.TempDir()
+		if err := os.Symlink(nodeBin, filepath.Join(nodeDir, "node")); err != nil {
+			t.Fatal(err)
+		}
+		d.extraEnv = append(d.extraEnv, "PATH="+nodeDir+string(os.PathListSeparator)+filepath.Dir(d.inst.pfPath)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
 	dir := supervisedStart(t, d, wi)
 	pid := w114WaitParked(t, dir)
 	waitUntil(t, 30*time.Second, "missing step.stalled wake for butler", func() bool {
