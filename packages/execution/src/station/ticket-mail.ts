@@ -430,7 +430,15 @@ export function ticketMail({
           return deferMail(from ? 'member-wake' : 'member-not-awake');
         }
       }
-      if (!target?.startsWith('session:')) return deferMail(target ? 'butler-not-ready' : 'member-not-awake');
+      if (!target?.startsWith('session:')) {
+        if (formal && member?.kind === 'step') {
+          return entry && run?.status === 'active' && run.awaiting === 'butler' && message.toDispatch?.session &&
+            restartResume(entry[1].guard, run, message, message.toDispatch.session)?.ended
+            ? deferMail('dispatch-restart')
+            : failedMail('dispatch-ended');
+        }
+        return deferMail(target ? 'butler-not-ready' : 'member-not-awake');
+      }
       const id = target.slice('session:'.length);
       const session = service().store.sessions.get(id);
       if (!session) return failedMail('session-not-found');
