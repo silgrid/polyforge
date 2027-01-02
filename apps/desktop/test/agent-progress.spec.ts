@@ -84,14 +84,15 @@ test('an AIHub that does not answer once is asked again, and the letter is back'
 
 test('in a narrow pane the name gives way first, and what they do stays whole', async ({ page }) => {
   await page.clock.install();
-  await page.setViewportSize({ width: 1100, height: 800 });
   const rounds = { away: [gateway(working)], local: [] };
   for (const [options, words] of [
     [noStartedSessions, ['对方在做，已 19 分钟', '等确认，已 4 分钟', '离线，已 18 分钟', '还没轮到，已 9 分钟', '还没回']],
     [{ testing: 'awaiting', reviewing: true }, ['对方在做', '等确认', '离线', '还没轮到', '还没回']],
   ] as const) {
+    await page.setViewportSize({ width: 1100, height: 800 });
     await page.unrouteAll();
     await open(page, rounds, options);
+    await page.setViewportSize({ width: 390, height: 800 });
     for (const [index, progress] of [command, awaiting, lost, queued, undefined].entries()) {
       rounds.away = [gateway(progress)];
       await page.clock.setSystemTime(Date.now());

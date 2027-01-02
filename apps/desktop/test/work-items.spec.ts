@@ -2658,9 +2658,25 @@ test('桌面工单详情在右边详情栏：列表留在左边，切换只换�
   await page.setViewportSize({ width: 1280, height: 840 });
   await page.goto(url + '?app=1');
   await page.getByRole('button', { name: '工单入口' }).click();
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true }).click();
+  const jobsTool = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true });
+  const wideWidth = (await box(page, '.work-workspace')).width;
+  await jobsTool.click();
   const jobs = page.getByRole('complementary', { name: '运行中的工作流', exact: true });
   await expect(jobs).toBeVisible();
+  expect((await box(page, '.work-workspace')).width).toBe(wideWidth);
+  const scrolledToPanel = await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>('.shell-center-scroll')!;
+    scroller.scrollLeft = scroller.scrollWidth;
+    const ws = document.querySelector<HTMLElement>('.work-workspace')!.getBoundingClientRect();
+    const panel = document.querySelector<HTMLElement>('#workstation-panels')!.getBoundingClientRect();
+    const gap = Math.abs(ws.right - panel.left);
+    scroller.scrollLeft = 0;
+    return { max: scroller.scrollWidth - scroller.clientWidth, panelWidth: panel.width, gap };
+  });
+  expect(Math.abs(scrolledToPanel.max - scrolledToPanel.panelWidth)).toBeLessThanOrEqual(1);
+  expect(scrolledToPanel.gap).toBeLessThanOrEqual(1);
+  await jobs.getByRole('button', { name: '关闭运行中的工作流' }).click();
+  await page.setViewportSize({ width: 540, height: 840 });
   expect((await box(page, '.work-workspace')).width).toBeLessThan(560);
   await pickStatuses(page, ['就绪']);
   await expect(workRows(page)).toHaveCount(50);
@@ -2698,6 +2714,9 @@ test('桌面工单详情在右边详情栏：列表留在左边，切换只换�
   await expect(workRows(page)).toHaveCount(50);
   await scrollToEnd(list(page));
   await expect(workRows(page)).toHaveCount(64);
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await jobsTool.click();
+  await expect(jobs).toBeVisible();
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
   await conversation(page).getByRole('button', { name: '打开工单' }).click();
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();

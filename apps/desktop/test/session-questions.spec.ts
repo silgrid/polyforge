@@ -159,7 +159,7 @@ test('rows of 28px touch, and the last one ends with the buttons: with tabs, wit
   await rows();
   await expectLastRow(page, other(page));
   await field();
-  await page.setViewportSize({ width: 1010, height: 800 });
+  await page.setViewportSize({ width: 370, height: 800 });
   for (const questions of [three, one]) {
     await ask(page, request, questions);
     expect((await boxOf(card(page))).width).toBeLessThan(360);
@@ -179,6 +179,7 @@ test('a question with four choices is seen whole, buttons and all, in low window
 });
 
 test('a last choice too long for the buttons takes the line, and they the next', async ({ page, request }) => {
+  await page.setViewportSize({ width: 520, height: 740 });
   const choice = '跑完整检查，再把每一步的结果都写进工单里，全部看过以后再发布到开发渠道去给大家用';
   expect((await request.post('/__fixture/dialog', { data: { id: 'seed-claude', dialog: { id: 'long', method: 'select', title: '怎么做？', options: ['直接发布', choice] } } })).ok()).toBe(true);
   const [last, cancel] = [await boxOf(option(page, choice)), await boxOf(button(page, '取消答复'))];
