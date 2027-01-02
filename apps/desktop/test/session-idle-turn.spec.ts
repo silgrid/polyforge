@@ -111,3 +111,40 @@ test('a session at rest is read once and asked no more often, also after a turn 
   await stepListPoll(page);
   expect(asked).toMatchObject({ history, watch: 1 });
 });
+
+test('a turn opened externally after abort reopens the stream and shows live text', async ({ page, request }) => {
+  const asked = await openIdle(page, request);
+  await page.getByRole('textbox', { name: '消息', exact: true }).fill('跑一轮');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  expect((await page.request.post(`/api/agent/${id}`, { data: { type: 'abort' } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('已暂停');
+  const watchesAfterStop = asked.watch;
+  await letter(request);
+  await post(request, 'emit', { event: { type: 'message_start', message: { role: 'assistant', content: [], timestamp: Date.now() } } });
+  await post(request, 'emit', { event: {
+    type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '恢复后的流式' },
+  } });
+  await stepListPoll(page);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect.poll(() => asked.watch).toBe(watchesAfterStop + 1);
+  await expect(thread(page).getByText('恢复后的流式')).toBeVisible();
+  await post(request, 'emit', { event: {
+    type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '输出' },
+  } });
+  await expect(thread(page).getByText('恢复后的流式输出')).toBeVisible();
+});
+
+test('a stopped session stays paused and does not reopen the stream when no new turn starts', async ({ page, request }) => {
+  const asked = await openIdle(page, request);
+  await page.getByRole('textbox', { name: '消息', exact: true }).fill('跑一轮');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  expect((await page.request.post(`/api/agent/${id}`, { data: { type: 'abort' } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('已暂停');
+  const watchesAfterStop = asked.watch;
+  await stepListPoll(page);
+  await stepListPoll(page);
+  await expect(page.locator('.session-state')).toHaveText('已暂停');
+  expect(asked.watch).toBe(watchesAfterStop);
+});
