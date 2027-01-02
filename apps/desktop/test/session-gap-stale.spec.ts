@@ -157,3 +157,44 @@ test('a finished call opened while the turn runs stays open when the history is 
   await expect(card).toHaveCount(1);
   await expect(card).toHaveAttribute('open', '');
 });
+
+test('same-token resume clears an unknown-outcome dialog error in place without unmounting and lets the user resubmit', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { id } = await control(page, 'session', { name: '续连答复' }) as { id: string };
+  await page.goto(`${base}/app/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('button', { name: /^续连答复/ }).first().click();
+  const pane = page.locator('.conversation-pane[data-selected="true"]');
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 续连答复');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(pane.getByText('hold 续连答复', { exact: true })).toBeVisible();
+  await control(page, 'event', { id, event: { type: 'extension_ui_request', id: 'resume-input', method: 'input', title: '输入续连参数', placeholder: '续连参数值' } });
+  const input = pane.getByPlaceholder('续连参数值');
+  await expect(input).toBeVisible();
+  await input.fill('保留的输入');
+  await pane.locator('.session-dialog').evaluate(node => { (node as HTMLElement).dataset.sameCard = 'yes'; });
+
+  let failedOnce = false;
+  await page.route(new RegExp(`/api/agent/${id}$`), async route => {
+    if (!failedOnce && route.request().postDataJSON()?.type === 'extension_ui_response') {
+      failedOnce = true;
+      await route.abort('connectionreset');
+      return;
+    }
+    await route.fallback();
+  });
+  await pane.getByRole('button', { name: '提交答复' }).click();
+  await expect(pane.getByText(/命令结果未知/)).toBeVisible();
+  await expect(pane.getByRole('button', { name: '提交答复' })).toBeDisabled();
+
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(pane.getByRole('button', { name: '提交答复' })).toBeEnabled({ timeout: 15_000 });
+  await expect(pane.getByText(/命令结果未知/)).toHaveCount(0);
+  await expect(pane.getByText(/此请求已答复过/)).toHaveCount(0);
+  await expect(input).toHaveValue('保留的输入');
+  await expect(pane.locator('.session-dialog')).toHaveAttribute('data-same-card', 'yes');
+  await pane.getByRole('button', { name: '提交答复' }).click();
+  await expect(pane.getByText('输入续连参数')).toHaveCount(0);
+});

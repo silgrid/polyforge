@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**
 import { test, expect } from '@playwright/test';
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { APIRequestContext, Page, Route } from '@playwright/test';
 import { plainSession } from './new-session.ts';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
@@ -376,7 +376,7 @@ test('Pi answers a native confirmation, pauses on stop, and resumes the same his
   await expect.poll(async () => (await trace()).filter(entry => entry.type === 'prompt').length).toBe(2);
 });
 
-test('Claude replays a pending input and the desktop never repeats an answer with a lost response', async ({ page, request }) => {
+test('Claude replays a pending input and lets the user resubmit after reconnect confirms it is still open', async ({ page, request }) => {
   await request.post('/__fixture/reset', { data: { loseAnswer: true } });
   await connect(page);
   await page.getByRole('button', { name: 'Claude 历史' }).click();
@@ -396,12 +396,87 @@ test('Claude replays a pending input and the desktop never repeats an answer wit
   await page.getByRole('button', { name: '提交答复' }).click();
   await expect(page.getByText(/命令结果未知/)).toBeVisible();
   await post('drop', { failures: 0 });
-  await expect(page.getByText(/此请求已答复过/)).toBeVisible();
-  await expect(page.getByRole('button', { name: '提交答复' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '提交答复' })).toBeEnabled();
+  await expect(page.getByText(/此请求已答复过/)).toHaveCount(0);
+  await expect(input).toHaveValue('测试参数');
+  await page.getByRole('button', { name: '提交答复' }).click();
+  await expect(page.getByText('输入参数')).toHaveCount(0);
   const trace = await commandTrace(request);
   expect(trace.filter(entry => entry.type === 'extension_ui_response').map(entry => entry.answer)).toEqual([
     { type: 'extension_ui_response', id: dialog.id, value: '测试参数' },
+    { type: 'extension_ui_response', id: dialog.id, value: '测试参数' },
   ]);
+});
+
+test('a pending input stays answerable when reconnect completes before the old answer request fails', async ({ page, request }) => {
+  await connect(page);
+  await page.getByRole('button', { name: 'Claude 历史' }).click();
+  await page.getByLabel('消息', { exact: true }).fill('测试 Claude 会话');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('[data-streaming]')).toBeVisible();
+  const post = (operation: string, data: object) => request.post(`/__fixture/${operation}`, { data: { id: 'seed-claude', ...data } });
+  const dialog = { id: 'claude-permission:late:1', method: 'input', title: '输入参数', placeholder: '参数值' };
+  await post('dialog', { dialog });
+  const input = page.getByPlaceholder('参数值');
+  await expect(input).toBeEnabled();
+  let intercepted = false;
+  const held = Promise.withResolvers<Route>();
+  await page.route('**/api/agent/seed-claude', async route => {
+    if (!intercepted && route.request().postDataJSON()?.type === 'extension_ui_response') {
+      intercepted = true;
+      held.resolve(route);
+      return;
+    }
+    await route.fallback();
+  });
+  await input.fill('测试参数');
+  await page.getByRole('button', { name: '提交答复' }).click();
+  const first = await held.promise;
+  await expect(page.getByRole('button', { name: '提交答复' })).toBeDisabled();
+  await post('drop', { failures: 0 });
+  await expect(page.getByRole('button', { name: '提交答复' })).toBeEnabled();
+  await first.abort('connectionreset');
+  await page.waitForTimeout(200);
+  await expect(page.getByRole('button', { name: '提交答复' })).toBeEnabled();
+  await expect(page.getByText(/命令结果未知/)).toHaveCount(0);
+  await expect(input).toHaveValue('测试参数');
+  await page.getByRole('button', { name: '提交答复' }).click();
+  await expect(page.getByText('输入参数')).toHaveCount(0);
+});
+
+test('a pending input disappears after reconnect when the host already processed the lost-response answer', async ({ page, request }) => {
+  await connect(page);
+  await page.getByRole('button', { name: 'Claude 历史' }).click();
+  await page.getByLabel('消息', { exact: true }).fill('测试 Claude 会话');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('[data-streaming]')).toBeVisible();
+  const post = (operation: string, data: object) => request.post(`/__fixture/${operation}`, { data: { id: 'seed-claude', ...data } });
+  const dialog = { id: 'claude-permission:closed:1', method: 'input', title: '输入参数', placeholder: '参数值' };
+  await post('dialog', { dialog });
+  const input = page.getByPlaceholder('参数值');
+  await expect(input).toBeEnabled();
+  let intercepted = false;
+  const held = Promise.withResolvers<Route>();
+  await page.route('**/api/agent/seed-claude', async route => {
+    if (!intercepted && route.request().postDataJSON()?.type === 'extension_ui_response') {
+      intercepted = true;
+      held.resolve(route);
+      return;
+    }
+    await route.fallback();
+  });
+  await input.fill('测试参数');
+  await page.getByRole('button', { name: '提交答复' }).click();
+  const first = await held.promise;
+  await post('drop', { failures: 1 });
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).not.toContain('seed-claude');
+  const response = await first.fetch();
+  expect(response.ok()).toBe(true);
+  await first.abort('connectionreset');
+  await expect(page.getByText(/实时事件已连接/)).toBeVisible();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(page.getByText('输入参数')).toHaveCount(0);
+  expect((await commandTrace(request)).filter(entry => entry.type === 'extension_ui_response')).toHaveLength(1);
 });
 
 test('a prompt whose answer was lost after the host echoed it shows once, is not sent again and leaves the composer free', async ({ page, request }) => {

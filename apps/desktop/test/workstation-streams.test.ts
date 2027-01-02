@@ -793,3 +793,136 @@ test('one session shown in two places: each watch hears the session and sends; c
   assert.deepEqual(await ws.call('send', { ...page, text: 'more', delivery: 'steer' }), sent);
   assert.equal(commands.length, 3);
 });
+
+test('a dialog whose answer was lost re-enables after a fresh watch replays it, even if the old answer fails late', async t => {
+  const { ws, connect, streams, packets, commands, leases, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const first = { key, id: 'pi-a', watch: 'pi-view-1' };
+  await ws.call('watch', first);
+  await settle();
+  streams[0].emit(first.watch, connected(first.id), nativeRequest);
+  await settle();
+  leases.set(first.id, awaiting);
+  const pending = Promise.withResolvers<Response>();
+  mock.command = () => pending.promise;
+  const oldAnswer = ws.call('answer', { ...first, ...answer });
+  await settle();
+  assert.equal(commands.length, 1);
+
+  streams[0].fail();
+  await settle();
+  const second = { key, id: 'pi-a', watch: 'pi-view-2' };
+  await ws.call('watch', second);
+  await settle();
+  streams[1].emit(second.watch, connected(second.id), nativeRequest);
+  await settle();
+  const replayed = packets.filter(packet => packet.watch === second.watch && packet.event.type === 'dialog').at(-1)?.event;
+  assert.ok(replayed?.type === 'dialog');
+  assert.equal(replayed.attempted, undefined);
+
+  pending.reject(new TypeError('fetch failed'));
+  const failed = await oldAnswer;
+  assert.ok(!failed.ok && failed.outcome === 'unknown');
+
+  mock.command = () => undefined;
+  assert.deepEqual(await ws.call('answer', { ...second, ...answer }), watched);
+  assert.equal(commands.length, 2);
+});
+
+async function resumedAttemptedDialog(t: test.TestContext, holdCommand = false) {
+  const ctx = fixture();
+  t.after(() => ctx.ws.close());
+  const key = await ctx.connect();
+  const view = { key, id: 'pi-a', watch: 'pi-view' };
+  await ctx.ws.call('watch', view);
+  await settle();
+  ctx.streams[0].write({ channel: view.watch, event: journaled(view.id, 4) }, { channel: view.watch, seq: 5, event: nativeRequest });
+  await settle();
+  ctx.leases.set(view.id, awaiting);
+  let held: ReturnType<typeof Promise.withResolvers<Response>> | undefined;
+  let oldAnswer: Promise<StationReply<unknown>> | undefined;
+  if (holdCommand) {
+    held = Promise.withResolvers<Response>();
+    ctx.mock.command = () => held!.promise;
+    oldAnswer = ctx.ws.call('answer', { ...view, ...answer });
+    await settle();
+  } else {
+    ctx.mock.command = () => { throw new TypeError('fetch failed'); };
+    const lost = await ctx.ws.call('answer', { ...view, ...answer });
+    assert.ok(!lost.ok && lost.outcome === 'unknown');
+  }
+
+  ctx.streams[0].fail();
+  await settle();
+  await ctx.ws.call('watch', { ...view, resume: true });
+  await settle();
+  ctx.streams[1].write({ channel: view.watch, event: journaled(view.id, 7, true) });
+  await settle();
+  const locked = ctx.packets.filter(packet => packet.watch === view.watch).at(-1)?.event;
+  assert.ok(locked?.type === 'dialog' && locked.attempted === true);
+  rejected(await ctx.ws.call('answer', { ...view, ...answer }), /已提交/);
+  return { ...ctx, view, held, oldAnswer, beforeBatch2: ctx.packets.length };
+}
+
+test('a resumed watch that receives extension_ui_closed while catching up closes the dialog without re-enabling it', async t => {
+  const { ws, streams, packets, view, beforeBatch2 } = await resumedAttemptedDialog(t);
+  streams[1].write(
+    { channel: view.watch, seq: 6, event: { type: 'queue_update', steeringCount: 0, followUpCount: 0 } },
+    { channel: view.watch, seq: 7, event: { type: 'extension_ui_closed', id: 'shared' } },
+  );
+  await settle();
+  const batch2 = packets.slice(beforeBatch2).map(({ event }) => event);
+  assert.deepEqual(batch2.map(event => event.type), ['queue', 'dialog-closed']);
+  rejected(await ws.call('answer', { ...view, ...answer }), /已关闭/);
+});
+
+test('a resumed watch unlocks a previously attempted dialog once unrelated events reach the connected head', async t => {
+  const { ws, streams, packets, mock, view, beforeBatch2 } = await resumedAttemptedDialog(t);
+  streams[1].write(
+    { channel: view.watch, seq: 6, event: { type: 'queue_update', steeringCount: 1, followUpCount: 0 } },
+    { channel: view.watch, seq: 7, event: { type: 'queue_update', steeringCount: 0, followUpCount: 0 } },
+  );
+  await settle();
+  const batch2 = packets.slice(beforeBatch2).map(({ event }) => event);
+  assert.deepEqual(batch2.map(event => event.type), ['queue', 'queue', 'dialog']);
+  const unlocked = batch2.at(-1);
+  assert.ok(unlocked?.type === 'dialog' && unlocked.attempted === undefined);
+  mock.command = () => undefined;
+  assert.deepEqual(await ws.call('answer', { ...view, ...answer }), watched);
+});
+
+test('a late WriteRefused from the previous watch does not unlock before head or prevent unlocking at head', async t => {
+  const { ws, streams, packets, mock, view, held, oldAnswer, beforeBatch2 } = await resumedAttemptedDialog(t, true);
+  held!.resolve(Response.json({ accepted: false, error: 'refused' }, { status: 401 }));
+  const refused = await oldAnswer!;
+  assert.ok(!refused.ok && refused.outcome === 'refused');
+  rejected(await ws.call('answer', { ...view, ...answer }), /已提交/);
+
+  streams[1].write(
+    { channel: view.watch, seq: 6, event: { type: 'queue_update', steeringCount: 0, followUpCount: 0 } },
+    { channel: view.watch, seq: 7, event: { type: 'queue_update', steeringCount: 0, followUpCount: 0 } },
+  );
+  await settle();
+  const batch2 = packets.slice(beforeBatch2).map(({ event }) => event);
+  assert.deepEqual(batch2.map(event => event.type), ['queue', 'queue', 'dialog']);
+  const unlocked = batch2.at(-1);
+  assert.ok(unlocked?.type === 'dialog' && unlocked.attempted === undefined);
+  mock.command = () => undefined;
+  assert.deepEqual(await ws.call('answer', { ...view, ...answer }), watched);
+});
+
+test('a resumed watch unlocks at head even when the final frame produces no UI event', async t => {
+  const { ws, streams, packets, mock, view, beforeBatch2 } = await resumedAttemptedDialog(t);
+  streams[1].write(
+    { channel: view.watch, seq: 6, event: { type: 'queue_update', steeringCount: 0, followUpCount: 0 } },
+    { channel: view.watch, seq: 7, event: { type: 'turn_start' } },
+  );
+  await settle();
+  const batch2 = packets.slice(beforeBatch2).map(({ event }) => event);
+  assert.deepEqual(batch2.map(event => event.type), ['queue', 'dialog']);
+  const unlocked = batch2.at(-1);
+  assert.ok(unlocked?.type === 'dialog' && unlocked.attempted === undefined);
+  mock.command = () => undefined;
+  assert.deepEqual(await ws.call('answer', { ...view, ...answer }), watched);
+});
