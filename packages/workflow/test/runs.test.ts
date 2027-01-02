@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Slots, workflow, workflowRuns, type RunInput, type RunLetter, type WorkflowRunsOptions } from '@polyforge/workflow/host';
+import { frozenWorkflowFacts } from '../src/model/run.ts';
 import { fakeHost, kept, until } from './stand-ins.ts';
 
 const user = { kind: 'user' } as const, butler = (wi: string) => ({ kind: 'butler', wi }) as const;
@@ -562,4 +563,53 @@ steps:
   assert.equal(it.guard.get(id).rework, 1);
   assert.doesNotMatch(letter.text, /工单|仓库|返工/);
   assert.match(letter.text, /摘要已收尾/);
+});
+
+test('frozenWorkflowFacts counts only main-path steps and omits stepIndex on conditional branches', () => {
+  const conditionalLane = {
+    project: 'demo',
+    header: {
+      lane: 'develop',
+      steps: [
+        { id: 'build', run: 'session' },
+        { id: 'review', run: 'session', next: [{ to: 'sync', when: '全部审过' }] },
+        { id: 'sync', run: 'tool:sync' },
+        { id: 'verify', run: 'scripts/verify.ts', next: [{ to: 'publish', when: '全部通过' }, { to: 'diagnose', when: '没过' }] },
+        { id: 'diagnose', run: 'session', next: [{ to: 'publish', when: '补跑通过' }] },
+        { id: 'publish', run: 'tool:publish' },
+        { id: 'merge', run: 'tool:merge', next: [] },
+      ],
+    },
+  };
+  assert.deepEqual(frozenWorkflowFacts({ step: 'build', lane: conditionalLane }), {
+    workflow: 'develop',
+    stepIndex: 1,
+    stepCount: 6,
+  });
+  assert.deepEqual(frozenWorkflowFacts({ step: 'publish', lane: conditionalLane }), {
+    workflow: 'develop',
+    stepIndex: 5,
+    stepCount: 6,
+  });
+  assert.deepEqual(frozenWorkflowFacts({ step: 'diagnose', lane: conditionalLane }), {
+    workflow: 'develop',
+    stepCount: 6,
+  });
+
+  const legacyLane = {
+    project: 'demo',
+    header: {
+      lane: 'legacy',
+      steps: [
+        { id: 'build', run: 'session' },
+        { id: 'review', run: 'session' },
+        { id: 'merge', run: 'tool:merge' },
+      ],
+    },
+  };
+  assert.deepEqual(frozenWorkflowFacts({ step: 'review', lane: legacyLane }), {
+    workflow: 'legacy',
+    stepIndex: 2,
+    stepCount: 3,
+  });
 });
