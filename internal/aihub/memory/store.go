@@ -396,8 +396,8 @@ func (s *Store) ftsPage(match string, projects []string, now time.Time, limit, o
 	// The MATCH must name the table, not its alias: SQLite resolves it to the aliased one.
 	clause, pargs := sqlProjectSet(projects, 2)
 	rows, err := s.db.Query(`SELECT f.rowid, f.rank, m.id, m.type, m.title, m.updated_at
-		FROM memory_fts f JOIN memories m ON m.id = f.mem_id
-		WHERE memory_fts MATCH ?1 AND m.status='active'`+clause,
+		FROM memory_fts f JOIN memories m ON m.id = f.mem_id JOIN projects p ON p.id = m.project_id
+		WHERE memory_fts MATCH ?1 AND m.status='active' AND p.deleted_at IS NULL`+clause,
 		append([]any{match}, pargs...)...)
 	if err != nil {
 		// Never a degrade to a full scan: answering every memory for a query FTS could not parse is a leak.
@@ -532,7 +532,8 @@ type candRow struct{ id, body string }
 func (s *Store) scanBodies(projects []string, now time.Time) ([]candRow, error) {
 	clause, pargs := sqlProjectSet(projects, 1)
 	rows, err := s.db.Query(`SELECT f.mem_id, f.body, m.updated_at, m.type, m.title FROM memories m
-		JOIN memory_fts f ON f.mem_id = m.id WHERE m.status='active'`+clause, pargs...)
+		JOIN projects p ON p.id = m.project_id
+		JOIN memory_fts f ON f.mem_id = m.id WHERE m.status='active' AND p.deleted_at IS NULL`+clause, pargs...)
 	if err != nil {
 		return nil, errf(api.ErrMemUnavailable, "", "scan: %v", err)
 	}

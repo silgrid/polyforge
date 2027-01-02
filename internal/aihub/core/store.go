@@ -224,7 +224,8 @@ CREATE TABLE IF NOT EXISTS projects (
   -- the project settings JSON object and its compare-and-swap revision
   -- (the window SQL adds them to an existing database)
   settings     TEXT NOT NULL DEFAULT '{}',
-  settings_rev INTEGER NOT NULL DEFAULT 0
+  settings_rev INTEGER NOT NULL DEFAULT 0,
+  deleted_at   TEXT
 );
 
 CREATE TABLE IF NOT EXISTS project_members (
@@ -508,14 +509,6 @@ CREATE TABLE IF NOT EXISTS repo_aliases (
 
 CREATE TABLE IF NOT EXISTS admin_audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  -- One row per performed project hard delete (DELETE
-  -- /api/v1/projects/{id}): the actor (user id), the deleted project's
-  -- id and name, and the deleted work-item ids as a JSON array — the
-  -- durable record of the per-WI bare repos to remove from disk (the
-  -- startup replay converges a delete that died between its commit
-  -- and the removal). No FK to anything: the table must survive the
-  -- delete cascade it records. No read route or verb exposes it;
-  -- operators inspect it with sqlite directly.
   actor        TEXT NOT NULL,
   created_at   TEXT NOT NULL,
   project_id  TEXT NOT NULL,

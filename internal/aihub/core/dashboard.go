@@ -123,7 +123,7 @@ func dashboardMineClause(mine, me string) sqlClause {
 }
 
 func loadActiveProjects(db *DB, clause sqlClause) (map[string]bool, error) {
-	rows, err := db.Query(`SELECT p.name FROM projects p WHERE p.status='active'`+clause.where, clause.args...)
+	rows, err := db.Query(`SELECT p.name FROM projects p WHERE p.status='active' AND p.deleted_at IS NULL`+clause.where, clause.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func loadDashboardItems(db *DB, fromAt, toAt string, clause sqlClause) ([]api.Da
 		JOIN projects p ON p.id=w.project_id
 		LEFT JOIN users ru ON ru.id=w.reporter
 		LEFT JOIN users au ON au.id=w.assignee
-		WHERE (w.status NOT IN ` + terminalSQL + `
+		WHERE p.deleted_at IS NULL AND (w.status NOT IN ` + terminalSQL + `
 			OR (w.created_at>=? AND w.created_at<=?)
 			OR (w.closed_at>=? AND w.closed_at<=?))` + clause.where + `
 		ORDER BY w.created_at DESC, w.id DESC`
@@ -196,7 +196,7 @@ func loadDashboardItems(db *DB, fromAt, toAt string, clause sqlClause) ([]api.Da
 func loadBeforeDone(db *DB, fromAt, toAt string, clause sqlClause) (map[string]int, error) {
 	q := `SELECT p.name, COUNT(*)
 		FROM work_items w JOIN projects p ON p.id=w.project_id
-		WHERE w.status='done' AND w.closed_at>=? AND w.closed_at<?` + clause.where + `
+		WHERE p.deleted_at IS NULL AND w.status='done' AND w.closed_at>=? AND w.closed_at<?` + clause.where + `
 		GROUP BY p.name`
 	rows, err := db.Query(q, append([]any{fromAt, toAt}, clause.args...)...)
 	if err != nil {
@@ -304,7 +304,7 @@ func loadSharedMemberships(db *DB, callerID, scope string, sc *linksScope) error
 		FROM project_members x
 		JOIN project_members y ON y.project_id=x.project_id
 		JOIN projects p ON p.id=x.project_id
-		WHERE x.user_id=?1 AND (?2='' OR x.project_id=?2)`, callerID, scope)
+		WHERE p.deleted_at IS NULL AND x.user_id=?1 AND (?2='' OR x.project_id=?2)`, callerID, scope)
 	if err != nil {
 		return err
 	}
@@ -381,7 +381,7 @@ func loadDashboardStarts(db *DB, f DashboardLinksFilter, sc *linksScope, nodes m
 		JOIN machines m ON m.id=a.machine_id
 		LEFT JOIN projects p ON p.id=s.project_id
 		LEFT JOIN agents st ON s.starter LIKE 'agent:%' AND st.id=substr(s.starter, 7)
-		WHERE s.started_at>=?1 AND s.started_at<=?2`, fromAt, toAt)
+		WHERE s.started_at>=?1 AND s.started_at<=?2 AND (s.project_id IS NULL OR p.deleted_at IS NULL)`, fromAt, toAt)
 	if err != nil {
 		return nil, err
 	}

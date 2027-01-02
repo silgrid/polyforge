@@ -651,3 +651,23 @@ func TestGCOnceLeavesGitsOwnGCLockAlone(t *testing.T) {
 		t.Fatalf("the repo was not gc'd once git's lock was gone: %q", logged)
 	}
 }
+
+func TestJanitorRemoveClosedRunsOutsideLock(t *testing.T) {
+	mgr := newJanitorManager(t)
+	var j *Janitor
+	called := false
+	j = NewJanitor(mgr, time.Hour, func() {
+		called = true
+		if !j.mu.TryLock() {
+			t.Error("removeClosed ran while Janitor.mu was held")
+			return
+		}
+		j.mu.Unlock()
+	})
+	if err := j.GCOnce(); err != nil {
+		t.Fatalf("GCOnce: %v", err)
+	}
+	if !called {
+		t.Fatal("removeClosed was not called")
+	}
+}

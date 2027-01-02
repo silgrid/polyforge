@@ -31,7 +31,7 @@ func (m *SlackManager) Notices(userID string) ([]SlackNotice, int64, error) {
 				AND r.outcome='failed' AND r.session_fingerprint=json_extract(e.payload,'$.session_fingerprint')),'')
 		FROM wi_events e JOIN work_items w ON w.id=e.work_item_id JOIN projects p ON p.id=w.project_id
 		JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=?1
-		WHERE e.id>?2 AND e.id<=?3 AND (
+		WHERE p.deleted_at IS NULL AND e.id>?2 AND e.id<=?3 AND (
 			(e.event_type='session_ended' AND json_extract(e.payload,'$.status') IN ('done','failed')) OR
 			(e.event_type='status_changed' AND json_extract(e.payload,'$.note')='plan review' AND json_extract(e.payload,'$.to')='needs_owner'))
 		ORDER BY e.id`, userID, from, upTo)
