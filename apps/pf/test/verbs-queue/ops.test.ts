@@ -224,6 +224,7 @@ test('queue refuses invalid or mutually exclusive flag combinations before sendi
     [['queue', '--project', 'polyforge', '--limit', '-3'], 'pf: queue: --limit must be 1..200\n'],
     [['queue', '--project', 'polyforge', '--limit', '201'], 'pf: queue: --limit must be 1..200\n'],
     [['queue', '--project', 'polyforge', '--ready', '--limit', '5'], 'pf: queue: --limit cannot be combined with --ready (it caps the default list mode only)\n'],
+    [['queue', '--project', 'polyforge', '--ready', '--limit', '201'], 'pf: queue: --limit cannot be combined with --ready (it caps the default list mode only)\n'],
     [['queue', '--after', 'CUR1'], "pf: queue: --after needs --project (a cursor continues one project's list)\n"],
     [['queue', '--ready', '--project', 'alpha', '--after', 'CUR1'], 'pf: queue: --after cannot be combined with --ready (the ready queue does not page)\n'],
     [['queue', '--ready', '--summary', '--project', 'alpha'], 'pf: queue: --summary cannot be combined with --ready (it summarizes the default list mode only)\n'],
@@ -239,7 +240,7 @@ test('queue refuses invalid or mutually exclusive flag combinations before sendi
   }
 });
 
-test('cancel sends POST /jobs/<id>/cancel, prints status in human mode, passes JSON through, and requires one id', { timeout: 20_000 }, async (t) => {
+test('cancel sends POST /jobs/<id>/cancel with empty body, prints status in human mode, passes JSON through, and requires one id', { timeout: 20_000 }, async (t) => {
   const sc = await scratch();
   t.after(() => sc.cleanup());
   const canceled = '{"id":"wi_abc","slug":"pf-42","project":"polyforge","goal":"g","status":"canceled","priority":"normal","created_at":"t"}';
@@ -248,6 +249,7 @@ test('cancel sends POST /jobs/<id>/cancel, prints status in human mode, passes J
   const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
   assert.deepEqual(await runPf(['cancel', 'wi_abc'], env), { code: 0, stdout: 'cancelled pf-42 (status canceled)\n', stderr: '' });
   assert.deepEqual(st.seen.map(route), ['GET /profiles', 'POST /jobs/wi_abc/cancel']);
+  assert.equal(st.seen[1]!.body, '');
   assert.deepEqual(await runPf(['--json', 'cancel', 'wi_abc'], env), { code: 0, stdout: canceled + '\n', stderr: '' });
   assert.deepEqual(await runPf(['cancel'], env), { code: 1, stdout: '', stderr: 'pf: cancel: expected exactly one work item id\n' });
 });
@@ -259,11 +261,12 @@ test('queue merges all mapped workspaces in human, JSON, and summary modes and s
   const wsB = sc.ws + 'B';
   await sc.file.update({ workspace: wsA }, { name: 'wsA', project: { alpha: { hub: 'default' } } }, sc.file.read({ workspace: wsA }));
   await sc.file.update({ workspace: wsB }, { name: 'wsB', project: { beta: { hub: 'default' } } }, sc.file.read({ workspace: wsB }));
-  const aItems = [{ id: 'wi_a', slug: 'a-1', project: 'alpha', status: 'queued', priority: 'normal', goal: 'alpha goal', created_at: 't' }];
-  const bItems = [{ id: 'wi_b', slug: 'b-1', project: 'beta', status: 'queued', priority: 'high', goal: 'beta goal', created_at: 't' }];
+  const aItems = [{ id: 'wi_a', slug: 'a-1', seq: 1, project_id: 'prj_a', project: 'alpha', status: 'ready', priority: 'normal', goal: 'alpha goal', content: '## 验收\n- ok\n\n## 分析\n- note\n', labels: ['infra'], attrs: { team: 'x' }, reporter: 'usr_1', bundle_name: 'develop', created_at: 't', updated_at: 't' }];
+  const bItems = [{ id: 'wi_b', slug: 'b-1', project: 'beta', status: 'ready', priority: 'high', goal: 'beta goal', created_at: 't' }];
   const sumItems = [
-    { id: 'wi_ready', slug: 'alpha#3', seq: 3, project: 'alpha', goal: 'ready ticket', status: 'queued', priority: 'normal', parent_id: null, bundle_name: 'develop', created_at: 't', updated_at: 't', closed_at: null, waiting_for: [{ slug: 'alpha#9', status: 'failed', via: 'child' }], content_facts: { acceptance: true, analysis: true }, child_count: 2 },
+    { id: 'wi_ready', slug: 'alpha#3', seq: 3, project: 'alpha', goal: 'ready ticket', status: 'ready', priority: 'normal', parent_id: null, reporter: 'usr_1', assignee: null, bundle_name: 'develop', source: 'human', created_at: 't', updated_at: 't', closed_at: null, waiting_for: [{ slug: 'alpha#9', status: 'failed', via: 'child' }], content_facts: { acceptance: true, analysis: true }, child_count: 2 },
   ];
+  const rawSummaryPage = '{"items":[{"id":"wi_ready","slug":"alpha#3","seq":3,"project":"alpha","goal":"ready ticket","status":"ready","priority":"normal","parent_id":null,"bundle_name":"develop","created_at":"t","updated_at":"t","closed_at":null,"waiting_for":[{"slug":"alpha#9","status":"failed","via":"child"}],"content_facts":{"acceptance":true,"analysis":true},"child_count":2}],"total":1,"extra_passthrough":  true}';
   const st = await fakeStation({
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/projects/alpha': { status: 200, body: '{"name":"alpha","status":"active"}' },
@@ -272,26 +275,48 @@ test('queue merges all mapped workspaces in human, JSON, and summary modes and s
     'GET /aihub/api/v1/work-items?project=beta': { status: 200, body: JSON.stringify({ items: bItems, total: 1 }) },
     'GET /aihub/api/v1/work-items/summary?project=alpha': { status: 200, body: JSON.stringify({ items: sumItems, total: 1 }) },
     'GET /aihub/api/v1/work-items/summary?project=beta': { status: 200, body: '{"items":[],"total":0}' },
+    'GET /aihub/api/v1/work-items/summary?limit=5&project=alpha&status=ready': { status: 200, body: rawSummaryPage },
     'GET /aihub/api/v1/work-items/summary?after=CUR1&limit=50&project=alpha': { status: 200, body: JSON.stringify({ items: sumItems, total: 1, next_cursor: 'CUR2' }) },
-    'GET /aihub/api/v1/work-items?after=CUR1&project=alpha&status=queued': { status: 200, body: JSON.stringify({ items: aItems, total: 1, next_cursor: 'CUR2' }) },
+    'GET /aihub/api/v1/work-items?after=CUR1&project=alpha&status=ready': { status: 200, body: JSON.stringify({ items: aItems, total: 1, next_cursor: 'CUR2' }) },
   });
   t.after(() => st.close());
   const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
   const merged = await runPf(['queue'], env);
-  assert.equal(merged.code, 0, merged.stderr);
-  assert.equal(merged.stdout, '2 work item(s)\nSLUG  PROJECT  STATUS  SESSION  PRIORITY  BUNDLE  GOAL\n----  -------  ------  -------  --------  ------  ----------\na-1   alpha    queued  -        normal    -       alpha goal\nb-1   beta     queued  -        high      -       beta goal\n');
+  assert.deepEqual(merged, {
+    code: 0,
+    stdout: '2 work item(s)\nSLUG  PROJECT  STATUS  SESSION  PRIORITY  BUNDLE   GOAL\n----  -------  ------  -------  --------  -------  ----------\na-1   alpha    ready   -        normal    develop  alpha goal\nb-1   beta     ready   -        high      -        beta goal\n',
+    stderr: '',
+  });
   const mergedJson = await runPf(['--json', 'queue'], env);
   assert.equal(mergedJson.code, 0, mergedJson.stderr);
-  const doc = JSON.parse(mergedJson.stdout) as { items: Array<{ slug: string; seq: number; project_id: string }>; total: number };
-  assert.deepEqual([doc.total, doc.items.map((i) => [i.slug, i.seq, i.project_id])], [2, [['a-1', 0, ''], ['b-1', 0, '']]]);
+  const doc = JSON.parse(mergedJson.stdout) as { items: Array<Record<string, unknown>>; total: number };
+  assert.equal(doc.total, 2);
+  assert.deepEqual(doc.items[0], {
+    id: 'wi_a', slug: 'a-1', seq: 1, project_id: 'prj_a', project: 'alpha', goal: 'alpha goal',
+    content: '## 验收\n- ok\n\n## 分析\n- note\n', parent_id: null, status: 'ready', priority: 'normal',
+    milestone: null, labels: ['infra'], attrs: { team: 'x' }, reporter: 'usr_1', assignee: null,
+    waiting_on: null, bundle_name: 'develop', source: '', created_at: 't', updated_at: 't', closed_at: null, comments: null,
+  });
+  assert.deepEqual([doc.items[1]!.slug, doc.items[1]!.seq, doc.items[1]!.project_id], ['b-1', 0, '']);
   const sumMerged = await runPf(['--json', 'queue', '--summary'], env);
   assert.equal(sumMerged.code, 0, sumMerged.stderr);
-  const sumDoc = JSON.parse(sumMerged.stdout) as { items: Array<{ slug: string; child_count: number; child_failed: boolean }>; total: number };
-  assert.deepEqual(sumDoc.items.map((i) => [i.slug, i.child_count, i.child_failed]), [['alpha#3', 2, true]]);
+  const sumDoc = JSON.parse(sumMerged.stdout) as { items: Array<Record<string, unknown>>; total: number };
+  assert.equal(sumDoc.total, 1);
+  assert.deepEqual(sumDoc.items[0], {
+    id: 'wi_ready', slug: 'alpha#3', seq: 3, project: 'alpha', goal: 'ready ticket', status: 'ready',
+    priority: 'normal', parent_id: null, reporter: 'usr_1', assignee: null, bundle_name: 'develop', source: 'human',
+    created_at: 't', updated_at: 't', closed_at: null, waiting_for: [{ slug: 'alpha#9', status: 'failed', via: 'child' }],
+    content_facts: { acceptance: true, analysis: true }, child_count: 2, child_failed: true,
+  });
+  for (const dropped of ['content', 'labels', 'attrs', 'comments']) {
+    assert.equal(dropped in sumDoc.items[0]!, false, dropped);
+  }
+  const singleSum = await runPf(['--json', 'queue', '--project', 'alpha', '--summary', '--status', 'ready', '--limit', '5'], env);
+  assert.deepEqual(singleSum, { code: 0, stdout: rawSummaryPage + '\n', stderr: '' });
   const sumHuman = await runPf(['queue', '--project', 'alpha', '--summary'], env);
   assert.equal(sumHuman.code, 0, sumHuman.stderr);
-  assert.ok(sumHuman.stdout.includes('queued (需要交互：子工单失败)'), sumHuman.stdout);
-  const afterHuman = await runPf(['queue', '--project', 'alpha', '--status', 'queued', '--after', 'CUR1'], env);
+  assert.ok(sumHuman.stdout.includes('ready (需要交互：子工单失败)'), sumHuman.stdout);
+  const afterHuman = await runPf(['queue', '--project', 'alpha', '--status', 'ready', '--after', 'CUR1'], env);
   assert.equal(afterHuman.code, 0, afterHuman.stderr);
   assert.ok(afterHuman.stdout.endsWith('\nmore work items: --after CUR2\n'), afterHuman.stdout);
   const afterJson = await runPf(['--json', 'queue', '--project', 'alpha', '--summary', '--limit', '50', '--after', 'CUR1'], env);
@@ -302,33 +327,36 @@ test('queue merges all mapped workspaces in human, JSON, and summary modes and s
 test('queue renders SESSION column across list and --ready, passes --limit, --bundle, and --attr filters, and lists explicit deactivated projects', { timeout: 20_000 }, async (t) => {
   const sc = await scratch();
   t.after(() => sc.cleanup());
-  await sc.file.update({ workspace: sc.ws }, { name: 'ws', project: { live: { hub: 'default' }, frozen: { hub: 'default' } } }, sc.file.read({ workspace: sc.ws }));
-  const twoRows = JSON.stringify({ items: [
-    { id: 'wi_1', slug: 'pf-1', status: 'running', priority: 'high', project: 'polyforge', goal: 'fix the thing', created_at: 't0', session_fingerprint: 'ab12cd34ef56aa00' },
-    { id: 'wi_2', slug: 'pf-2', status: 'queued', priority: 'normal', project: 'polyforge', goal: 'another goal', created_at: 't0' },
-  ], total: 2 });
-  const readyBody = '{"items":[{"id":"wi_1","slug":"pf-1","status":"running","priority":"high","project":"polyforge","goal":"fix the thing","created_at":"t0","session_fingerprint":"ab12cd34ef56aa00"},{"id":"wi_2","slug":"pf-2","status":"queued","priority":"normal","project":"polyforge","goal":"another goal","created_at":"t0"}],"running":[],"paused":[]}';
-  const liveBody = '{"items":[{"id":"wi_l","slug":"live#1","project":"live","status":"queued","priority":"normal","goal":"row of live","created_at":"t"}],"total":1}';
-  const frozenBody = '{"items":[{"id":"wi_f","slug":"frozen#1","project":"frozen","status":"queued","priority":"normal","goal":"row of frozen","created_at":"t"}],"total":1}';
+  await sc.file.update({ workspace: sc.ws }, { name: 'ws', project: { live: { hub: 'default' }, extra: { hub: 'default' }, frozen: { hub: 'default' } } }, sc.file.read({ workspace: sc.ws }));
+  const twoRows = '{"items":[{"id":"wi_1","slug":"pf-1","status":"running","priority":"high","project":"polyforge","goal":"fix the thing","created_at":"t0","session_fingerprint":"ab12cd34ef56aa00"},{"id":"wi_2","slug":"pf-2","status":"ready","priority":"normal","project":"polyforge","goal":"another goal","created_at":"t0"}],"total":2}';
+  const readyBody = '{"items":[{"id":"wi_1","slug":"pf-1","status":"running","priority":"high","project":"polyforge","goal":"fix the thing","created_at":"t0","session_fingerprint":"ab12cd34ef56aa00"},{"id":"wi_2","slug":"pf-2","status":"ready","priority":"normal","project":"polyforge","goal":"another goal","created_at":"t0"}],"running":[],"paused":[]}';
+  const liveBody = '{"items":[{"id":"wi_l","slug":"live#1","project":"live","status":"ready","priority":"normal","goal":"row of live","created_at":"t"}],"total":1}';
+  const extraBody = '{"items":[{"id":"wi_e","slug":"extra#1","project":"extra","status":"ready","priority":"normal","goal":"row of extra","created_at":"t"}],"total":1}';
+  const frozenBody = '{"items":[{"id":"wi_f","slug":"frozen#1","project":"frozen","status":"ready","priority":"normal","goal":"row of frozen","created_at":"t"}],"total":1}';
   const st = await fakeStation((req) => {
     if (req.path === '/profiles') return noIndex;
     if (req.path === '/aihub/api/v1/projects/live') return { status: 200, body: '{"name":"live","status":"active"}' };
+    if (req.path === '/aihub/api/v1/projects/extra') return { status: 200, body: '{"name":"extra","status":"active"}' };
     if (req.path === '/aihub/api/v1/projects/frozen') return { status: 200, body: '{"name":"frozen","status":"deactivated"}' };
     if (req.path === '/aihub/api/v1/projects/polyforge/ready-queue') return { status: 200, body: readyBody };
     if (req.path === '/aihub/api/v1/work-items?project=live') return { status: 200, body: liveBody };
+    if (req.path === '/aihub/api/v1/work-items?project=extra') return { status: 200, body: extraBody };
     if (req.path === '/aihub/api/v1/work-items?project=frozen') return { status: 200, body: frozenBody };
     if (req.path.startsWith('/aihub/api/v1/work-items?')) return { status: 200, body: twoRows };
     return { status: 404, body: '404\n' };
   });
   t.after(() => st.close());
   const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
-  const table = '2 work item(s)\nSLUG  PROJECT    STATUS   SESSION           PRIORITY  BUNDLE  GOAL\n----  ---------  -------  ----------------  --------  ------  -------------\npf-1  polyforge  running  ab12cd34ef56aa00  high      -       fix the thing\npf-2  polyforge  queued   -                 normal    -       another goal\n';
+  const table = '2 work item(s)\nSLUG  PROJECT    STATUS   SESSION           PRIORITY  BUNDLE  GOAL\n----  ---------  -------  ----------------  --------  ------  -------------\npf-1  polyforge  running  ab12cd34ef56aa00  high      -       fix the thing\npf-2  polyforge  ready    -                 normal    -       another goal\n';
   assert.deepEqual(await runPf(['queue', '--project', 'polyforge', '--limit', '2'], env), { code: 0, stdout: table, stderr: '' });
+  assert.deepEqual(await runPf(['--json', 'queue', '--project', 'polyforge', '--limit', '2'], env), { code: 0, stdout: twoRows + '\n', stderr: '' });
   assert.deepEqual(await runPf(['queue', '--project', 'polyforge', '--ready'], env), { code: 0, stdout: table, stderr: '' });
   assert.deepEqual(await runPf(['--json', 'queue', '--project', 'polyforge', '--ready'], env), { code: 0, stdout: readyBody + '\n', stderr: '' });
   for (const [args, expectPath] of [
     [['--json', 'queue', '--project', 'polyforge', '--limit', '1'], '/aihub/api/v1/work-items?limit=1&project=polyforge'],
-    [['--json', 'queue', '--project', 'polyforge', '--status', 'queued', '--limit', '200'], '/aihub/api/v1/work-items?limit=200&project=polyforge&status=queued'],
+    [['--json', 'queue', '--project', 'polyforge', '--status', 'ready', '--limit', '200'], '/aihub/api/v1/work-items?limit=200&project=polyforge&status=ready'],
+    [['--json', 'queue', '--project', 'proj_q', '--bundle', 'bundle9'], '/aihub/api/v1/work-items?bundle=bundle9&project=proj_q'],
+    [['--json', 'queue', '--project', 'proj_q', '--status', 'done', '--limit', '7', '--bundle', 'b-2', '--attr', 'x.y=z'], '/aihub/api/v1/work-items?attr=x.y%3Az&bundle=b-2&limit=7&project=proj_q&status=done'],
     [['--json', 'queue', '--project', 'p', '--attr', 'q7.k2=v:w=x', '--attr', 'a.b=c', '--bundle', 'lane_x'], '/aihub/api/v1/work-items?attr=q7.k2%3Av%3Aw%3Dx&attr=a.b%3Ac&bundle=lane_x&project=p'],
     [['--json', 'queue', '--project', 'p', '--attr', 'm.n='], '/aihub/api/v1/work-items?attr=m.n%3A&project=p'],
     [['--json', 'queue', '--project', 'p', '--attr', 'r_s.t-u=hello world', '--attr', 'k=值'], '/aihub/api/v1/work-items?attr=r_s.t-u%3Ahello+world&attr=k%3A%E5%80%BC&project=p'],
@@ -336,12 +364,12 @@ test('queue renders SESSION column across list and --ready, passes --limit, --bu
     st.seen.length = 0;
     const r = await runPf(args, env);
     assert.equal(r.code, 0, r.stderr);
-    assert.ok(st.seen.some((s) => s.path === expectPath), `${expectPath} not in ${st.seen.map((s) => s.path).join(', ')}`);
+    assert.ok(st.seen.some((s) => route(s) === `GET ${expectPath}`), `GET ${expectPath} not in ${st.seen.map(route).join(', ')}`);
   }
   st.seen.length = 0;
   const merged = await runPf(['queue'], env);
   assert.equal(merged.code, 0, merged.stderr);
-  assert.ok(merged.stdout.includes('live#1') && !merged.stdout.includes('frozen#1'), merged.stdout);
+  assert.ok(merged.stdout.includes('live#1') && merged.stdout.includes('extra#1') && !merged.stdout.includes('frozen#1'), merged.stdout);
   st.seen.length = 0;
   const explicitFrozen = await runPf(['queue', '--project', 'frozen'], env);
   assert.equal(explicitFrozen.code, 0, explicitFrozen.stderr);
@@ -350,5 +378,8 @@ test('queue renders SESSION column across list and --ready, passes --limit, --bu
   st.seen.length = 0;
   const mergedFilter = await runPf(['--json', 'queue', '--attr', 'a.b=c', '--bundle', 'lane_x'], env);
   assert.equal(mergedFilter.code, 0, mergedFilter.stderr);
-  assert.ok(st.seen.some((s) => s.path === '/aihub/api/v1/work-items?attr=a.b%3Ac&bundle=lane_x&project=live'));
+  const routes = st.seen.map(route);
+  assert.ok(routes.includes('GET /aihub/api/v1/work-items?attr=a.b%3Ac&bundle=lane_x&project=live'), routes.join(', '));
+  assert.ok(routes.includes('GET /aihub/api/v1/work-items?attr=a.b%3Ac&bundle=lane_x&project=extra'), routes.join(', '));
+  assert.equal(routes.some((r) => r.includes('work-items?') && r.includes('project=frozen')), false);
 });

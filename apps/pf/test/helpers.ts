@@ -113,6 +113,14 @@ export function writeDevelopLane(root: string): string {
   return root;
 }
 
+export function writeSimpleLane(root: string, name: string, acceptance?: string): void {
+  const dir = join(root, name);
+  mkdirSync(join(dir, 'steps'), { recursive: true });
+  const acc = acceptance ? `acceptance: ${acceptance}\n` : '';
+  writeFileSync(join(dir, 'LANE.md'), `---\nformat: 1\nlane: ${name}\nsummary: test ${name}\n${acc}steps:\n  - { id: work, run: session, brief: steps/work.md }\n---\n`);
+  writeFileSync(join(dir, 'steps', 'work.md'), '---\nname: work\ndescription: work\n---\n\nRun.\n');
+}
+
 export const cannedWI = JSON.stringify({
   id: 'wi_abc', slug: 'pf-42', seq: 42, project: 'polyforge', goal: 'the goal', status: 'ready', priority: 'normal', labels: ['a'],
   reporter: 'usr_1', created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
