@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningDetail.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css, packages/ui/src/kit/SessionIcon.tsx
+// carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningDetail.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-*.css, packages/ui/src/kit/SessionIcon.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';

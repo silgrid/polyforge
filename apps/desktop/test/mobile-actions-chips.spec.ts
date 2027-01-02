@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/models/model-controls.css
+// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/session/session-*.css, packages/ui/src/models/model-controls.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { actions, body, buttons, checkPicker, expectKeyboardReach, expectShown, expectTimes, layout, message, openButler, openNewSession, openThread,
