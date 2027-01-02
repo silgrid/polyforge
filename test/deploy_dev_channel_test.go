@@ -157,18 +157,26 @@ func TestDeployPruneNeedsConfirmation(t *testing.T) {
 	for name, extra := range map[string][]string{
 		"none named":     nil,
 		"only one named": {"--confirm-prune", "aihub-backup-v2.0.0-20260101T000000Z"},
+		"only two named": {"--confirm-prune", "aihub-backup-v2.0.0-20260101T000000Z,aihub-backup-v2.1.0-20260201T000000Z"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, srv := retentionWorld(t)
 			before := strings.Join(dirNames(t, srv), " ")
+			beforeCompose := d.composeText()
 			out, err := d.run("", append([]string{"v2.3.0", "--confirm", "v2.3.0"}, extra...)...)
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: this deploy would delete backup(s)") ||
-				!strings.Contains(out, "aihub-backup-v2.1.0-20260201T000000Z") || !strings.Contains(out, "--confirm-prune "+retentionPrune) ||
+				!strings.Contains(out, "aihub-backup-v2.2.0-20260301T000000Z") || !strings.Contains(out, "--confirm-prune "+retentionPrune) ||
 				!strings.Contains(out, "write all to") {
 				t.Fatalf("want exit 1 naming the backups, the flag and the keep file, got %v\n%s", err, out)
 			}
 			if after := strings.Join(dirNames(t, srv), " "); after != before {
 				t.Errorf("a refused deploy changed the backup dirs:\n%s\n%s", before, after)
+			}
+			if afterCompose := d.composeText(); afterCompose != beforeCompose {
+				t.Errorf("a refused deploy changed compose:\n%s\n%s", beforeCompose, afterCompose)
+			}
+			if dl := d.logOf("log-docker"); strings.Contains(dl, "stop") {
+				t.Errorf("a refused deploy stopped the service:\n%s", dl)
 			}
 			if m := d.serverDockerMutations(); len(m) != 0 || strings.Contains(d.sshLog(), "flock -n") {
 				t.Errorf("a refused deploy touched the server: %v\n%s", m, d.sshLog())
@@ -197,7 +205,8 @@ func TestDeployBackupKeep(t *testing.T) {
 			t.Fatalf("deploy failed: %v\n%s", err, out)
 		}
 		names := strings.Join(dirNames(t, srv), " ")
-		for _, kept := range []string{"aihub-backup-v2.0.0-20260101T000000Z", "aihub-backup-v2.1.0-20260201T000000Z"} {
+		for _, kept := range []string{"aihub-backup-v2.0.0-20260101T000000Z", "aihub-backup-v2.1.0-20260201T000000Z",
+			"aihub-backup-v2.2.0-20260301T000000Z"} {
 			if !strings.Contains(names, kept) {
 				t.Errorf("BACKUP_KEEP=all lost %s: %s", kept, names)
 			}
@@ -230,13 +239,54 @@ func TestDeployBackupKeep(t *testing.T) {
 			t.Errorf("BACKUP_KEEP=2 must keep the newest old one and this run's: %s\n%s", got, out)
 		}
 	})
+	t.Run("3 with its confirmation", func(t *testing.T) {
+		d, srv := retentionWorld(t)
+		d.keep("3")
+		names := "aihub-backup-v2.0.0-20260101T000000Z,aihub-backup-v2.1.0-20260201T000000Z"
+		out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0", "--confirm-prune", names)
+		if err != nil {
+			t.Fatalf("deploy failed: %v\n%s", err, out)
+		}
+		got := strings.Join(dirNames(t, srv), " ")
+		for _, gone := range []string{"aihub-backup-v2.0.0-20260101T000000Z", "aihub-backup-v2.1.0-20260201T000000Z"} {
+			if strings.Contains(got, gone) {
+				t.Errorf("BACKUP_KEEP=3 left %s: %s", gone, got)
+			}
+		}
+		for _, kept := range []string{"aihub-backup-v2.2.0-20260301T000000Z", "aihub-backup-v1.9.0-20260401T000000Z",
+			"aihub-backup-v2.2.1-"} {
+			if !strings.Contains(got, kept) {
+				t.Errorf("BACKUP_KEEP=3 lost %s: %s", kept, got)
+			}
+		}
+	})
+	t.Run("1 with its confirmation", func(t *testing.T) {
+		d, srv := retentionWorld(t)
+		d.keep("1")
+		names := retentionPrune + ",aihub-backup-v1.9.0-20260401T000000Z"
+		out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0", "--confirm-prune", names)
+		if err != nil {
+			t.Fatalf("deploy failed: %v\n%s", err, out)
+		}
+		got := strings.Join(dirNames(t, srv), " ")
+		for _, gone := range []string{"aihub-backup-v2.0.0-20260101T000000Z", "aihub-backup-v2.1.0-20260201T000000Z",
+			"aihub-backup-v2.2.0-20260301T000000Z", "aihub-backup-v1.9.0-20260401T000000Z"} {
+			if strings.Contains(got, gone) {
+				t.Errorf("BACKUP_KEEP=1 left %s: %s", gone, got)
+			}
+		}
+		if !strings.Contains(got, "aihub-backup-v2.2.1-") {
+			t.Errorf("BACKUP_KEEP=1 lost this run's backup: %s\n%s", got, out)
+		}
+	})
 	for _, bad := range []string{"0", "x", "-1", "03"} {
 		t.Run("bad "+bad, func(t *testing.T) {
 			d := newReadyWorld(t)
 			d.keep(bad)
 			out, err := d.run("", "v2.3.0", "--dry-run")
-			if exitCode(err) != 2 || !strings.Contains(out, "BACKUP_KEEP must be all or a whole number") {
-				t.Fatalf("want exit 2, got %v\n%s", err, out)
+			if exitCode(err) != 2 || !strings.Contains(out, "BACKUP_KEEP must be all or a whole number") ||
+				!strings.Contains(out, ".deploy.keep") {
+				t.Fatalf("want exit 2 naming .deploy.keep, got %v\n%s", err, out)
 			}
 			if d.logOf("log-ssh") != "" {
 				t.Errorf("a usage error reached the server:\n%s", d.logOf("log-ssh"))

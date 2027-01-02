@@ -28,7 +28,7 @@
 #   - a running pre-release that is not in the package's released-versions is another fork's line: refused, handled by hand.
 #
 # Environment (defaults):
-#   AIHUB_CONTAINER=aihub   WAIT_SECS=60   LOCK_WAIT_SECS=20   (backups kept: <compose dir>/.deploy.keep, a number or all; 3)
+#   AIHUB_CONTAINER=aihub   WAIT_SECS=60   LOCK_WAIT_SECS=20   (backups kept: <compose dir>/.deploy.keep, a number or all; 2)
 #   DRAIN_SECS=15 (stop_grace_period; must exceed aihub's own 10s drain)   MAX_DOWNTIME_SECS=20 (warns; > DRAIN_SECS)
 #   UP_WAIT_SECS=120 (fails)
 set -eu
@@ -156,7 +156,7 @@ print("\n".join([proj, f, svc, data[0], hp[0]]))'
   [ ! -f "$KEEP_FILE" ] || BACKUP_KEEP="$(head -n 1 "$KEEP_FILE" | tr -d ' \r')"
 }
 server_facts
-case "${BACKUP_KEEP:-3}" in
+case "${BACKUP_KEEP:-2}" in
   all) ;;
   ''|*[!0-9]*|0*) echo "deploy: BACKUP_KEEP must be all or a whole number of 1 or more (got \"${BACKUP_KEEP:-}\"${KEEP_FILE:+ from $KEEP_FILE, the server mode .deploy.keep}). Nothing was touched." >&2; exit 2 ;;
 esac
@@ -1013,7 +1013,7 @@ SRV_BACKUP="$SRV_ROOT/aihub-backup-$OLDVER-$TS"
 BACKUP_NAME="aihub-backup-$OLDVER-$TS"
 
 # Only a backup with its .verified marker, written after step 5's checks, counts; one without it is never pruned.
-KEEP_BACKUPS="${BACKUP_KEEP:-3}"
+KEEP_BACKUPS="${BACKUP_KEEP:-2}"
 # shellcheck disable=SC2016
 LIST_BACKUPS='cd "$1" 2>/dev/null || exit 0
 for d in aihub-backup-*; do

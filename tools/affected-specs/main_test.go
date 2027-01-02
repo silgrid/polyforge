@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -149,5 +150,116 @@ func TestRealRepositoryRendererComponent(t *testing.T) {
 	sel, err = Select(root, []string{"internal/docfrag/docfrag.go"})
 	if err != nil || len(sel) != 0 {
 		t.Fatalf("a Go file reaches no spec, got %v (%v)", sel, err)
+	}
+}
+
+const fakePlaywright = `
+import { appendFileSync } from 'node:fs';
+const at = process.argv.find((arg) => arg.includes('.spec.ts:'));
+const times = process.argv.find((arg) => arg.startsWith('--repeat-each=')).split('=')[1];
+appendFileSync(process.env.RERUNS, process.env.CLIENT_FIXTURE_PORT + ' ' + process.argv.slice(3).join(' ') + '\n');
+const red = at === process.env.RED_ALONE;
+console.log(red ? '  1 failed' : '  ' + (process.env.PASSED ?? times) + ' passed (3.0s)');
+process.exitCode = red ? 1 : 0;
+`
+
+func redWorld(t *testing.T, summary string) (dir, reruns string) {
+	t.Helper()
+	dir = world(t)
+	for _, rel := range []string{"tools/affected-specs/rerun.mjs", "tools/gate/lib/rerun.mjs"} {
+		body, err := os.ReadFile(filepath.Join("../..", rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, dir, rel, string(body))
+	}
+	write(t, dir, "node_modules/@playwright/test/package.json", `{"type": "module"}`)
+	write(t, dir, "node_modules/@playwright/test/cli.js", fakePlaywright)
+	write(t, dir, "summary", summary)
+	write(t, dir, "bin/npx", "#!/bin/sh\ncat ../../summary\nexit 1\n")
+	if err := os.Chmod(filepath.Join(dir, "bin/npx"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reruns = filepath.Join(dir, "reruns")
+	t.Setenv("PATH", filepath.Join(dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("RERUNS", reruns)
+	return dir, reruns
+}
+
+func redLine(n int) string {
+	return fmt.Sprintf("    [desktop-ui-kit] › test/a.spec.ts:%d:1 › red %d ────\n", n, n)
+}
+
+func TestRedSpecsRunAgainAlone(t *testing.T) {
+	dir, reruns := redWorld(t, "  2 failed\n"+redLine(3)+redLine(7)+"  9 passed (3.0m)\n")
+	rc, out := cli(t, "-C", dir, "-run", "apps/desktop/test/a.spec.ts")
+	if rc != 0 {
+		t.Fatalf("green alone: rc %d\n%s", rc, out)
+	}
+	for _, name := range []string{"red 3", "red 7"} {
+		if !strings.Contains(out, "偶发 [desktop-ui-kit] › test/a.spec.ts › "+name) {
+			t.Errorf("the output does not name %s\n%s", name, out)
+		}
+	}
+	calls, err := os.ReadFile(reruns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "31466 --project=desktop-ui-kit test/a.spec.ts:3:1 --repeat-each=20 "
+	if !strings.HasPrefix(string(calls), want) || strings.Count(string(calls), "\n") != 2 {
+		t.Errorf("reruns %q, want two, the first %q", calls, want)
+	}
+	if strings.Contains(string(calls), "test-results") || !strings.Contains(string(calls), "--output=.cache/rerun-results") {
+		t.Errorf("the rerun must leave the first run's evidence alone: %q", calls)
+	}
+
+	t.Setenv("RED_ALONE", "test/a.spec.ts:7:1")
+	if rc, out := cli(t, "-C", dir, "-run", "apps/desktop/test/a.spec.ts"); rc != 1 || !strings.Contains(out, "red 7: red again alone") {
+		t.Fatalf("red alone: rc %d\n%s", rc, out)
+	}
+}
+
+func TestRedSpecOwesEveryRun(t *testing.T) {
+	other := strings.Replace(redLine(3), "red 3", "red 4", 1)
+	cases := []struct {
+		name, summary, passed string
+		want                  int
+	}{
+		{"one run short", "  1 failed\n" + redLine(3), "19", 1},
+		{"two tests on one line, run as one", "  2 failed\n" + redLine(3) + other, "20", 1},
+		{"two tests on one line", "  2 failed\n" + redLine(3) + other, "40", 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir, _ := redWorld(t, c.summary)
+			t.Setenv("PASSED", c.passed)
+			if rc, out := cli(t, "-C", dir, "-run", "apps/desktop/test/a.spec.ts"); rc != c.want {
+				t.Errorf("rc %d, want %d\n%s", rc, c.want, out)
+			}
+		})
+	}
+}
+
+func TestRedRunThatCannotBeExcused(t *testing.T) {
+	six := ""
+	for n := 1; n <= 6; n++ {
+		six += redLine(n)
+	}
+	cases := map[string]string{
+		"more than five": "  6 failed\n" + six + "  9 passed (3.0m)\n",
+		"never ran":      "  1 failed\n" + redLine(3) + "  2 did not run\n  9 passed (3.0m)\n",
+		"not all named":  "  2 failed\n" + redLine(3) + "  9 passed (3.0m)\n",
+		"no summary":     "Error: http://127.0.0.1:31866 is already used\n",
+	}
+	for name, summary := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir, reruns := redWorld(t, summary)
+			if rc, out := cli(t, "-C", dir, "-run", "apps/desktop/test/a.spec.ts"); rc != 1 {
+				t.Errorf("rc %d\n%s", rc, out)
+			}
+			if _, err := os.Stat(reruns); !os.IsNotExist(err) {
+				t.Errorf("no test may run again: %v", err)
+			}
+		})
 	}
 }

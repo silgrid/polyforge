@@ -34,9 +34,15 @@ export function createStarted({ options, store, calledOf, refuseChanging, stopFo
     if (left.flat().length) throw refused(409, left.flat().join('\n'));
   }
 
-  const ending = (item: Session, act: () => Promise<void>, why?: string) => (
-    item.startedBy && options.onEnding ? options.onEnding(item, act, why) : act()
-  );
+  function ending(item: Session, act: () => Promise<void>, why?: string): Promise<unknown> {
+    const run = () => (item.startedBy && options.onEnding ? options.onEnding(item, act, why) : act());
+    if (!why) return run();
+    const work = run().finally(() => {
+      if (archiving.get(item.id) === work) archiving.delete(item.id);
+    });
+    archiving.set(item.id, work);
+    return work;
+  }
 
   /** One of the sessions this one started, by address, id or name. */
   function startedNamed(id: string, wanted: string): { id: string; name: string } {
@@ -53,12 +59,10 @@ export function createStarted({ options, store, calledOf, refuseChanging, stopFo
   async function archive(item: Session): Promise<void> {
     refuseChanging(item.id, '归档');
     store.update(item, { archived: true });
-    const archived = archiving.get(item.id) ?? ending(item, () => stopFor(item.id, '归档').catch(error => {
+    await (archiving.get(item.id) ?? ending(item, () => stopFor(item.id, '归档').catch(error => {
       store.update(item, { archived: undefined });
       throw error;
-    }), taskArchived).finally(() => archiving.delete(item.id));
-    archiving.set(item.id, archived);
-    await archived;
+    }), taskArchived));
   }
 
   async function archiveStarted(item: Session): Promise<void> {
