@@ -8,7 +8,7 @@ export function ownerPaused(guard: Pick<Guard, 'ledger'>, run: Run): boolean {
 }
 export const unmappedReason = (project: string) => `项目 ${project} 在这台机器上没有对应的工作空间`;
 export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options: {
-  claimed: boolean; projectMapped: boolean; finishReason?: string; gated?: boolean; quota?: QuotaWait;
+  claimed: boolean; projectMapped: boolean; finishReason?: string; gated?: string; quota?: QuotaWait;
   butler?: LocalRunFacts['butler']; openerName?: string;
 }): LocalRunFacts {
   const own = { ledger: () => [...ledger] };
@@ -30,7 +30,7 @@ export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options:
     ...(run.step ? { step: run.step } : {}),
     ...(opener ? { opener } : {}),
     ...(options.openerName ? { openerName: options.openerName } : {}),
-    ...(options.gated ? { gated: true } : {}), ...(options.quota ? { quota: options.quota } : {}),
+    ...(options.gated ? { gated: options.gated } : {}), ...(options.quota ? { quota: options.quota } : {}),
     ...(options.butler ? { butler: { state: options.butler.state, ...(options.butler.reason ? { reason: options.butler.reason } : {}), ...(options.butler.sessionId && { sessionId: options.butler.sessionId }) } } : {}),
   };
 }

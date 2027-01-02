@@ -110,6 +110,7 @@ test('on a phone a step that ran 100 hours stays inside its box, and 「审查�
     expect(edge).toBeLessThanOrEqual(.5);
   }
   await expect(detail.getByRole('tab', { name: /^构建/ }).locator('small')).toHaveText('4 天 4 小时');
+  await expect(detail.locator('.ticket-butler-session')).toBeVisible();
   const row = detail.locator('.run-running-row').first();
   await row.scrollIntoViewIfNeeded();
   const [title, link, meta] = await Promise.all([ink(row.locator('b')), ink(row.locator('em')), ink(row.locator('.run-running-meta'))]);

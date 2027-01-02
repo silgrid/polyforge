@@ -176,12 +176,9 @@ test('a ticket id is no question id', T, async t => {
 
 test('a command-line ack and a ticket answer arriving together record one answer in either order', T, async t => {
   const { connection, ack, open, park, answers, wakeOf } = await asking(t);
-  const branches: [string, MailContext][] = [
-    ['user', { kind: 'user', address: 'owner', scope }],
-    ['formal', { kind: 'butler', address: 'owner', scope }],
-  ];
+  const ctx: MailContext = { kind: 'user', address: 'owner', scope };
   let n = 0;
-  for (const [branch, ctx] of branches) for (const first of ['letter', 'ticket'] as const) {
+  for (const first of ['letter', 'ticket'] as const) {
     const wi = `wi${++n}`;
     await open(wi);
     const question = await park(wi, 'A or B?');
@@ -196,12 +193,30 @@ test('a command-line ack and a ticket answer arriving together record one answer
       outcomes = await Promise.allSettled([ack(question.id, '甲', ctx), ticket]);
     }
     const failed = outcomes.filter((row): row is PromiseRejectedResult => row.status === 'rejected');
-    assert.equal(outcomes.length - failed.length, 1, `${branch} ${first}`);
-    assert.equal(failed.length, 1, `${branch} ${first}`);
-    assert.equal((failed[0]!.reason as { httpStatus?: number }).httpStatus, 409, `${branch} ${first}`);
-    assert.equal(reasonCode(failed[0]!.reason), 'answered', `${branch} ${first}`);
-    assert.deepEqual(answers(wi).map(row => row.text), [first === 'letter' ? '甲' : '乙'], `${branch} ${first}`);
+    assert.equal(outcomes.length - failed.length, 1, first);
+    assert.equal(failed.length, 1, first);
+    assert.equal((failed[0]!.reason as { httpStatus?: number }).httpStatus, 409, first);
+    assert.equal(reasonCode(failed[0]!.reason), 'answered', first);
+    assert.deepEqual(answers(wi).map(row => row.text), [first === 'letter' ? '甲' : '乙'], first);
   }
+});
+
+test('a butler ack cannot read or answer an owner question but can ack its own letter', T, async t => {
+  const { mailbox, ack, open, park, answers } = await asking(t);
+  await open('wi1');
+  const question = await park('wi1', 'A or B?');
+  await assert.rejects(
+    ack(question.id, '甲', { kind: 'butler', address: 'owner', scope }),
+    { code: 'AUTH-403' },
+  );
+  assert.equal((await mailbox.message(scope, question.id))?.read, false);
+  assert.deepEqual(answers('wi1'), []);
+  const letter = await mailbox.for({ kind: 'user' }, scope).send('owner', butlerAddress(scope), {
+    text: '给管家的信',
+    ref: { wi: 'wi1' },
+  });
+  await ack(letter.id, undefined, { kind: 'butler', address: butlerAddress(scope), scope });
+  assert.equal((await mailbox.message(scope, letter.id))?.read, true);
 });
 
 test('either the command-line ack or the ticket answer alone records one answer', T, async t => {

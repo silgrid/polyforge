@@ -4,6 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deriveCardStatus } from '@polyforge/contract';
 import type { Identity } from '@polyforge/contract/host';
 import { configFile } from '@polyforge/settings';
 import { createEngine } from '../../src/engine/host.ts';
@@ -100,14 +101,47 @@ test('a ticket whose test command waits for the gate says so on its card', T, as
   }
   await mkdir(join(c.root, '.claims'), { recursive: true });
   await writeFile(join(c.root, '.claims', 'wi_1'), JSON.stringify({ session: 'sess_wi_1' }));
-  const gated = async () => (await c.cardFacts!()).runs.map(run => [run.wi, run.gated]);
+  await writeFile(join(c.root, '.claims', 'wi_2'), JSON.stringify({ session: 'sess_wi_2' }));
+  const cards = async () => (await c.cardFacts!()).runs
+    .map(run => [run.wi, run.gated, deriveCardStatus({ run: { ...run, butler: undefined } })?.reason]);
   await gate.acquire('gate', { who: 'pf ops exclusive', command: 'gate', exclusive: true });
-  const waiting = gate.acquire('step', { who: 'wi_1 build', command: 'npm test', exclusive: false, wi: 'wi_1' });
-  assert.deepEqual(await gated(), [['wi_1', true], ['wi_2', undefined]]);
+  const w1 = gate.acquire('step_1', { who: 'wi_1 build', command: 'npm test', exclusive: false, wi: 'wi_1' });
+  const opsReason = '排队等机器：pf ops exclusive 正独占';
+  assert.deepEqual(await cards(), [['wi_1', opsReason, opsReason], ['wi_2', undefined, undefined]]);
   gate.release('gate');
-  await waiting;
-  assert.deepEqual(await gated(), [['wi_1', undefined], ['wi_2', undefined]]);
-  gate.release('step');
+  await w1;
+  gate.release('step_1');
+
+  await gate.acquire('holder_973', { who: 'polyforge#973 verify', command: 'verify', exclusive: true, wi: 'wi_973' });
+  const s2w1 = gate.acquire('step_1', { who: 'wi_1 build', command: 'npm test', exclusive: false, wi: 'wi_1' }).catch(() => {});
+  const s2w2 = gate.acquire('step_2', { who: 'wi_2 build', command: 'npm test', exclusive: true, wi: 'wi_2' }).catch(() => {});
+  const heldTicket = '排队等机器：polyforge#973 的检查正独占';
+  assert.deepEqual(await cards(), [['wi_1', heldTicket, heldTicket], ['wi_2', heldTicket, heldTicket]]);
+  gate.release('step_2');
+  gate.release('step_1');
+  await Promise.all([s2w1, s2w2]);
+  gate.release('holder_973');
+
+  await gate.acquire('shared_other', { who: 'other build', command: 'npm test', exclusive: false, wi: 'wi_other' });
+  const ahead973 = gate.acquire('wait_973', {
+    who: 'polyforge#973 verify', command: 'verify', exclusive: true, wi: 'wi_973',
+  }).catch(() => {});
+  const s3w1 = gate.acquire('step_1', { who: 'wi_1 build', command: 'npm test', exclusive: false, wi: 'wi_1' }).catch(() => {});
+  const s3w2 = gate.acquire('step_2', { who: 'wi_2 build', command: 'npm test', exclusive: true, wi: 'wi_2' }).catch(() => {});
+  const waitingTicket = '排队等机器：polyforge#973 的检查也在排队等独占';
+  assert.deepEqual(await cards(), [['wi_1', waitingTicket, waitingTicket], ['wi_2', waitingTicket, waitingTicket]]);
+  gate.release('step_2');
+  gate.release('step_1');
+  gate.release('wait_973');
+  await Promise.all([ahead973, s3w1, s3w2]);
+
+  const headExcl = gate.acquire('step_1', { who: 'wi_1 build', command: 'npm test', exclusive: true, wi: 'wi_1' });
+  assert.deepEqual(await cards(), [['wi_1', undefined, undefined], ['wi_2', undefined, undefined]]);
+  gate.release('shared_other');
+  await headExcl;
+  assert.deepEqual(await cards(), [['wi_1', undefined, undefined], ['wi_2', undefined, undefined]]);
+  gate.release('step_1');
+  assert.deepEqual(await cards(), [['wi_1', undefined, undefined], ['wi_2', undefined, undefined]]);
 });
 
 async function queueing(t: Parameters<typeof station>[0] & Parameters<typeof recordingHub>[0]) {

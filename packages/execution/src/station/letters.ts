@@ -2,7 +2,7 @@ import { OwnerLocalAddress } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { butlerAddress, hubUserId, sessionIDOf, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
 import { arrived, noLocalAgent, sendAway, type LocalServices } from '@polyforge/messaging/host';
-import { answerOwnerMail, ownerReply, type EngineCall } from './routes.ts';
+import { answerOwnerMail, type EngineCall } from './routes.ts';
 
 type LetterCall = EngineCall & { services: LocalServices };
 export type MailContext = { kind: 'step' | 'butler' | 'user' | 'agent'; address: LocalAddress; scope?: Project;
@@ -96,10 +96,6 @@ export async function ackLetter(call: LetterCall, ctx: MailContext) {
     const box = call.services.mailbox.local({ kind: 'user' });
     return typeof text === 'string' ? arrived(await box.reply(id, { text })) : box.read(id).then(() => ({}));
   }
-  const { scope, box, address } = formalBox(call, ctx);
-  if (address === 'owner') {
-    const found = await call.services.mailbox.message(scope, id);
-    return found ? answerOwnerMail(call.services, scope, found, text) : ownerReply(call.services, scope, id, text);
-  }
+  const { box, address } = formalBox(call, ctx);
   return box.ack(address, id, text);
 }
