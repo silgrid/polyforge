@@ -1,4 +1,5 @@
 export {
+  estimateTextWidth,
   layoutLaneDag,
   smoothDagPath,
   type DagBackTrunk,

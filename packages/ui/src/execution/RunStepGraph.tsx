@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } fro
 import { isRunID, type LaneStep, type PipelineProgressView } from '@polyforge/contract';
 import { formatDuration } from '@polyforge/ui/kit/browser';
 import {
+  estimateTextWidth,
   layoutLaneDag,
   PipelineRunGraph,
   pipelineSummaryText,
@@ -66,13 +67,27 @@ function stepsWithRuntimeBacks(
   });
 }
 
-function expandGroupHeaders(layout: DagLayout, extraTop: number): DagLayout {
-  if (extraTop <= 0 || layout.groups.length === 0) return layout;
-  const groups: DagGroup[] = layout.groups.map(group => ({
-    ...group,
-    y: group.y - extraTop,
-    height: group.height + extraTop,
-  }));
+function pipelineToggleHeight(
+  pipe: PipelineProgressView | undefined,
+  direction: DagDirection,
+  labels: WorkLabels,
+): number {
+  const minH = direction === 'TB' ? 44 : 30;
+  if (!pipe) return minH;
+  const summary = pipelineSummaryText(pipe, labels.stepLabel);
+  const lineW = direction === 'TB' ? 154 : 84;
+  const lines = Math.max(1, Math.ceil(estimateTextWidth(summary, 10) / lineW));
+  return Math.max(minH, 26 + lines * 14);
+}
+
+function expandGroupHeaders(layout: DagLayout, toggleHeights: readonly number[]): DagLayout {
+  if (layout.groups.length === 0) return layout;
+  const groups: DagGroup[] = layout.groups.map((group, idx) => {
+    const extraTop = Math.max(0, (toggleHeights[idx] ?? 26) + 6 - 30);
+    return extraTop > 0
+      ? { ...group, y: group.y - extraTop, height: group.height + extraTop }
+      : group;
+  });
   return { ...layout, groups };
 }
 
@@ -203,17 +218,16 @@ function DagConnectors({ layout, metrics, stepMap }: {
   </svg>;
 }
 
-function PipelineFrameToggle({ group, pipe, metrics, direction, expanded, labels, onToggle }: {
+function PipelineFrameToggle({ group, pipe, metrics, toggleH, expanded, labels, onToggle }: {
   group: DagGroup;
   pipe: PipelineProgressView;
   metrics: StageMetrics;
-  direction: DagDirection;
+  toggleH: number;
   expanded: boolean;
   labels: WorkLabels;
   onToggle: () => void;
 }) {
   const summary = pipelineSummaryText(pipe, labels.stepLabel);
-  const toggleH = direction === 'TB' ? 44 : 26;
   return <button
     type="button"
     className="run-pipe-toggle"
@@ -249,6 +263,12 @@ export function RunStepGraph({
   const { width: containerWidth, direction } = useDagContainer(wrap, NARROW_THRESHOLD, phone ? 360 : 560);
   const [expandedPipe, setExpandedPipe] = useState<Record<number, boolean>>({});
 
+  const stepMap = useMemo(() => new Map(view.steps.map(item => [item.id, item])), [view.steps]);
+  const pipelines = snapshot.pipelines ?? [];
+  const toggleHeights = useMemo(
+    () => (snapshot.header.pipelines ?? []).map((_, idx) => pipelineToggleHeight(pipelines[idx], direction, labels)),
+    [snapshot.header.pipelines, pipelines, direction, labels],
+  );
   const graphSteps = useMemo(
     () => stepsWithRuntimeBacks(snapshot.header.steps, view.steps),
     [snapshot.header.steps, view.steps],
@@ -258,16 +278,23 @@ export function RunStepGraph({
       steps: graphSteps,
       pipelines: snapshot.header.pipelines,
       direction,
-      nodeSize: () => direction === 'TB' ? { width: 156, height: 48 } : { width: 76, height: 76 },
+      nodeSize: stepSpec => {
+        const step = stepMap.get(stepSpec.id);
+        const waiting = stepSpec.id === waitingId;
+        const awake = Boolean(step && step.state === 'running' && step.id !== view.running);
+        const waits = stepSpec.id === view.running ? (snapshot.members?.waits ?? 0) : 0;
+        const noteLen = step ? stepMeta(step, waiting, awake, waits, labels).note.length : 0;
+        if (direction === 'TB') return { width: 156, height: noteLen > 12 ? 62 : 48 };
+        const extraH = noteLen > 10 ? Math.ceil((noteLen - 8) / 3) * 14 : 0;
+        return { width: 76, height: 76 + extraH };
+      },
       nodesep: direction === 'TB' ? 14 : 10,
       ranksep: direction === 'TB' ? 14 : 18,
     });
-    return expandGroupHeaders(raw, direction === 'TB' ? 18 : 0);
-  }, [graphSteps, snapshot.header.pipelines, direction]);
+    return expandGroupHeaders(raw, toggleHeights);
+  }, [graphSteps, snapshot.header.pipelines, direction, stepMap, waitingId, view.running, snapshot.members?.waits, labels, toggleHeights]);
 
-  const stepMap = useMemo(() => new Map(view.steps.map(item => [item.id, item])), [view.steps]);
   const metrics = useMemo(() => computeMetrics(layout, containerWidth), [layout, containerWidth]);
-  const pipelines = snapshot.pipelines ?? [];
 
   useLayoutEffect(() => {
     const key = `${wi}\0${direction}`;
@@ -305,7 +332,7 @@ export function RunStepGraph({
             group={group}
             pipe={pipe}
             metrics={metrics}
-            direction={direction}
+            toggleH={toggleHeights[group.index] ?? 30}
             expanded={isError || Boolean(expandedPipe[group.index])}
             labels={labels}
             onToggle={() => setExpandedPipe(prev => ({ ...prev, [group.index]: !prev[group.index] }))}

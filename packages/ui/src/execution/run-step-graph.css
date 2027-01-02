@@ -159,11 +159,13 @@
 .run-pipe-toggle {
   position: absolute;
   display: flex;
-  align-items: center;
-  gap: 4px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
   box-sizing: border-box;
   margin: 0;
-  padding: 2px 6px;
+  padding: 2px 5px;
   border: var(--hair) solid color-mix(in srgb, var(--blue) 45%, transparent);
   border-radius: var(--r6);
   background: var(--surface);
@@ -172,12 +174,6 @@
   text-align: left;
   cursor: pointer;
   overflow: hidden;
-}
-.run-conv-steps[data-direction='TB'] .run-pipe-toggle {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 1px;
 }
 .run-pipe-title {
   flex: none;
@@ -188,14 +184,13 @@
   white-space: nowrap;
 }
 .run-pipe-summary {
-  color: var(--dim);
-  flex: 1;
+  width: 100%;
   min-width: 0;
-  overflow: hidden;
+  color: var(--dim);
   font-size: calc(10px * var(--pf-ui-scale, 1));
-  line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .run-pipe-body {
   display: grid;
