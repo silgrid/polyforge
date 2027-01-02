@@ -1209,3 +1209,44 @@ test('with the floating right panel open, the running list and task detail stay 
   expect((await drawer.boundingBox())!.height).toBeGreaterThan(beforeHeight + 40);
   await page.evaluate(() => localStorage.removeItem('polyforge.session-detail-height'));
 });
+
+test('in split panes, a confirmation arriving in an unselected left pane does not scroll the focused right pane away', async ({ page, request }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { conversationPanel: 'closed' } } })).ok()).toBe(true);
+  await signIn(page);
+  await page.locator('.shell-rail').getByRole('button', { name: /Pi 历史/ }).first().click();
+  const panes = page.locator('.conversation-pane');
+  const left = panes.nth(0);
+  const right = panes.nth(1);
+  await left.getByRole('textbox', { name: '消息', exact: true }).fill('左侧任务');
+  await left.getByRole('button', { name: '发送', exact: true }).click();
+  await left.locator('summary[aria-label="窗格布局"]').click();
+  await left.getByRole('button', { name: '左右分屏', exact: true }).click();
+  await right.getByRole('button', { name: '选择会话', exact: true }).click();
+  await page.getByRole('dialog', { name: '在当前窗格打开会话' }).getByRole('button', { name: /Claude 历史/ }).click();
+  await right.getByRole('textbox', { name: '消息', exact: true }).fill('右侧正在编辑');
+  const send = right.getByRole('button', { name: '发送', exact: true });
+  await send.focus();
+  const snap = () => send.evaluate(node => {
+    const r = node.getBoundingClientRect();
+    const vp = document.querySelector<HTMLElement>('.pane-viewport')!;
+    return {
+      x: Math.round(r.left),
+      scroll: Math.round(vp.scrollLeft),
+      focused: document.activeElement === node,
+      hit: node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+    };
+  });
+  const before = await snap();
+  expect(before.focused).toBe(true);
+  expect(before.hit).toBe(true);
+  const dialog = { id: 'ask-in-left', method: 'confirm', title: '左侧需要确认', message: '是否继续' };
+  expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog } })).ok()).toBe(true);
+  await expect(left.getByText(dialog.title)).toBeAttached();
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const after = await snap();
+  expect(after.focused).toBe(true);
+  expect(after.hit).toBe(true);
+  expect(after.scroll).toBe(before.scroll);
+  expect(after.x).toBe(before.x);
+});
