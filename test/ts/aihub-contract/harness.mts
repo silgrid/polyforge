@@ -321,7 +321,7 @@ function checkRequest(req: RecordedRequest, exp: ExpectedRequest, fx: ContractFi
   if (exp.signed) verifyLiteralSignature(req, exp.signed, label);
 }
 
-function checkResult(res: unknown, exp: ExpectedResult, label: string): void {
+function checkResult(res: unknown, exp: ExpectedResult, served: CannedResponse, label: string): void {
   switch (exp.kind) {
     case 'void':
       assert.equal(res, undefined, `${label}: expected void`);
@@ -337,6 +337,7 @@ function checkResult(res: unknown, exp: ExpectedResult, label: string): void {
     case 'json':
       assert.ok(Buffer.isBuffer(res), `${label}: expected Buffer`);
       assert.deepEqual(JSON.parse(res.toString('utf8')), exp.value, `${label}: json result`);
+      assert.ok(res.equals(Buffer.from(served.body ?? '')), `${label}: response bytes changed`);
       return;
     case 'deep':
       assert.deepEqual(res, exp.value, `${label}: deep result`);
@@ -403,7 +404,7 @@ export async function runContractCases(fx: ContractFixture, cases: ContractCase[
       checkError(caught, tc.expect, tc.name);
     } else {
       const res = await tc.call(c);
-      checkResult(res, tc.expect, tc.name);
+      checkResult(res, tc.expect, tc.responses.at(-1)!, tc.name);
     }
     assert.equal(fx.remaining(), 0, `${tc.name}: unconsumed responses`);
     const got = fx.recorded();

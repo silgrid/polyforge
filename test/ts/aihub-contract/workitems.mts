@@ -110,7 +110,7 @@ export function registerWorkItemsContract(test: TestFn, getFixture: () => Contra
       {
         name: 'CreateWorkItem minimal',
         responses: [ok('{"id":"wi_9"}', 201)],
-        call: (c) => c.createWorkItem({ project: 'p', goal: 'g', content: null, labels: [], attrs: undefined, after: [], exclusive: false }),
+        call: (c) => c.createWorkItem({ project: 'p', goal: 'g', content: null, labels: [], attrs: {}, after: [], exclusive: false }),
         requests: [{ method: 'POST', uri: '/api/v1/work-items', body: { project: 'p', goal: 'g' } }],
         expect: { kind: 'json', value: { id: 'wi_9' } },
       },
