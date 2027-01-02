@@ -9,7 +9,11 @@ const T = { timeout: 20_000 };
 
 test('run decide forwards all decision actions and validates cursor and options locally', T, async t => {
   let reply: Answer = { body: '{"ledgerSeq":4}' };
-  const st = await fakeStation(r => r.path === '/profiles' ? noIndex : reply);
+  const st = await fakeStation(r => {
+    if (r.method === 'GET' && r.path === '/profiles') return noIndex;
+    if (r.method === 'POST' && r.path === '/run/decide') return reply;
+    throw new Error(`unexpected ${r.method} ${r.path}`);
+  });
   t.after(() => st.close());
   const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
 
@@ -26,8 +30,12 @@ test('run decide forwards all decision actions and validates cursor and options 
     [['run', 'decide', 'wi_demo', '--expect', 'build@1', '--done', '--why', 'ok', '--question', 'q'], 'pf: Unexpected --question\n'],
     [['run', 'decide', 'wi_demo', '--expect', 'build@1', '--done', '--why', 'ok', '--option', 'Yes'], 'pf: Unexpected --option\n'],
     [['run', 'decide', 'wi_demo', '--expect', 'build@1', '--park', '--why', 'stop', '--question', 'q', '--option', ''], 'pf: Expected --option\n'],
+    [['run', 'decide', 'wi_demo', '--expect', 'build@1', '--next'], "pf: Option '--next <value>' argument missing\n"],
+    [['run', 'decide', 'wi_demo', '--expect', 'build@1', '--park', '--why', 'stop', '--per-owner'], "pf: Option '--per-owner <value>' argument missing\n"],
+    [['run', 'decide', 'wi_demo', '--expect', 'build@1', '--done', '--why', 'ready', '--evidence'], "pf: Option '--evidence <value>' argument missing\n"],
+    [['run', 'decide', 'wi_demo', '--expect', 'build@1', '--approve'], 'pf: Unknown option \'--approve\'. To specify a positional argument starting with a \'-\', place it at the end of the command after \'--\', as in \'-- "--approve"\n'],
   ] as const) {
-    assert.deepEqual(await pf(...argv), { code: 1, stdout: '', stderr });
+    assert.deepEqual(await pf(...argv), { code: 1, stdout: '', stderr }, argv.join(' '));
   }
   assert.equal(st.seen.length, 0);
 
@@ -43,9 +51,11 @@ test('run decide forwards all decision actions and validates cursor and options 
     [['run', 'decide', 'wi_demo', '--fail', '--expect', 'build@1', '--why', 'broken', '--per-owner', 'm2'],
       { wi: 'wi_demo', action: 'fail', why: 'broken', expect: { step: 'build', round: 1 }, perOwner: 'm2' }],
   ] as const) {
-    assert.deepEqual(await pf(...argv), { code: 0, stdout: '{"ledgerSeq":4}\n', stderr: '' });
-    assert.equal(st.seen.at(-1)!.path, '/run/decide');
-    assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), wantBody);
+    const before = st.seen.length;
+    assert.deepEqual(await pf(...argv), { code: 0, stdout: '{"ledgerSeq":4}\n', stderr: '' }, argv.join(' '));
+    const reqs = st.seen.slice(before);
+    assert.deepEqual(reqs.map(r => `${r.method} ${r.path}`), ['GET /profiles', 'POST /run/decide']);
+    assert.deepEqual(JSON.parse(reqs[1]!.body), wantBody);
   }
 
   reply = { status: 500, body: '{"code":"DAEMON-500","detail":"Stale step@round"}' };
@@ -54,41 +64,12 @@ test('run decide forwards all decision actions and validates cursor and options 
   });
 });
 
-test('run lifecycle, check, evidence, and step agent start forward requests and relay daemon errors', T, async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'pf-run-life-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, 'ctx.md'), 'review now');
-  let reply: Answer = { body: '{"ok":true}' };
-  const st = await fakeStation(r => r.path === '/profiles' ? noIndex : reply);
+test('run subcommands and step agent start reject bad invocations locally before any request', T, async t => {
+  const st = await fakeStation(r => {
+    throw new Error(`unexpected ${r.method} ${r.path}`);
+  });
   t.after(() => st.close());
-  const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket }, { cwd: dir });
-
-  for (const [argv, path, body] of [
-    [['run', 'show', 'wi_demo'], '/run/show', { wi: 'wi_demo' }],
-    [['run', 'stop', 'wi_demo'], '/run/stop', { wi: 'wi_demo' }],
-    [['run', 'wrap', 'wi_demo'], '/run/wrap', { wi: 'wi_demo' }],
-    [['run', 'check', 'wi_demo', 'review'], '/run/check', { wi: 'wi_demo', step: 'review' }],
-    [['run', 'evidence', 'wi_demo', '--step', 'build', '--label', 'unit', '--head', 'abc'], '/run/evidence', { wi: 'wi_demo', step: 'build', label: 'unit', head: 'abc' }],
-    [['agent', 'start', '--role', 'step', 'wi_demo', 'build', '--harness', 'pi', '--model', 'p/m', '--effort', 'high', '--resume', '--context', `@${join(dir, 'ctx.md')}`],
-      '/agent/start', { role: 'step', wi: 'wi_demo', step: 'build', harness: 'pi', model: 'p/m', effort: 'high', resume: true, context: 'review now' }],
-  ] as const) {
-    assert.deepEqual(await pf(...argv), { code: 0, stdout: '{"ok":true}\n', stderr: '' });
-    assert.equal(st.seen.at(-1)!.path, path);
-    assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), body);
-  }
-
-  reply = { status: 500, body: '{"code":"DAEMON-500","detail":"Run not open: wi_demo"}' };
-  assert.deepEqual(await pf('run', 'show', 'wi_demo'), { code: 2, stdout: '', stderr: 'pf: DAEMON-500: Run not open: wi_demo\n' });
-});
-
-test('run sync, publish, merge, landings, and known-red read @file payloads and reject bad invocations locally', T, async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'pf-run-repo-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, 'heads.json'), '{"app":"aaaa"}');
-  writeFileSync(join(dir, 'red.json'), '{"batch":"b1","source":"l2","tests":["unit"],"wi":"wi_demo"}');
-  const st = await fakeStation(r => r.path === '/profiles' ? noIndex : { body: '{"status":"ok"}' });
-  t.after(() => st.close());
-  const pf = (argv: string[], extra: Record<string, string> = {}) => runPf(argv, { PF_DAEMON_SOCKET: st.socket, ...extra }, { cwd: dir });
+  const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
 
   for (const [argv, stderr] of [
     [['run', 'start'], 'pf: run: expected show|evidence|check|decide|sync|publish|merge|stop|wrap|landings|known-red (see `pf help run`)\n'],
@@ -97,8 +78,16 @@ test('run sync, publish, merge, landings, and known-red read @file payloads and 
     [['run', 'show', 'one', 'two'], 'pf: Unknown tool or argument\n'],
     [['run', 'publish', 'one', '--heads', 'x'], 'pf: Unknown tool or argument\n'],
     [['run', 'wrap', 'one', '--force'], 'pf: Unknown tool or argument\n'],
+    [['agent', 'start', '--role', 'step', 'w'], 'pf: Expected step name\n'],
+    [['agent', 'start', '--role', 'step', 'w', 'a', 'b'], 'pf: Expected step name\n'],
+    [['agent', 'start', '--role', 'step', 'w', 'a', '--model'], "pf: Option '--model <value>' argument missing\n"],
     [['run', 'check', 'w'], 'pf: Expected step name\n'],
+    [['run', 'check', 'w', 'a', '--resume'], 'pf: Unknown option \'--resume\'. To specify a positional argument starting with a \'-\', place it at the end of the command after \'--\', as in \'-- "--resume"\n'],
     [['run', 'evidence', 'w', 'label'], 'pf: Unexpected argument\n'],
+    [['run', 'evidence', 'w', '--unit', 'unit'], 'pf: Unknown option \'--unit\'. To specify a positional argument starting with a \'-\', place it at the end of the command after \'--\', as in \'-- "--unit"\n'],
+    [['run', 'sync', 'w', '--continue=yes'], "pf: Option '--continue' does not take an argument\n"],
+    [['run', 'merge', 'w', '--continue'], 'pf: Unknown option \'--continue\'. To specify a positional argument starting with a \'-\', place it at the end of the command after \'--\', as in \'-- "--continue"\n'],
+    [['run', 'merge', 'w', '--heads'], "pf: Option '--heads <value>' argument missing\n"],
     [['run', 'landings'], 'pf: Expected project\n'],
     [['run', 'landings', 'a..b', '--project', 'demo'], 'pf: Unexpected project argument\n'],
     [['run', 'known-red', 'reopen', '--project', 'demo'], 'pf: Expected list, open or close\n'],
@@ -106,22 +95,73 @@ test('run sync, publish, merge, landings, and known-red read @file payloads and 
     [['run', 'known-red', 'open', '--project', 'demo', '--data', '@missing.json'], "pf: ENOENT: no such file or directory, open 'missing.json'\n"],
     [['run', 'merge', 'w', '--heads', '@missing.json'], "pf: ENOENT: no such file or directory, open 'missing.json'\n"],
   ] as const) {
-    assert.deepEqual(await pf([...argv]), { code: 1, stdout: '', stderr });
+    assert.deepEqual(await pf(...argv), { code: 1, stdout: '', stderr }, argv.join(' '));
   }
   assert.equal(st.seen.length, 0);
+});
 
-  for (const [argv, env, path, body] of [
-    [['run', 'sync', 'wi_demo', '--continue'], {}, '/run/sync', { wi: 'wi_demo', continue: true }],
-    [['run', 'publish', 'wi_demo'], {}, '/run/publish', { wi: 'wi_demo' }],
-    [['run', 'merge', 'wi_demo', '--heads', `@${join(dir, 'heads.json')}`, '--per-owner', 'm1'], {}, '/run/merge', { wi: 'wi_demo', heads: { app: 'aaaa' }, perOwner: 'm1' }],
-    [['run', 'landings'], { PF_BUTLER_PROJECT: 'demo' }, '/run/landings', { project: 'demo' }],
-    [['run', 'landings', '--project', 'demo', '--from', 'v1', '--to', 'v2'], {}, '/run/landings', { project: 'demo', from: 'v1', to: 'v2' }],
-    [['run', 'known-red', '--project', 'demo'], {}, '/run/known-red', { project: 'demo', action: 'list' }],
-    [['run', 'known-red', 'open', '--project', 'demo', '--data', `@${join(dir, 'red.json')}`], {}, '/run/known-red', { project: 'demo', action: 'open', data: { batch: 'b1', source: 'l2', tests: ['unit'], wi: 'wi_demo' } }],
-    [['run', 'known-red', 'close', '--project', 'demo', '--data', '{"batch":"b2","state":"fixed","wi":"wi_demo"}'], {}, '/run/known-red', { project: 'demo', action: 'close', data: { batch: 'b2', state: 'fixed', wi: 'wi_demo' } }],
-  ] as const) {
-    assert.deepEqual(await pf([...argv], env), { code: 0, stdout: '{"status":"ok"}\n', stderr: '' });
-    assert.equal(st.seen.at(-1)!.path, path);
-    assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), body);
+test('run lifecycle, evidence, repo ops, project queries, and step agent start forward exact POST bodies and pass through object or array responses', T, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-run-table-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const ctxFile = join(dir, 'ctx.md');
+  const headsFile = join(dir, 'heads.json');
+  const redFile = join(dir, 'red.json');
+  writeFileSync(ctxFile, 'review now');
+  writeFileSync(headsFile, '{"app":"aaaa"}');
+  writeFileSync(redFile, '{"batch":"b1","source":"l2","tests":["unit"],"wi":"wi_demo"}');
+
+  type Row = {
+    argv: string[];
+    env?: Record<string, string>;
+    path: string;
+    body: Record<string, unknown>;
+    reply: Answer;
+    code: number;
+    stdout: string;
+    stderr: string;
+  };
+  const rows: Row[] = [
+    { argv: ['run', 'show', 'wi_demo'], path: '/run/show', body: { wi: 'wi_demo' }, reply: { body: '{"wi":"wi_demo","status":"active"}' }, code: 0, stdout: '{"wi":"wi_demo","status":"active"}\n', stderr: '' },
+    { argv: ['run', 'show', 'wi_demo'], path: '/run/show', body: { wi: 'wi_demo' }, reply: { status: 500, body: '{"code":"DAEMON-500","detail":"Run not open: wi_demo"}' }, code: 2, stdout: '', stderr: 'pf: DAEMON-500: Run not open: wi_demo\n' },
+    { argv: ['run', 'stop', 'wi_demo'], path: '/run/stop', body: { wi: 'wi_demo' }, reply: { body: '{"status":"done"}' }, code: 0, stdout: '{"status":"done"}\n', stderr: '' },
+    { argv: ['run', 'wrap', 'wi_demo'], path: '/run/wrap', body: { wi: 'wi_demo' }, reply: { body: '{"conclusion":"ready"}' }, code: 0, stdout: '{"conclusion":"ready"}\n', stderr: '' },
+    { argv: ['agent', 'start', '--role', 'step', 'wi_demo', 'build'], path: '/agent/start', body: { role: 'step', wi: 'wi_demo', step: 'build' }, reply: { body: '{"round":1}' }, code: 0, stdout: '{"round":1}\n', stderr: '' },
+    { argv: ['agent', 'start', '--role', 'step', 'wi_demo', 'build', '--resume'], path: '/agent/start', body: { role: 'step', wi: 'wi_demo', step: 'build', resume: true }, reply: { body: '{"round":2}' }, code: 0, stdout: '{"round":2}\n', stderr: '' },
+    { argv: ['agent', 'start', '--role', 'step', 'wi_demo', 'build', '--harness', 'pi', '--model', 'p/m', '--effort', 'high', '--context', `@${ctxFile}`], path: '/agent/start', body: { role: 'step', wi: 'wi_demo', step: 'build', harness: 'pi', model: 'p/m', effort: 'high', context: 'review now' }, reply: { body: '{"round":1}' }, code: 0, stdout: '{"round":1}\n', stderr: '' },
+    { argv: ['run', 'check', 'wi_demo', 'review'], path: '/run/check', body: { wi: 'wi_demo', step: 'review' }, reply: { body: '[{"owe":"handoff:verdict","status":"ok"}]' }, code: 0, stdout: '[{"owe":"handoff:verdict","status":"ok"}]\n', stderr: '' },
+    { argv: ['run', 'evidence', 'wi_demo'], path: '/run/evidence', body: { wi: 'wi_demo' }, reply: { body: '[{"id":"1","label":"unit"}]' }, code: 0, stdout: '[{"id":"1","label":"unit"}]\n', stderr: '' },
+    { argv: ['run', 'evidence', 'wi_demo', '--step', 'review'], path: '/run/evidence', body: { wi: 'wi_demo', step: 'review' }, reply: { body: '[]' }, code: 0, stdout: '[]\n', stderr: '' },
+    { argv: ['run', 'evidence', 'wi_demo', '--label', 'unit'], path: '/run/evidence', body: { wi: 'wi_demo', label: 'unit' }, reply: { body: '[{"id":"1"}]' }, code: 0, stdout: '[{"id":"1"}]\n', stderr: '' },
+    { argv: ['run', 'evidence', 'wi_demo', '--head', 'bbbb'], path: '/run/evidence', body: { wi: 'wi_demo', head: 'bbbb' }, reply: { body: '[]' }, code: 0, stdout: '[]\n', stderr: '' },
+    { argv: ['run', 'evidence', 'wi_demo', '--step', 'build', '--label', 'unit', '--head', 'abc'], path: '/run/evidence', body: { wi: 'wi_demo', step: 'build', label: 'unit', head: 'abc' }, reply: { body: '[{"id":"1"}]' }, code: 0, stdout: '[{"id":"1"}]\n', stderr: '' },
+    { argv: ['run', 'sync', 'wi_demo'], path: '/run/sync', body: { wi: 'wi_demo' }, reply: { body: '{"status":"ff"}' }, code: 0, stdout: '{"status":"ff"}\n', stderr: '' },
+    { argv: ['run', 'sync', 'wi_demo', '--continue'], path: '/run/sync', body: { wi: 'wi_demo', continue: true }, reply: { body: '{"status":"merged"}' }, code: 0, stdout: '{"status":"merged"}\n', stderr: '' },
+    { argv: ['run', 'publish', 'wi_demo'], path: '/run/publish', body: { wi: 'wi_demo' }, reply: { body: '{"status":"unchanged"}' }, code: 0, stdout: '{"status":"unchanged"}\n', stderr: '' },
+    { argv: ['run', 'merge', 'wi_demo'], path: '/run/merge', body: { wi: 'wi_demo' }, reply: { body: '{"status":"waiting"}' }, code: 0, stdout: '{"status":"waiting"}\n', stderr: '' },
+    { argv: ['run', 'merge', 'wi_demo', '--heads', `@${headsFile}`, '--per-owner', 'm1'], path: '/run/merge', body: { wi: 'wi_demo', heads: { app: 'aaaa' }, perOwner: 'm1' }, reply: { body: '{"status":"merged"}' }, code: 0, stdout: '{"status":"merged"}\n', stderr: '' },
+    { argv: ['run', 'landings'], env: { PF_BUTLER_PROJECT: 'demo' }, path: '/run/landings', body: { project: 'demo' }, reply: { body: '{"count":0,"landings":[]}' }, code: 0, stdout: '{"count":0,"landings":[]}\n', stderr: '' },
+    { argv: ['run', 'landings', '--project', 'demo', '--from', 'v1'], path: '/run/landings', body: { project: 'demo', from: 'v1' }, reply: { body: '{"count":1,"landings":[]}' }, code: 0, stdout: '{"count":1,"landings":[]}\n', stderr: '' },
+    { argv: ['run', 'landings', '--project', 'demo', '--to', 'HEAD'], path: '/run/landings', body: { project: 'demo', to: 'HEAD' }, reply: { body: '{"count":0,"landings":[]}' }, code: 0, stdout: '{"count":0,"landings":[]}\n', stderr: '' },
+    { argv: ['run', 'landings', '--project', 'demo', '--from', 'v1', '--to', 'v2'], path: '/run/landings', body: { project: 'demo', from: 'v1', to: 'v2' }, reply: { body: '{"count":1,"landings":[]}' }, code: 0, stdout: '{"count":1,"landings":[]}\n', stderr: '' },
+    { argv: ['run', 'known-red', 'list'], env: { PF_BUTLER_PROJECT: 'demo' }, path: '/run/known-red', body: { project: 'demo', action: 'list' }, reply: { body: '[{"batch":"b1","state":"open"}]' }, code: 0, stdout: '[{"batch":"b1","state":"open"}]\n', stderr: '' },
+    { argv: ['run', 'known-red', 'open', '--project', 'demo', '--data', `@${redFile}`], path: '/run/known-red', body: { project: 'demo', action: 'open', data: { batch: 'b1', source: 'l2', tests: ['unit'], wi: 'wi_demo' } }, reply: { body: '[{"batch":"b1"}]' }, code: 0, stdout: '[{"batch":"b1"}]\n', stderr: '' },
+    { argv: ['run', 'known-red', 'close', '--project', 'demo', '--data', '{"batch":"b2","state":"fixed","wi":"wi_demo"}'], path: '/run/known-red', body: { project: 'demo', action: 'close', data: { batch: 'b2', state: 'fixed', wi: 'wi_demo' } }, reply: { body: '[{"batch":"b1","state":"fixed"}]' }, code: 0, stdout: '[{"batch":"b1","state":"fixed"}]\n', stderr: '' },
+  ];
+
+  let current: Row | undefined;
+  const st = await fakeStation(r => {
+    if (r.method === 'GET' && r.path === '/profiles') return noIndex;
+    if (current && r.method === 'POST' && r.path === current.path) return current.reply;
+    throw new Error(`unexpected ${r.method} ${r.path}`);
+  });
+  t.after(() => st.close());
+
+  for (const row of rows) {
+    current = row;
+    const before = st.seen.length;
+    assert.deepEqual(await runPf(row.argv, { PF_DAEMON_SOCKET: st.socket, ...row.env }), { code: row.code, stdout: row.stdout, stderr: row.stderr }, row.argv.join(' '));
+    const reqs = st.seen.slice(before);
+    assert.deepEqual(reqs.map(r => `${r.method} ${r.path}`), ['GET /profiles', `POST ${row.path}`], row.argv.join(' '));
+    assert.deepEqual(JSON.parse(reqs[1]!.body), row.body, row.argv.join(' '));
   }
 });
