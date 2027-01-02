@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CommandOutcomeUnknown, errorText, WriteRefused } from '@polyforge/contract';
 import type { Answer, Dialog } from '@polyforge/contract';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
+import { coveredSingleViewport } from './SessionPopover.tsx';
 import { SessionQuestions } from './SessionQuestions.tsx';
 
 export type OpenDialog = { dialog: Dialog; watch: string; attempted?: true };
@@ -45,11 +46,11 @@ export function DialogCard({ request, from, onAnswer }: {
 
   useLayoutEffect(() => {
     const box = root.current;
-    const viewport = box?.closest<HTMLElement>('.pane-viewport');
-    if (!box || !viewport) return;
+    const active = box && coveredSingleViewport(box);
+    if (!box || !active) return;
     const rect = box.getBoundingClientRect();
-    const seen = viewport.getBoundingClientRect();
-    if (rect.left < seen.left + 12) viewport.scrollLeft = Math.max(0, viewport.scrollLeft + rect.left - seen.left - 12);
+    const seen = active.viewport.getBoundingClientRect();
+    if (rect.left < seen.left + 12) active.viewport.scrollLeft = Math.max(0, active.viewport.scrollLeft + rect.left - seen.left - 12);
   }, [dialog.id]);
 
   async function submit(value: Answer) {

@@ -21,13 +21,18 @@ export type SessionPopoverProps = {
   onGone?: () => void;
 };
 
-export function visibleBand(anchor: Element, band: { left: number; right: number }, inset = 0) {
+export function coveredSingleViewport(anchor: Element) {
   const vp = anchor.closest<HTMLElement>('.pane-workspace[data-single="true"] .pane-viewport');
   const cover = vp ? parseFloat(getComputedStyle(vp).getPropertyValue('--shell-panel-cover')) || 0 : 0;
-  if (!vp || cover <= 0) return { left: band.left, width: band.right - band.left };
-  const seen = vp.getBoundingClientRect();
+  return vp && cover > 0 ? { viewport: vp, cover } : undefined;
+}
+
+export function visibleBand(anchor: Element, band: { left: number; right: number }, inset = 0) {
+  const active = coveredSingleViewport(anchor);
+  if (!active) return { left: band.left, width: band.right - band.left };
+  const seen = active.viewport.getBoundingClientRect();
   const left = Math.max(band.left, seen.left + inset);
-  const right = Math.min(band.right, seen.right - cover - inset);
+  const right = Math.min(band.right, seen.right - active.cover - inset);
   return right > left ? { left, width: right - left } : { left: band.left, width: band.right - band.left };
 }
 
