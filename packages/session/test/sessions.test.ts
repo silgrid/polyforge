@@ -938,3 +938,56 @@ test('deleting a session that fails before removal restores archived for unarchi
   alreadyGate.resolve();
   await alreadyFork;
 });
+
+test('re-archiving after restoring a session whose first archive is still stopping persists archived without stopping twice', { timeout: 30_000 }, async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-restore-rearchive-'));
+  const stopping = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  let closes = 0;
+  const adapter: Adapter = {
+    available: async () => true,
+    async start({ onEvent, onExit }) {
+      return {
+        async prompt(text) {
+          onEvent({ type: 'agent_start' });
+          onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+          started.resolve();
+        },
+        async abort() {},
+        close() {
+          closes++;
+          stopping.resolve();
+          void release.promise.then(() => onExit());
+        },
+      };
+    },
+  };
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const owner = { kind: 'user' } as const;
+  const { id } = await service.start(owner, { cwd: state, harness: 'pi' });
+  t.after(async () => {
+    release.resolve();
+    await service.stop(owner, { id }).catch(() => undefined);
+    rmSync(state, { recursive: true, force: true });
+  });
+
+  const running = service.turn(owner, { id, text: 'start' }).catch(() => undefined);
+  await started.promise;
+
+  const firstArchive = service.patch(owner, { id, archived: true });
+  await stopping.promise;
+  assert.equal(service.store.sessions.get(id)?.archived, true);
+
+  const restored = await service.patch(owner, { id, archived: false });
+  assert.equal(restored.archived, false);
+
+  const secondArchive = service.patch(owner, { id, archived: true });
+  release.resolve();
+  const [, latest] = await Promise.all([firstArchive, secondArchive, running]);
+
+  assert.equal(latest.ok, true);
+  assert.equal(latest.archived, true);
+  assert.equal(service.store.sessions.get(id)?.archived, true);
+  assert.equal(closes, 1);
+});
