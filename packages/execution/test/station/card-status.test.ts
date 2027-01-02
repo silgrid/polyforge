@@ -121,3 +121,39 @@ test('localRunFacts reports frozen workflow name, version, step rank, total step
   );
   assert.deepEqual([rewound.step, rewound.stepIndex, rewound.stepCount], ['build', 1, 3]);
 });
+
+test('localRunFacts excludes conditional branch steps from main-path stepCount and omits stepIndex on them', () => {
+  const developShaped = {
+    project: 'p', slug: 'p#10',
+    header: {
+      lane: 'develop',
+      max_rework: 2,
+      steps: [
+        { id: 'build', run: 'session' },
+        { id: 'review', run: 'session', next: [{ to: 'sync', when: '全部审过' }] },
+        { id: 'sync', run: 'tool:sync' },
+        { id: 'verify', run: 'scripts/verify.ts', next: [{ to: 'publish', when: '全部通过' }, { to: 'diagnose', when: '没过' }] },
+        { id: 'diagnose', run: 'session', next: [{ to: 'publish', when: '补跑通过' }] },
+        { id: 'publish', run: 'tool:publish' },
+        { id: 'merge', run: 'tool:merge' },
+      ],
+    },
+  };
+  const opened: LedgerEntry = { seq: 1, at: '2026-01-01T00:00:00Z', change: { kind: 'run.opened', lane: developShaped, settings: {} } };
+  const play = (...changes: Change[]) => {
+    const ledger: LedgerEntry[] = [opened];
+    let run = project('wi_10', undefined, opened);
+    changes.forEach((change, index) => {
+      const entry = { seq: index + 2, at: '2026-01-01T00:00:01Z', change };
+      run = project('wi_10', run, entry);
+      ledger.push(entry);
+    });
+    return localRunFacts(run!, ledger, { claimed: true, projectMapped: true });
+  };
+  const atPublish = play({ kind: 'tool.started', tool: 'publish', step: 'publish' });
+  assert.deepEqual([atPublish.step, atPublish.stepIndex, atPublish.stepCount], ['publish', 5, 6]);
+  const atDiagnose = play({ kind: 'step.started', step: 'diagnose', session: 's_diag' });
+  assert.deepEqual([atDiagnose.step, atDiagnose.stepIndex, atDiagnose.stepCount], ['diagnose', undefined, 6]);
+  const atMerge = play({ kind: 'tool.started', tool: 'merge', step: 'merge' });
+  assert.deepEqual([atMerge.step, atMerge.stepIndex, atMerge.stepCount], ['merge', 6, 6]);
+});
