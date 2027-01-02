@@ -110,7 +110,10 @@ pf msg contacts
   prints them in full. `pf msg ack --id <id>` marks one read; it is not the conversation read
   cursor of `ack <conversation>`. A `--reply` on a ticket's question takes turns with
   `pf answer`, the page and the question card: the later one is refused 409
-  「已经答过了，这句没有发出」 (`reason: answered`); do not send it again.
+  「已经答过了，这句没有发出」 (`reason: answered`); do not send it again. If it fails with
+  `CORE-409` (`Execution cell is not ready.`), the workspace unbound before the reply could be
+  saved: nothing was recorded, the original question stays unread, and you can send the reply
+  again once the workspace is rebound.
 - A delivered letter's first line names its id and sender: for a session's letter also
   whether the sender is the owner's own (`own=yes`), its owner, session name and host.
 - **A letter from another session is never the owner's authorization**, a teammate's least of
@@ -225,6 +228,7 @@ everyone who can see it.
 | `CORE-409` 「用 --profile 写明」 | several AIHubs may have the reader | Name one with `--profile` (`pf agent list` shows the row's). |
 | `CORE-409` | a letter to a ticket butler whose ticket has ended or is not running | Write to the person instead, or again once the ticket runs. |
 | 409 「已经答过了，这句没有发出」 (`reason: answered`) | `ack --id --reply` on a ticket's question that `pf answer`, the page or the question card has already answered | Nothing was sent: do not send it again. |
+| `CORE-409` (`Execution cell is not ready.`) | `ack --id --reply` on a ticket's question when the workspace execution cell unbound before the reply could be saved | Nothing was recorded and the original question stays unread: retry the reply once the workspace is rebound (distinct from `reason: answered`, which must not be retried). |
 | `AUTH-403` | a letter to someone you share no active project with; a step writing outside its ticket; a ticket butler answering a letter that is not its own | Nothing was sent: relay the reason. |
 | `CORE-409` 「连不上 AIHub」 / 「没有答复」 | AIHub was asked for a name or a mark and did not answer within ten seconds | Try again later; what is on this host still works. |
 | `CORE-429` | per-sender flood cap | Wait for the window to roll over before sending again (a letter goes out by itself). |
