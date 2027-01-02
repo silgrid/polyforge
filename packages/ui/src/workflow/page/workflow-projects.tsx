@@ -49,7 +49,11 @@ export function FollowChain({
     setError(undefined);
     if (!source.models?.length) { setExpanded(true); return; }
     const refusal = validateSave?.(source.models);
-    if (refusal) { setError(refusal); setExpanded(true); return; }
+    if (refusal) {
+      setError(refusal);
+      setExpanded(true);
+      return;
+    }
     try { await onWrite([...source.models]); setExpanded(false); } catch (failure) { setError(errorText(failure)); }
   }
   async function follow() {
