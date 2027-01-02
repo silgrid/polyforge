@@ -13,11 +13,48 @@ import { privateKeyFromSeed } from '@polyforge/hub';
 import { DialError, newProxyClient, udsHubTransport, udsTransport } from '../../src/transport/index.ts';
 import { RequestError, callEngine, parseWireError } from '@polyforge/execution';
 import { invoke, type Call } from '../../../../conformance/aihub-invoke.mts';
+import {
+  attachIdentity,
+  buildClientOptions,
+  createCaptureServer,
+  registerAihubClientContract,
+  type ContractFixture,
+} from '../../../../test/ts/aihub-client-contract.mts';
 
 const dir = mkdtempSync(join(tmpdir(), 'c0-transport-'));
-test.after(() => rmSync(dir, { recursive: true, force: true }));
 let n = 0;
 const sockPath = () => join(dir, `s${++n}.sock`);
+const udsContractCap = createCaptureServer({ closeAfterResponse: true });
+let udsFixture: ContractFixture;
+test.before(async () => {
+  const sock = sockPath();
+  await new Promise<void>((res) => udsContractCap.server.listen(sock, res));
+  udsContractCap.origin = 'http://127.0.0.1:41234';
+  udsContractCap.originAlt = 'http://localhost:41234';
+  udsFixture = {
+    get origin() {
+      return udsContractCap.origin;
+    },
+    get originAlt() {
+      return udsContractCap.originAlt;
+    },
+    reset: (r) => udsContractCap.reset(r),
+    recorded: () => udsContractCap.recorded(),
+    remaining: () => udsContractCap.remaining(),
+    client(cfg = {}) {
+      const { apiKey, basePath, opts } = buildClientOptions(cfg);
+      return attachIdentity(
+        new AihubClient(udsContractCap.origin + basePath, apiKey, { ...opts, transport: udsHubTransport({ socket: sock }) }),
+        cfg,
+      );
+    },
+  };
+});
+test.after(async () => {
+  await udsContractCap.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+registerAihubClientContract(test, () => udsFixture);
 
 async function httpOn(handler: (req: IncomingMessage, res: ServerResponse) => void): Promise<{ sock: string; close: () => Promise<void> }> {
   const sock = sockPath();

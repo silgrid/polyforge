@@ -11,6 +11,13 @@ import { canonical, privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/
 import { createPublicKey, verify as edVerify, type KeyObject } from 'node:crypto';
 import { invoke, type Call } from '../../../conformance/aihub-invoke.mts';
 import { pathBytes, query, queryPart, segment, target } from '../src/aihub/target.ts';
+import {
+  attachIdentity,
+  buildClientOptions,
+  createCaptureServer,
+  registerAihubClientContract,
+  type ContractFixture,
+} from '../../../test/ts/aihub-client-contract.mts';
 
 const file = JSON.parse(readFileSync(join(import.meta.dirname, '../../../conformance/tables/aihubclient-vectors.json'), 'utf8'));
 
@@ -181,8 +188,157 @@ test('request targets preserve the signed path and raw query, including a traili
 });
 
 const cap = new Capture();
-test.before(() => cap.listen());
-test.after(() => cap.close());
+const contractCap = createCaptureServer();
+let httpFixture: ContractFixture;
+test.before(async () => {
+  await cap.listen();
+  await new Promise<void>((res) => contractCap.server.listen(0, '127.0.0.1', res));
+  const port = (contractCap.server.address() as { port: number }).port;
+  contractCap.origin = `http://127.0.0.1:${port}`;
+  contractCap.originAlt = `http://localhost:${port}`;
+  httpFixture = {
+    get origin() {
+      return contractCap.origin;
+    },
+    get originAlt() {
+      return contractCap.originAlt;
+    },
+    reset: (r) => contractCap.reset(r),
+    recorded: () => contractCap.recorded(),
+    remaining: () => contractCap.remaining(),
+    client(cfg = {}) {
+      const { apiKey, basePath, opts } = buildClientOptions(cfg);
+      return attachIdentity(httpHub(contractCap.origin + basePath, apiKey, opts), cfg);
+    },
+  };
+});
+test.after(async () => {
+  await contractCap.close();
+  await cap.close();
+});
+
+registerAihubClientContract(test, () => httpFixture);
+
+test('request targets preserve path/query escaping, unescaping errors, sorted params, and raw requestURI', () => {
+  const urlCases: Array<[string, string, string, Buffer | null]> = [
+    ['', '', '', Buffer.alloc(0)],
+    ['abc', 'abc', 'abc', Buffer.from('abc')],
+    ['task#1', 'task%231', 'task%231', Buffer.from('task#1')],
+    ['workbench%231', 'workbench%25231', 'workbench%25231', Buffer.from('workbench#1')],
+    ['a b', 'a%20b', 'a+b', Buffer.from('a b')],
+    ['a+b', 'a+b', 'a%2Bb', Buffer.from('a+b')],
+    ['a%2Bb', 'a%252Bb', 'a%252Bb', Buffer.from('a+b')],
+    ['a/b', 'a%2Fb', 'a%2Fb', Buffer.from('a/b')],
+    ['a;b,c?d', 'a%3Bb%2Cc%3Fd', 'a%3Bb%2Cc%3Fd', Buffer.from('a;b,c?d')],
+    ['a:b@c$d&e=f', 'a:b@c$d&e=f', 'a%3Ab%40c%24d%26e%3Df', Buffer.from('a:b@c$d&e=f')],
+    ['~-_.', '~-_.', '~-_.', Buffer.from('~-_.')],
+    ["!*'()", '%21%2A%27%28%29', '%21%2A%27%28%29', Buffer.from("!*'()")],
+    ['%', '%25', '%25', null],
+    ['%z', '%25z', '%25z', null],
+    ['%zz', '%25zz', '%25zz', null],
+    ['%2', '%252', '%252', null],
+    ['%2g', '%252g', '%252g', null],
+    ['%25', '%2525', '%2525', Buffer.from('%')],
+    ['%ff%FE', '%25ff%25FE', '%25ff%25FE', Buffer.from([0xff, 0xfe])],
+    ['%E4%B8%AD', '%25E4%25B8%25AD', '%25E4%25B8%25AD', Buffer.from('中')],
+    ['中文', '%E4%B8%AD%E6%96%87', '%E4%B8%AD%E6%96%87', Buffer.from('中文')],
+    ['😀', '%F0%9F%98%80', '%F0%9F%98%80', Buffer.from('😀')],
+    ['\x7f', '%7F', '%7F', Buffer.from([0x7f])],
+    ['\x00', '%00', '%00', Buffer.from([0x00])],
+    ['a%20b+c', 'a%2520b+c', 'a%2520b%2Bc', Buffer.from('a b+c')],
+    ['[]{}|\\^`"<>', '%5B%5D%7B%7D%7C%5C%5E%60%22%3C%3E', '%5B%5D%7B%7D%7C%5C%5E%60%22%3C%3E', Buffer.from('[]{}|\\^`"<>')],
+    ['é%C3%A9', '%C3%A9%25C3%25A9', '%C3%A9%25C3%25A9', Buffer.from('éé')],
+    ['100%', '100%25', '100%25', null],
+    ['%%31', '%25%2531', '%25%2531', null],
+  ];
+  for (const [input, wantPath, wantQuery, wantBytes] of urlCases) {
+    assert.equal(segment(input), wantPath);
+    assert.equal(queryPart(input), wantQuery);
+    if (wantBytes === null) assert.throws(() => pathBytes(input));
+    else assert.ok(pathBytes(input).equals(wantBytes));
+  }
+  const valuesCases: Array<[Array<[string, string]>, string]> = [
+    [[], ''],
+    [[['b', '2'], ['a', '1'], ['b', '1']], 'a=1&b=2&b=1'],
+    [[['q', 'a b&c=d'], ['é', 'ü'], ['', 'empty key'], ['k', '']], '=empty+key&k=&q=a+b%26c%3Dd&%C3%A9=%C3%BC'],
+    [[['attr', 'z'], ['Attr', 'y'], ['attr', 'a'], ['_', '+']], 'Attr=y&_=%2B&attr=z&attr=a'],
+  ];
+  for (const [pairs, want] of valuesCases) {
+    assert.equal(query(new URLSearchParams(pairs)), want);
+  }
+  for (const uri of ['/a/../b?', '/a/%2e%2e/b?x=1', "/a?q=a'b"]) {
+    assert.equal(target('https://fixture.invalid' + uri).requestURI, uri);
+  }
+});
+
+test('aihub client: lease journal handles fresh, empty, whitespace, null, corrupt, foreign, and compact files', async () => {
+  const roots: string[] = [];
+  const makeJournal = (initial?: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'pf-lease-journal-'));
+    roots.push(dir);
+    const path = join(dir, 'sub', 'lease-journal.json');
+    if (initial !== undefined) {
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      writeFileSync(path, initial, { mode: 0o600 });
+    }
+    return { path, journal: new LeaseJournal(path) };
+  };
+  try {
+    const fresh = makeJournal();
+    assert.deepEqual(await fresh.journal.entries(), []);
+    assert.equal(existsSync(fresh.path), false);
+    await fresh.journal.add({ request_id: 'req_1', kind: 'landing', key: 'polyforge@main', work_item: 'wi_1', cycle: 'c1' });
+    assert.equal(statSync(fresh.path).mode & 0o777, 0o600);
+    await fresh.journal.add({ request_id: 'req_2', kind: 'landing', key: 'k <&>', work_item: 'wi_2' });
+    await fresh.journal.add({ request_id: 'req_1', kind: 'landing', key: 'polyforge@main', work_item: 'wi_1', cycle: 'c2' });
+    assert.deepEqual(await fresh.journal.entries(), [
+      { request_id: 'req_1', kind: 'landing', key: 'polyforge@main', work_item: 'wi_1', cycle: 'c2' },
+      { request_id: 'req_2', kind: 'landing', key: 'k <&>', work_item: 'wi_2' },
+    ]);
+    assert.equal(Object.hasOwn(JSON.parse(readFileSync(fresh.path, 'utf8'))[1], 'cycle'), false);
+    await fresh.journal.remove('req_2');
+    await fresh.journal.remove('unknown');
+    await assert.rejects(fresh.journal.add({ request_id: '  ', kind: 'landing', key: 'k', work_item: 'wi' }));
+    await assert.rejects(fresh.journal.add({ request_id: '', kind: 'landing', key: 'k', work_item: 'wi' }));
+    assert.equal((await fresh.journal.entries()).length, 1);
+    await fresh.journal.remove('req_1');
+    assert.equal(readFileSync(fresh.path, 'utf8'), '[]\n');
+    assert.deepEqual(await fresh.journal.entries(), []);
+
+    for (const initial of ['', ' \n\t', 'null']) {
+      const s = makeJournal(initial);
+      assert.deepEqual(await s.journal.entries(), []);
+      if (initial === ' \n\t') {
+        await s.journal.remove('x');
+        assert.equal(readFileSync(s.path, 'utf8'), '[]\n');
+      } else {
+        await s.journal.add({ request_id: 'r', kind: 'k', key: 'k', work_item: 'w' });
+        assert.equal(statSync(s.path).mode & 0o777, 0o600);
+        assert.equal((await s.journal.entries())[0]?.request_id, 'r');
+      }
+    }
+
+    const corrupt = makeJournal('[{');
+    await assert.rejects(corrupt.journal.entries());
+    await assert.rejects(corrupt.journal.add({ request_id: 'r', kind: 'k', key: 'k', work_item: 'w' }));
+    await assert.rejects(corrupt.journal.remove('r'));
+    assert.equal(readFileSync(corrupt.path, 'utf8'), '[{');
+
+    const foreign = makeJournal('{"a":1}');
+    await assert.rejects(foreign.journal.entries());
+
+    const compact = makeJournal('[{"request_id":"r1","kind":"k","key":"x","work_item":"w","extra":1}]');
+    assert.deepEqual(await compact.journal.entries(), [{ request_id: 'r1', kind: 'k', key: 'x', work_item: 'w' }]);
+    await compact.journal.add({ request_id: 'r2', kind: 'k', key: 'y', work_item: 'w', cycle: 'c' });
+    const parsed = JSON.parse(readFileSync(compact.path, 'utf8'));
+    assert.deepEqual(parsed, [
+      { request_id: 'r1', kind: 'k', key: 'x', work_item: 'w' },
+      { request_id: 'r2', kind: 'k', key: 'y', work_item: 'w', cycle: 'c' },
+    ]);
+  } finally {
+    for (const d of roots) rmSync(d, { recursive: true, force: true });
+  }
+});
 
 test('aihub client: every Go vector — same requests, same results', async () => {
   assert.ok(file.vectors.length >= 150, `only ${file.vectors.length} vectors`);
