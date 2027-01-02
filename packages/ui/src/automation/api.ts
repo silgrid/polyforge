@@ -120,8 +120,9 @@ export function createAutomationStore(
   };
 }
 
+const store = createAutomationStore();
+
 export function useAutomations(enabled = true) {
-  const [store] = useState(() => createAutomationStore());
   const state = useSyncExternalStore(store.subscribe, store.snapshot);
   const [revision, setRevision] = useState(0);
   const reload = useCallback(() => setRevision(count => count + 1), []);
@@ -145,14 +146,14 @@ export function useAutomations(enabled = true) {
   useTopic(
     enabled ? topics.library('automation') : undefined,
     () => store.read(lost, true),
-    [store, lost],
+    [lost],
     false,
   );
 
-  const change = useCallback((input: AutomationChange) => store.change(input), [store]);
+  const change = useCallback((input: AutomationChange) => store.change(input), []);
   const latestDraft = useCallback(
     (id: string) => store.snapshot().reply?.drafts.find(row => row.id === id),
-    [store],
+    [],
   );
 
   return {

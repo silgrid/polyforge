@@ -502,6 +502,37 @@ test('detail stabilizes /versions requests, blocks detail trial when draft diffe
   await expect(detail(page).getByRole('button', { name: '试跑', exact: true })).toBeDisabled();
 });
 
+test('a list read from before leaving the page does not wipe what is typed in a draft made after coming back', async ({ page }) => {
+  await openAutomations(page);
+  await expect(itemRow(page, '检查待审 PR')).toBeVisible();
+  await rail(page).getByRole('button', { name: '技能', exact: true }).click();
+  await expect(main(page)).toHaveCount(0);
+
+  let release: (() => void) | undefined;
+  await page.route('**/api/automations', async route => {
+    if (route.request().method() !== 'GET' || release) return route.fallback();
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await rail(page).getByRole('button', { name: '自动化', exact: true }).click();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await rail(page).getByRole('button', { name: '技能', exact: true }).click();
+  await expect(main(page)).toHaveCount(0);
+  await rail(page).getByRole('button', { name: '自动化', exact: true }).click();
+
+  await itemRow(page, '检查待审 PR').click();
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const name = main(page).getByRole('region', { name: '自动化编辑页' }).getByRole('textbox', { name: '名称', exact: true });
+  await name.fill('回来后新写的名字');
+  const late = page.waitForResponse(response => response.request().method() === 'GET'
+    && new URL(response.url()).pathname === '/api/automations');
+  release!();
+  await late;
+  await expect(name).toHaveValue('回来后新写的名字');
+});
+
 test('editor merges rapid schedule edits, keeps repeat mode, retains failed writes, and validates timeout', async ({ page }) => {
   await openAutomations(page);
   await itemRow(page, '检查待审 PR').click();

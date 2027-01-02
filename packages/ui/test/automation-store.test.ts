@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { HostUnavailable } from '@polyforge/contract';
 import type { Automation, AutomationDraft, AutomationsReply } from '@polyforge/contract';
 import { createAutomationStore } from '../src/automation/api.ts';
+import { automationDraftStore } from '../src/automation/draft/index.ts';
 
 function sample(id: string, version?: string): Automation {
   return {
@@ -158,4 +159,24 @@ test('createAutomationStore silent read registers outage recovery without cleari
   assert.equal(lostCalls, 1);
   assert.equal(store.snapshot().error, undefined);
   assert.equal(store.snapshot().reply?.drafts[0]?.editing, 'running');
+});
+
+test('createAutomationStore keeps what was typed in a new draft when a read from before the draft answers late', async () => {
+  const readGate = Promise.withResolvers<AutomationsReply>();
+  const draft = sampleDraft('new-draft-after-reopen');
+  const store = createAutomationStore(
+    () => readGate.promise,
+    async () => ({ saved: draft.id, automations: [], drafts: [draft] }),
+  );
+
+  const reading = store.read(() => {});
+  await store.change({ action: 'draft-save', id: draft.id });
+  automationDraftStore.update(draft, () => ({ name: '刚写的新任务' }));
+  try {
+    readGate.resolve({ automations: [], drafts: [] });
+    await reading;
+    assert.equal(automationDraftStore.view(draft).name, '刚写的新任务');
+  } finally {
+    automationDraftStore.clear(draft.id);
+  }
 });
