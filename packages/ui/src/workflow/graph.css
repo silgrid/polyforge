@@ -24,8 +24,8 @@
 .wf-graph-box,
 .wf-graph-stack {
   fill: var(--surface);
-  stroke: color-mix(in srgb, var(--blue) 45%, var(--surface));
-  stroke-width: 1.3;
+  stroke: var(--muted);
+  stroke-width: 1.4;
 }
 .wf-graph-node[data-kind='session'] .wf-graph-box,
 .wf-graph-node[data-kind='session'] .wf-graph-stack {
@@ -34,6 +34,10 @@
 }
 .wf-graph-node[data-conditional='true'] .wf-graph-box {
   stroke-dasharray: 5 3;
+  stroke: var(--blue);
+}
+.wf-graph-node[data-kind='session'][data-conditional='true'] .wf-graph-box {
+  stroke: var(--green);
 }
 .wf-graph-title {
   font-weight: 600;

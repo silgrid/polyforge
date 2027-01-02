@@ -107,6 +107,7 @@
   color: var(--red);
   border: 1px solid var(--red);
 }
+.wf-pipe-extra,
 .wf-pipe-wait {
   color: var(--muted);
   font-size: calc(11px * var(--pf-ui-scale, 1));

@@ -16,17 +16,15 @@ const stateLabels: Record<PipelineUnitState, string> = {
   failed: '失败',
 };
 
-export function unitBadge(unit: PipelineUnit): { kind: UnitBadgeKind; text: string } {
-  if (unit.note === '已合入') return { kind: 'merged', text: '已合入' };
-  if (unit.note === '已审过') return { kind: 'reviewed', text: '已审过' };
-  if (unit.note === '没审过') return { kind: 'failed', text: '没审过' };
-  if (unit.note) {
-    return {
-      kind: unit.state === 'failed' ? 'failed' : unit.state === 'rework' ? 'rework' : unit.state,
-      text: unit.note,
-    };
-  }
-  return { kind: unit.state, text: stateLabels[unit.state] };
+export function unitBadge(unit: PipelineUnit): { kind: UnitBadgeKind; text: string; extraNote?: string } {
+  if (unit.state === 'done' && unit.note === '已合入') return { kind: 'merged', text: '已合入' };
+  if (unit.state === 'done' && unit.note === '已审过') return { kind: 'reviewed', text: '已审过' };
+  if (unit.state === 'failed' && unit.note === '没审过') return { kind: 'failed', text: '没审过' };
+  return {
+    kind: unit.state,
+    text: stateLabels[unit.state],
+    ...(unit.note ? { extraNote: unit.note } : {}),
+  };
 }
 
 export function pipelineSummaryText(
@@ -99,6 +97,7 @@ export function PipelineRunGraph({ pipeline, stepLabel = id => id }: PipelineRun
           })}
         </span>
         <span className="wf-pipe-badge" data-badge={badge.kind}>{badge.text}</span>
+        {badge.extraNote && <span className="wf-pipe-extra">{badge.extraNote}</span>}
         {deps && <span className="wf-pipe-wait">{deps}</span>}
       </div>;
     })}

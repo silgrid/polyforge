@@ -58,12 +58,31 @@ export function segmentIntersectsRect(a: DagPoint, b: DagPoint, rect: DagRect, m
   return t0 <= t1;
 }
 
-export function estimateTextWidth(text: string, fontSize = 11): number {
+export function estimateTextWidth(text: string, fontSize = 11, mono = false): number {
   let width = 0;
   for (const ch of text) {
-    width += ch.charCodeAt(0) > 255 ? fontSize * 1.15 : fontSize * 0.68;
+    if (ch.charCodeAt(0) > 255) {
+      width += fontSize * 1.18;
+    } else {
+      width += fontSize * (mono ? 0.72 : 0.7);
+    }
   }
-  return Math.ceil(width + 10);
+  return Math.ceil(width + 12);
+}
+
+export function wrapIdentifier(text: string, maxChars = 20): string[] {
+  if (text.length <= maxChars) return [text];
+  const lines: string[] = [];
+  let rest = text;
+  while (rest.length > maxChars) {
+    const slice = rest.slice(0, maxChars);
+    const dash = slice.lastIndexOf('-');
+    const cut = dash >= Math.floor(maxChars / 3) ? dash + 1 : maxChars;
+    lines.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  if (rest) lines.push(rest);
+  return lines;
 }
 
 export function makeLabelBox(text: string, cx: number, cy: number): DagLabel {
@@ -78,7 +97,7 @@ export function makeLabelBox(text: string, cx: number, cy: number): DagLabel {
   };
 }
 
-function isClear(box: DagRect, ctx: LabelAvoidance, margin: number): boolean {
+export function isBoxClear(box: DagRect, ctx: LabelAvoidance, margin: number): boolean {
   for (const obs of ctx.obstacles) {
     if (rectsOverlap(box, obs, margin)) return false;
   }
@@ -103,7 +122,7 @@ export function placeForwardLabel(text: string, points: readonly DagPoint[], ctx
   }
   spans.sort((x, y) => y.len - x.len);
   const fractions = [0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85];
-  const extras = [6, 12, 20, 30, 44, 62, 84];
+  const extras = [6, 12, 20, 30, 44, 62, 84, 112];
   for (const margin of [4, 2.5]) {
     for (const extra of extras) {
       for (const span of spans) {
@@ -117,14 +136,18 @@ export function placeForwardLabel(text: string, points: readonly DagPoint[], ctx
           const my = span.a.y + (span.b.y - span.a.y) * t;
           for (const sign of [-1, 1]) {
             const candidate = makeLabelBox(text, mx + nx * dist * sign, my + ny * dist * sign);
-            if (isClear(candidate.box, ctx, margin)) return candidate;
+            if (isBoxClear(candidate.box, ctx, margin)) return candidate;
           }
         }
       }
     }
   }
   const mid = points[Math.floor(points.length / 2)] ?? { x: 0, y: 0 };
-  return makeLabelBox(text, mid.x, mid.y - boxH - 8);
+  for (let step = 1; step <= 16; step++) {
+    const candidate = makeLabelBox(text, mid.x, mid.y - boxH / 2 - step * 20);
+    if (isBoxClear(candidate.box, ctx, 3)) return candidate;
+  }
+  return makeLabelBox(text, mid.x, mid.y - boxH - 12);
 }
 
 export function placeBackLabel(
@@ -137,21 +160,35 @@ export function placeBackLabel(
   const boxH = 18;
   const p1 = trunkPoints[1] ?? trunkPoints[0]!;
   const p2 = trunkPoints[2] ?? trunkPoints[trunkPoints.length - 1]!;
-  const fractions = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9];
-  const extras = [6, 12, 20, 32, 46, 64];
+  const fractions = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9, 0, 1];
+  const extras = [6, 14, 24, 38, 56, 78, 104, 134, 168];
+  const dirs: (1 | -1)[] = [1, -1];
   for (const margin of [4, 2.5]) {
     for (const extra of extras) {
-      for (const t of fractions) {
-        const mx = p1.x + (p2.x - p1.x) * t;
-        const my = p1.y + (p2.y - p1.y) * t;
-        const cx = side === 'left' ? mx - boxW / 2 - extra : side === 'right' ? mx + boxW / 2 + extra : mx;
-        const cy = side === 'top' ? my - boxH / 2 - extra : side === 'bottom' ? my + boxH / 2 + extra : my;
-        const candidate = makeLabelBox(text, cx, cy);
-        if (isClear(candidate.box, ctx, margin)) return candidate;
+      for (const dir of dirs) {
+        for (const t of fractions) {
+          const mx = p1.x + (p2.x - p1.x) * t;
+          const my = p1.y + (p2.y - p1.y) * t;
+          const cx = side === 'left'
+            ? mx - dir * (boxW / 2 + extra)
+            : side === 'right' ? mx + dir * (boxW / 2 + extra) : mx;
+          const cy = side === 'top'
+            ? my - dir * (boxH / 2 + extra)
+            : side === 'bottom' ? my + dir * (boxH / 2 + extra) : my;
+          const candidate = makeLabelBox(text, cx, cy);
+          if (isBoxClear(candidate.box, ctx, margin)) return candidate;
+        }
       }
     }
   }
-  const mx = (p1.x + p2.x) / 2;
-  const my = (p1.y + p2.y) / 2;
-  return makeLabelBox(text, mx, side === 'top' ? my - boxH - 8 : my + boxH + 8);
+  const allX = ctx.obstacles.flatMap(r => [r.x, r.x + r.width]);
+  const allY = ctx.obstacles.flatMap(r => [r.y, r.y + r.height]);
+  const segX = ctx.segments.flatMap(s => [s.a.x, s.b.x]);
+  const segY = ctx.segments.flatMap(s => [s.a.y, s.b.y]);
+  const cx = (p1.x + p2.x) / 2;
+  const cy = (p1.y + p2.y) / 2;
+  if (side === 'top') return makeLabelBox(text, cx, Math.min(...allY, ...segY) - boxH / 2 - 12);
+  if (side === 'bottom') return makeLabelBox(text, cx, Math.max(...allY, ...segY) + boxH / 2 + 12);
+  if (side === 'left') return makeLabelBox(text, Math.min(...allX, ...segX) - boxW / 2 - 12, cy);
+  return makeLabelBox(text, Math.max(...allX, ...segX) + boxW / 2 + 12, cy);
 }

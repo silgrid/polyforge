@@ -5,10 +5,12 @@ import {
   layoutLaneDag,
   rectsOverlap,
   segmentIntersectsRect,
+  wrapIdentifier,
   type DagLayout,
   type DagPoint,
   type DagRect,
 } from '../src/workflow/dag-layout.ts';
+import { pipelineSummaryText, unitBadge } from '../src/workflow/PipelineRunGraph.tsx';
 
 const sevenStepFixture: { steps: LaneStep[]; pipelines: LanePipeline[] } = {
   pipelines: [
@@ -109,9 +111,25 @@ function assertCleanGeometry(layout: DagLayout, name: string) {
     }
   }
   const segs = allEdgeSegments(layout);
+  for (const back of layout.backs) {
+    const checkPoints = (pts: readonly DagPoint[], skip: ReadonlySet<string>, tag: string) => {
+      for (let i = 0; i < pts.length - 1; i++) {
+        for (const node of layout.nodes) {
+          if (skip.has(node.id)) continue;
+          assert.equal(segmentIntersectsRect(pts[i]!, pts[i + 1]!, node, 0), false,
+            `${name}: ${tag} crosses node ${node.id}`);
+        }
+      }
+    };
+    checkPoints(back.trunkPoints, new Set([back.to]), `trunk->${back.to}`);
+    for (const spur of back.spurs) {
+      checkPoints(spur.points, new Set([spur.from]), `spur:${spur.from}->${back.to}`);
+    }
+  }
   const labels: { name: string; box: DagRect }[] = [
     ...layout.edges.flatMap(edge => edge.label ? [{ name: `edge:${edge.from}->${edge.to}`, box: edge.label.box }] : []),
     ...layout.backs.map(back => ({ name: `back:${back.to}`, box: back.label.box })),
+    ...layout.groups.map(group => ({ name: `group:${group.index}`, box: group.labelBox })),
   ];
   for (const label of labels) {
     assert.ok(label.box.x >= 0 && label.box.y >= 0
@@ -160,5 +178,65 @@ test('layoutLaneDag lays out seven-step pipeline DAG, legacy linear lane, and di
     assert.equal(diamond.nodes.find(n => n.id === 'publish')?.conditional, true);
     assert.equal(diamond.nodes.find(n => n.id === 'archive')?.conditional, true);
     assert.equal(diamond.nodes.find(n => n.id === 'code')?.conditional, false);
+
+    const middleBranchBack: LaneStep[] = [
+      { id: 'define', run: 'session', brief: 'steps/a.md', next: ['a', 'b', 'c'] },
+      { id: 'a', run: 'session', brief: 'steps/a.md', next: ['end'] },
+      { id: 'b', run: 'session', brief: 'steps/a.md', back: ['define'], next: ['end'] },
+      { id: 'c', run: 'session', brief: 'steps/a.md', next: ['end'] },
+      { id: 'end', run: 'session', brief: 'steps/a.md', next: [] },
+    ];
+    assertCleanGeometry(layoutLaneDag({ steps: middleBranchBack, direction }), `middle-branch-${direction}`);
+
+    const multiBackSteps: LaneStep[] = ['prepare', 'check', 'review', 'verify', 'merge'].map((id, idx) => ({
+      id,
+      run: 'session' as const,
+      brief: 'steps/a.md',
+      ...(idx >= 2 ? { back: ['prepare', 'check'] } : {}),
+    }));
+    assertCleanGeometry(layoutLaneDag({ steps: multiBackSteps, direction }), `multi-back-${direction}`);
+
+    const pipeEntrySteps: LaneStep[] = ['prepare', 'build', 'review', 'done'].map(id => ({
+      id,
+      run: 'session' as const,
+      brief: 'steps/a.md',
+    }));
+    assertCleanGeometry(layoutLaneDag({
+      steps: pipeEntrySteps,
+      pipelines: [{ steps: ['build', 'review'], concurrent: ['build'], progress: 'artifacts/units.json' }],
+      direction,
+    }), `pipe-entry-${direction}`);
   }
+});
+
+test('wrapIdentifier preserves full step id across lines and unitBadge respects state over incompatible notes', () => {
+  const longId = 'verify-production-repository-and-client-synchronization';
+  const lines = wrapIdentifier(longId, 22);
+  assert.ok(lines.length > 1);
+  assert.equal(lines.join(''), longId);
+  assert.ok(lines.every(line => line.length <= 22));
+
+  assert.deepEqual(unitBadge({ id: 'u1', label: 'u1', step: 'review', state: 'done', note: '已合入' }),
+    { kind: 'merged', text: '已合入' });
+  assert.deepEqual(unitBadge({ id: 'u2', label: 'u2', step: 'review', state: 'done', note: '已审过' }),
+    { kind: 'reviewed', text: '已审过' });
+  assert.deepEqual(unitBadge({ id: 'u3', label: 'u3', step: 'review', state: 'failed', note: '没审过' }),
+    { kind: 'failed', text: '没审过' });
+  assert.deepEqual(unitBadge({ id: 'u4', label: 'u4', step: 'review', state: 'failed', note: '已合入' }),
+    { kind: 'failed', text: '失败', extraNote: '已合入' });
+  assert.deepEqual(unitBadge({ id: 'u5', label: 'u5', step: 'build', state: 'rework', note: '等待依赖' }),
+    { kind: 'rework', text: '退回修改', extraNote: '等待依赖' });
+
+  const summary = pipelineSummaryText({
+    progress: 'artifacts/units.json',
+    steps: ['build', 'review'],
+    status: 'ok',
+    units: [
+      { id: 'u4', label: 'u4', step: 'review', state: 'failed', note: '已合入' },
+      { id: 'u5', label: 'u5', step: 'build', state: 'rework', note: '等待依赖' },
+    ],
+  });
+  assert.ok(!summary.includes('已合入'));
+  assert.ok(summary.includes('1 个失败'));
+  assert.ok(summary.includes('1 个退回修改'));
 });

@@ -9,11 +9,13 @@ import {
 } from '@polyforge/contract';
 import {
   estimateTextWidth,
+  isBoxClear,
   makeLabelBox,
   placeBackLabel,
   placeForwardLabel,
   rectsOverlap,
   segmentIntersectsRect,
+  wrapIdentifier,
   type DagDirection,
   type DagLabel,
   type DagNodeSize,
@@ -27,6 +29,7 @@ export {
   estimateTextWidth,
   rectsOverlap,
   segmentIntersectsRect,
+  wrapIdentifier,
   type DagDirection,
   type DagLabel,
   type DagNodeSize,
@@ -90,8 +93,9 @@ export type DagLayoutInput = {
 };
 
 function defaultNodeSize(step: LaneStep): DagNodeSize {
-  const titleW = estimateTextWidth(step.id || '未命名', 13) + 18;
-  return { width: Math.max(116, Math.min(220, titleW)), height: 54 };
+  const lines = wrapIdentifier(step.id || '未命名', 20);
+  const titleW = Math.max(...lines.map(line => estimateTextWidth(line, 13, true))) + 18;
+  return { width: Math.max(116, titleW), height: 38 + lines.length * 16 };
 }
 
 function collectSegments(edges: readonly DagForwardEdge[], backs: readonly Omit<DagBackTrunk, 'label'>[]): Segment[] {
@@ -114,26 +118,64 @@ function collectSegments(edges: readonly DagForwardEdge[], backs: readonly Omit<
   return segments;
 }
 
-function pickSpurCoord(
+function pathHitsAnyNode(points: readonly DagPoint[], skipId: string, nodes: readonly DagNode[]): boolean {
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    for (const other of nodes) {
+      if (other.id === skipId) continue;
+      if (segmentIntersectsRect(a, b, other, 2)) return true;
+    }
+  }
+  return false;
+}
+
+function routeSpur(
   node: DagNode,
   lane: number,
-  axis: 'x' | 'y',
   side: DagBackTrunk['side'],
   nodes: readonly DagNode[],
-): number {
-  const center = axis === 'x' ? node.x + node.width / 2 : node.y + node.height / 2;
-  const span = axis === 'x' ? node.width / 2 - 10 : node.height / 2 - 10;
+): DagPoint[] {
+  const isVert = side === 'top' || side === 'bottom';
+  const center = isVert ? node.x + node.width / 2 : node.y + node.height / 2;
+  const span = Math.max(0, (isVert ? node.width : node.height) / 2 - 10);
   const offsets = [0, -Math.min(18, span), Math.min(18, span), -Math.min(34, span), Math.min(34, span)];
   for (const delta of offsets) {
     const coord = center + delta;
-    const a: DagPoint = axis === 'x'
-      ? { x: coord, y: side === 'top' ? node.y : node.y + node.height }
-      : { x: side === 'left' ? node.x : node.x + node.width, y: coord };
-    const b: DagPoint = axis === 'x' ? { x: coord, y: lane } : { x: lane, y: coord };
-    const blocked = nodes.some(other => other.id !== node.id && segmentIntersectsRect(a, b, other, 2));
-    if (!blocked) return coord;
+    const pts: DagPoint[] = isVert
+      ? [{ x: coord, y: side === 'top' ? node.y : node.y + node.height }, { x: coord, y: lane }]
+      : [{ x: side === 'left' ? node.x : node.x + node.width, y: coord }, { x: lane, y: coord }];
+    if (!pathHitsAnyNode(pts, node.id, nodes)) return pts;
   }
-  return center;
+  const gaps = [18, 28, 40, 56, 76, 100];
+  for (const gap of gaps) {
+    for (const dir of [-1, 1] as const) {
+      if (isVert) {
+        const edgeX = dir < 0 ? node.x : node.x + node.width;
+        const exitY = node.y + node.height / 2;
+        const gutterX = edgeX + dir * gap;
+        const pts: DagPoint[] = [
+          { x: edgeX, y: exitY },
+          { x: gutterX, y: exitY },
+          { x: gutterX, y: lane },
+        ];
+        if (!pathHitsAnyNode(pts, node.id, nodes)) return pts;
+      } else {
+        const edgeY = dir < 0 ? node.y : node.y + node.height;
+        const exitX = node.x + node.width / 2;
+        const gutterY = edgeY + dir * gap;
+        const pts: DagPoint[] = [
+          { x: exitX, y: edgeY },
+          { x: exitX, y: gutterY },
+          { x: lane, y: gutterY },
+        ];
+        if (!pathHitsAnyNode(pts, node.id, nodes)) return pts;
+      }
+    }
+  }
+  return isVert
+    ? [{ x: center, y: side === 'top' ? node.y : node.y + node.height }, { x: center, y: lane }]
+    : [{ x: side === 'left' ? node.x : node.x + node.width, y: center }, { x: lane, y: center }];
 }
 
 function buildBackTrunks(
@@ -146,7 +188,6 @@ function buildBackTrunks(
   const grouped = new Map<string, string[]>();
   for (const step of steps) {
     for (const target of step.back ?? []) {
-      if (!nodeById.has(target)) continue;
       const list = grouped.get(target);
       if (list) {
         if (!list.includes(step.id)) list.push(step.id);
@@ -161,59 +202,51 @@ function buildBackTrunks(
   let maxX = Math.max(...allBoxes.map(r => r.x + r.width));
   let minY = Math.min(...allBoxes.map(r => r.y));
   let maxY = Math.max(...allBoxes.map(r => r.y + r.height));
-  const laneStep = 48;
+  const laneStep = 56;
   const trunks: Omit<DagBackTrunk, 'label'>[] = [];
-  let sideToggle = 0;
+  let sideIndex = 0;
   for (const [to, froms] of grouped) {
     const target = nodeById.get(to)!;
+    const preferAlt = sideIndex % 2 === 1;
+    sideIndex++;
     if (direction === 'LR') {
-      const preferBottom = froms.length > 1 || sideToggle % 2 === 1;
-      sideToggle++;
-      const side: 'top' | 'bottom' = preferBottom ? 'bottom' : 'top';
+      const side: 'top' | 'bottom' = preferAlt ? 'top' : 'bottom';
       const laneY = side === 'bottom' ? maxY + 34 : minY - 34;
       if (side === 'bottom') maxY = laneY + laneStep;
       else minY = laneY - laneStep;
-      const targetX = pickSpurCoord(target, laneY, 'x', side, nodes);
-      const targetY = side === 'bottom' ? target.y + target.height : target.y;
-      const spurs = froms.map(fromId => {
-        const src = nodeById.get(fromId)!;
-        const sx = pickSpurCoord(src, laneY, 'x', side, nodes);
-        const sy = side === 'bottom' ? src.y + src.height : src.y;
-        return { from: fromId, points: [{ x: sx, y: sy }, { x: sx, y: laneY }] };
-      });
-      const xs = [...spurs.map(s => s.points[0]!.x), targetX];
-      const farX = Math.abs(Math.max(...xs) - targetX) >= Math.abs(Math.min(...xs) - targetX)
+      const spurs = froms.map(fromId => ({
+        from: fromId,
+        points: routeSpur(nodeById.get(fromId)!, laneY, side, nodes),
+      }));
+      const targetLeg = routeSpur(target, laneY, side, nodes).reverse();
+      const targetLaneX = targetLeg[0]!.x;
+      const xs = [...spurs.map(s => s.points[s.points.length - 1]!.x), targetLaneX];
+      const farX = Math.abs(Math.max(...xs) - targetLaneX) >= Math.abs(Math.min(...xs) - targetLaneX)
         ? Math.max(...xs) : Math.min(...xs);
       const trunkPoints: DagPoint[] = [
         { x: farX, y: laneY },
         { x: farX, y: laneY },
-        { x: targetX, y: laneY },
-        { x: targetX, y: targetY },
+        ...targetLeg,
       ];
       trunks.push({ to, froms, side, trunkPoints, spurs });
     } else {
-      const preferRight = froms.length > 1 || sideToggle % 2 === 1;
-      sideToggle++;
-      const side: 'left' | 'right' = preferRight ? 'right' : 'left';
+      const side: 'left' | 'right' = preferAlt ? 'left' : 'right';
       const laneX = side === 'right' ? maxX + 34 : minX - 34;
       if (side === 'right') maxX = laneX + laneStep;
       else minX = laneX - laneStep;
-      const targetY = pickSpurCoord(target, laneX, 'y', side, nodes);
-      const targetX = side === 'right' ? target.x + target.width : target.x;
-      const spurs = froms.map(fromId => {
-        const src = nodeById.get(fromId)!;
-        const sy = pickSpurCoord(src, laneX, 'y', side, nodes);
-        const sx = side === 'right' ? src.x + src.width : src.x;
-        return { from: fromId, points: [{ x: sx, y: sy }, { x: laneX, y: sy }] };
-      });
-      const ys = [...spurs.map(s => s.points[0]!.y), targetY];
-      const farY = Math.abs(Math.max(...ys) - targetY) >= Math.abs(Math.min(...ys) - targetY)
+      const spurs = froms.map(fromId => ({
+        from: fromId,
+        points: routeSpur(nodeById.get(fromId)!, laneX, side, nodes),
+      }));
+      const targetLeg = routeSpur(target, laneX, side, nodes).reverse();
+      const targetLaneY = targetLeg[0]!.y;
+      const ys = [...spurs.map(s => s.points[s.points.length - 1]!.y), targetLaneY];
+      const farY = Math.abs(Math.max(...ys) - targetLaneY) >= Math.abs(Math.min(...ys) - targetLaneY)
         ? Math.max(...ys) : Math.min(...ys);
       const trunkPoints: DagPoint[] = [
         { x: laneX, y: farY },
         { x: laneX, y: farY },
-        { x: laneX, y: targetY },
-        { x: targetX, y: targetY },
+        ...targetLeg,
       ];
       trunks.push({ to, froms, side, trunkPoints, spurs });
     }
@@ -221,9 +254,16 @@ function buildBackTrunks(
   return trunks;
 }
 
-function buildGroups(pipeList: readonly LanePipeline[], nodeById: ReadonlyMap<string, DagNode>): DagGroup[] {
+function buildGroups(
+  pipeList: readonly LanePipeline[],
+  nodeById: ReadonlyMap<string, DagNode>,
+  rawEdges: readonly DagForwardEdge[],
+): DagGroup[] {
+  const edgeSegs: Segment[] = rawEdges.flatMap(edge =>
+    edge.points.slice(0, -1).map((a, i) => ({ a, b: edge.points[i + 1]! })),
+  );
   return pipeList.map((pipeline, index) => {
-    const members = pipeline.steps.map(id => nodeById.get(id)).filter((n): n is DagNode => Boolean(n));
+    const members = pipeline.steps.map(id => nodeById.get(id)!);
     const hasStack = members.some(n => n.concurrent);
     const label = pipeline.label ?? '流水线段：每个单元各走一遍';
     const labelW = estimateTextWidth(label, 11);
@@ -234,14 +274,25 @@ function buildGroups(pipeList: readonly LanePipeline[], nodeById: ReadonlyMap<st
     const maxX = Math.max(...members.map(n => n.x + n.width + (n.concurrent ? 6 : 0))) + padX;
     const minY = Math.min(...members.map(n => n.y)) - padTop;
     const maxY = Math.max(...members.map(n => n.y + n.height + (n.concurrent ? 6 : 0))) + padBottom;
-    const width = Math.max(maxX - minX, labelW + 24);
-    const gx = minX - (width - (maxX - minX)) / 2;
-    const labelPos = { x: gx + width / 2, y: minY + 15 };
+    let width = Math.max(maxX - minX, labelW + 24);
+    let gx = minX - (width - (maxX - minX)) / 2;
+    const labelY = minY + 15;
+    const checkBox = (cx: number): DagRect => ({ x: cx - labelW / 2, y: labelY - 9, width: labelW, height: 18 });
+    let labelCx = gx + width / 2;
+    const blocked = (box: DagRect) => edgeSegs.some(seg => segmentIntersectsRect(seg.a, seg.b, box, 4));
+    if (blocked(checkBox(labelCx))) {
+      const crossing = edgeSegs.find(seg => segmentIntersectsRect(seg.a, seg.b, checkBox(labelCx), 4));
+      const crossX = crossing ? Math.max(crossing.a.x, crossing.b.x) : gx + width / 2;
+      const rightCx = crossX + 12 + labelW / 2;
+      const rightEnd = rightCx + labelW / 2 + 10;
+      if (rightEnd > gx + width) width = rightEnd - gx;
+      labelCx = rightCx;
+    }
     return {
       index,
       label,
-      labelPos,
-      labelBox: { x: labelPos.x - labelW / 2, y: labelPos.y - 9, width: labelW, height: 18 },
+      labelPos: { x: labelCx, y: labelY },
+      labelBox: checkBox(labelCx),
       steps: [...pipeline.steps],
       progress: pipeline.progress,
       concurrent: [...(pipeline.concurrent ?? [])],
@@ -416,25 +467,20 @@ export function layoutLaneDag({ steps, pipelines, direction, nodeSize, nodesep, 
     };
   });
   const nodeById = new Map(nodes.map(node => [node.id, node]));
-  const groups = buildGroups(pipeList, nodeById);
   const rawEdges: DagForwardEdge[] = edgesRaw.map((edge, idx) => {
-    const laid = g.edge(edge.from, edge.to) as { points?: DagPoint[] } | undefined;
-    const src = nodeById.get(edge.from)!;
-    const dst = nodeById.get(edge.to)!;
-    const points = laid?.points?.length
-      ? laid.points.map(p => ({ x: p.x, y: p.y }))
-      : [{ x: src.x + src.width / 2, y: src.y + src.height / 2 }, { x: dst.x + dst.width / 2, y: dst.y + dst.height / 2 }];
+    const laid = g.edge(edge.from, edge.to) as { points: DagPoint[] };
     return {
       from: edge.from,
       to: edge.to,
-      points,
+      points: laid.points.map(p => ({ x: p.x, y: p.y })),
       ...(edgeLabels[idx] !== undefined ? { when: edgeLabels[idx] } : {}),
       conditional: conditionalSet.has(edge.to),
     };
   });
+  const groups = buildGroups(pipeList, nodeById, rawEdges);
   const rawBacks = buildBackTrunks(steps, nodes, groups, direction);
   const { edges, backs } = attachLabels(nodes, groups, rawEdges, rawBacks);
   return normalizeLayout({ direction, width: 0, height: 0, nodes, groups, edges, backs });
 }
 
-export { makeLabelBox };
+export { isBoxClear, makeLabelBox };

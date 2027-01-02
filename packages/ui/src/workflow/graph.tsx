@@ -4,6 +4,7 @@ import { budgetText } from '@polyforge/ui/kit/browser';
 import {
   estimateTextWidth,
   layoutLaneDag,
+  wrapIdentifier,
   type DagDirection,
   type DagNode,
   type DagPoint,
@@ -87,8 +88,16 @@ export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: Lan
     () => new Map(steps.map(step => [step.id, trial ? reached(step, trial) : undefined])),
     [steps, trial],
   );
+  const titleLinesMap = useMemo(
+    () => new Map(steps.map(step => [step.id, wrapIdentifier(step.id || '未命名', 22)])),
+    [steps],
+  );
+  const maxTitleLines = useMemo(
+    () => Math.max(1, ...[...titleLinesMap.values()].map(lines => lines.length)),
+    [titleLinesMap],
+  );
   const hasTrialLine = Boolean(trial && [...marks.values()].some(m => m?.text));
-  const boxHeight = hasTrialLine ? 66 : 52;
+  const boxHeight = (hasTrialLine ? 66 : 52) + (maxTitleLines - 1) * 16;
 
   const layout = useMemo(() => layoutLaneDag({
     steps,
@@ -97,20 +106,17 @@ export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: Lan
     nodeSize: (step, meta) => {
       const sub = subtitleOf(step, meta.pipeline, meta.concurrent);
       const markText = marks.get(step.id)?.text ?? '';
+      const titleLines = titleLinesMap.get(step.id) ?? [step.id || '未命名'];
+      const titleW = Math.max(...titleLines.map(line => estimateTextWidth(line, 13, true))) + 20;
       const width = Math.max(
         112,
-        Math.min(
-          240,
-          Math.max(
-            estimateTextWidth(step.id || '未命名', 13) + 16,
-            estimateTextWidth(sub, 10) + 18,
-            markText ? estimateTextWidth(markText, 10) + 18 : 0,
-          ),
-        ),
+        titleW,
+        estimateTextWidth(sub, 10) + 18,
+        markText ? estimateTextWidth(markText, 10) + 18 : 0,
       );
       return { width, height: boxHeight };
     },
-  }), [steps, pipelines, direction, marks, boxHeight]);
+  }), [steps, pipelines, direction, marks, titleLinesMap, boxHeight]);
 
   const backSummary = useMemo(
     () => layout.backs.map(trunk => `${trunk.froms.join('、')} → ${trunk.to}`).join('；'),
@@ -189,8 +195,10 @@ export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: Lan
         const mark = marks.get(node.id);
         const sub = nodeSubtitle(node);
         const cx = node.x + node.width / 2;
+        const titleLines = titleLinesMap.get(node.id) ?? [node.id || '未命名'];
         const lines = mark?.text ? [sub, mark.text] : [sub];
-        const titleY = node.y + (lines.length === 2 ? 20 : 21);
+        const titleStartY = node.y + (lines.length === 2 ? 20 : 21);
+        const subStartY = titleStartY + (titleLines.length - 1) * 16 + 17;
         return <g
           key={node.id}
           className="wf-graph-node"
@@ -205,12 +213,19 @@ export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: Lan
             <rect className="wf-graph-stack" x={node.x + 3} y={node.y + 3} width={node.width} height={node.height} rx="8" />
           </>}
           <rect className="wf-graph-box" x={node.x} y={node.y} width={node.width} height={node.height} rx="8" />
-          <text className="wf-graph-title" x={cx} y={titleY} textAnchor="middle" fontSize="13">{node.id || '未命名'}</text>
+          {titleLines.map((line, idx) => <text
+            key={`t-${idx}`}
+            className="wf-graph-title"
+            x={cx}
+            y={titleStartY + idx * 16}
+            textAnchor="middle"
+            fontSize="13"
+          >{line}</text>)}
           {lines.map((line, row) => <text
-            key={row}
+            key={`s-${row}`}
             className={row === 1 ? 'wf-graph-trial' : 'wf-graph-sub'}
             x={cx}
-            y={titleY + 17 + row * 14}
+            y={subStartY + row * 14}
             textAnchor="middle"
             fontSize="10"
           >{line}</text>)}
