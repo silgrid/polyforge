@@ -27,7 +27,6 @@ import {
   ShareScopeTabs,
   toast,
   useAction,
-  useClosed,
   useConfirmAction,
   useInstalledFold,
   useShareTab,
@@ -269,7 +268,6 @@ function useAutomationSelection(options: {
 }) {
   const { automations, loaded, shares, wide, asked, onAsked, reload, onResetView } = options;
   const { state: pageState, store: pageStore } = usePageState();
-  const closed = useClosed();
   const [installedFolded, setInstalledFolded] = useInstalledFold('automationsInstalledFolded');
   const [selected, setSelected] = useState<string>();
   const [askedId, setAskedId] = useState<string>();
@@ -317,12 +315,11 @@ function useAutomationSelection(options: {
     const existing = pageStore.snapshot().automationFailedSeen?.[id];
     if (existing !== undefined && existing >= seenAt) return;
     void pageStore.reload().then(() => {
-      if (closed.current) return;
       const current = pageStore.snapshot().automationFailedSeen;
       const rows = automationStore.snapshot().reply?.automations ?? [];
       pageStore.update({ automationFailedSeen: nextSeenFailed(current, rows, id, seenAt) });
     });
-  }, [pageStore, closed]);
+  }, [pageStore]);
 
   const selectRow = (id: string) => {
     setPendingList(false);
