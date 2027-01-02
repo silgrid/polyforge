@@ -10,7 +10,7 @@ import { isProfile, isProject } from '@polyforge/workspace';
 import { type Data, type ReadAt, type WorkReads } from './service.ts';
 import { failure, line } from '@polyforge/kernel';
 import { failureReport, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
-import { cappedText, moment, precedes, slugProject, waitingFor as waitingForOf, workRow } from './work-items.ts';
+import { cappedText, decoded, moment, precedes, slugProject, waitingFor as waitingForOf, workRow } from './work-rows.ts';
 
 export interface DashboardSource extends Pick<WorkReads, 'queue' | 'show' | 'status'> {
   registry(): Promise<Data>;
@@ -177,14 +177,14 @@ export function createDashboardService({ source, cwd, builtin, now = Date.now, m
       const result = await source.queue(at(profile, listTimeoutMs), {
         readable: true, summary: !full, status, bundle: '', limit: wideLimit, after: '',
       });
-      const raw = result instanceof PfRefusal ? undefined : record(result) as { items: ItemRow[] | null; next_cursor?: string } | undefined;
+      const raw = decoded(result) as { items: ItemRow[] | null; next_cursor?: string } | undefined;
       if (raw) return { value: { rows: (raw.items ?? []).flatMap(row => rowOf(row) ?? []), next: raw.next_cursor ?? '' } };
       return { failure: readFailure(statusWhere[status], '读取工单列表', 'queue', at(profile), listTimeoutMs, result, '工单列表（items）') };
     });
 
   const localRead = (profile: string) => shared(['local', profile], keptMs, async (): Promise<Read<LocalJob[]>> => {
     const result = await source.status(at(profile));
-    const ops = result instanceof PfRefusal ? undefined : record(result);
+    const ops = decoded(result);
     if (!record(ops?.queue) || !Array.isArray(ops?.jobs)) {
       return { failure: readFailure('此主机运行状态', '读取运行状态', 'ops status', at(profile), readTimeoutMs, result, '运行队列（queue 与 jobs）') };
     }
@@ -209,7 +209,7 @@ export function createDashboardService({ source, cwd, builtin, now = Date.now, m
 
   const machinesRead = (profile: string) => shared(['machines list', profile, machinesRevision?.(profile)], keptMs, async (): Promise<Read<Data>> => {
     const result = await source.machines(at(profile));
-    const doc = result instanceof PfRefusal ? undefined : record(result);
+    const doc = decoded(result);
     return Array.isArray(doc?.machines) ? { value: doc }
       : { failure: readFailure('机器列表', '读取机器列表', 'machines list', at(profile), readTimeoutMs, result, '机器列表（machines）') };
   });
@@ -224,13 +224,13 @@ export function createDashboardService({ source, cwd, builtin, now = Date.now, m
 
   const userNamesRead = (profile: string) => shared(['users list', profile], keptMs, async (): Promise<Read<Map<string, string>>> => {
     const result = await source.users(at(profile));
-    const items = result instanceof PfRefusal ? [] : (record(result) as { items: api.User[] | null } | undefined)?.items ?? [];
+    const items = (decoded(result) as { items: api.User[] | null } | undefined)?.items ?? [];
     return { value: new Map(items.map(user => [user.id, user.display_name])) };
   });
 
   const itemRead = (profile: string, wi: string) => shared(['file show', profile, wi], keptMs, async (): Promise<Read<Data>> => {
     const result = await source.show(at(profile), wi);
-    const value = result instanceof PfRefusal ? undefined : record(result);
+    const value = decoded(result);
     return value?.id === wi ? { value } : { failure: readFailure('工单', '读取工单', 'file show', at(profile), readTimeoutMs, result, '此工单的记录（id）') };
   });
 

@@ -52,10 +52,10 @@ export { parseCandidate, conciseRule, taskProhibitedActions } from './src/harnes
 export { createHarnessRegistry, resolveHarness, useRefusal } from './src/harness/registry.ts';
 export {
   antigravityId, agyCommand, antigravityFacts, antigravityDefaultMode, antigravityModes,
-  createAntigravityAdapter, createAntigravityRegistration,
+  antigravityPolicy, createAntigravityAdapter, createAntigravityRegistration,
   type AntigravityRegistration,
 } from './src/harness/antigravity.ts';
-export { agyNetworkRefusal, agySessionRefusal, agyStepRefusal, agyToolClass, agyPermission, antigravityPolicy } from './src/access/antigravity.ts';
+export { agyNetworkRefusal, agySessionRefusal, agyStepRefusal, agyToolClass, agyPermission } from './src/access/antigravity.ts';
 export { AgyTaskParser, AgyTaskTranslator, agyUsageTotal } from './src/parse/agy-task.ts';
 export { SessionHost, journalBytes, journalEvents } from './src/host.ts';
 export { SessionStore } from './src/store.ts';

@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DirRepos } from '../../src/gitops/layout.ts';
 import { commitPush, fetchTaskRef, type Opts } from '../../src/gitops/index.ts';
-import { taskRefName } from '../../src/gitops/gitops.ts';
+import { taskRefName } from '../../src/gitops/carrier.ts';
 
 
 function w39ShallowAssetBlob(origin: string, p: string): string {
