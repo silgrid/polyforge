@@ -343,7 +343,7 @@ running until a maintainer/admin `force-end-session` — the accepted recovery. 
 
 `internal/aihub/main.go` (`pf aihub`) flags: `-data-dir` (default `/var/lib/polyforge/aihub`), `-listen` (`:8420`),
 `-git-janitor-period` (1h, the janitor's pass: it first deletes each bare repo 14 days after its ticket closes,
-`server.go` `RemoveClosedRepos`, then runs a full `git gc` of each bare repo once a week, one repo at a time,
+`admin.go` `RemoveClosedRepos`, then runs a full `git gc` of each bare repo once a week, one repo at a time,
 10 min bound, `git/janitor.go`), `-backup-keep` (3, the `backups/aihub-<ts>.db` snapshots kept after
 each backup), `-machines-stale-after` (5m), `-version`. The HTTP server comes from `server.NewHTTPServer` (`server/httpserver.go`) with three
 **constant** pressure bounds — `ReadHeaderTimeout` 10s, `IdleTimeout` 25s, `MaxHeaderBytes` 64 KiB — and
@@ -381,7 +381,7 @@ Bearer user, never a body field) and `capability` (JSON card). `GET
 /machines` projects all five. There is no machine API key and no key-history
 table; `POST /machines/{id}/rekey` (admin) overwrites the binding.
 
- makes the heartbeat a proof, not only a Bearer (`server.go`
+ makes the heartbeat a proof, not only a Bearer (`machines.go`
 `hHeartbeat`, `machineface.go` `heartbeatProof`, `core/admin.go`
 `HeartbeatAuthorized`):
 
