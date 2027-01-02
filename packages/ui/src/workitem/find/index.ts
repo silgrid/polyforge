@@ -37,7 +37,8 @@ async function find(asked: TicketFocus, index: WorkspaceIndex | undefined, phone
   if (asked.profile && !boundAtOrigin) {
     probed.add(asked.profile);
     try {
-      await hostJson(`/api/polyforge/work-items/${encodeURIComponent(asked.wi)}?${new URLSearchParams({ profile: asked.profile })}`, { signal });
+      const query = new URLSearchParams({ profile: asked.profile });
+      await hostJson(`/api/polyforge/work-items/${encodeURIComponent(asked.wi)}?${query}`, { signal });
     } catch (error) {
       if (signal.aborted) throw error;
       if (isProjectDeletedError(error)) throw new Error('项目已删除。');

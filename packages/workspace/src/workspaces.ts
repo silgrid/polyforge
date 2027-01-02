@@ -484,7 +484,8 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     }
   }
   const profilesOf = (section: WorkspaceSection) => bindings(section.project).map(({ profile }) => profile);
-  const unbinder = createProjectUnbinder({ file, state, reload: source.reload, invalidate, permitted, deletedProjects: source.deletedProjects });
+  const unbinder = createProjectUnbinder({ file, state, reload: source.reload, invalidate, permitted,
+    deletedProjects: source.deletedProjects });
 
   async function patch({ body, verify }: Change) {
     const keys = Object.keys(body).sort().join(',');
