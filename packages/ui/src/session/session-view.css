@@ -4,6 +4,8 @@
 @import './session-tool-calls.css';
 @import './session-dock.css';
 @import './session-composer.css';
+@import './session-context.css';
+@import './session-actions.css';
 @import './session-dialog.css';
 @import './session-responsive.css';
 @import './session-ticket-input.css';
