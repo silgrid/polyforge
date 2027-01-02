@@ -217,6 +217,8 @@ export const executionRoutes = [
   route(socket.postJobsSessionClaim, async ({ services, c, req, body }) => {
     const session = dispatcher(services, req.headers);
     c.admission();
+    const item = await c.client.getWorkItem(req.params.wi);
+    c.admission(item.project);
     const { work_item_id, slug, project, state, claimed_at } = await c.manual.claim(req.params.wi, body.approve === true);
     if (session) {
       recordTicketSession(services.sessions.state, {

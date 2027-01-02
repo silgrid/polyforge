@@ -109,7 +109,9 @@ export function formalAnswers({ cellFor, mailbox }: {
       ...(mail.ref?.wi && { workItem: mail.ref.wi }),
       ...(mail.ref?.step && { step: mail.ref.step }),
     };
-    await persistFormal({ scope, message });
+    if (!await persistFormal({ scope, message })) {
+      throw new PfError('CORE-409', 'Execution cell is not ready.');
+    }
     await mailbox().ingest(message);
     return { id };
   }

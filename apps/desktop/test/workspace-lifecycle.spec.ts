@@ -229,14 +229,15 @@ test('deregistering a workspace keeps its sessions read-only under 已注销的�
   await expect(gone.getByRole('button', { name: /^Pi 历史/ })).toBeVisible();
 });
 
-test('注销会停掉定时任务和等额度的步骤，确认框先写明', async ({ page }) => {
+test('注销会停掉定时任务，确认框先写明', async ({ page }) => {
   await start(page, { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] });
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /^work/ }).click();
   await workspaceTab(page, '维护').click();
   await detail(page).getByRole('button', { name: '移除', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '移除工作空间' }))
-    .toContainText('目录和文件都保留，会话变为只读。定时任务和等额度的步骤会停。');
+  const dialog = page.getByRole('dialog', { name: '移除工作空间' });
+  await expect(dialog).toContainText('目录和文件都保留，会话变为只读。定时任务会停。');
+  await expect(dialog).not.toContainText('等额度的步骤会停');
 });
 
 test('注销工作空间 closes on × or 取消 while it writes: the write finishes behind it and a toast says how it ended', async ({ page }) => {

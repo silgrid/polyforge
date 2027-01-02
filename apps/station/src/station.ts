@@ -38,7 +38,7 @@ import { executionPages, stationWorkflow } from './faces/execution.ts';
 import { butlerPf, laneCopyCwd } from '@polyforge/execution';
 import { butlerPages } from './faces/butler.ts';
 import { createLaneAnalysis } from './faces/lane-analysis.ts';
-import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
+import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin, workspaceBusy } from './faces/accounts.ts';
 import { automationPages } from './faces/automations.ts';
 import { projectSettingsPages } from './faces/project-settings.ts';
 import { host as hostPages, searchAgents, teamHub } from './faces/host.ts';
@@ -107,7 +107,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   const aihub = createHostAihub({ file });
   const workspaces = createWorkspaces({ pf, root: workspace, state, installRoot: config.native?.installRoot,
     builtin: aihub.defaultHub, activity: {
-    busy: path => services.sessions.busyHolds(path),
+    busy: path => workspaceBusy(services, path),
     sessions: path => [...store.sessions.values()].filter(s => inside(s.cwd, path) && !store.blank(s) && !isInternalSession(s)).length,
     stop: path => services.sessions.stopInside(path),
   } });

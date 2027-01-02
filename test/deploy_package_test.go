@@ -551,23 +551,50 @@ func TestDeployPackageRefusesWhatItCannotDeploySafely(t *testing.T) {
 }
 
 func TestDeployPackageBackupKeepFile(t *testing.T) {
-	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
-	for _, stamp := range []string{"20261201T000000Z", "20261202T000000Z", "20261203T000000Z"} {
-		wf(t, filepath.Join(d.w, "srv", "data", "aihub-backup-v0.3.0-dev.30-"+stamp, ".verified"), "", 0o644)
+	seed := func(d *pkgWorld) {
+		for _, stamp := range []string{"20261201T000000Z", "20261202T000000Z", "20261203T000000Z"} {
+			wf(t, filepath.Join(d.w, "srv", "data", "aihub-backup-v0.3.0-dev.30-"+stamp, ".verified"), "", 0o644)
+		}
 	}
+	wantPrune := "aihub-backup-v0.3.0-dev.30-20261201T000000Z,aihub-backup-v0.3.0-dev.30-20261202T000000Z"
+	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
+	seed(d)
 	out, err := d.runPkg("v0.3.0-rc.1", "--on-server", "--package", d.pkg, "--dry-run")
-	if err != nil || deployPlan(out)["prune"] != "aihub-backup-v0.3.0-dev.30-20261201T000000Z" {
-		t.Fatalf("default keep 3: want the oldest named for deletion, got %v %q\n%s", err, deployPlan(out)["prune"], out)
+	if err != nil || deployPlan(out)["prune"] != wantPrune {
+		t.Fatalf("default keep 2: want the two oldest named for deletion, got %v %q\n%s", err, deployPlan(out)["prune"], out)
 	}
 	wf(t, filepath.Join(d.w, "srv", "compose", ".deploy.keep"), "all\n", 0o644)
 	out, err = d.runPkg("v0.3.0-rc.1", "--on-server", "--package", d.pkg, "--dry-run")
 	if err != nil || deployPlan(out)["prune"] != "none" || !strings.Contains(out, "BACKUP_KEEP=all") {
 		t.Fatalf(".deploy.keep all: want nothing deleted, got %v %q\n%s", err, deployPlan(out)["prune"], out)
 	}
+	wf(t, filepath.Join(d.w, "srv", "compose", ".deploy.keep"), "3\n", 0o644)
+	out, err = d.runPkg("v0.3.0-rc.1", "--on-server", "--package", d.pkg, "--dry-run")
+	if err != nil || deployPlan(out)["prune"] != "aihub-backup-v0.3.0-dev.30-20261201T000000Z" {
+		t.Fatalf(".deploy.keep 3: want only the oldest named for deletion, got %v %q\n%s", err, deployPlan(out)["prune"], out)
+	}
 	wf(t, filepath.Join(d.w, "srv", "compose", ".deploy.keep"), "lots\n", 0o644)
 	out, err = d.runPkg("v0.3.0-rc.1", "--on-server", "--package", d.pkg, "--dry-run")
 	if exitCode(err) != 2 || !strings.Contains(out, ".deploy.keep") {
 		t.Fatalf("a bad .deploy.keep: want exit 2 naming it, got %v\n%s", err, out)
+	}
+
+	u := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
+	seed(u)
+	args := append(u.upgradeArgs("v0.3.0-rc.1"), "--confirm-prune", wantPrune)
+	out, err = u.runPkg(args...)
+	if err != nil {
+		t.Fatalf("default keep 2 upgrade failed: %v\n%s", err, out)
+	}
+	got := strings.Join(dirNames(t, filepath.Join(u.w, "srv", "data")), " ")
+	for _, gone := range []string{"aihub-backup-v0.3.0-dev.30-20261201T000000Z", "aihub-backup-v0.3.0-dev.30-20261202T000000Z"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("default keep 2 left %s: %s", gone, got)
+		}
+	}
+	if b := u.backups(); len(b) != 2 || !strings.Contains(got, "aihub-backup-v0.3.0-dev.30-20261203T000000Z") ||
+		!strings.Contains(got, "aihub-backup-v0.3.0-dev.31-") {
+		t.Errorf("default keep 2 must keep 20261203 and this run's backup (2 total), got %v\n%s", b, out)
 	}
 }
 

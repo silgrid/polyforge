@@ -861,3 +861,64 @@ test('in a low window the messages of a started session keep a line above the qu
   await page.setViewportSize({ width: 1280, height: 300 });
   await expect.poll(async () => (await pane(page).locator('.session-transcript-frame').boundingBox())!.height).toBeGreaterThanOrEqual(36);
 });
+
+test('a started session input dialog re-enables with its draft text after a lost answer and stream reconnect', async ({ page }) => {
+  await open(page);
+  await row(page, '修登录超时 Claude Code').click();
+  const inputDialog = { id: 'spawn-input', method: 'input', title: '输入测试参数', placeholder: '测试参数值' };
+  await asks(page, tests, inputDialog);
+  const dialogCard = card(page, '手机宽度跑测试');
+  const input = dialogCard.getByPlaceholder('测试参数值');
+  await expect(input).toBeVisible(afterListPoll);
+  let failedOnce = false;
+  await page.route(`**/api/agent/${tests}`, async route => {
+    if (!failedOnce && route.request().postDataJSON()?.type === 'extension_ui_response') {
+      failedOnce = true;
+      await route.abort('connectionreset');
+      return;
+    }
+    await route.fallback();
+  });
+  await input.fill('重试参数');
+  await dialogCard.getByRole('button', { name: '提交答复' }).click();
+  await expect(dialogCard.getByText(/命令结果未知/)).toBeVisible();
+  await expect(dialogCard.getByRole('button', { name: '提交答复' })).toBeDisabled();
+  expect((await page.request.post('/__fixture/drop', { data: { id: tests, failures: 0 } })).ok()).toBe(true);
+  await expect(dialogCard.getByRole('button', { name: '提交答复' })).toBeEnabled({ timeout: 10_000 });
+  await expect(dialogCard.getByText(/此请求已答复过/)).toHaveCount(0);
+  await expect(input).toHaveValue('重试参数');
+  await dialogCard.getByRole('button', { name: '提交答复' }).click();
+  await expect(dialogCard).toHaveCount(0);
+});
+
+test('a started session input dialog disappears after reconnect when the host already processed the answer', async ({ page }) => {
+  await open(page);
+  await row(page, '修登录超时 Claude Code').click();
+  const inputDialog = { id: 'spawn-closed', method: 'input', title: '输入测试参数', placeholder: '测试参数值' };
+  await asks(page, tests, inputDialog);
+  const dialogCard = card(page, '手机宽度跑测试');
+  const input = dialogCard.getByPlaceholder('测试参数值');
+  await expect(input).toBeVisible(afterListPoll);
+  let intercepted = false;
+  const held = Promise.withResolvers<Route>();
+  await page.route(`**/api/agent/${tests}`, async route => {
+    if (!intercepted && route.request().postDataJSON()?.type === 'extension_ui_response') {
+      intercepted = true;
+      held.resolve(route);
+      return;
+    }
+    await route.fallback();
+  });
+  await input.fill('已处理参数');
+  await dialogCard.getByRole('button', { name: '提交答复' }).click();
+  const first = await held.promise;
+  expect((await page.request.post('/__fixture/drop', { data: { id: tests, failures: 1 } })).ok()).toBe(true);
+  await expect.poll(async () => JSON.stringify(await (await page.request.get('/__fixture/streams')).json())).not.toContain(tests);
+  const response = await first.fetch();
+  expect(response.ok()).toBe(true);
+  await first.abort('connectionreset');
+  await expect(button(page)).toHaveText('后台 1', afterListPoll);
+  await expect(dialogCard).toHaveCount(0);
+  const trace = (await (await page.request.get('/__fixture/trace')).json()) as { type?: string }[];
+  expect(trace.filter(entry => entry.type === 'extension_ui_response')).toHaveLength(1);
+});

@@ -88,3 +88,34 @@ test('flag: every argv of the table parses as recorded (parse and parseCommandAr
   assert.equal(bad.length, 0, bad.join('\n\n'));
 });
 
+test('flag: -- terminates option parsing in parseCommandArgs', { timeout: 10_000 }, () => {
+  const helpOut = new Sink();
+  const helpFs = build('pf verb', helpOut);
+  assert.deepEqual(parseCommandArgs(helpFs, ['--', '--help']), ['--help']);
+  assert.equal(helpOut.text(), '');
+
+  const flagOut = new Sink();
+  const flagFs = build('pf verb', flagOut);
+  assert.deepEqual(parseCommandArgs(flagFs, ['--', '-x']), ['-x']);
+  assert.equal(flagFs.on('x'), false);
+  assert.equal(flagFs.changed('x'), false);
+
+  const mixedOut = new Sink();
+  const mixedFs = build('pf verb', mixedOut);
+  assert.deepEqual(parseCommandArgs(mixedFs, ['a', '--', '-x', 'b']), ['a', '-x', 'b']);
+  assert.equal(mixedFs.on('x'), false);
+  assert.equal(mixedFs.changed('x'), false);
+
+  const valueOut = new Sink();
+  const valueFs = build('pf verb', valueOut);
+  assert.deepEqual(parseCommandArgs(valueFs, ['-config', '--']), []);
+  assert.equal(valueFs.text('config'), '--');
+  assert.equal(valueFs.changed('config'), true);
+
+  const doubleOut = new Sink();
+  const doubleFs = build('pf verb', doubleOut);
+  assert.deepEqual(parseCommandArgs(doubleFs, ['--', '--', '-x']), ['--', '-x']);
+  assert.equal(doubleFs.on('x'), false);
+  assert.equal(doubleFs.changed('x'), false);
+});
+

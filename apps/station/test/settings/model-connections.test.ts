@@ -16,6 +16,7 @@ import { createModelConnections, readConfig, type ModelConnection } from '@polyf
 import { createSettingsService } from '../../src/settings/settings-service.ts';
 import { PfError } from '@polyforge/kernel';
 import { createStation } from '../../src/station.ts';
+import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 import { settingsStation } from './settings-station.ts';
 
 const pi = createPiAdapter();
@@ -388,6 +389,34 @@ test('one set-models write reads pf once however many models it removes, and a r
   const [trimmed] = (await service.write(set)).connections;
   assert.deepEqual(trimmed.models, [modelRow(chatModel)]);
   assert.deepEqual(await pfCalls(), ['|GET /status']);
+});
+
+test('Pi set-models refuses removing a model referenced only by a project in another registered workspace', async t => {
+  const fx = await isolated(t);
+  const wsA = join(fx.root, 'wsA');
+  const wsB = join(fx.root, 'wsB');
+  await Promise.all([wsA, wsB].map(dir => mkdir(dir, { recursive: true })));
+  const configHome = join(fx.root, 'config');
+  const station = settingsStation(wsA, configHome);
+  const previous = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = configHome;
+  t.after(() => {
+    if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = previous;
+  });
+  const settings = createSettingsService({ pf: station.pf, cwd: wsA, state: fx.state, selectPi: () => undefined });
+  const service = createModelConnections({ ...fx, modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
+  const [saved] = (await service.write({ ...draft, models: [{ id: chatModel }, { id: 'fixture/other-ws' }] })).connections;
+  station.state({ limit: 2, workspaces: { [wsA]: ['alpha'], [wsB]: ['beta'] } });
+  writeProjectSettings(join(station.configDir, 'config.toml'), 'default', 'beta', {
+    workflows: { develop: { step: { build: { models: [`pi:${saved.id}/fixture/other-ws`] } } } },
+  });
+  const before = await readFile(fx.models, 'utf8');
+  await assert.rejects(
+    service.write({ action: 'set-models', ...ref(saved), remove: ['fixture/other-ws'] }),
+    failure(409, '模型「fixture/other-ws」仍被引用：项目 beta · Workflow develop · 步骤 build。请先改用其他模型。'),
+  );
+  assert.equal(await readFile(fx.models, 'utf8'), before);
 });
 
 test('Pi model metadata maps to native models.json fields and preserves the rest under the revision guard', async t => {

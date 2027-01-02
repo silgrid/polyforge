@@ -388,7 +388,7 @@ func retentionWorld(t *testing.T) (*deployWorld, string) {
 	return d, srv
 }
 
-const retentionPrune = "aihub-backup-v2.0.0-20260101T000000Z,aihub-backup-v2.1.0-20260201T000000Z"
+const retentionPrune = "aihub-backup-v2.0.0-20260101T000000Z,aihub-backup-v2.1.0-20260201T000000Z,aihub-backup-v2.2.0-20260301T000000Z"
 
 func TestDeployBackupRetention(t *testing.T) {
 	d, srv := retentionWorld(t)
@@ -397,19 +397,22 @@ func TestDeployBackupRetention(t *testing.T) {
 		t.Fatalf("deploy failed: %v\n%s", err, out)
 	}
 	srvNames := strings.Join(dirNames(t, srv), " ")
-	for _, gone := range []string{"aihub-backup-v2.0.0-20260101T000000Z", "aihub-backup-v2.1.0-20260201T000000Z"} {
+	for _, gone := range []string{"aihub-backup-v2.0.0-20260101T000000Z", "aihub-backup-v2.1.0-20260201T000000Z",
+		"aihub-backup-v2.2.0-20260301T000000Z"} {
 		if strings.Contains(srvNames, gone) {
 			t.Errorf("server still has %s: %s", gone, srvNames)
 		}
 	}
-	for _, kept := range []string{"aihub-backup-v2.2.0-20260301T000000Z", "aihub-backup-v1.9.0-20260401T000000Z",
-		"aihub-backup-v2.2.1-", "aihub-backup-notes", "aihub-backup-v2.0.0-2026", "aihub-bin-v2.0.0-20260101T000000Z",
+	for _, kept := range []string{"aihub-backup-v1.9.0-20260401T000000Z", "aihub-backup-v2.2.1-",
+		"aihub-backup-notes", "aihub-backup-v2.0.0-2026", "aihub-bin-v2.0.0-20260101T000000Z",
 		"aihub-backup-v0.1.0-20250101T000000Z", "aihub"} {
 		if !strings.Contains(srvNames, kept) {
 			t.Errorf("server lost %s: %s", kept, srvNames)
 		}
 	}
-	if !strings.Contains(out, "retention: pruned on the server ("+srv+"): aihub-backup-v2.1.0-20260201T000000Z aihub-backup-v2.0.0-20260101T000000Z") {
+	wantPruned := "retention: pruned on the server (" + srv + "): aihub-backup-v2.2.0-20260301T000000Z " +
+		"aihub-backup-v2.1.0-20260201T000000Z aihub-backup-v2.0.0-20260101T000000Z"
+	if !strings.Contains(out, wantPruned) {
 		t.Errorf("the server prune is not reported:\n%s", out)
 	}
 	if !strings.Contains(srvNames, "aihub-backup-v2.2.5-20260501T000000Z") ||
@@ -433,7 +436,7 @@ func TestDeployBackupRetention(t *testing.T) {
 func TestDeployBackupRetentionFailedRunsNotCounted(t *testing.T) {
 	d := newReadyWorld(t)
 	srv := filepath.Join(d.w, "srv", "data")
-	seedBackups(t, srv, true, "aihub-backup-v2.0.0-20260101T000000Z", "aihub-backup-v2.1.0-20260201T000000Z")
+	seedBackups(t, srv, true, "aihub-backup-v2.0.0-20260101T000000Z")
 	d.sqlOn(bareMemory)
 	for i := 0; i < 2; i++ {
 		out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
@@ -452,13 +455,13 @@ func TestDeployBackupRetentionFailedRunsNotCounted(t *testing.T) {
 		t.Fatalf("deploy failed: %v\n%s", err, out)
 	}
 	names := strings.Join(dirNames(t, srv), " ")
-	for _, kept := range append([]string{"aihub-backup-v2.0.0-20260101T000000Z", "aihub-backup-v2.1.0-20260201T000000Z"}, failed...) {
+	for _, kept := range append([]string{"aihub-backup-v2.0.0-20260101T000000Z"}, failed...) {
 		if !strings.Contains(names, filepath.Base(kept)) {
 			t.Errorf("lost %s: %s", filepath.Base(kept), names)
 		}
 	}
 	if strings.Contains(out, "retention: pruned on the server") {
-		t.Errorf("a prune ran although only 3 verified backups exist:\n%s", out)
+		t.Errorf("a prune ran although only 2 verified backups exist:\n%s", out)
 	}
 	if !strings.Contains(out, "unverified, kept; remove by hand: server") {
 		t.Errorf("the failed runs' backups are not reported unverified:\n%s", out)
@@ -477,7 +480,9 @@ func TestDeployBackupRetentionDryRunAndUnverified(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dry-run failed: %v\n%s", err, out)
 	}
-	if want := "server " + srv + ": aihub-backup-v2.1.0-20260201T000000Z aihub-backup-v2.0.0-20260101T000000Z"; !strings.Contains(out, want) {
+	want := "server " + srv + ": aihub-backup-v2.2.0-20260301T000000Z " +
+		"aihub-backup-v2.1.0-20260201T000000Z aihub-backup-v2.0.0-20260101T000000Z"
+	if !strings.Contains(out, want) {
 		t.Errorf("dry-run plan lacks %q:\n%s", want, out)
 	}
 	if after := strings.Join(dirNames(t, srv), " "); after != before {
@@ -494,7 +499,8 @@ func TestDeployBackupRetentionDryRunAndUnverified(t *testing.T) {
 		t.Fatalf("want exit 1 at step 4, got %v\n%s", err, out)
 	}
 	srvNames := strings.Join(dirNames(t, srv), " ")
-	for _, n := range []string{"aihub-backup-v2.0.0-20260101T000000Z", "aihub-backup-v2.1.0-20260201T000000Z"} {
+	for _, n := range []string{"aihub-backup-v2.0.0-20260101T000000Z", "aihub-backup-v2.1.0-20260201T000000Z",
+		"aihub-backup-v2.2.0-20260301T000000Z"} {
 		if !strings.Contains(srvNames, n) {
 			t.Errorf("an unverified run pruned %s: %s", n, srvNames)
 		}
