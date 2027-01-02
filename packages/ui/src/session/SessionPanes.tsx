@@ -381,7 +381,7 @@ export function SessionPanes(props: Props) {
   }, [layout.selected, layout.reveal, layout.tree, view]);
 
   return <div className="pane-workspace" data-single={single} data-split={panes.length > 1} data-tab-drag={tabDrag.drag ? true : undefined}>
-    <div ref={viewport} className="pane-viewport" tabIndex={overflowX || panelCover > 0 ? 0 : undefined}
+    <div ref={viewport} className="pane-viewport" tabIndex={overflowX ? 0 : undefined}
       data-pane-overflow-x={overflowX || undefined} data-pane-overflow-y={overflowY || undefined}
       role="region" aria-label="会话分屏区域">
       <span className="session-sr-only" aria-live="polite">{moved}</span>

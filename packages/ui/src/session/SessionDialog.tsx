@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CommandOutcomeUnknown, errorText, WriteRefused } from '@polyforge/contract';
 import type { Answer, Dialog } from '@polyforge/contract';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
@@ -14,6 +14,7 @@ export function DialogCard({ request, from, onAnswer }: {
 }) {
   const { dialog, attempted } = request;
   const titleId = useId();
+  const root = useRef<HTMLFieldSetElement>(null);
   const latest = useRef(request);
   latest.current = request;
   const [text, setText] = useState(() => drafts.get(dialog.id) ?? (dialog.method === 'editor' ? dialog.prefill ?? '' : ''));
@@ -42,6 +43,15 @@ export function DialogCard({ request, from, onAnswer }: {
     return () => clearTimeout(timer);
   }, [dialog.expiresAt]);
 
+  useLayoutEffect(() => {
+    const box = root.current;
+    const viewport = box?.closest<HTMLElement>('.pane-viewport');
+    if (!box || !viewport) return;
+    const rect = box.getBoundingClientRect();
+    const seen = viewport.getBoundingClientRect();
+    if (rect.left < seen.left + 12) viewport.scrollLeft = Math.max(0, viewport.scrollLeft + rect.left - seen.left - 12);
+  }, [dialog.id]);
+
   async function submit(value: Answer) {
     if (expired || attempted || submission) return;
     setSubmission('submitting');
@@ -64,7 +74,7 @@ export function DialogCard({ request, from, onAnswer }: {
     onClick={() => void submit({ value: option })}><i aria-hidden="true">{index + 1}</i><span>{option}</span></button>;
   const choices = dialog.method === 'select' ? dialog.options.map(choice) : [];
 
-  return <fieldset className="session-dialog" aria-labelledby={titleId} data-method={dialog.method} disabled={expired || attempted || submission !== null}>
+  return <fieldset ref={root} className="session-dialog" aria-labelledby={titleId} data-method={dialog.method} disabled={expired || attempted || submission !== null}>
     <div className="session-dialog-body">
       <SessionIcon name={dialog.method === 'confirm' ? 'shield' : 'prompt'} />
       <div className="session-dialog-content">

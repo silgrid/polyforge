@@ -61,7 +61,7 @@ const colour = (locator: Locator, token: string, property: 'color' | 'background
 const logLines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => `line ${from + at} 构建输出 ${'x'.repeat(20)}\n`).join('');
 
 test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset', { data: { clientState: { conversationPanel: 'closed' } } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
 test('Pi background work lists with the sub-agents first with a four-pointed star and the tasks after with a teal icon, on no colour; a reload rebuilds it', async ({ page, request }) => {
@@ -991,6 +991,7 @@ test.describe('on a phone', () => {
 });
 
 test('a detail opens as a panel over the foot of the transcript, right above the composer in the message column; its top edge sets its height, kept on reopen', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { clientState: { conversationPanel: 'closed' } } })).ok()).toBe(true);
   await openRunning(page);
   await page.evaluate(() => localStorage.removeItem('polyforge.session-detail-height'));
   await seed(request, { taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now() - 5_000, detail: 'output' },
