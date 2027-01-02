@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { AutomationChange, SystemNotice } from '@polyforge/contract';
 import { signIn } from './page-fixture.ts';
+import { shot } from './run-world.ts';
 import { ago, bell, routeNotices, row as noticeRow } from './system-notices-fixture.ts';
 import { diffCells, expectTwoColumnDiff } from './text-diff-assertions.ts';
 
@@ -844,7 +845,7 @@ test('updates unsaved list and AI editing tags from library/automation events wi
   });
   expect(beforeScroll).toBeGreaterThan(0);
 
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
   let listReads = 0;
   page.on('request', request => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/automations') listReads += 1;
@@ -863,7 +864,7 @@ test('updates unsaved list and AI editing tags from library/automation events wi
   await expect.poll(() => listReads).toBe(1);
   await expect(group(page, '未保存')).toHaveCount(0);
 
-  const savedWrap = list(page).locator('.library-row-wrap', { has: itemRow(page, '检查待审 PR') });
+  const savedWrap = list(page).locator('.library-row-wrap', { has: page.getByRole('button', { name: /^检查待审 PR/ }) });
   const runningTag = savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true });
   await expect(runningTag).toBeVisible();
   await expect(runningTag).toHaveAttribute('data-tone', 'blue');
@@ -891,6 +892,7 @@ test('updates unsaved list and AI editing tags from library/automation events wi
   const awaitingTag = savedWrap.getByRole('button', { name: '等你回答', exact: true });
   await expect(awaitingTag).toBeVisible();
   await expect(awaitingTag).toHaveAttribute('data-tone', 'amber');
+  await shot(page, '电脑-自动化-等你回答');
 
   await awaitingTag.click();
   const editor = main(page).getByRole('region', { name: '自动化编辑页' });
@@ -942,4 +944,5 @@ test('shows automation version history comparison in a two-column red-green diff
   await expect(diffCells(dialog, 'add').filter({ hasText: 'github.review.v2' })).toHaveCount(1);
   await expect(dialog.locator('.agents-diff-fold').first()).toContainText('其余');
   await expectTwoColumnDiff(page, dialog);
+  await shot(page, '电脑-自动化-历史对照');
 });

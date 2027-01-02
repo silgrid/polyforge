@@ -366,6 +366,7 @@ test('updates unsaved list and AI editing tags from library/skill events without
   const originalText = initialSkills.find(item => item.id === 'lane-authoring')!.text;
 
   await row(page, '写工作流').click();
+  await body(page).getByRole('button', { name: '展开全文' }).click();
   const search = list(page).getByRole('searchbox', { name: '搜索技能' });
   await search.fill('工作流');
   await expect(row(page, '写工作流')).toHaveAttribute('aria-pressed', 'true');
@@ -383,7 +384,7 @@ test('updates unsaved list and AI editing tags from library/skill events without
   })).ok()).toBe(true);
 
   await expect(group(page, '未保存')).toHaveCount(0);
-  const savedWrap = list(page).locator('.library-row-wrap', { has: row(page, '写工作流') });
+  const savedWrap = list(page).locator('.library-row-wrap', { has: page.getByRole('button', { name: /^写工作流/ }) });
   const runningTag = savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true });
   await expect(runningTag).toBeVisible();
   await expect(runningTag).toHaveAttribute('data-tone', 'blue');
@@ -427,6 +428,7 @@ test('updates unsaved list and AI editing tags from library/skill events without
   await expect(draftGroup).toBeVisible();
   await expect(draftGroup.getByRole('button', { name: 'AI 正在编辑', exact: true })).toBeVisible();
   await expect(savedWrap.locator('.library-editing-tag')).toHaveCount(0);
+  await shot(page, '电脑-技能-未保存AI编辑中');
 
   expect((await page.request.post('/__fixture/skill-draft', {
     data: { id: 'lane-authoring', text: originalText, editing: null },

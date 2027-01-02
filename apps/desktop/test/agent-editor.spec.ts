@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { add, box, button, changes, chat, content, detail, drafted, editor, fixture, follow, kind, line, lines, list, main, message, models, notes, open,
   openMenu, opens, picked, prompts, refuseWrites, reviewer, row, runs, runsWorld, saveAs, spaces, world } from './agents-fixture.ts';
+import { shot } from './run-world.ts';
 
 test.use({ viewport: { width: 1360, height: 880 } });
 
@@ -469,10 +470,10 @@ test('保存 does not save when the text cannot be written, and the text stays, 
     read = route;
   });
   await fixture(page, 'agent-draft', { id: 'reviewer', draft: { note: 'AI 改的说明' } });
-  await expect.poll(() => Boolean(read)).toBe(true);
   const failed = page.waitForResponse(response => response.url().endsWith('/api/settings/agents') && response.status() === 503);
   await retry.route!.fallback();
   await (await failed).finished();
+  await expect.poll(() => Boolean(read)).toBe(true);
   await read.fallback();
   await expect(box(page, '说明')).toHaveValue('AI 改的说明');
   await expect(box(page, '提示词')).toHaveValue('写不进去的。');
@@ -1012,7 +1013,7 @@ test('updates unsaved list and AI editing tags from library/agent events without
   await fixture(page, 'publish', { topic: 'library/agent', kind: 'copy.changed' });
 
   await expect(unsaved(page)).toHaveCount(0);
-  const savedWrap = list(page).locator('.library-row-wrap', { has: row(page, '代码审查') });
+  const savedWrap = list(page).locator('.library-row-wrap', { has: page.getByRole('button', { name: /^代码审查/ }) });
   const runningTag = savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true });
   await expect(runningTag).toBeVisible();
   await expect(runningTag).toHaveAttribute('data-tone', 'blue');
@@ -1022,6 +1023,7 @@ test('updates unsaved list and AI editing tags from library/agent events without
   const afterScroll = await main(page).evaluate(el => el.scrollTop);
   expect(Math.abs(afterScroll - beforeScroll)).toBeLessThanOrEqual(1);
   await expectRowTagFits(page, row(page, '代码审查'), runningTag);
+  await shot(page, '电脑-智能体-AI正在编辑');
 
   await fixture(page, 'agent-draft', { id: 'review', draft: { editing: 'awaiting' } });
   await fixture(page, 'publish', { topic: 'library/agent', kind: 'copy.changed' });

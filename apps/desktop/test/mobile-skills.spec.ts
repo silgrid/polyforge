@@ -107,10 +107,11 @@ test('updates unsaved list and AI editing tags on a phone without squeezing the 
     data: { topic: 'library/skill', kind: 'copy.changed' },
   })).ok()).toBe(true);
 
-  const savedWrap = list(page).locator('.library-row-wrap', { has: row(page, '聊票') });
+  const savedWrap = list(page).locator('.library-row-wrap', { has: page.getByRole('button', { name: /^聊票/ }) });
   const runningTag = savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true });
   await expect(runningTag).toBeVisible();
   await fits(page);
+  await shot(page, '手机-技能-AI正在编辑');
   const [nameBox, rowBox, tagBox] = await Promise.all([
     row(page, '聊票').locator('strong').boundingBox(),
     row(page, '聊票').boundingBox(),

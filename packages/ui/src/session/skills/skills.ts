@@ -1,4 +1,5 @@
 import type { SkillChange, SkillDraft, SkillsReply, SkillText, Versions } from '@polyforge/contract';
+import { topics } from '@polyforge/events';
 import { createDraftStore, createHeldTexts, hostJson, useDraftStore } from '@polyforge/ui/kit/browser';
 
 export type { SkillText };
@@ -23,7 +24,7 @@ const store = createDraftStore<SkillsReply, SkillChange>({
 });
 
 export function useSkills() {
-  const { reply, ...rest } = useDraftStore(store, store.snapshot());
+  const { reply, ...rest } = useDraftStore(store, store.snapshot(), topics.library('skill'));
   return { ...reply, ...rest };
 }
 

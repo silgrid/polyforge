@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Agent, AgentChange, AgentDraft, Workspace } from '@polyforge/contract';
 import { agentTypeRank, hasOnlineShare, libraryTags, partitionLibrary, pickLibraryItem, shareAuthor, useShares } from '@polyforge/ui/kit/browser';
-import { Button, ConfirmActionDialog, ErrorDetail, LibraryList, LibraryTags, SafeSessionMarkdown, savedToast, ShareScopeTabs, SharedPage, toast, useAction, useConfirmAction, useInstalledFold, useShareTab } from '@polyforge/ui/kit/components';
+import { Button, ConfirmActionDialog, ErrorDetail, LibraryEditingRow, LibraryEditingTag, LibraryList, LibraryTags, SafeSessionMarkdown, savedToast, ShareScopeTabs, SharedPage, toast, useAction, useConfirmAction, useInstalledFold, useShareTab } from '@polyforge/ui/kit/components';
 import type { DraftEditorHost } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
@@ -106,6 +106,12 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   const edited = agents.find(row => row.id === editing);
   const { builtin = false, fixed } = edited ?? {};
   const unsaved = agentTexts.useUnsaved(drafts);
+  const unsavedIds = new Set(unsaved.map(row => row.id));
+  const savedEditing = new Map(
+    drafts
+      .filter(item => item.editing && !unsavedIds.has(item.id))
+      .map(item => [item.id, item.editing!]),
+  );
   const edit = (id?: string) => void opening.run(async () => {
     if (id && agentTexts.holds(id)) return setEditing(id);
     const opened = await change({ action: 'draft', id });
@@ -137,18 +143,24 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
       statusTags: outdated ? [{ label: '重启后生效', tone: 'amber' }] : undefined,
     });
     const rowSessions = sessions.rows.filter(({ agent: rowAgent }) => rowAgent?.id === row.id);
-    return <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === agent} onClick={() => setSelected(row.id)}>
-      <AgentFace agent={row} />
-      <span className="agents-row-name"><strong>{row.name}</strong><LibraryTags tags={tags} /></span>
-      <span className="agents-work">{workSummary(rowSessions, sessions.activity)}</span>
-      {sub && <small>{sub}</small>}
-    </button>;
+    return <LibraryEditingRow key={row.id} editing={savedEditing.get(row.id)} onOpen={() => setEditing(row.id)}>
+      <button type="button" className="pf-list-row" aria-pressed={row === agent} onClick={() => setSelected(row.id)}>
+        <AgentFace agent={row} />
+        <span className="agents-row-name"><strong>{row.name}</strong><LibraryTags tags={tags} /></span>
+        <span className="agents-work">{workSummary(rowSessions, sessions.activity)}</span>
+        {sub && <small>{sub}</small>}
+      </button>
+    </LibraryEditingRow>;
   }
 
   const deletePoints = agentDeletePoints(deleting.subject, drafts, timers, listeners, shares);
   const draftRows = unsaved.length > 0
     ? unsaved.map(row => <div key={row.id} className="agents-draft" role="group" aria-label={draftName(row)}>
-      <span className="agents-row-name"><strong>{draftName(row)}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>
+      <span className="agents-row-name">
+        <strong>{draftName(row)}</strong>
+        <span className="pf-tag">{row.fresh ? '新建' : '修改'}</span>
+        <LibraryEditingTag editing={row.editing} onOpen={() => setEditing(row.id)} />
+      </span>
       <Button size="small" onClick={() => setEditing(row.id)}>继续编辑</Button>
       <Button size="small" kind="danger-outline" onClick={() => dropping.ask(row)}>{dropLabel(row)}</Button>
     </div>)

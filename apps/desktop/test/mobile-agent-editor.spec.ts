@@ -329,10 +329,11 @@ test('updates unsaved list and AI editing tags on a phone without squeezing the 
     data: { topic: 'library/agent', kind: 'copy.changed' },
   })).ok()).toBe(true);
 
-  const savedWrap = list(page).locator('.library-row-wrap', { has: row(page, '代码审查') });
+  const savedWrap = list(page).locator('.library-row-wrap', { has: page.getByRole('button', { name: /^代码审查/ }) });
   const runningTag = savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true });
   await expect(runningTag).toBeVisible();
   await fits(page);
+  await shot(page, '手机-智能体-AI正在编辑');
   const [nameBox, rowBox, tagBox] = await Promise.all([
     row(page, '代码审查').locator('strong').boundingBox(),
     row(page, '代码审查').boundingBox(),

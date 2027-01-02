@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
-import type { Automation, AutomationChange, AutomationDraft, SharedAutomationContent } from '@polyforge/contract';
+import type { Automation, AutomationChange, AutomationDraft, LibraryEditingState, SharedAutomationContent } from '@polyforge/contract';
 import {
   hasOnlineShare,
   isCustom,
@@ -17,6 +17,8 @@ import {
   ConfirmActionDialog,
   EmptyState,
   ErrorDetail,
+  LibraryEditingRow,
+  LibraryEditingTag,
   LibraryList,
   LibraryTags,
   savedToast,
@@ -81,21 +83,27 @@ function AutomationRow({
   row,
   selected,
   shares,
+  editing,
   onSelect,
+  onOpenEditing,
 }: {
   row: Automation;
   selected: boolean;
   shares: SharesState;
+  editing?: LibraryEditingState;
   onSelect: (id: string) => void;
+  onOpenEditing: (id: string) => void;
 }) {
   const author = row.origin ? shareAuthor(row.origin, shares) : undefined;
   const tags = automationTags(row, { author, shareRows: shares.rows });
   const sub = [scheduleSummary(row.schedule), row.note].filter(Boolean).join(' · ');
-  return <button type="button" className="pf-list-row" aria-pressed={selected} onClick={() => onSelect(row.id)}>
-    <span className="agents-face" data-face={[...row.name][0]} data-own={isCustom(row) || undefined} aria-hidden="true" />
-    <span className="agents-row-name"><strong>{row.name}</strong><LibraryTags tags={tags} /></span>
-    <small>{sub}</small>
-  </button>;
+  return <LibraryEditingRow editing={editing} onOpen={() => onOpenEditing(row.id)}>
+    <button type="button" className="pf-list-row" aria-pressed={selected} onClick={() => onSelect(row.id)}>
+      <span className="agents-face" data-face={[...row.name][0]} data-own={isCustom(row) || undefined} aria-hidden="true" />
+      <span className="agents-row-name"><strong>{row.name}</strong><LibraryTags tags={tags} /></span>
+      <small>{sub}</small>
+    </button>
+  </LibraryEditingRow>;
 }
 
 function AutomationDraftRow({
@@ -111,7 +119,11 @@ function AutomationDraftRow({
 }) {
   const label = automationDraftName(row, automations);
   return <div className="agents-draft" role="group" aria-label={label}>
-    <span className="agents-row-name"><strong>{label}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>
+    <span className="agents-row-name">
+      <strong>{label}</strong>
+      <span className="pf-tag">{row.fresh ? '新建' : '修改'}</span>
+      <LibraryEditingTag editing={row.editing} onOpen={() => onContinue(row.id)} />
+    </span>
     <Button size="small" onClick={() => onContinue(row.id)}>继续编辑</Button>
     <Button size="small" kind="danger-outline" onClick={() => onDrop(row)}>{automationDropLabel(row)}</Button>
   </div>;
@@ -256,6 +268,12 @@ export function AutomationsPage({
   const edited = automations.find(row => row.id === editing);
   const draft = drafts.find(row => row.id === editing);
   const unsaved = automationDraftStore.useUnsavedDrafts(drafts);
+  const unsavedIds = new Set(unsaved.map(row => row.id));
+  const savedEditing = new Map(
+    drafts
+      .filter(item => item.editing && !unsavedIds.has(item.id))
+      .map(item => [item.id, item.editing!]),
+  );
 
   const edit = (id?: string) => void opening.run(async () => {
     if (id && automationDraftStore.hasPending(id)) {
@@ -347,7 +365,8 @@ export function AutomationsPage({
             searchLabel="搜索自动化" query={query} onQuery={setQuery} searchIcon={<Icon name="search" />}
             drafts={draftRows} installed={installed} custom={custom} folded={installedFolded}
             onToggleFold={() => setInstalledFolded(!installedFolded)}
-            renderRow={row => <AutomationRow key={row.id} row={row} selected={row === automation} shares={shares} onSelect={selectRow} />}
+            renderRow={row => <AutomationRow key={row.id} row={row} selected={row === automation} shares={shares}
+              editing={savedEditing.get(row.id)} onSelect={selectRow} onOpenEditing={setEditing} />}
             emptyCustom="暂无自定义自动化任务，点击右上角「新建自动化」创建。" emptySearch="没有匹配的自动化任务。" />
           {missingView || (automation && <AutomationDetail key={automation.id} automation={automation}
             draft={drafts.find(row => row.id === automation.id)} writing={writingIds.has(automation.id)}

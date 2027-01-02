@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
+import { shot } from './run-world.ts';
 
 const main = (page: Page) => page.getByRole('main', { name: '自动化', exact: true });
 const list = (page: Page) => main(page).getByRole('navigation', { name: '自动化列表' });
@@ -137,7 +138,7 @@ test('updates unsaved list and AI editing tags from library/automation on a phon
   const initial = (await (await page.request.get('/api/automations')).json()).automations as { id: string; note: string }[];
   const originalNote = initial.find(item => item.id === 'pr-review-watch')!.note;
 
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
   let listReads = 0;
   page.on('request', request => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/automations') listReads += 1;
@@ -156,9 +157,10 @@ test('updates unsaved list and AI editing tags from library/automation on a phon
   await expect.poll(() => listReads).toBe(1);
 
   const rowButton = list(page).getByRole('button', { name: /^检查待审 PR/ });
-  const savedWrap = list(page).locator('.library-row-wrap', { has: rowButton });
+  const savedWrap = list(page).locator('.library-row-wrap', { has: page.getByRole('button', { name: /^检查待审 PR/ }) });
   const runningTag = savedWrap.getByRole('button', { name: 'AI 正在编辑', exact: true });
   await expect(runningTag).toBeVisible();
+  await shot(page, '手机-自动化-AI正在编辑');
   const [nameBox, rowBox, tagBox] = await Promise.all([
     rowButton.locator('strong').boundingBox(),
     rowButton.boundingBox(),
