@@ -561,7 +561,7 @@ export function createTurns(
     const host = live.get(id);
     if (!host) { waiting.delete(id); return; }
     if (host.status().running || rounds.has(id) || spontaneous.has(id)) return;
-    if (host.backgroundRunning || options.stayRound?.(id) === true) return;
+    if (host.backgroundRunning || wakeTimers.has(id) || options.stayRound?.(id) === true) return;
     waiting.delete(id);
     clearWake(id);
     if (watches.has(id)) {

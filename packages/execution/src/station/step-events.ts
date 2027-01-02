@@ -3,6 +3,20 @@ import { errorText } from '@polyforge/kernel';
 import type { Sessions } from '@polyforge/session/host';
 import type { MailCell } from './ticket-mail.ts';
 
+export function stepCommandWatcher(
+  hub: string,
+  viewOf: (session: string) => { wi: string } | undefined,
+  station: { sessions: Pick<Sessions, 'stepCommand' | 'reconsider'>; recheckTicket(hub: string, wi: string): void },
+) {
+  return (session: string, active: boolean) => {
+    station.sessions.stepCommand(session, active);
+    if (active) return;
+    station.sessions.reconsider(session);
+    const view = viewOf(session);
+    if (view) station.recheckTicket(hub, view.wi);
+  };
+}
+
 export function forwardSessionEvent({
   id, kind, data, bus, service, cells, viewOf, recheckTicket, log,
 }: {
