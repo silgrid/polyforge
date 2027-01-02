@@ -459,9 +459,6 @@
   scroll-padding-inline-end: var(--shell-panel-cover, 0px);
 }
 .shell-center-scroll::after { content: ''; flex: none; width: var(--shell-panel-cover, 0px); }
-.shell-center-scroll :is(.work-workspace, .work-list, .work-detail, .memory-workspace, .memory-list, .memory-detail, .board-scroll) {
-  overscroll-behavior-x: auto;
-}
 .shell-center-page { position: relative; flex: none; width: 100%; height: 100%; display: flex; flex-direction: column; overflow: auto; }
 .shell-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; overflow: auto; padding: min(15vh, 128px) 20px 28px; text-align: center; }
 .shell-empty-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--r8); color: var(--muted); background: var(--nav-active); }
@@ -471,6 +468,7 @@
 .shell-empty .pane-empty-actions { margin-top: 4px; }
 
 .shell-panel-slot { position: absolute; z-index: 2; inset: 0 0 0 auto; width: var(--shell-panel-width); min-width: 0; box-shadow: var(--desktop-menu-shadow); }
+.app-shell > :is(.run-flyout, .step-flyout)[inert] { z-index: 2; }
 .shell-sidepanel { width: 100%; height: 100%; background: var(--surface); border-inline-start: var(--hair) solid var(--line); overflow: auto; }
 :is(.shell-sidepanel, .file-ide-main) > header { display: flex; flex: none; justify-content: space-between; align-items: center; height: var(--shell-tabs-height); min-height: 0; padding-inline: 8px 4px; border-bottom: var(--hair) solid var(--line); background: var(--surface); }
 .shell-sidepanel > header > .shell-icon-button { width: 24px; min-height: 24px; border-radius: var(--r6); }

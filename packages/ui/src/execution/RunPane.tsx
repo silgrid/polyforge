@@ -45,6 +45,7 @@ const rowOf = (wi: string): CardRow => ({ key: runKey(wi), wi, profile: RunsScop
 type Props = {
   connectionKey?: string;
   open: boolean;
+  inert?: boolean;
   panel: RunPanel;
   onPanel: (panel: RunPanel) => void;
   onClose: () => void;
@@ -78,7 +79,7 @@ function cardsNote(cards: CardsRead, shown: readonly unknown[], onOpenAIHubSetti
   </div>;
 }
 
-export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers, cells, cards, cardProjects, confirming, focusRequest, onFocusDone, onSee, onOpenWorkItem, onChat, onOpenTask, models,
+export function RunPane({ connectionKey, open, inert, panel, onPanel, onClose, butlers, cells, cards, cardProjects, confirming, focusRequest, onFocusDone, onSee, onOpenWorkItem, onChat, onOpenTask, models,
   ticketButler, closeIcon, onOpenAIHubSettings, onOpenProjectSettings, labels, renderStep }: Props) {
   const phone = usePhone();
   const pane = useRef<HTMLElement>(null);
@@ -277,7 +278,7 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
           </section>
           {conversation ? <TicketConversation key={row.key} row={row} asks={runAsks(butlers.view?.rows, row.profile, row.project, [row.wi, row.slug])}
             onAnswered={() => void reread()} onBack={phone ? back : undefined} onOpenWorkItem={onOpenWorkItem} ticketButler={ticketButler}
-            labels={labels} models={models} renderStep={renderStep} phone={phone} panel={pane} open={open && panel === 'jobs'}
+            labels={labels} models={models} renderStep={renderStep} phone={phone} inert={inert} panel={pane} open={open && panel === 'jobs'}
             step={step} onStep={next => { setStep(next); setDetail(undefined); }} />
             : !phone && all.length > 0 && !cards.loading && empty}
         </div>
@@ -290,7 +291,7 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
         </section>
       </>}
     </div>
-    {open && detailRow && <RunFlyout row={detailRow} cells={cells} anchor={pane} phone={phone} catalogs={models?.catalogs} onClose={() => setDetail(undefined)}
+    {open && detailRow && <RunFlyout row={detailRow} cells={cells} anchor={pane} phone={phone} inert={inert} catalogs={models?.catalogs} onClose={() => setDetail(undefined)}
       onAnswered={reread} onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} labels={labels} renderStep={renderStep}
       asks={runAsks(butlers.view?.rows, detailRow.profile, detailRow.project, [detailRow.wi, detailRow.slug])} />}
   </aside>;

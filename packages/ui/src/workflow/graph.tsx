@@ -137,7 +137,14 @@ export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: Lan
 
       {layout.groups.map(group => <g key={group.index} className="wf-graph-group">
         <rect className="wf-graph-group-box" x={group.x} y={group.y} width={group.width} height={group.height} rx="11" />
-        <text className="wf-graph-group-title" x={group.labelPos.x} y={group.labelPos.y} textAnchor="middle" dominantBaseline="central">
+        <text
+          className="wf-graph-group-title"
+          fontSize="11"
+          x={group.labelPos.x}
+          y={group.labelPos.y}
+          textAnchor="middle"
+          dominantBaseline="central"
+        >
           {group.label}
         </text>
       </g>)}
@@ -151,6 +158,7 @@ export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: Lan
         />
         {edge.label && <text
           className="wf-graph-label"
+          fontSize="11"
           x={edge.label.x}
           y={edge.label.y}
           textAnchor={edge.label.anchor}
@@ -175,6 +183,7 @@ export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: Lan
         </path>
         <text
           className="wf-graph-label wf-graph-label-back"
+          fontSize="11"
           x={trunk.label.x}
           y={trunk.label.y}
           textAnchor={trunk.label.anchor}
