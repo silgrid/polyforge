@@ -82,6 +82,7 @@ func TestV034BinaryOpeningTheStoreFirstLeavesTheWindowNothing(t *testing.T) {
 	if got := v034Probe(t, db.DB); got != 0 {
 		t.Fatalf("probe after Open = %d, want 0 (the DDL created the table and the index)", got)
 	}
+	applyUpgradesAfter(t, db.DB, sqlVer034)
 	if _, err := NewWIManager(db).ListNotes(NoteFilter{}); err != nil {
 		t.Fatalf("notes on the opened store: %v", err)
 	}

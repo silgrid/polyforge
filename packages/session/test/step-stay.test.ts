@@ -40,10 +40,12 @@ function fixture(t: TestContext, options: Partial<SessionOptions> = {}) {
   };
   const events: string[] = [];
   const causes: (string | undefined)[] = [];
+  const stalled: (string | undefined)[] = [];
   const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter },
     publish(_topic, kind, data) {
       events.push(kind);
       if (kind === 'step.ended') causes.push(data.cause as string | undefined);
+      if (kind === 'step.stalled') stalled.push(data.cause as string | undefined);
     },
     ...options });
   t.after(async () => { for (const id of [...service.hosts.keys()]) await service.stop(principal, { id }); });
@@ -56,7 +58,7 @@ function fixture(t: TestContext, options: Partial<SessionOptions> = {}) {
   };
   const nativeSettle = () => frame({ type: 'agent_settled' });
   const exit = (error = new Error('gone')) => input!.onExit(error);
-  return { state, service, prompts, events, causes, settle, frame, record, wake, nativeSettle, exit };
+  return { state, service, prompts, events, causes, stalled, settle, frame, record, wake, nativeSettle, exit };
 }
 
 test('a step reply waits while someone can wake it and ends once when none can', { timeout: 15000 }, async t => {
@@ -257,9 +259,9 @@ test('a staying round admits a new reply during settlement without ending it lat
 
 test('an idle wait outlives the no-output limit and a wake restores the active watch', { timeout: 15000 }, async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const { state, service, prompts, causes, settle, record } = fixture(t, {
+  const { state, service, prompts, events, causes, stalled, settle, record } = fixture(t, {
     stayRound: () => true,
-    limits: { silenceWindowMs: 100, modelErrorGraceMs: 100, stepTimeoutMs: 0, toolWindowMs: 0, stallWindowMs: -1 },
+    limits: { silenceWindowMs: 100, modelErrorGraceMs: 100, stepTimeoutMs: 1000, toolWindowMs: 0, stallWindowMs: -1 },
   });
   const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
   const running = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
@@ -269,6 +271,7 @@ test('an idle wait outlives the no-output limit and a wake restores the active w
   await running;
   t.mock.timers.tick(500);
   assert.deepEqual(causes, []);
+  assert.deepEqual(stalled, []);
   assert.equal(service.hosts.has(id), true);
   const next = service.admit({ id, text: 'wake', source: 'agent' });
   assert.equal(next instanceof Promise, false);
@@ -277,7 +280,12 @@ test('an idle wait outlives the no-output limit and a wake restores the active w
   await tick();
   assert.deepEqual(prompts, ['brief', 'wake']);
   t.mock.timers.tick(100);
-  assert.deepEqual(causes, ['model_hung']);
+  assert.deepEqual(stalled, ['model_hung']);
+  assert.deepEqual(causes, []);
+  assert.equal(service.hosts.has(id), true);
+  assert.equal(service.deadlineCause(id, 1000), 'model_hung');
+  t.mock.timers.tick(400);
+  assert.equal(events.includes('step.overtime'), true);
   await service.stop(principal, { id });
 });
 
@@ -347,9 +355,9 @@ test('a wake timer carried across a queued next reply still gives the background
   await service.stop(principal, { id });
 });
 
-test('a reply admitted during settlement keeps its active watch and times out as model_hung', { timeout: 15000 }, async t => {
+test('a reply admitted during settlement keeps its active watch and reports model_hung as stalled', { timeout: 15000 }, async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const { state, service, prompts, causes, settle, record } = fixture(t, {
+  const { state, service, prompts, causes, stalled, settle, record } = fixture(t, {
     stayRound: () => true,
     limits: { silenceWindowMs: 100, modelErrorGraceMs: 100, stepTimeoutMs: 0, toolWindowMs: 0, stallWindowMs: -1 },
   });
@@ -375,14 +383,16 @@ test('a reply admitted during settlement keeps its active watch and times out as
   assert.deepEqual(prompts, ['brief', 'next']);
   assert.deepEqual(causes, []);
   t.mock.timers.tick(100);
-  assert.deepEqual(causes, ['model_hung']);
+  assert.deepEqual(stalled, ['model_hung']);
+  assert.deepEqual(causes, []);
+  assert.equal(service.hosts.has(id), true);
   off();
   await service.stop(principal, { id });
 });
 
-test('a spontaneous wake reply restores the active watch and times out as model_hung', { timeout: 15000 }, async t => {
+test('a spontaneous wake reply restores the active watch and reports model_hung as stalled', { timeout: 15000 }, async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const { state, service, causes, settle, record, wake } = fixture(t, {
+  const { state, service, causes, stalled, settle, record, wake } = fixture(t, {
     stayRound: () => true,
     limits: { silenceWindowMs: 100, modelErrorGraceMs: 100, stepTimeoutMs: 0, toolWindowMs: 0, stallWindowMs: -1 },
   });
@@ -397,8 +407,36 @@ test('a spontaneous wake reply restores the active watch and times out as model_
   wake();
   assert.equal(service.hosts.get(id)?.status().running, true);
   t.mock.timers.tick(100);
-  assert.deepEqual(causes, ['model_hung']);
+  assert.deepEqual(stalled, ['model_hung']);
+  assert.deepEqual(causes, []);
+  assert.equal(service.hosts.has(id), true);
   await service.stop(principal, { id });
+});
+
+test('stepCommand suppresses silence alerts while a step command runs and resumes monitoring afterward', { timeout: 15000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { state, service, causes, stalled, record } = fixture(t, {
+    limits: { silenceWindowMs: 100, modelErrorGraceMs: 100, stepTimeoutMs: 0, toolWindowMs: 0, stallWindowMs: -1 },
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  const running = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
+  void running.catch(() => {});
+  await tick();
+  record({ type: 'turn_start' });
+  service.stepCommand(id, true);
+  t.mock.timers.tick(500);
+  assert.deepEqual(stalled, []);
+  assert.deepEqual(causes, []);
+  assert.equal(service.hosts.has(id), true);
+  service.stepCommand(id, false);
+  t.mock.timers.tick(99);
+  assert.deepEqual(stalled, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(stalled, ['model_hung']);
+  assert.deepEqual(causes, []);
+  assert.equal(service.hosts.has(id), true);
+  await service.stop(principal, { id });
+  await assert.rejects(running, PfError);
 });
 
 test('promoting a replying step updates its watch limits in place', { timeout: 15000 }, async t => {

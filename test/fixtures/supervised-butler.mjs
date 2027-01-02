@@ -7,8 +7,21 @@ function play(message) {
   const lines = message.split('\n');
   const batch = JSON.parse(lines.find(line => line.startsWith('{') && line.includes('"events"')));
   if (batch.project !== process.env.PF_BUTLER_PROJECT) throw Error('wrong project');
-  for (const { wi, kind } of batch.events) {
+  for (const { wi, kind, data } of batch.events) {
     const run = (verb, ...args) => JSON.parse(execFileSync('pf', ['run', verb, wi, ...args], { encoding: 'utf8' }));
+    const step = (name, ...args) => JSON.parse(execFileSync('pf', ['agent', 'start', '--role', 'step', wi, name, ...args], { encoding: 'utf8' }));
+    const readChanges = () => {
+      const prefix = `# ${wi} — `;
+      const lane = lines.find(line => line.startsWith(prefix)).slice(prefix.length);
+      const ledger = join(dirname(dirname(lane)), 'ledger.jsonl');
+      return readFileSync(ledger, 'utf8').trim().split('\n').map(line => JSON.parse(line).change);
+    };
+    const nextModelStep = (r, changes) => {
+      const models = r.settings.step?.[r.step]?.models ?? r.settings.models;
+      const model = changes.findLast(c => c.kind === 'step.started').model;
+      const [harness, ...rest] = models[models.indexOf(model) + 1].split(':');
+      step(r.step, '--harness', harness, '--model', rest.join(':'));
+    };
     if (kind === 'run.opened') {
       const r = run('show');
       if (r.status === 'active' && r.awaiting === 'butler' && !r.step) {
@@ -16,10 +29,17 @@ function play(message) {
       }
       continue;
     }
+    if (kind === 'step.stalled') {
+      const r = run('show');
+      if (r.status !== 'active' || r.awaiting !== 'session' || !r.step) continue;
+      run('stop');
+      if (data?.cause === 'model_hung') nextModelStep(r, readChanges());
+      else step(r.step, '--resume');
+      continue;
+    }
     if (!['step.handed_off', 'step.overtime', 'step.ended'].includes(kind)) continue;
     const r = run('show');
     if (r.status !== 'active' || r.awaiting !== 'butler') continue;
-    const step = (name, ...args) => JSON.parse(execFileSync('pf', ['agent', 'start', '--role', 'step', wi, name, ...args], { encoding: 'utf8' }));
     const decide = (why, ...args) => run('decide', ...args, '--why', why, '--expect', `${r.step}@${r.round}`);
     if (!r.step) step('fix');
     else if (r.handoff?.round === r.round) {
@@ -35,20 +55,13 @@ function play(message) {
         decide('Review passed', '--done');
       }
     } else {
-      const prefix = `# ${wi} — `;
-      const lane = lines.find(line => line.startsWith(prefix)).slice(prefix.length);
-      const ledger = join(dirname(dirname(lane)), 'ledger.jsonl');
-      const changes = readFileSync(ledger, 'utf8').trim().split('\n').map(line => JSON.parse(line).change);
+      const changes = readChanges();
       const last = changes.at(-1);
       if (last.kind === 'step.overtime') {
         if (changes.filter(c => c.kind === last.kind).length > 1) decide(`${r.step} timed out again`, '--park', '--question', `How should ${r.step} proceed after timing out again?`);
         else step(r.step, '--resume');
-      } else if (last.cause === 'model_hung') {
-        const models = r.settings.step?.[r.step]?.models ?? r.settings.models;
-        const model = changes.findLast(c => c.kind === 'step.started').model;
-        const [harness, ...rest] = models[models.indexOf(model) + 1].split(':');
-        step(r.step, '--harness', harness, '--model', rest.join(':'));
-      } else if (last.cause === 'ended_without_result') {
+      } else if (last.cause === 'model_hung') nextModelStep(r, changes);
+      else if (last.cause === 'ended_without_result') {
         step(r.step, '--resume', '--context', 'The turn ended without `pf step handoff`. Please hand off.');
       } else step(r.step, '--resume');
     }

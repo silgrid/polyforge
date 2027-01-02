@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { ProjectsList } from '@polyforge/contract';
 import { HarnessAccount } from '@polyforge/ui/session/account';
 import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from '@polyforge/ui/settings';
 import { SettingsUpdateChannel } from './SettingsUpdateChannel.tsx';
@@ -38,8 +39,9 @@ const polyforgeExtras = {
     <AihubVersionSection server={server} admin={admin} />,
   butler: () => <SettingsButler />,
   hubSection: ({ profile, writable }: { profile: string; writable: boolean }) => <HubSection profile={profile} writable={writable} />,
-  workspacesTab: ({ props, target, navigate }: { props: SettingsProps; target: SettingsTarget; navigate: (page: SettingsPage, target?: SettingsTarget) => void }) =>
-    <WorkspacesTab props={props} target={target} navigate={navigate} />,
+  workspacesTab: ({ props, target, navigate, projects }: {
+    props: SettingsProps; target: SettingsTarget; navigate: (page: SettingsPage, target?: SettingsTarget) => void; projects?: ProjectsList;
+  }) => <WorkspacesTab props={props} target={target} navigate={navigate} projects={projects} />,
 };
 
 export type SettingsNavPage = {

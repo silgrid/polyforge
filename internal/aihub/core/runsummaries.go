@@ -169,7 +169,7 @@ func (m *RunSummaryManager) List(f RunSummaryFilter) ([]RunSummaryRow, string, e
 	if f.Limit <= 0 || f.Limit > RunSummaryPageMax {
 		f.Limit = RunSummaryPageMax
 	}
-	where := []string{"r.lane_name=?"}
+	where := []string{"r.lane_name=?", "p.deleted_at IS NULL"}
 	args := []any{f.Lane}
 	if f.Since != "" {
 		where, args = append(where, "r.session_ended_at>=?"), append(args, f.Since)

@@ -361,7 +361,8 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; asking: Asking; 
       <h4 className="run-sr-only">选中步骤{selected ? ` · ${labels.stepLabel(selected.id)}` : ''}</h4>
       {selected ? <StepCard key={selected.id} step={selected} sessionStep={sessionStep} labels={labels} catalogs={models?.catalogs}
         place={placePopover} renderStep={renderStep} run={standalone} settings={runEnded(snapshot.run) ? undefined
-          : <StepSettings client={client} models={models} read={settings} step={selected.id} readOnly={phone} stepLabel={labels.stepLabel} sessionStep={sessionStep} />} />
+          : <StepSettings client={client} models={models} read={settings} step={selected.id} readOnly={phone}
+            stepLabel={labels.stepLabel} sessionStep={sessionStep} stepAccess={selectedHeader?.access} />} />
         : <p className="run-muted" role="status">没有可显示的步骤</p>}
       {view.whole.length > 0 && <DecisionFold label={wholeLabel} listLabel={wholeLabel}
         decisions={[...view.whole].reverse()} summaryRight={`${view.whole.length} 项`} defaultOpen run={standalone} />}

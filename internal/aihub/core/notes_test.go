@@ -193,12 +193,16 @@ func TestProjectDeleteTakesItsNotes(t *testing.T) {
 	noteSession(t, env, wi, api.StatusRunning, "m1")
 	mustNote(t, env, wi, "m1", noteReq(api.NoteKindDecision, "a", "a"))
 	noteSession(t, env, wi, api.StatusCanceled, "")
-	if _, _, err := env.Admin.DeleteProject(env.Project, env.UserID, false); err != nil {
+	if _, err := env.Admin.DeleteProject(env.Project, false); err != nil {
 		t.Fatalf("delete project: %v", err)
 	}
 	var n int
-	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM wi_notes`).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("notes left: %d %v", n, err)
+	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM wi_notes`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("notes kept: %d %v, want 1", n, err)
+	}
+	got, err := env.WIs.ListNotes(NoteFilter{})
+	if err != nil || len(got.Notes) != 0 {
+		t.Fatalf("ListNotes after soft delete: %v %+v, want empty", err, got)
 	}
 }
 

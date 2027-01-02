@@ -3,7 +3,7 @@ import { hubNamePattern as profileName, type HubState } from '@polyforge/contrac
 import { jsonOf, type CallContexts, type Pf } from '@polyforge/contract/host';
 import { record, type Data } from './service/accounts.ts';
 
-export { projectsGet, projectsList } from './verbs/admin/ops.ts';
+export { projectsGet, projectsList, projectsListDeleted } from './verbs/admin/ops.ts';
 
 const hubStates: ReadonlySet<string> = new Set<HubState>(['serving', 'degraded', 'invalid', 'removed', 'pending']);
 export const registryTimeoutMs = 10_000;

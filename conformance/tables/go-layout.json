@@ -3033,6 +3033,12 @@
           "name": "settings_rev",
           "go": "SettingsRev",
           "type": "int"
+        },
+        {
+          "name": "deleted_at",
+          "go": "DeletedAt",
+          "type": "string",
+          "omitempty": true
         }
       ]
     },

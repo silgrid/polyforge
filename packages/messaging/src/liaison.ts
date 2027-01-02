@@ -13,7 +13,7 @@ import type { PostOffice } from './post-office.ts';
 
 export type LiaisonPorts = {
   state: string;
-  mailbox: Pick<ReturnType<typeof createMailbox>, 'accept' | 'acceptAgain' | 'failure' | 'flush' | 'has' | 'now' | 'passes' | 'pending' | 'round'>;
+  mailbox: Pick<ReturnType<typeof createMailbox>, 'accept' | 'acceptAgain' | 'failure' | 'flush' | 'has' | 'now' | 'passes' | 'round'>;
   office: Pick<PostOffice, 'receiver' | 'shared' | 'conversationOf'>;
   rounds: Pick<AgentRounds, 'list' | 'open' | 'unanswered' | 'done'>;
   overviews: Pick<Overviews, 'tend' | 'path'>;

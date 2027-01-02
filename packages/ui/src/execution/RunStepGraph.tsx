@@ -400,7 +400,7 @@ export function RunStepGraph({
       waiting={open.id === waitingId} labels={labels} catalogs={models?.catalogs} renderStep={renderStep}
       settings={runEnded(snapshot.run) || run ? undefined
         : <StepSettings client={client} models={models} read={settings} step={open.id} readOnly={false}
-          stepLabel={labels.stepLabel} sessionStep={openSpec.run === 'session'} />}
+          stepLabel={labels.stepLabel} sessionStep={openSpec.run === 'session'} stepAccess={openSpec.access} />}
       anchor={panel} phone={phone} opener={() => stepCell(panel.current, open.id)} onClose={() => onStep(undefined)} />}
   </div>;
 }

@@ -24,9 +24,9 @@ export function createHolder({ store, addresses, agent, save, movedOn }: HolderP
     if (!/^session-(?:not-found|archived)$/.test(reason) || message.toName === undefined ||
         (message.source !== 'agent' && message.source !== 'butler')) return false;
     if (message.aihub) return true;
-    save(forOwner(message, address));
     const done = store.done(address, message.id);
     if (done !== undefined) store.setDone(OwnerLocalAddress, message.id, done);
+    save(forOwner(message, address));
     movedOn(address, message.id);
     return true;
   }

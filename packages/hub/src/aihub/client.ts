@@ -5,10 +5,11 @@ import { GoRawJSON } from '@polyforge/kernel';
 import { api, decode, go, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '@polyforge/contract/host';
 import { asPfError, PfError } from '@polyforge/kernel';
 import { HEADER_MACHINE_ID, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP, newNonce, sign } from '../machinesign/index.ts';
+import { decodeAnswer, MAX_ANSWER_BYTES, type HubAnswer } from './decode.ts';
 import { headerName, pathBytes, query, queryPart, responseText, segment, target, waitDuration } from './target.ts';
 import { CreateWorkItemRequest, WorkItemEvent, type FleetLiveQuery, type FollowupFilter, type MemorySearch, type NoteFilter, type WorkItemFilter } from './types.ts';
 
-export const MAX_ANSWER_BYTES = 32 << 20;
+export { decodeAnswer, MAX_ANSWER_BYTES, type HubAnswer };
 export const DEFAULT_TIMEOUT_MS = 60_000;
 export const SEARCH_EXCERPT_RUNES = 120;
 const LIST_CHILDREN_LIMIT = 1000;
@@ -56,50 +57,8 @@ export interface HubExchange {
   signal: AbortSignal;
 }
 
-export interface HubAnswer {
-  status: number;
-  headers: Record<string, string[]>;
-  body: Buffer;
-}
-
 export interface HubTransport {
   send(x: HubExchange): Promise<HubAnswer>;
-}
-
-export async function decodeAnswer(status: number, headers: Record<string, string[]>, raw: Buffer, gzip: boolean): Promise<HubAnswer> {
-  let body = raw;
-  if (gzip && (headers['content-encoding']?.[0] ?? '').toLowerCase() === 'gzip') {
-    if (raw.length === 0) return { status, headers, body: Buffer.alloc(0) };
-    const { createGunzip } = await import('node:zlib');
-    body = await new Promise<Buffer>((resolve, reject) => {
-      const gz = createGunzip();
-      const chunks: Buffer[] = [];
-      let size = 0;
-      let done = false;
-      gz.on('data', (c: Buffer) => {
-        if (done) return;
-        chunks.push(c);
-        size += c.length;
-        if (size >= MAX_ANSWER_BYTES) {
-          done = true;
-          gz.destroy();
-          resolve(Buffer.concat(chunks, size));
-        }
-      });
-      gz.on('error', (e) => {
-        if (done) return;
-        done = true;
-        reject(e);
-      });
-      gz.on('end', () => {
-        if (done) return;
-        done = true;
-        resolve(Buffer.concat(chunks, size));
-      });
-      gz.end(raw);
-    });
-  }
-  return { status, headers, body: body.length > MAX_ANSWER_BYTES ? body.subarray(0, MAX_ANSWER_BYTES) : body };
 }
 
 export interface CallOptions {
@@ -721,6 +680,9 @@ export class AihubClient {
   listProjects(includeDeactivated: boolean): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/projects' + (includeDeactivated ? '?include_deactivated=1' : ''));
   }
+  listDeletedProjects(): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/projects?deleted=1');
+  }
   getProject(idOrName: string): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/projects/' + p(idOrName));
   }
@@ -729,6 +691,9 @@ export class AihubClient {
   }
   deleteProject(idOrName: string, dryRun: boolean): Promise<Buffer | null> {
     return this.#raw('DELETE', '/api/v1/projects/' + p(idOrName) + (dryRun ? '?dry_run=1' : ''));
+  }
+  softDeleteProject(idOrName: string, dryRun = false): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/projects/' + p(idOrName) + '/delete' + (dryRun ? '?dry_run=1' : ''));
   }
   deactivateProject(idOrName: string): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/projects/' + p(idOrName) + '/deactivate');

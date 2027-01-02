@@ -89,6 +89,12 @@ func TestV0319GoExecutorThenAnImageInAnOldGroup(t *testing.T) {
 	if applied, err := MigrateVersion(dataDir, v); err != nil || applied {
 		t.Fatalf("a second migrate: applied %v, %v (want skipped)", applied, err)
 	}
+	after, err := OpenMigration(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyUpgradesAfter(t, after, sqlVer0319)
+	after.Close()
 	env := newEnvAt(t, dataDir)
 	env.Messages.DataDir = dataDir
 	png := []byte("\x89PNG\r\n\x1a\nold group")

@@ -299,9 +299,10 @@ const (
 	sqlVer0323 = "v0.3.23"
 	sqlVer0324 = "v0.3.24"
 	sqlVer0325 = "v0.3.25"
+	sqlVer0326 = "v0.3.26"
 )
 
-var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311, sqlVer0313, sqlVer0314, sqlVer0315, sqlVer0316, sqlVer0317, sqlVer0318, sqlVer0319, sqlVer0320, sqlVer0321, sqlVer0322, sqlVer0323, sqlVer0324, sqlVer0325}
+var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311, sqlVer0313, sqlVer0314, sqlVer0315, sqlVer0316, sqlVer0317, sqlVer0318, sqlVer0319, sqlVer0320, sqlVer0321, sqlVer0322, sqlVer0323, sqlVer0324, sqlVer0325, sqlVer0326}
 
 func loadSQLFileOf(t *testing.T, ver, name string) string {
 	t.Helper()

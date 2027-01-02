@@ -35,26 +35,54 @@ function online(t: TestContext) {
   return { hub, ...one };
 }
 
-function handBackHost(t: TestContext) {
-  const state = mkdtempSync(join(tmpdir(), 'hand-back-')), parent = A, child = B;
+function handBackHost(
+  t: TestContext,
+  opts: { state?: string; step?: boolean; crash?: (kind: string, id: string) => boolean } = {},
+) {
+  const state = opts.state ?? mkdtempSync(join(tmpdir(), 'hand-back-'));
+  const parent = opts.step ? STEP : A;
+  const child = B;
   t.after(() => rmSync(state, { recursive: true, force: true }));
   const answers: { opener: string; text: string }[] = [];
-  const childNow: SessionNow = { running: false, awaiting: false, background: [], away: false, closed: false, gone: false, stopped: false, answers: () => answers };
+  const childNow: SessionNow = {
+    running: false, awaiting: false, background: [], away: false, closed: false, gone: false, stopped: false,
+    answers: () => answers,
+  };
   const refused = { reason: '这个会话的收件箱收不了。' };
   let parentTakes = false;
   let mailbox: ReturnType<typeof createMailbox>;
-  mailbox = createMailbox({ state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => undefined,
-    agent: id => id === parent ? { name: '派活的' } : id === child ? { name: '跑腿的', startedBy: parent } : undefined,
+  mailbox = createMailbox({
+    state,
+    bus: {
+      publish(_topic, kind, data) {
+        if (opts.crash?.(kind, String((data as { id?: string }).id))) throw new Error('crash injected');
+      },
+      snapshotOf() {},
+    },
+    projectOf: () => undefined,
+    members: opts.step
+      ? { resolve: address => address === `session:${STEP}` ? { kind: 'step', wi: 'wi_1', session: address } : undefined }
+      : undefined,
+    agent: id => id === parent && !opts.step ? { name: '派活的' } : id === child ? { name: '跑腿的', startedBy: parent } : undefined,
     admitMail({ address, message }) {
       if (address === `session:${parent}` && !parentTakes) return { outcome: 'failed', reason: refused.reason };
       const session = address === `session:${parent}` ? parent : address === `session:${child}` ? child : undefined;
       if (session) mailbox.sessionRow(session, { type: 'message_end', message: { role: 'user', requestId: message.id } });
       return { outcome: 'accepted' };
-    } });
-  const handBack = createHandBack({ log() {}, mailbox: () => mailbox, session: id => id === child ? childNow : undefined,
-    letters: () => ({ failed() {}, over() {} }), takesOver: () => false });
-  const sendTask = (text: string) => mailbox.local({ kind: 'agent', address: `session:${parent}` }).send({ to: `agent:${child}@localhost`, text });
-  return { mailbox, handBack, answers, sendTask, refused, parentTakes: (value: boolean) => { parentTakes = value; } };
+    },
+  });
+  const handBack = createHandBack({
+    log() {},
+    mailbox: () => mailbox,
+    session: id => id === child ? childNow : undefined,
+    letters: () => ({ failed() {}, over() {} }),
+    takesOver: () => false,
+  });
+  const sendTask = (text: string) => mailbox.local({
+    kind: opts.step ? 'step' : 'agent',
+    address: `session:${parent}`,
+  }).send({ to: `agent:${child}@localhost`, text });
+  return { state, mailbox, handBack, answers, sendTask, refused, parentTakes: (value: boolean) => { parentTakes = value; } };
 }
 
 test('a letter to a session of this host that fails after its writer had the answer is told to the owner', async t => {
@@ -191,6 +219,64 @@ test('a hand-back conclusion the starter takes leaves no owner notice', async t 
   answers.push({ opener: task.id, text: '端口改好了。' });
   await handBack.attempt(B);
   assert.deepEqual([mailbox.notices(''), (await mailbox.local(from(A)).status(`result:${task.id}`)).state], [[], 'delivered']);
+});
+
+test('a hand-back conclusion that fails before a crash still leaves both notices after restart', async t => {
+  let crashed = false;
+  const first = handBackHost(t, {
+    crash(kind, id) {
+      if (kind === 'msg.received' && id.startsWith('failure:')) {
+        crashed = true;
+        return true;
+      }
+      return false;
+    },
+  });
+  const task = await first.sendTask('改端口');
+  first.answers.push({ opener: task.id, text: '端口改好了。' });
+  await first.handBack.attempt(B);
+  assert.equal(crashed, true);
+
+  const again = handBackHost(t, { state: first.state });
+  await again.mailbox.recover();
+  await again.handBack.attempt(B);
+  const rows = again.mailbox.notices('');
+  const failed = again.mailbox.letter(`result:${task.id}`)!;
+  assert.deepEqual(rows.map(({ id }) => id), [`unsent:result:${task.id}`]);
+  const [notice] = rows;
+  assert.deepEqual(
+    [notice!.from, notice!.to, notice!.text, notice!.toName, notice!.reason, notice!.sent],
+    [`session:${B}`, 'user:owner@localhost', '端口改好了。', '派活的', again.refused.reason, { at: failed.at, to: `session:${A}` }],
+  );
+  assert.deepEqual(
+    (await again.mailbox.local(from(B)).inbox()).filter(row => row.notice).map(row => row.id),
+    [`failure:result:${task.id}`],
+  );
+});
+
+test('a hand-back undelivered notice whose step starter refuses delivery leaves one owner notice', async t => {
+  const { mailbox, handBack, sendTask, refused } = handBackHost(t, { step: true });
+  const task = await sendTask('跑检查');
+  const letter = mailbox.letter(task.id)!;
+  await handBack.undelivered(B, letter, '起不来');
+  const rows = mailbox.notices('');
+  assert.deepEqual(rows.map(({ id }) => id), [`unsent:result:${task.id}`]);
+  const [notice] = rows;
+  assert.equal(notice!.reason, refused.reason);
+  assert.ok(notice!.text.includes('起不来'));
+});
+
+test('a hand-back settle conclusion on ends whose step starter refuses delivery leaves one owner notice', async t => {
+  const { mailbox, handBack, answers, sendTask, refused } = handBackHost(t, { step: true });
+  const task = await sendTask('跑检查');
+  answers.push({ opener: task.id, text: '步骤做了一半。' });
+  await handBack.ends(B, async () => {}, '换了模型');
+  const rows = mailbox.notices('');
+  assert.deepEqual(rows.map(({ id }) => id), [`unsent:result:${task.id}`]);
+  const [notice] = rows;
+  assert.equal(notice!.reason, refused.reason);
+  assert.ok(notice!.text.includes('换了模型'));
+  assert.ok(notice!.text.includes('步骤做了一半。'));
 });
 
 test('the host\'s own word that a session stopped without an answer is no letter anyone waits for', async t => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { deriveCardStatus } from '@polyforge/contract';
+import { deriveCardStatus, gatedReason } from '@polyforge/contract';
 import { localRunFacts, project, type Change, type LedgerEntry, type Run } from '../../src/index.ts';
 const lane = { project: 'p', slug: 'p#1', header: { lane: 'demo', max_rework: 0, steps: [{ id: 'build', run: 'session' }] } };
 function history(...changes: Change[]): { run: Run; ledger: LedgerEntry[] } {
@@ -25,10 +25,24 @@ test('a question wins over leave-waiting but a finished run wins over the questi
   assert.deepEqual([state(history(started()), {}, { hasQuestion: true }), state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), {}, { hasQuestion: true })?.status],
     [{ status: 'awaiting_answer', group: 'waiting' }, 'wrapping']);
 });
-test('a step whose test command waits for the whole gate says so on its running card', () => {
+test('a step whose test command waits for an exclusive check says so on its running card', () => {
   const h = history(started());
-  const facts = localRunFacts(h.run, h.ledger, { claimed: true, projectMapped: true, gated: true });
-  assert.deepEqual(deriveCardStatus({ run: facts }), { status: 'running', group: 'running', reason: '等待全套门禁完成' });
+  const reason = gatedReason({ who: 'polyforge#973 verify', wi: 'wi_973' }, 'held');
+  const facts = localRunFacts(h.run, h.ledger, { claimed: true, projectMapped: true, gated: reason });
+  assert.deepEqual(deriveCardStatus({ run: facts }), { status: 'running', group: 'running', reason });
+});
+test('gatedReason formats held and waiting exclusive reasons for tickets, ops commands and unknown holders', () => {
+  assert.equal(gatedReason({ who: 'polyforge#973 verify', wi: 'wi_973' }, 'held'), '排队等机器：polyforge#973 的检查正独占');
+  assert.equal(gatedReason({ who: 'polyforge#973 verify', wi: 'wi_973' }), '排队等机器：polyforge#973 的检查正独占');
+  assert.equal(gatedReason({ who: 'polyforge#973 verify', wi: 'wi_973' }, 'waiting'), '排队等机器：polyforge#973 的检查也在排队等独占');
+  assert.equal(gatedReason({ who: 'pf ops exclusive' }, 'held'), '排队等机器：pf ops exclusive 正独占');
+  assert.equal(gatedReason({ who: 'pf ops exclusive' }, 'waiting'), '排队等机器：pf ops exclusive 也在排队等独占');
+  assert.equal(gatedReason(undefined, 'held'), '排队等机器：有独占检查在跑');
+  assert.equal(gatedReason({ who: '' }, 'held'), '排队等机器：有独占检查在跑');
+  assert.equal(gatedReason({ who: '   ' }, 'held'), '排队等机器：有独占检查在跑');
+  assert.equal(gatedReason(undefined, 'waiting'), '排队等机器：有独占检查在排队');
+  assert.equal(gatedReason({ who: '' }, 'waiting'), '排队等机器：有独占检查在排队');
+  assert.equal(gatedReason({ who: '   ' }, 'waiting'), '排队等机器：有独占检查在排队');
 });
 test('a step or butler that waits for its allowance keeps its card running, with when it goes on; the owner\'s pause drops it', () => {
   const quota = { step: 'butler', until: '2026-12-27T16:05:00.000Z' };

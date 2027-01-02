@@ -120,7 +120,7 @@ func (m *WIManager) ReadyQueueItemsFor(project, machine string) (*ReadyQueue, er
 
 func (m *WIManager) readyQueue(project string, itemsOnly bool, forMachine *string) (*ReadyQueue, error) {
 	var projectID, projectName, status string
-	err := m.db.QueryRow(`SELECT id, name, status FROM projects WHERE name=?1 OR id=?1`, project).
+	err := m.db.QueryRow(`SELECT id, name, status FROM projects WHERE (name=?1 OR id=?1) AND deleted_at IS NULL`, project).
 		Scan(&projectID, &projectName, &status)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
