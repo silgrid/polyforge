@@ -5,7 +5,7 @@ import { versionJSON } from '../../src/kernel/index.ts';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { repoRoot, runPf, fakeStation } from '../helpers.ts';
+import { inSession, runPf, fakeStation, scratch, type Answer, type Seen } from '../helpers.ts';
 import { deadSocketPath } from '../isolation.ts';
 
 const DEAD = deadSocketPath();
@@ -168,14 +168,167 @@ test('task list refuses what it does not know', async () => {
   }
 });
 
-test('run: `pf` alone prints the usage the recording holds (exit 2); `pf help` the same on stdout', { timeout: 10_000 }, async () => {
-  const rows = readFileSync(join(repoRoot, 'conformance', 'golden', 'cli-unit', 'TestUsageErrors.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  const want = rows.find((r) => r.kind === 'run' && r.argv.length === 0).stderr;
-  assert.match(want, /^pf — polyforge client CLI\n/);
-  assert.deepEqual(await runPf([], {}), { code: 2, stdout: '', stderr: want });
-  assert.deepEqual(await runPf(['help'], {}), { code: 0, stdout: want, stderr: '' });
-  assert.deepEqual(await runPf(['--bogus'], {}), { code: 2, stdout: '', stderr: 'flag provided but not defined: -bogus\n' + want });
-  const ext = await runPf(['help', 'extensions'], {});
-  assert.equal(ext.code, 0);
-  assert.match(ext.stdout, /^Extension points — each documented in one docs\/extending\.md subsection:\n {2}repos\/<repo>\/AGENTS\.md \(else CLAUDE\.md\) {16}docs\/extending\.md › Per-repo rules\n/);
+test('bare invocation, unknown flags, and usage errors exit with the expected codes and messages', { timeout: 10_000 }, async () => {
+  const help = await runPf(['help'], {});
+  assert.equal(help.code, 0, help.stderr);
+  assert.equal(help.stderr, '');
+  assert.match(help.stdout, /^pf — polyforge client CLI\n/);
+  assert.deepEqual(await runPf([], {}), { code: 2, stdout: '', stderr: help.stdout });
+  assert.deepEqual(await runPf(['--bogus'], {}), { code: 2, stdout: '', stderr: 'flag provided but not defined: -bogus\n' + help.stdout });
+
+  const cases: readonly [string[], number, string][] = [
+    [['no-such-verb'], 2, 'pf: unknown command "no-such-verb" (see `pf help`)\n'],
+    [['cancel'], 1, 'pf: cancel: expected exactly one work item id\n'],
+    [['cancel', '--no-such-flag', 'x'], 2, 'flag provided but not defined: -no-such-flag\nUsage of pf cancel:\n'],
+    [['ops', 'no-such-action'], 1, 'pf: ops: unknown action "no-such-action"\n'],
+  ];
+  for (const [argv, code, stderr] of cases) {
+    assert.deepEqual(await runPf(argv, {}), { code, stdout: '', stderr }, argv.join(' '));
+  }
+});
+
+test('error responses map 4xx to exit 1, 5xx to exit 2, degrade bare HTTP errors, and re-emit JSON envelopes', { timeout: 30_000 }, async t => {
+  let reply: Answer = { status: 200, body: '{}' };
+  const st = await fakeStation((req) => (req.path === '/profiles' ? { body: '{"profiles":[],"index":[]}' } : reply));
+  t.after(() => st.close());
+  const env = { PF_DAEMON_SOCKET: st.socket };
+
+  const matrix: readonly [number, string, number][] = [
+    [400, 'CORE-400', 1], [401, 'CORE-401', 1], [403, 'CORE-403', 1], [404, 'CORE-404', 1], [409, 'CORE-409', 1], [413, 'CORE-413', 1],
+    [403, 'MEM-403', 1], [404, 'MEM-404', 1], [401, 'AUTH-401', 1], [409, 'GIT-409', 1],
+    [400, 'DAEMON-400', 1], [404, 'DAEMON-404', 1], [409, 'DAEMON-409', 1], [409, 'CAP-409', 1],
+    [500, 'CORE-500', 2], [503, 'CORE-503', 2], [500, 'MEM-500', 2],
+    [500, 'DAEMON-500', 2], [503, 'DAEMON-503', 2], [507, 'DAEMON-507', 2], [511, 'DAEMON-511', 2], [500, 'GIT-500', 2],
+  ];
+  for (const [status, code, exit] of matrix) {
+    reply = { status, body: JSON.stringify({ code, detail: 'wire detail' }) };
+    assert.deepEqual(await runPf(['cancel', 'wi_x'], env), { code: exit, stdout: '', stderr: `pf: ${code}: wire detail\n` }, code);
+  }
+
+  const bare: readonly [string[], number, string, number, string][] = [
+    [['cancel', 'wi_x'], 502, '<html>bad gateway</html>', 2, 'pf: HTTP-502: <html>bad gateway</html>\n'],
+    [['cancel', 'wi_x'], 504, 'gateway timeout', 2, 'pf: HTTP-504: gateway timeout\n'],
+    [['cancel', 'wi_x'], 404, 'not found page', 1, 'pf: HTTP-404: not found page\n'],
+    [['cancel', 'wi_x'], 401, 'unauthorized', 1, 'pf: HTTP-401: unauthorized\n'],
+    [['watch', 'wi_x', '--once'], 502, 'proxy garbage', 2, 'pf: HTTP-502: proxy garbage\n'],
+  ];
+  for (const [argv, status, body, exit, stderr] of bare) {
+    reply = { status, body };
+    assert.deepEqual(await runPf(argv, env), { code: exit, stdout: '', stderr }, `${argv[0]} ${status}`);
+  }
+
+  reply = { status: 409, body: '{"code":"CORE-409","detail":"already claimed"}' };
+  assert.deepEqual(await runPf(['--json', 'cancel', 'wi_x'], env), {
+    code: 1, stdout: '', stderr: '{"code":"CORE-409","detail":"already claimed"}\n',
+  });
+
+  const down = await runPf(['pause', 'wi_x'], { PF_DAEMON_SOCKET: DEAD });
+  assert.equal(down.code, 1);
+  assert.equal(down.stdout, '');
+  assert.match(down.stderr, /^pf: DAEMON-410: .*dial unix /);
+});
+
+test('representative AIHub and daemon verbs share the 0, 1, and 2 exit-code matrix', { timeout: 30_000 }, async t => {
+  let mode: 'ok' | 'typed4' | 'bare4' | 'typed5' | 'bare5' | 'hub503' = 'ok';
+  const respond = (req: Seen): Answer => {
+    if (req.path === '/profiles') return { body: '{"profiles":[],"index":[]}' };
+    if (req.path === '/workflow/status') return { body: '{"runs":[]}' };
+    if (req.path === '/status') return { status: 404, body: '404 page not found\n' };
+    if (req.path.endsWith('/notes')) return { body: '{"notes":[],"tickets":[]}' };
+    if (req.path === '/aihub/api/v1/work-items/wi_x' && req.headers['x-pf-station-session']) {
+      return { body: '{"id":"wi_x","slug":"pf-42","project":"polyforge","goal":"g","status":"queued","priority":"normal"}' };
+    }
+    if (mode === 'ok') return { body: '{}' };
+    const isHub = req.path.startsWith('/aihub/');
+    if (mode === 'typed4') return { status: 404, body: JSON.stringify({ code: isHub ? 'CORE-404' : 'DAEMON-404', detail: 'missing' }) };
+    if (mode === 'bare4') return { status: 404, body: 'plain not-found page' };
+    if (mode === 'typed5') return { status: 500, body: JSON.stringify({ code: isHub ? 'CORE-500' : 'DAEMON-500', detail: 'boom' }) };
+    if (mode === 'bare5') return { status: 502, body: 'proxy garbage' };
+    return { status: 503, body: '{"code":"DAEMON-503","detail":"AIHub unreachable"}' };
+  };
+  const st = await fakeStation(respond);
+  t.after(() => st.close());
+  const env = { PF_DAEMON_SOCKET: st.socket, ...inSession };
+
+  const verbs: readonly [string[], string[], string[]][] = [
+    [['file', 'show', 'wi_x'], ['file'], ['file', '--no-such-flag']],
+    [['queue', '--project', 'polyforge'], ['queue', '--limit', '0'], ['queue', '--no-such-flag']],
+    [['cancel', 'wi_x'], ['cancel'], ['cancel', '--no-such-flag']],
+    [['recall', '--project', 'polyforge', 'query words'], ['recall'], ['recall', '--no-such-flag']],
+    [['remember', '--type', 'experience.debug', '--project', 'polyforge', 'the lesson'], ['remember', 'body'], ['remember', '--no-such-flag']],
+    [['submit', 'wi_x'], ['submit'], ['submit', '--no-such-flag']],
+    [['watch', 'wi_x', '--once'], ['watch', '--once'], ['watch', '--no-such-flag']],
+    [['answer', 'wi_x', '--text', 'yes', '--by', 'usr_1'], ['answer', 'wi_x'], ['answer', '--no-such-flag']],
+    [['pause', 'wi_x'], ['pause'], ['pause', '--no-such-flag']],
+    [['wrap', 'wi_x'], ['wrap'], ['wrap', '--no-such-flag']],
+  ];
+  for (const [happy, badArgs, badFlag] of verbs) {
+    for (const [m, want] of [['ok', 0], ['typed4', 1], ['bare4', 1], ['typed5', 2], ['bare5', 2], ['hub503', 2]] as const) {
+      mode = m;
+      const r = await runPf(happy, env);
+      assert.equal(r.code, want, `${happy[0]} ${m}: ${r.stderr}`);
+    }
+    assert.equal((await runPf(badArgs, env)).code, 1, `${happy[0]} badArgs`);
+    const flagRes = await runPf(badFlag, env);
+    assert.equal(flagRes.code, 2, `${happy[0]} badFlag`);
+    assert.match(flagRes.stderr, /^flag provided but not defined: -no-such-flag\n/, happy[0]);
+  }
+});
+
+test('removed owner commands waive and rewind exit 2 as unknown commands', { timeout: 10_000 }, async () => {
+  for (const name of ['waive', 'rewind']) {
+    assert.deepEqual(await runPf([name, 'wi_x', '--to', 'plan', '--step', 'check', '--reason', 'x'], {}), {
+      code: 2, stdout: '', stderr: `pf: unknown command "${name}" (see \`pf help\`)\n`,
+    }, name);
+  }
+});
+
+test('doctor rejects unknown and retired flags with exit 2 and prints usage', { timeout: 10_000 }, async () => {
+  for (const flag of ['--bogus', '--prune-git-dirs']) {
+    const r = await runPf(['doctor', flag], {});
+    assert.equal(r.code, 2, flag);
+    assert.equal(r.stdout, '', flag);
+    assert.match(r.stderr, new RegExp(`^flag provided but not defined: ${flag.slice(1)}\\nUsage of pf doctor:\\n`), flag);
+  }
+});
+
+test('task agent routes recall through the task daemon endpoint without reading profiles and refuses remember and queue', { timeout: 15_000 }, async t => {
+  const ws = await scratch();
+  t.after(ws.cleanup);
+  const st = await fakeStation((req) => (req.path.startsWith('/task/memories/search') ? { body: '{"items":[]}' } : { status: 500, body: '{}' }));
+  t.after(() => st.close());
+  const env = { ...ws.env, PF_TASK_ID: 'task_0123456789abcdef', PF_DAEMON_ID: 'd', PF_DAEMON_SOCKET: st.socket };
+
+  const ok = await runPf(['recall', '--project', 'p', '--any', 'x'], env);
+  assert.deepEqual(ok, {
+    code: 0,
+    stdout: '0 hit(s)\nID  TYPE  AUTHOR  WRITER  SUMMARY  UPDATED  TAGS\n--  ----  ------  ------  -------  -------  ----\n',
+    stderr: '',
+  });
+  assert.deepEqual(st.seen.map((r) => `${r.method} ${r.path}`), ['GET /task/memories/search?limit=20&match=any&project=p&q=x&tags=&type=']);
+
+  st.seen.length = 0;
+  for (const argv of [['remember', '--project', 'p'], ['queue']]) {
+    assert.deepEqual(await runPf(argv, env), {
+      code: 1,
+      stdout: '',
+      stderr: `pf: DAEMON-403: pf ${argv.join(' ')} refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`) and watch snapshots (\`pf watch <wi> --once\`) only (PF_TASK_ID=task_0123456789abcdef is set — unset it if this is not a task)\n`,
+    }, argv.join(' '));
+  }
+  assert.deepEqual(st.seen, []);
+});
+
+test('task agent refuses task cancel, file create, and submit with zero wire requests', { timeout: 15_000 }, async t => {
+  const st = await fakeStation(() => ({ status: 500, body: '{}' }));
+  t.after(() => st.close());
+  const env = { PF_TASK_ID: 'task_0123456789abcdef', PF_DAEMON_ID: 'm-w72-cli', PF_DAEMON_SOCKET: st.socket };
+
+  for (const argv of [['task', 'cancel', 'task_0123456789abcdef'], ['file', 'create', '--project', 'e2e', '--goal', 'x'], ['submit', 'wi_x']]) {
+    assert.deepEqual(await runPf(argv, env), {
+      code: 1,
+      stdout: '',
+      stderr: `pf: DAEMON-403: pf ${argv.join(' ')} refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`) and watch snapshots (\`pf watch <wi> --once\`) only (PF_TASK_ID=task_0123456789abcdef is set — unset it if this is not a task)\n`,
+    }, argv.join(' '));
+  }
+  assert.deepEqual(st.seen, []);
 });

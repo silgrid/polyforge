@@ -144,3 +144,62 @@ test('static help works offline without a host or config, in a workflow step and
     assert.deepEqual(task, base, argv.join(' '));
   }
 });
+
+test('pf help file lists all subcommands, shared create/edit flags, summary, and full usage pointer', { timeout: 30_000 }, async () => {
+  const r = await runPf(['help', 'file'], {});
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stderr, '');
+  assert.match(r.stdout, /^usage: pf file create --project P --goal G /);
+  for (const line of [
+    'pf file dep add <blocking> <blocked> [--kind KIND]',
+    'pf file dep rm <blocking> <blocked> [--kind KIND]',
+    'pf file dep list <id>',
+    'pf file review <id> --content TEXT | --skip WORDS',
+    'pf file analysis confirm <id> [--approve]',
+    'pf file note list [<id>] [--project P] [--milestone M] [--state S]',
+    'pf file followup list --project P',
+    'Other flags of create and edit:',
+    'Create, edit, show or comment on a work item; manage its dependencies',
+  ]) assert.ok(r.stdout.includes(line), line);
+  assert.ok(r.stdout.endsWith('\nFull usage: pf help file --full\n'));
+});
+
+test('pf help extensions lists all ten extending.md subsections and footer, and pf help submit lists all six flags', { timeout: 30_000 }, async () => {
+  const ext = await runPf(['help', 'extensions'], {});
+  assert.equal(ext.code, 0, ext.stderr);
+  assert.equal(ext.stderr, '');
+  const lines = ext.stdout.trimEnd().split('\n');
+  assert.equal(lines[0], 'Extension points — each documented in one docs/extending.md subsection:');
+  const subsections = [
+    'Per-repo rules',
+    'Area notes',
+    'Model candidates',
+    'Harness facts and lookup',
+    'Host default chain',
+    'Memory policy',
+    'Workspace mapping',
+    'Daemon knobs',
+    'Harness installations and Step rules',
+    'Custom workflow bundles',
+  ];
+  assert.equal(lines.length, subsections.length + 3);
+  for (const [i, section] of subsections.entries()) {
+    assert.ok(lines[i + 1]!.includes(`docs/extending.md › ${section}`), section);
+  }
+  assert.equal(lines[11], 'Daily-use guide: docs/user-guide.md');
+  assert.equal(lines[12], 'Read them at https://github.com/silgrid/polyforge/tree/main/docs — a host carries no docs/');
+
+  const sub = await runPf(['help', 'submit'], {});
+  assert.equal(sub.code, 0, sub.stderr);
+  assert.equal(sub.stderr, '');
+  assert.match(sub.stdout, /^usage: pf submit <id> /);
+  for (const flag of [
+    '  -adopt-capsule string\n',
+    '  -allow-no-acceptance ## Acceptance\n',
+    '  -approve\n',
+    '  -models string\n',
+    '  -priority string\n    \tqueue priority (low|normal|high|urgent) (default "normal")\n',
+    '  -session\n',
+  ]) assert.ok(sub.stdout.includes(flag), flag);
+  assert.ok(sub.stdout.endsWith('\nFull usage: pf help submit --full\n'));
+});
