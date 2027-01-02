@@ -64,6 +64,17 @@ export function useDagContainer(
   return { width, direction: width < threshold ? 'TB' : 'LR' };
 }
 
+function GraphArrows({ forward, back }: { forward: string; back: string }) {
+  return <defs>
+    <marker id={forward} markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+      <path className="wf-graph-head" d="M0 0 L6 3 L0 6 Z" />
+    </marker>
+    <marker id={back} markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+      <path className="wf-graph-back-head" d="M0 0 L6 3 L0 6 Z" />
+    </marker>
+  </defs>;
+}
+
 export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: LaneGraphProps) {
   const arrow = useId();
   const backArrow = useId();
@@ -126,14 +137,7 @@ export function LaneGraph({ steps, pipelines, trial, backLabel = '返工' }: Lan
       style={{ maxWidth: direction === 'LR' ? `min(100%, ${layout.width}px)` : undefined }}
       viewBox={`0 0 ${layout.width} ${layout.height}`}
     >
-      <defs>
-        <marker id={arrow} markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
-          <path className="wf-graph-head" d="M0 0 L6 3 L0 6 Z" />
-        </marker>
-        <marker id={backArrow} markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
-          <path className="wf-graph-back-head" d="M0 0 L6 3 L0 6 Z" />
-        </marker>
-      </defs>
+      <GraphArrows forward={arrow} back={backArrow} />
 
       {layout.groups.map(group => <g key={group.index} className="wf-graph-group">
         <rect className="wf-graph-group-box" x={group.x} y={group.y} width={group.width} height={group.height} rx="11" />
