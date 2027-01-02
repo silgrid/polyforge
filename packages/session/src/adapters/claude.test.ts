@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as pause } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { agentEvent } from '@polyforge/contract';
+import { groupEmpty } from '@polyforge/kernel';
+import { readPid, until } from '../../test/runtime-proc/helpers.ts';
 import { claude } from './fixtures/claude-adapter.ts';
 import { createClaudeAdapter } from './claude.ts';
 import { claudeAccounts } from '../../../../test/fixtures/claude-accounts.mts';
@@ -1629,16 +1631,8 @@ test('close signals the process group when the main Claude process has exited wh
     },
   });
   await runtime.prompt('trigger');
-  const readPid = async (file: string) => {
-    const deadline = Date.now() + 3000;
-    while (Date.now() < deadline) {
-      try { return Number(await readFile(file, 'utf8')); } catch {}
-      await pause(10);
-    }
-    assert.fail(`missing pid file ${file}`);
-  };
-  holderPid = await readPid(holderPidFile);
-  const mainPid = await readPid(mainPidFile);
+  holderPid = await readPid(holderPidFile, 3000);
+  const mainPid = await readPid(mainPidFile, 3000);
   const goneDeadline = Date.now() + 3000;
   while (Date.now() < goneDeadline) {
     try { process.kill(mainPid, 0); } catch { break; }
@@ -1649,5 +1643,5 @@ test('close signals the process group when the main Claude process has exited wh
   await runtime.close();
   await exited;
   assert.equal(await readFile(sigFile, 'utf8'), 'SIGTERM\n');
-  assert.throws(() => process.kill(holderPid!, 0), { code: 'ESRCH' });
+  assert.equal(await until(() => groupEmpty(mainPid), 3000), true);
 });
