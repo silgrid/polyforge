@@ -1,0 +1,517 @@
+.session-composer {
+  flex: none;
+  min-width: 0;
+}
+
+.session-composer-box {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 8px 8px 8px 14px;
+  border-radius: var(--r20);
+  background: var(--surface);
+  --box-line: 0 0 0 var(--hair) var(--line-box);
+  box-shadow: var(--box-line), 0 4px 16px var(--lift), 0 0 24px var(--lift);
+  transition: box-shadow .15s;
+}
+
+[data-theme='dark'] :is(.session-composer-box, .session-dialog) {
+  background: #232326;
+}
+
+.session-composer[data-running] > .session-composer-box {
+  --box-line: 0 0 0 1px var(--amber);
+}
+
+.session-composer-box:focus-within,
+.session-composer[data-running] > .session-composer-box:focus-within {
+  --box-line: 0 0 0 1px var(--blue);
+}
+
+.session-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.session-input-row > textarea {
+  display: block;
+  flex: 1 1 160px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: calc(30px * var(--pf-ui-scale, 1));
+  max-height: min(30dvh, 200px);
+  field-sizing: content;
+  margin: 0;
+  padding: 5px 2px;
+  border: 0;
+  background: transparent;
+  line-height: 1.45;
+  resize: none;
+}
+
+.session-input-row > textarea:focus-visible {
+  outline: none;
+}
+
+.session-input-row > textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-references {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.session-references > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding-inline-end: 6px;
+  border-radius: var(--r6);
+  background: var(--blue-bg);
+  color: var(--blue);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-references span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.session-view .session-references button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r6);
+  background: transparent;
+  color: inherit;
+}
+
+.session-references .session-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.session-view .session-references .session-quoted-title {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  width: auto;
+  height: auto;
+  min-height: 24px;
+  padding-inline-start: 6px;
+  font-size: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.session-view .session-references button + .session-quoted-title {
+  padding-inline-start: 0;
+}
+
+.session-quoted-body {
+  margin-block: 4px 6px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--line);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+}
+
+.session-quoted-body .session-markdown p {
+  white-space: normal;
+}
+
+.session-composer .session-quoted-body {
+  max-height: min(30dvh, 240px);
+  overflow: auto;
+}
+
+.session-composer-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 4px 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-view .session-link {
+  min-height: 24px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  font-size: inherit;
+  font-weight: var(--pf-ui-medium);
+  text-decoration: underline;
+}
+
+.session-passed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  color: var(--dim);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+}
+.session-passed > .session-icon { flex: none; width: 13px; height: 13px; }
+.session-passed > span { min-width: 0; overflow-wrap: anywhere; }
+.session-passed > button { flex: none; }
+
+.session-view .session-actions > .session-resume {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  color: var(--dim);
+}
+
+.session-resume .session-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.session-send-group,
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.session-send-group {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+.session-actions {
+  justify-content: flex-end;
+}
+
+.session-view .session-chip {
+  background: transparent;
+}
+
+.session-view .session-chip:not(:disabled, [aria-disabled='true']):is(:hover, :active) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.session-chip .session-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.session-view button.session-paperclip {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--r8);
+  color: var(--muted);
+}
+
+.session-paperclip .session-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.session-paperclip[aria-disabled='true'] {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.session-view .session-permission:disabled {
+  opacity: 1;
+  color: var(--muted);
+}
+
+.session-permission .session-icon {
+  color: var(--blue);
+}
+
+/* The bands are context-level.ts's. */
+:is(.session-context-meter, .session-context-bar)[data-level='low'] { --context-color: var(--green); }
+:is(.session-context-meter, .session-context-bar)[data-level='mid'] { --context-color: var(--amber); }
+:is(.session-context-meter, .session-context-bar)[data-level='high'] { --context-color: var(--red); }
+
+.session-context-meter[data-level] strong {
+  color: var(--context-color);
+}
+
+.session-view .session-context-meter {
+  flex: none;
+  gap: 5px;
+  padding-inline: 6px;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.session-context-meter strong {
+  font-weight: normal;
+}
+
+.session-context-meter small {
+  display: none;
+}
+
+.session-view .session-context-meter[data-unknown] strong {
+  display: none;
+}
+
+.session-view .session-context-meter[data-unknown] small {
+  display: inline;
+}
+
+.session-context-ring {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  border-radius: 50%;
+  corner-shape: round;
+  background: conic-gradient(var(--context-color, var(--blue)) var(--context-used, 0%), var(--line-solid) 0);
+  mask-image: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
+}
+
+.session-view button.session-context-meter[aria-expanded='true'] {
+  background: var(--blue-bg);
+}
+
+.session-context-detail {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 32px));
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--desktop-menu-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--desktop-menu-shadow);
+}
+
+.session-context-detail h2 {
+  margin: 0 0 8px;
+  font-size: calc(14px * var(--pf-ui-scale, 1));
+}
+
+.session-context-detail p {
+  margin: 6px 0 0;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.session-context-detail p:last-child {
+  color: var(--muted);
+}
+
+.session-context-detail strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.session-context-detail .session-context-subtitle {
+  margin-top: -4px;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+}
+
+.session-context-total {
+  margin-top: 10px;
+}
+
+.session-context-total p {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.session-context-total p span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.session-context-bar {
+  position: relative;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: var(--r4);
+  background: linear-gradient(to right, var(--context-color, var(--blue)) var(--context-used, 0%), var(--line-solid) 0);
+}
+
+.session-context-bar i {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: var(--context-mark);
+  border-left: 1px dashed var(--text);
+  opacity: .7;
+}
+
+.session-context-detail .session-context-compact {
+  margin-top: 8px;
+}
+
+.session-context-section {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--desktop-menu-radius);
+}
+
+.session-context-section h3 {
+  margin: 0;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium);
+}
+
+.session-context-categories {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 3px 12px;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
+.session-context-categories li {
+  display: contents;
+}
+
+.session-context-categories li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-context-categories li span + span {
+  text-align: end;
+}
+
+.session-context-categories li span:last-child {
+  color: var(--muted);
+}
+
+.session-context-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 16px;
+  margin: 6px 0 0;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-context-totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.session-context-totals .session-context-wide {
+  grid-column: 1 / -1;
+}
+
+.session-context-totals dt {
+  color: var(--muted);
+}
+
+.session-context-totals dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-context-detail .session-context-note {
+  color: var(--muted);
+}
+
+.session-context-detail .session-handover-button {
+  min-height: 36px;
+  padding: 5px 10px;
+  border: var(--hair) solid var(--line);
+}
+
+.session-handover-timers {
+  min-width: 0;
+  color: var(--amber);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-handover-timers ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-handover-timers li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-actions > button {
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-actions > .session-command {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--r12);
+}
+
+.session-view .session-stop {
+  border-color: transparent;
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.session-view .session-actions > .session-turn {
+  min-height: 30px;
+  padding: 4px 8px;
+  border-color: transparent;
+  border-radius: var(--r12);
+  background: var(--hover);
+  color: var(--dim);
+  font-weight: var(--pf-ui-medium);
+  white-space: nowrap;
+}
+
+.session-view .session-actions > .session-turn:hover:not(:disabled) {
+  background: var(--nav-active);
+}
+
+.session-view .session-actions > .session-stop:hover:not(:disabled) {
+  border-color: currentColor;
+}
+
+.session-composer .session-send-group {
+  margin-block-end: max(0px, (30px * var(--pf-ui-scale, 1) - 30px) / 2);
+}

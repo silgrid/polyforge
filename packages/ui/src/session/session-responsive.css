@@ -1,0 +1,159 @@
+@media (pointer: coarse) {
+  .session-view .session-references button {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+@media (max-width: 700px) {
+  .session-view {
+    --session-rail-width: 7px;
+  }
+
+  .session-turn-rail button {
+    min-height: 34px;
+  }
+
+  .session-turn-rail button::after {
+    width: 3px;
+    height: 3px;
+  }
+
+  .session-turn-rail button[aria-current]::after {
+    width: 6px;
+    height: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-process-toggle > svg,
+  .session-thinking-toggle > svg {
+    transition: none;
+  }
+
+  .history-skeleton span,
+  .session-thinking[data-live] .session-thinking-toggle > span,
+  .session-turn-rail button[aria-busy='true']::after {
+    animation: none;
+  }
+
+  :is(.session-working-dots > i, .session-tool[data-state='running'] .session-tool-status::before) {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+@media (max-width: 700px) and (pointer: coarse) {
+  .session-turn-rail {
+    overflow: visible;
+  }
+
+  .session-turn-rail ol {
+    height: 100%;
+    margin-inline-start: calc(-1 * var(--session-gutter));
+    padding-inline-start: var(--session-gutter);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    pointer-events: none;
+  }
+
+  .session-turn-rail button {
+    position: relative;
+    pointer-events: auto;
+  }
+
+  .session-turn-rail button::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline: calc(-1 * var(--session-gutter)) 0;
+    content: '';
+  }
+
+  .session-tool > summary,
+  .session-view .session-notice-row:not([data-source='error']) .session-notice-toggle {
+    min-height: 32px;
+    line-height: 32px;
+  }
+
+  .session-view .session-actions > button,
+  .session-view .session-actions > .session-turn {
+    min-height: var(--phone-button);
+  }
+
+  .session-view .session-actions > .session-command {
+    width: var(--phone-field);
+    height: var(--phone-field);
+  }
+
+  .session-composer .session-send-group .session-turn {
+    min-height: var(--phone-field);
+  }
+
+  .session-composer .session-send-group {
+    margin-block-end: 0;
+  }
+
+  .session-composer-bar {
+    padding-top: 2px;
+  }
+
+  .session-view .session-chip {
+    min-height: 30px;
+  }
+
+  .session-view .session-message-status .session-link {
+    min-height: 40px;
+  }
+
+  .session-view .session-chip[data-picker='harness'] {
+    position: relative;
+  }
+
+  .session-view .session-chip[data-picker='harness']::after {
+    position: absolute;
+    inset: -10px 0 0;
+    content: '';
+  }
+
+  .session-view button.session-paperclip {
+    width: 40px;
+    height: 30px;
+    margin-inline-start: -8px;
+  }
+
+  .session-composer-box {
+    padding: 6px 6px 6px 14px;
+  }
+
+  .session-input-row > textarea {
+    flex-basis: 120px;
+    min-height: var(--phone-field);
+    padding-block: 6px;
+    font-size: calc(16px * var(--pf-ui-scale, 1));
+  }
+}
+
+@media (max-width: 700px) {
+  .session-view :is(pre, .session-tool-diff) {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .session-view .session-tool-body > .session-tool-patch {
+    max-width: none;
+  }
+
+  .session-dock {
+    padding-block-end: 6px;
+  }
+
+  .session-transcript-frame {
+    overflow: clip;
+    overflow-clip-margin: 12px;
+  }
+}
+
+.app-shell[data-phone] main.session-view .session-dock:has(.session-composer:last-child > .session-composer-bar) {
+  padding-block-end: 0;
+}

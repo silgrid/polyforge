@@ -1,0 +1,378 @@
+.session-message {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.session-message[data-role='user'] {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.session-message[data-role='assistant'] {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.session-turn-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.session-turn-head > h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: 400;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-turn-head .session-model-name {
+  font-size: inherit;
+}
+
+.session-stream-rate {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 6px;
+  color: var(--text);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.session-stream-tokens {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.session-stream-tokens .session-icon {
+  width: 10px;
+  height: 10px;
+}
+
+.session-stream-tps {
+  min-width: 7.5ch;
+  margin-inline-start: 6px;
+  padding: 0 6px;
+  border-radius: var(--r6);
+  color: var(--stream-rate);
+  background: var(--stream-rate-bg);
+  text-align: center;
+}
+
+.session-stream-tps[data-tier='fast'] { --stream-rate: var(--surface); --stream-rate-bg: var(--blue); }
+.session-stream-tps[data-tier='good'] { --stream-rate: var(--green); --stream-rate-bg: var(--green-bg); }
+.session-stream-tps[data-tier='fair'] { --stream-rate: var(--amber); --stream-rate-bg: var(--amber-bg); }
+.session-stream-tps[data-tier='slow'] { --stream-rate: var(--red); --stream-rate-bg: var(--red-bg); }
+
+.session-turn-head + * {
+  margin-block-start: -12px;
+}
+
+.session-message-body {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--pf-chat-font-size, 14px);
+  line-height: 1.7;
+}
+
+.session-message[data-role='user'] .session-message-body {
+  flex: 0 1 auto;
+  max-width: 70%;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 10px 16px;
+  border-radius: var(--r20);
+  background: var(--session-user-bg);
+  line-height: 1.6;
+}
+
+.session-message[data-selected] .session-message-body,
+.session-message[data-role='user']:focus-visible .session-message-body {
+  outline: 2px solid var(--blue);
+}
+
+.session-message[data-role='user']:focus-visible {
+  outline: none;
+}
+
+.session-model-name {
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: 400;
+}
+
+.session-model-switch {
+  margin: 0 0 3px;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+}
+
+.session-message[data-editing] .session-message-body {
+  background: color-mix(in srgb, var(--blue) 14%, var(--session-user-bg));
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--blue) 62%, var(--session-user-bg));
+}
+
+.session-message[data-pending='sending'] .session-message-body {
+  opacity: 0.72;
+}
+
+.session-message-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px 8px;
+  max-width: 85%;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+  text-align: end;
+}
+
+.session-message-status[role='alert'] {
+  color: var(--red);
+}
+
+.session-message-status .session-link {
+  font-size: inherit;
+}
+
+.session-message-status[data-phase='asks'] {
+  color: var(--amber);
+}
+
+.session-message-status[data-phase='asks'] > :is(p, ul) {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-message-status li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-message-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 3px;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+}
+
+.session-message[data-role='assistant'] > .session-message-actions {
+  flex: 1 0 100%;
+  justify-content: flex-start;
+}
+
+.session-message[data-role='assistant'] > .session-message-actions > time {
+  margin-inline-start: auto;
+}
+
+.session-message-actions > time {
+  margin-inline-start: 3px;
+  font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1)));
+  white-space: nowrap;
+}
+
+.session-message-actions .session-plain {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 3px 8px;
+  border-radius: var(--r6);
+  color: inherit;
+  font-size: inherit;
+  font-weight: 400;
+  opacity: 0;
+  transition: opacity .12s, color .12s;
+}
+
+@media (hover: hover) {
+  .session-message:is(:hover, :focus-within) .session-message-actions .session-plain {
+    background: var(--surface);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .session-transcript :not(:last-child) > .session-message > .session-message-actions:not(:has(> time, > .pf-tag)),
+  .session-transcript .session-message:not(:last-child) > .session-message-actions:not(:has(> time, > .pf-tag)) {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 100%;
+    inset-inline: 0;
+    justify-content: flex-end;
+    pointer-events: none;
+  }
+}
+
+.session-message-actions .session-plain:is([data-active], [data-copied]) {
+  background: var(--surface);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.session-message-actions .session-plain:is(:not(:disabled):hover, [data-active], [data-copied]) {
+  color: var(--blue);
+}
+
+.session-message-actions .session-plain[aria-disabled]:not([data-active]) {
+  color: color-mix(in srgb, var(--muted) 55%, transparent);
+  cursor: not-allowed;
+}
+
+@media (hover: none) {
+  .session-message:is([data-actions-shown], :focus-visible, :has(:focus-visible)) .session-message-actions .session-plain {
+    opacity: 1;
+  }
+
+  .session-message:not([data-actions-shown], :focus-visible, :has(:focus-visible)) .session-message-actions .session-plain:not([data-active], [data-copied]) {
+    pointer-events: none;
+  }
+
+  .app-shell[data-phone] .session-message:not([data-actions-shown], :focus-visible, :has(:focus-visible))
+    > .session-message-actions:not(:has(> time, > .pf-tag, [data-active], [data-copied])) {
+    height: 0;
+    margin-block-start: -4px;
+    overflow: hidden;
+  }
+}
+
+.session-message-actions .session-icon {
+  width: 11px;
+  height: 11px;
+}
+
+.session-attachment-records {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  width: min(100%, 460px);
+  margin: 2px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-attachment-records > li {
+  width: 100%;
+  min-width: 0;
+}
+
+.session-attachment-record {
+  min-width: 0;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r12);
+  background: var(--surface);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+}
+
+.session-attachment-record > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 5px 9px;
+  border-radius: var(--r8);
+  list-style: none;
+}
+
+.session-attachment-record > summary::-webkit-details-marker {
+  display: none;
+}
+
+.session-attachment-record > summary:hover {
+  background: var(--hover);
+}
+
+.session-attachment-record > summary:focus-visible {
+  outline-offset: -2px;
+}
+
+.session-attachment-record > summary .session-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+
+.session-attachment-record[open] > summary > .session-icon:last-child {
+  transform: rotate(180deg);
+}
+
+.session-attachment-record-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-attachment-kind {
+  padding: 1px 6px;
+  border-radius: var(--r4);
+  background: var(--hover);
+  color: var(--dim);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium);
+  white-space: nowrap;
+}
+
+.session-attachment-record-body {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  padding: 7px 9px 9px;
+  border-block-start: var(--hair) solid var(--line);
+  color: var(--dim);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+.session-attachment-record-body code,
+.session-attachment-record-body pre {
+  font-family: var(--pf-font-mono);
+}
+
+.session-attachment-record-body pre {
+  max-height: 240px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
+  background: var(--sub);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.session-attachment-record-body [role='alert'] {
+  color: var(--red);
+}
+
+.session-message-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
